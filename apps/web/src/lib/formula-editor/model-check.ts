@@ -1,7 +1,7 @@
 /**
- * La revisión de una métrica por fórmula mientras se escribe: la misma que corre al guardar el modelo
- * (`checkDataModel` y `checkDataModelDatasets`), sobre el modelo con la métrica puesta. Se queda solo con
- * los problemas de su fórmula, cada uno con su ruta dentro de ella, para marcarlo en su lugar.
+ * The check of a formula metric while it is typed: the same one that runs on saving the model
+ * (`checkDataModel` and `checkDataModelDatasets`), on the model with the metric put in. It keeps only the
+ * problems of its formula, each with its path inside it, to mark it in its place.
  */
 import { jsonPointer } from "@mixto/core";
 import {
@@ -18,7 +18,7 @@ import type { FormulaCheck } from "./assist";
 export function modelFormulaCheck(
   model: DataModel,
   name: string,
-  /** La métrica como queda, si el formulario ya la arma; sin ella, solo con su nombre. */
+  /** The metric as it is left, if the form already builds it; without it, only with its name. */
   measure: DataModelMeasure | undefined,
   datasets: readonly ModelDataset[],
   workspaceCurrency: string | null,

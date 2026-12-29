@@ -1,7 +1,7 @@
 /**
- * Lo que la pantalla del acceso a datos de un dataset le pide a su ruta (ADR 0273). Va aparte del
- * cliente de datasets porque lo usa otra persona: quien administra el acceso, no quien edita la
- * consulta.
+ * What the data access screen of a dataset asks its route (ADR 0273). It goes apart from the
+ * dataset client because another person uses it: whoever administers access, not whoever edits the
+ * query.
  */
 import {
   type ColumnClassesInput,
@@ -13,14 +13,14 @@ import {
 import { type ApiResult, callJson } from "./dataset-client";
 
 export interface DataAccessClient {
-  /** La ficha: la clase de cada columna y lo que hace falta saber antes de cambiarla. */
+  /** The sheet: the class of each column and what has to be known before changing it. */
   sheet(datasetId: string): Promise<ApiResult<DatasetAccessDto>>;
-  /** Cambia las clases y devuelve la ficha como quedó. */
+  /** Changes the classes and returns the sheet as it was left. */
   setColumnClasses(
     datasetId: string,
     input: ColumnClassesInput,
   ): Promise<ApiResult<DatasetAccessDto>>;
-  /** Una página más de los datasets de la conexión que siguen sin política. */
+  /** One more page of the datasets of the connection that are still without a policy. */
   moreOpenDatasets(datasetId: string, after: string): Promise<ApiResult<OpenDatasetsDto>>;
 }
 

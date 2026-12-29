@@ -1,29 +1,30 @@
 /**
- * Lo que el conector de MongoDB declara de sí mismo. Del manifiesto salen el formulario de la
- * conexión, el de las opciones de cada colección, la validación y qué campo se guarda cifrado: no
- * trae pantalla propia.
+ * What the MongoDB connector declares about itself. From the manifest come the connection form, that
+ * of each collection's options, the validation and which field is stored encrypted: it brings no
+ * screen of its own.
  *
- * MongoDB no ejecuta SQL: una colección se lee entera como tabla, se carga al almacén y se consulta
- * ahí, igual que un recurso de un servicio web (ADR 0278). Por eso qué se lee lo dicen las opciones y
- * no hay `catalog`: la pantalla de cargas es la de los conectores que leen por opciones, y un
- * catálogo pide las columnas de cada recurso, que aquí no se saben sin leer los documentos.
+ * MongoDB does not run SQL: a collection is read whole as a table, loaded into the store and queried
+ * there, the same as a resource of a web service (ADR 0278). That is why what is read is said by the
+ * options and there is no `catalog`: the loads screen is that of the connectors that read by options,
+ * and a catalog asks for the columns of each resource, which here are not known without reading the
+ * documents.
  */
 import type { ConnectorField, ConnectorManifest, ResourceField } from "@mixto/connectors";
 
 export const MONGODB_CONNECTOR_ID = "mongodb";
 
-/** Cómo se cifra la conexión. */
+/** How the connection is encrypted. */
 export const SSL_MODES = ["verify-full", "require", "disable"] as const;
 export type SslMode = (typeof SSL_MODES)[number];
 
 export const AUTH_TYPES = ["password", "none"] as const;
 export type AuthType = (typeof AUTH_TYPES)[number];
 
-/** De qué servidor de un conjunto de réplicas se lee. */
+/** Which server of a replica set is read from. */
 export const READ_FROM = ["primary", "secondary"] as const;
 export type ReadFrom = (typeof READ_FROM)[number];
 
-/** Qué se hace con un campo que aparece después de decidir las columnas. */
+/** What is done with a field that appears after deciding the columns. */
 export const NEW_FIELDS = ["stop", "leave_out"] as const;
 export type NewFields = (typeof NEW_FIELDS)[number];
 
@@ -234,8 +235,8 @@ export const MONGODB_MANIFEST = {
   settingsVersion: 1,
   config: { fields: MONGODB_CONNECTION_FIELDS },
   resource: { fields: MONGODB_RESOURCE_FIELDS },
-  // Cancelar corta la lectura también en el servidor (`reader.ts`). Lee por lotes, sin tener la
-  // colección entera en memoria.
+  // Cancelling cuts the read also on the server (`reader.ts`). It reads in batches, without holding
+  // the whole collection in memory.
   capabilities: ["cancel", "streaming"],
   requirements: ["outbound_network"],
 } as const satisfies ConnectorManifest;

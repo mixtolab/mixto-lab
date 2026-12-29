@@ -1,6 +1,6 @@
 /**
- * La sección (tarea 18 de F2, ADR 0208): agrupa widgets bajo el título de su celda, en una grilla
- * propia de 12 columnas. Sus hijos van en su única área, `body` (`layout.parent`, ADR 0151).
+ * The section (task 18 of F2, ADR 0208): it groups widgets under the title of its cell, in a
+ * 12-column grid of its own. Its children go in its only area, `body` (`layout.parent`, ADR 0151).
  */
 import type { LocalizedText, WidgetDefinition } from "@mixto/widgets";
 import { z } from "zod";

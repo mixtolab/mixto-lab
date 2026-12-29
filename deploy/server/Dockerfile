@@ -1,15 +1,15 @@
-# Imagen de Mixto Lab para el modo servidor. Se construye desde la raíz del repositorio:
+# Image of Mixto Lab for server mode. It is built from the repository root:
 #   docker build -f deploy/server/Dockerfile .
 #
-# Una sola imagen sirve para la app, la migración y el programador; cambia el comando.
+# A single image serves the app, the migration and the scheduler; the command changes.
 # - app:          node apps/web/server.js
-# - migración:    node ops/migrate.mjs
-# - programador:  node ops/scheduler.mjs
-# - enlace para cambiar una contraseña, a mano: node ops/reset-link.mjs <correo>
-# - comprobar la configuración antes de actualizar: node ops/check-config.mjs
+# - migration:    node ops/migrate.mjs
+# - scheduler:    node ops/scheduler.mjs
+# - link to change a password, by hand: node ops/reset-link.mjs <email>
+# - check the configuration before updating: node ops/check-config.mjs
 #
-# NODE_IMAGE permite usar una copia de la imagen base desde un registro propio (o una con la
-# autoridad de certificados de la red de la instalación). Por defecto, la oficial de Node 24.
+# NODE_IMAGE lets you use a copy of the base image from your own registry (or one with the
+# certificate authority of the installation's network). By default, Node 24's official one.
 ARG NODE_IMAGE=node:24.22.3-bookworm-slim
 ARG MIXTO_VERSION=0.0.0
 
@@ -18,24 +18,24 @@ ARG MIXTO_VERSION
 WORKDIR /src
 ENV CI=true NEXT_TELEMETRY_DISABLED=1 COREPACK_ENABLE_DOWNLOAD_PROMPT=0 MIXTO_VERSION=${MIXTO_VERSION}
 RUN corepack enable
-# Primero se descargan los paquetes del lockfile al almacén local de pnpm, sin listar las
-# carpetas del workspace: agregar un conector nuevo no obliga a tocar este archivo.
+# First the lockfile's packages are downloaded to pnpm's local store, without listing the
+# workspace folders: adding a new connector does not force anyone to touch this file.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
-# `pnpm fetch` lee `patchedDependencies` y necesita los archivos de los parches (ADR 0218): sin
-# ellos sale con ERR_PNPM_PATCH_NOT_FOUND.
+# `pnpm fetch` reads `patchedDependencies` and needs the patch files (ADR 0218): without
+# them it exits with ERR_PNPM_PATCH_NOT_FOUND.
 COPY patches ./patches
 RUN pnpm fetch
-# `COPY . .` trae también `.pnpmfile.cjs` y `scripts/connectors-installed.cjs`: con ellos la app
-# lleva todos los conectores de packages/connector-* (ADR 0081). `pnpm fetch` no los necesita
-# (solo lee el lockfile); `pnpm install --frozen-lockfile` sí los corre y falla si no calzan.
+# `COPY . .` also brings `.pnpmfile.cjs` and `scripts/connectors-installed.cjs`: with them the app
+# carries every connector of packages/connector-* (ADR 0081). `pnpm fetch` does not need them
+# (it only reads the lockfile); `pnpm install --frozen-lockfile` does run them and fails if they do not match.
 COPY . .
 RUN pnpm install --frozen-lockfile --offline
-# La imagen se arma sin los widgets de prueba (ADR 0166): la variable va en 0 aquí, aunque la imagen
-# base trajera otra cosa, y el armado se revisa antes de seguir. Si trae uno, la imagen no se arma.
-# Los tipos no se revisan aquí: CI ya los revisó en este código, y repetirlo sube la memoria del
-# armado de 2,2 a 3,5 GB, con lo que no cabía en un Docker de 4 GB (ADR 0260).
+# The image is built without the test widgets (ADR 0166): the variable is 0 here, even if the base
+# image brought something else, and the build is checked before going on. If it carries one, the image is not built.
+# Types are not checked here: CI already checked them on this code, and repeating it raises the memory of
+# the build from 2.2 to 3.5 GB, with which it did not fit in a 4 GB Docker (ADR 0260).
 RUN MIXTO_BUILD_TEST_WIDGETS=0 MIXTO_BUILD_SKIP_TYPECHECK=1 pnpm --filter @mixto/web build \
- && node scripts/widgets-de-prueba-en-armado.mjs apps/web/.next \
+ && node scripts/test-widgets-in-build.mjs apps/web/.next \
  && pnpm --filter @mixto/web build:ops \
  && pnpm --filter @mixto/db build:migrate \
  && pnpm sbom --version "${MIXTO_VERSION}" --out /src/sbom.cdx.json
@@ -43,25 +43,25 @@ RUN MIXTO_BUILD_TEST_WIDGETS=0 MIXTO_BUILD_SKIP_TYPECHECK=1 pnpm --filter @mixto
 FROM ${NODE_IMAGE} AS runtime
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
-# La app armada como servidor autónomo, con solo lo que usa.
+# The app built as a standalone server, with only what it uses.
 COPY --from=build --chown=node:node /src/apps/web/.next/standalone ./
 COPY --from=build --chown=node:node /src/apps/web/.next/static ./apps/web/.next/static
-# Ahí va la letra de fábrica, y su licencia tiene que acompañarla (SIL OFL, ADR 0144). Una carpeta
-# por letra; `deploy/dockerfile.test.mjs` exige una línea como esta por cada letra de la app.
+# The factory typeface goes there, and its license has to go with it (SIL OFL, ADR 0144). One folder
+# per typeface; `deploy/dockerfile.test.mjs` demands a line like this one for each of the app's typefaces.
 COPY --from=build --chown=node:node /src/apps/web/src/fonts/outfit/OFL.txt ./licenses/fonts/outfit/OFL.txt
 COPY --from=build --chown=node:node /src/apps/web/src/fonts/geist/OFL.txt ./licenses/fonts/geist/OFL.txt
 COPY --from=build --chown=node:node /src/apps/web/src/licenses/gr8/LICENSE.txt ./licenses/gr8/LICENSE.txt
-# La migración en un solo archivo, con sus migraciones al lado (la busca en ../drizzle).
+# The migration in a single file, with its migrations beside it (it looks for them in ../drizzle).
 COPY --from=build --chown=node:node /src/packages/db/dist/migrate.mjs ./ops/migrate.mjs
 COPY --from=build --chown=node:node /src/packages/db/drizzle ./drizzle
 COPY --from=build --chown=node:node /src/deploy/scheduler.mjs ./ops/scheduler.mjs
-COPY --from=build --chown=node:node /src/deploy/llamado-directo.mjs ./ops/llamado-directo.mjs
-# Comandos de quien opera, cada uno en un solo archivo.
+COPY --from=build --chown=node:node /src/deploy/direct-call.mjs ./ops/direct-call.mjs
+# The operator's commands, each in a single file.
 COPY --from=build --chown=node:node /src/apps/web/dist/reset-link.mjs ./ops/reset-link.mjs
 COPY --from=build --chown=node:node /src/apps/web/dist/check-config.mjs ./ops/check-config.mjs
-# Lista de componentes (SBOM CycloneDX 1.5) generada con las dependencias exactas de esta imagen.
+# Component list (SBOM CycloneDX 1.5) generated with the exact dependencies of this image.
 COPY --from=build --chown=node:node /src/sbom.cdx.json ./sbom.cdx.json
-# Carpeta de archivos de la instalación. Un volumen nuevo montado aquí toma este dueño.
+# Folder for the installation's files. A new volume mounted here takes this owner.
 RUN mkdir -p /data/files && chown node:node /data/files
 USER node
 EXPOSE 3000

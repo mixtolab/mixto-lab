@@ -1,8 +1,8 @@
 /**
- * El esquema de las marcas de un widget de series (ADR 0192): lo que la definición de cada widget
- * suma a sus opciones. Lleva Zod, así que solo lo importa la definición (`index.ts`), nunca el
- * componente. Las listas y los topes son los de `series.ts`, que lee lo mismo en el navegador;
- * `series.test.ts` compara las dos lecturas.
+ * The schema of the marks of a series widget (ADR 0192): what each widget's definition adds to its
+ * options. It carries Zod, so only the definition (`index.ts`) imports it, never the component. The
+ * lists and caps are those of `series.ts`, which reads the same in the browser; `series.test.ts`
+ * compares the two readings.
  */
 import type { LocalizedText, SlotDeclaration } from "@mixto/widgets";
 import { z } from "zod";
@@ -13,7 +13,7 @@ const t = (es: string, en: string): LocalizedText => ({ es, en });
 const label = z.string().max(MAX_MARK_LABEL).default("");
 const axisValue = z.string().min(1).max(MAX_MARK_LABEL);
 
-/** Las cuatro listas de marcas, para sumar al `z.strictObject` de las opciones. */
+/** The four lists of marks, to add to the `z.strictObject` of the options. */
 export const MARK_OPTIONS = {
   references: z
     .array(
@@ -45,7 +45,7 @@ export const MARK_OPTIONS = {
     .default([]),
 } as const;
 
-/** Las etiquetas de las marcas, para `optionLabels`. */
+/** The labels of the marks, for `optionLabels`. */
 export const MARK_OPTION_LABELS: Readonly<Record<string, LocalizedText>> = {
   references: t("Líneas de referencia", "Reference lines"),
   "references.*.label": t("Nombre", "Name"),
@@ -65,7 +65,7 @@ export const MARK_OPTION_LABELS: Readonly<Record<string, LocalizedText>> = {
   "annotations.*.series": t("Serie, por su lugar desde 0", "Series, by its place from 0"),
 };
 
-/** Los nombres de cada valor de las listas cerradas de las marcas, para `valueLabels`. */
+/** The names of each value of the closed lists of the marks, for `valueLabels`. */
 export const MARK_VALUE_LABELS = {
   "references.*.kind": {
     value: t("Escrito", "Typed"),
@@ -76,20 +76,25 @@ export const MARK_VALUE_LABELS = {
   },
 } as const satisfies Record<string, Record<(typeof REFERENCE_KINDS)[number], LocalizedText>>;
 
-/** La forma de los valores de un eje (`ValueForm`). El combinado los usa con otro nombre por eje. */
+/**
+ * The shape of the values of an axis (`ValueForm`). The combo uses them with another name per axis.
+ */
 export const FORM_FIELDS = {
   format: z.enum(FORMATS).default("auto"),
   decimals: z.number().int().min(0).max(MAX_DECIMALS).nullable().default(null),
   abbreviate: z.enum(ABBREVIATE).default("auto"),
 } as const;
 
-/** Los nombres de cada forma y de cada abreviado, para `valueLabels` (viven en `option-labels.ts`). */
+/**
+ * The names of each shape and of each abbreviation, for `valueLabels` (they live in
+ * `option-labels.ts`).
+ */
 export { ABBREVIATE_VALUE_LABELS, FORMAT_VALUE_LABELS } from "./option-labels";
 
-/** Los nombres de las series de una ranura, en su orden; vacío, el de la columna. */
+/** The names of the series of a slot, in their order; empty, that of the column. */
 export const NAMES = z.array(z.string().max(MAX_SERIES_NAME)).max(MAX_SERIES).default([]);
 
-/** El eje de un widget de series: fechas, instantes o categorías. */
+/** The axis of a series widget: dates, instants or categories. */
 export const AXIS_SLOT: SlotDeclaration = {
   label: t("Eje", "Axis"),
   min: 1,
@@ -98,7 +103,7 @@ export const AXIS_SLOT: SlotDeclaration = {
   types: ["date", "datetime", "text", "integer"],
 };
 
-/** Una ranura de medidas de un widget de series: una serie por columna. */
+/** A slot of measures of a series widget: one series per column. */
 export const measuresSlot = (label: LocalizedText, min: number): SlotDeclaration => ({
   label,
   min,
@@ -107,7 +112,9 @@ export const measuresSlot = (label: LocalizedText, min: number): SlotDeclaration
   types: ["integer", "decimal", "float"],
 });
 
-/** El tamaño de un widget de series: tres filas de 100 px dejan sitio al dibujo, sus ejes y su leyenda. */
+/**
+ * The size of a series widget: three rows of 100 px leave room for the drawing, its axes and its legend.
+ */
 export const SERIES_SIZE = {
   phone: { min: { w: 12, h: 3 }, recommended: { w: 12, h: 3 } },
   tablet: { min: { w: 4, h: 3 }, recommended: { w: 8, h: 3 } },

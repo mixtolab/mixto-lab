@@ -1,6 +1,7 @@
 /**
- * El lenguaje de fórmulas (ADR 0228): leerlo, escribirlo, revisarlo y calcularlo en el servidor o en
- * el navegador. Traducirlo a una fuente es de `packages/connectors` (`formula-sql.ts`).
+ * The formula language (ADR 0228): reading it, writing it, checking it and computing it on the
+ * server or in the browser. Translating it to a source belongs to `packages/connectors`
+ * (`formula-sql.ts`).
  */
 export * from "./catalog";
 export * from "./check";

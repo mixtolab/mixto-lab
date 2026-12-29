@@ -1,7 +1,7 @@
 /**
- * La política de contenido de la app en producción por https (ADR 0058), copiada de
- * `apps/web/src/server/security-headers.ts`: nadie importa la app, así que va como dato. Sin
- * nonce, como la de un archivo estático: aquí todo script y estilo es un archivo propio.
+ * The content policy of the app in production over https (ADR 0058), copied from
+ * `apps/web/src/server/security-headers.ts`: nobody imports the app, so it goes as data. Without a
+ * nonce, like that of a static file: here every script and style is a file of its own.
  */
 export const APP_CONTENT_SECURITY_POLICY = [
   "default-src 'self'",

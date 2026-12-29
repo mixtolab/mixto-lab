@@ -1,16 +1,16 @@
 /**
- * Si una ruta o un nombre escrito por una persona puede subir de carpeta. La usan los conectores
- * que arman una dirección con ese texto hacia un servidor que la persona elige (el de API y el de
- * archivo remoto): la regla es una sola.
+ * Whether a path or a name written by a person can go up a folder. The connectors that build an
+ * address with that text toward a server the person chooses (the API one and the remote file one)
+ * use it: there is a single rule.
  */
 
 const PERCENT_ESCAPE = /^%[0-9a-f]{2}$/i;
 
 /**
- * Si un carácter es un blanco: los espacios y controles (salvo el byte nulo, que corta el
- * segmento), `+`, que hay servicios que leen como espacio, y los blancos de Unicode (NBSP, BOM, el
- * espacio ideográfico y los demás que `\s` conoce, más NEL). Hay servidores y lectores de
- * direcciones que los quitan.
+ * Whether a character is a blank: spaces and controls (except the null byte, which cuts the
+ * segment), `+`, which some services read as a space, and Unicode blanks (NBSP, BOM, the
+ * ideographic space and the others `\s` knows, plus NEL). There are servers and address readers
+ * that remove them.
  */
 function isBlank(char: string): boolean {
   const point = char.codePointAt(0) ?? 0;
@@ -19,10 +19,10 @@ function isBlank(char: string): boolean {
 }
 
 /**
- * Cuántos caracteres del final de `out` son un blanco, o 0. Cada carácter es un byte decodificado
- * o un carácter de la ruta. Un blanco de Unicode puede llegar escrito en UTF-8, en dos o tres
- * bytes (`%C2%A0`, `%EF%BB%BF`); también cuenta suelto en un byte (`%A0`), como lo leería
- * Latin-1. Las formas alargadas de UTF-8 no cuentan (ADR 0156, "Lo que se supone").
+ * How many characters at the end of `out` are a blank, or 0. Each character is a decoded byte or a
+ * character of the path. A Unicode blank may arrive written in UTF-8, in two or three bytes
+ * (`%C2%A0`, `%EF%BB%BF`); it also counts loose in one byte (`%A0`), as Latin-1 would read it. The
+ * overlong forms of UTF-8 do not count (ADR 0156, "Lo que se supone").
  */
 function blankAtEnd(out: readonly string[], nulIsBlank: boolean): number {
   const byteAt = (back: number) => out[out.length - back]?.codePointAt(0) ?? -1;
@@ -41,17 +41,17 @@ function blankAtEnd(out: readonly string[], nulIsBlank: boolean): number {
 }
 
 /**
- * La ruta como la leería un servicio que la decodifica y le quita los blancos, las veces que
- * haga falta y en cualquier orden: `%252F` y `%%32F` terminan en `/`, y `%2%20e` en `.`. Cada
- * byte sale como un carácter, sin mirar si forma UTF-8 válido, así que no falla con ningún texto.
- * Recorre la ruta una sola vez: lo que sale de un `%XX`, o lo que queda junto al quitar un
- * blanco, puede completar otro `%XX` o otro blanco con lo anterior, y se revisa en el acto. Ni `%`
- * ni un dígito hexadecimal son blancos ni pueden serlo, y ni `%` es un dígito hexadecimal: dos
- * pasos nunca se pisan, así que el orden no cambia los puntos y las barras que quedan. Cada paso
- * acorta lo leído, así que el recorrido es lineal en el largo de la ruta.
+ * The path as a service that decodes it and removes its blanks would read it, as many times as
+ * needed and in any order: `%252F` and `%%32F` end up as `/`, and `%2%20e` as `.`. Each byte comes
+ * out as a character, without looking at whether it forms valid UTF-8, so it fails with no text. It
+ * walks the path only once: what comes out of a `%XX`, or what ends up together on removing a
+ * blank, may complete another `%XX` or another blank with what came before, and is checked on the
+ * spot. Neither `%` nor a hexadecimal digit is a blank or can be, and `%` is not a hexadecimal
+ * digit: two steps never step on each other, so the order does not change the dots and slashes
+ * left. Each step shortens what was read, so the walk is linear in the length of the path.
  *
- * El byte nulo corta el segmento para unos servidores y se quita para otros: con `nulIsBlank` se
- * lee de la segunda forma.
+ * The null byte cuts the segment for some servers and is removed for others: with `nulIsBlank` it
+ * is read the second way.
  */
 function readAsService(path: string, nulIsBlank: boolean): string {
   const out: string[] = [];
@@ -72,8 +72,9 @@ function readAsService(path: string, nulIsBlank: boolean): string {
 }
 
 /**
- * Si un segmento, ya sin blancos, puede leerse como `.` o `..`: se mira hasta el primer `;` (hay
- * servidores que quitan lo que sigue como parámetros del segmento), `?`, `#` o byte nulo.
+ * Whether a segment, already without blanks, can be read as `.` or `..`: it is looked at up to the
+ * first `;` (there are servers that remove what follows as segment parameters), `?`, `#` or null
+ * byte.
  */
 function isDotSegment(segment: string): boolean {
   const end = segment.search(/[;?#]|\0/);
@@ -82,12 +83,12 @@ function isDotSegment(segment: string): boolean {
 }
 
 /**
- * Si la ruta puede subir de carpeta para un servicio que la decodifica, y quizás le quita los
- * blancos, antes de resolver los puntos. Se mira la ruta leída del todo, partida por `/` y por
- * `\`, de las dos formas de tratar el byte nulo. Con eso alcanza para cualquier número y orden de
- * decodificaciones y recortes: los puntos y las barras que ya se ven a medio camino siguen ahí al
- * final, y lo que se quita al final ya no está. Una barra codificada que no deja ningún segmento
- * de puntos (`a%2Fb`) se acepta y viaja como se escribió (ADR 0156).
+ * Whether the path can go up a folder for a service that decodes it, and perhaps removes its
+ * blanks, before resolving the dots. The fully read path is looked at, split by `/` and by `\`, in
+ * both ways of treating the null byte. That is enough for any number and order of decodings and
+ * trims: the dots and slashes already seen halfway are still there at the end, and what is removed
+ * at the end is no longer there. An encoded slash that leaves no dot segment (`a%2Fb`) is accepted
+ * and travels as written (ADR 0156).
  */
 export function climbs(path: string): boolean {
   return [false, true].some((nulIsBlank) =>

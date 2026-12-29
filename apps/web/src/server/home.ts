@@ -1,20 +1,20 @@
 /**
- * Lo que la portada del espacio necesita saber para marcar un paso como hecho.
+ * What the workspace home page needs to know to mark a step as done.
  *
- * Cada dato es una sola consulta `exists`, sin traer filas. Se cuenta solo lo que la persona puede
- * ver: quien no tiene el permiso del paso recibe `null` (no se sabe), igual que las listas de
- * conexiones y de datasets le dan "sin permiso".
+ * Each piece of data is a single `exists` query, without bringing rows. Only what the person can
+ * see is counted: whoever does not have the permission of the step receives `null` (it is not
+ * known), just as the connection and dataset lists give them "no permission".
  */
 import { type Actor, can } from "@mixto/core";
 import { connection, type DatabaseExecutor, dataset, page } from "@mixto/db";
 import { and, eq, isNull, sql } from "drizzle-orm";
 
 export interface HomeProgress {
-  /** El espacio tiene al menos una conexión, o `null` si la persona no puede verlas. */
+  /** The workspace has at least one connection, or `null` if the person cannot see them. */
   hasConnections: boolean | null;
-  /** El espacio tiene al menos un dataset, o `null` si la persona no puede verlos. */
+  /** The workspace has at least one dataset, or `null` if the person cannot see them. */
   hasDatasets: boolean | null;
-  /** El espacio tiene al menos una página, o `null` si la persona no puede editar páginas. */
+  /** The workspace has at least one page, or `null` if the person cannot edit pages. */
   hasPages: boolean | null;
 }
 
@@ -38,7 +38,7 @@ export async function getHomeProgress(
 }
 
 async function anyConnection(db: DatabaseExecutor, workspaceId: string): Promise<boolean> {
-  // Una conexión que se está quitando (ADR 0056) ya no existe para nadie.
+  // A connection being removed (ADR 0056) no longer exists for anyone.
   const [row] = await db
     .select({
       found: sql<boolean>`exists (select 1 from ${connection} where ${and(
@@ -69,13 +69,13 @@ async function anyPage(db: DatabaseExecutor, workspaceId: string): Promise<boole
 }
 
 export interface HomeCounts {
-  /** Cuántas conexiones hay, o `null` si la persona no puede verlas. */
+  /** How many connections there are, or `null` if the person cannot see them. */
   connections: number | null;
-  /** Cuántos datasets hay, o `null` si la persona no puede verlos. */
+  /** How many datasets there are, or `null` if the person cannot see them. */
   datasets: number | null;
 }
 
-/** Las cifras de arriba de la portada, con las mismas reglas de permiso que los pasos. */
+/** The figures at the top of the home page, with the same permission rules as the steps. */
 export async function getHomeCounts(
   db: DatabaseExecutor,
   actor: Actor,

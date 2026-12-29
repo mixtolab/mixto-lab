@@ -1,6 +1,6 @@
 /**
- * Todos los documentos guardados que conoce la app. Al agregar un tipo de documento nuevo se
- * suma aquí, y la prueba de contrato le exige esquemas congelados y ejemplos.
+ * All the saved documents the app knows. When adding a new document type it is added here, and the
+ * contract test requires frozen schemas and examples of it.
  */
 
 import { catalogSnapshotDocument } from "./catalog";

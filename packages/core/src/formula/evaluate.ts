@@ -1,9 +1,9 @@
 /**
- * El cálculo de una fórmula en el servidor (ADR 0228, puntos 3 a 5). `compileFormula` la convierte
- * una vez en una función y esa función se llama por fila o por grupo.
+ * The computation of a formula on the server (ADR 0228, points 3 to 5). `compileFormula` turns it
+ * once into a function and that function is called per row or per group.
  *
- * No sabe de dónde salen los datos: quien llama dice cómo se lee cada hoja (una columna, un resumen
- * ya hecho por la fuente, un `TOTAL`). Es puro y corre también en el navegador.
+ * It does not know where the data comes from: the caller says how each leaf is read (a column, a
+ * summary already done by the source, a `TOTAL`). It is pure and also runs in the browser.
  */
 import { AppError } from "../errors";
 import {
@@ -26,27 +26,28 @@ import {
 
 export interface FormulaCalculation<Input> {
   /**
-   * Cómo se lee un nodo que no se calcula aquí, o `null` si no es una hoja. Se pregunta por todo
-   * nodo menos los valores escritos. Una hoja sin lector es una falla de quien llama.
+   * How a node that is not computed here is read, or `null` if it is not a leaf. It is asked of
+   * every node except written values. A leaf without a reader is a failure of the caller.
    */
   readonly leaf: (node: FormulaNode) => ((input: Input) => FormulaValue) | null;
-  /** Lo que entregó `checkFormula` sobre esta misma fórmula: el tipo de cada nodo. */
+  /** What `checkFormula` delivered on this same formula: the type of each node. */
   readonly kinds: ReadonlyMap<FormulaNode, FormulaKind>;
   readonly settings: FormulaSettings;
   /**
-   * Una división por fila da un aproximado, como en toda fuente: los dos lados se pasan a aproximado
-   * y se dividen, y así da lo mismo hasta la última cifra. Entre totales sigue exacta hasta el final.
+   * A per-row division gives an approximate, as in every source: both sides are turned into
+   * approximates and divided, and that way it gives the same up to the last digit. Between totals it
+   * stays exact to the end.
    */
   readonly division: "float" | "exact";
 }
 
 const wrongValue = (type: FormulaType) =>
-  // No lleva el valor: es un dato del cliente.
+  // It does not carry the value: it is customer data.
   new AppError("internal", `A value in the formula does not match its type (${type})`);
 
 /**
- * La función que calcula la fórmula, ya revisada con `checkFormula`. No sirve para llamarla dentro
- * de sí misma: guarda la fila en curso.
+ * The function that computes the formula, already checked with `checkFormula`. It cannot be called
+ * inside itself: it keeps the current row.
  */
 export function compileFormula<Input>(
   formula: FormulaNode,
@@ -56,7 +57,9 @@ export function compileFormula<Input>(
   const repeated = repeatedNodes(formula);
   const built = new Map<FormulaNode, () => FormulaValue>();
 
-  /** Un nodo que está en varias partes se calcula una vez por fila: el aviso de los vacíos repite. */
+  /**
+   * A node that appears in several parts is computed once per row: the notice of the empties repeats.
+   */
   const build = (node: FormulaNode): (() => FormulaValue) => {
     if (!repeated.has(node)) return buildOne(node);
     const before = built.get(node);
@@ -90,7 +93,7 @@ export function compileFormula<Input>(
     const { run } = fn;
     const { settings, kinds } = calculation;
     const [first] = node.args;
-    // Una función sin argumentos no compara nada.
+    // A function without arguments compares nothing.
     const type = first ? kinds.get(first)?.type : "json";
     if (type === undefined) {
       throw new AppError("internal", "The formula was not checked before calculating it");
@@ -98,8 +101,8 @@ export function compileFormula<Input>(
     if (calculation.division === "exact" || kinds.get(node)?.type !== "float") {
       return () => run(args, settings, type);
     }
-    // Por fila, el tipo de cada paso es fijo, como en una fuente: un `IF` con un camino aproximado
-    // entrega siempre un aproximado, tome el que tome.
+    // Per row, the type of each step is fixed, as in a source: an `IF` with an approximate path
+    // always delivers an approximate, whichever path it takes.
     const operands = fn.id === "divide" ? args.map(asFloat) : args;
     return asFloat(() => run(operands, settings, type));
   };
@@ -120,7 +123,7 @@ const asFloat = (calculate: () => FormulaValue) => (): FormulaValue => {
   return typeof value === "object" && value !== null ? toFloat(value) : value;
 };
 
-/** Las operaciones y columnas que son el mismo objeto en más de un lugar de la fórmula. */
+/** The operations and columns that are the same object in more than one place of the formula. */
 function repeatedNodes(formula: FormulaNode): ReadonlySet<FormulaNode> {
   const seen = new Set<FormulaNode>();
   const repeated = new Set<FormulaNode>();
@@ -137,7 +140,7 @@ function repeatedNodes(formula: FormulaNode): ReadonlySet<FormulaNode> {
   return repeated;
 }
 
-/** Un valor como viaja (`packages/connectors`, `values.ts`), para calcular con él. */
+/** A value as it travels (`packages/connectors`, `values.ts`), to compute with it. */
 export function readValue(value: unknown, type: FormulaType): FormulaValue {
   if (value === null) return null;
   switch (type) {
@@ -154,7 +157,7 @@ export function readValue(value: unknown, type: FormulaType): FormulaValue {
       if (typeof value !== "boolean") throw wrongValue(type);
       return value;
     case "json":
-      // De un JSON una fórmula solo mira si está vacío.
+      // Of a JSON a formula only looks at whether it is empty.
       return "";
     default:
       if (typeof value !== "string") throw wrongValue(type);
@@ -162,7 +165,10 @@ export function readValue(value: unknown, type: FormulaType): FormulaValue {
   }
 }
 
-/** Lo calculado, como viaja, con el tipo que dio la revisión. Aquí se redondea, una sola vez. */
+/**
+ * What was computed, as it travels, with the type that the check gave. Here it is rounded, only
+ * once.
+ */
 export function writeValue(
   value: FormulaValue,
   type: FormulaType,

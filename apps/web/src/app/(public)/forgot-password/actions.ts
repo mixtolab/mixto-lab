@@ -15,8 +15,9 @@ import type { ForgotState } from "./types";
 const emailSchema = z.string().trim().max(254).email();
 
 /**
- * Pide el enlace para elegir otra contraseña. Responde lo mismo exista o no una cuenta con ese
- * correo, y tarda lo mismo: buscar la cuenta y mandar el correo ocurre después de responder.
+ * Asks for the link to choose another password. It answers the same whether or not an account with
+ * that email exists, and takes the same time: looking for the account and sending the mail happens
+ * after answering.
  */
 export async function requestPasswordResetAction(
   _previous: ForgotState,

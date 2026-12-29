@@ -1,22 +1,21 @@
 /**
- * Las posiciones de la grilla de una página, como reglas de CSS (ADR 0166). La política de
- * contenido bloquea el atributo `style` (ADR 0058), así que van en una etiqueta `<style>` con
- * nonce. Los anchos donde cambia la disposición salen de `breakpointScale` del tema, la única
- * lista (una consulta `@media` no puede leer una variable). El alto de fila y el espacio salen de
- * la escala de espacio del tema.
+ * The positions of a page grid, as CSS rules (ADR 0166). The content policy blocks the `style`
+ * attribute (ADR 0058), so they go in a `<style>` tag with a nonce. The widths where the layout
+ * changes come from the theme's `breakpointScale`, the only list (a `@media` query cannot read a
+ * variable). The row height and the gap come from the theme's spacing scale.
  */
 import { breakpointScale, PAGE_GRID_COLUMNS, PAGE_NAME_PATTERN } from "@mixto/core";
 import type { ViewBox, ViewFrame, ViewWidget } from "./model";
 
 /**
- * El alto mínimo de una fila de la grilla, en pasos de la escala de espacio: 100 px con la unidad
- * de fábrica, que es 4 (ADR 0214). El alto fijo de fila se va con el visor nuevo.
+ * The minimum height of a grid row, in steps of the spacing scale: 100 px with the factory unit,
+ * which is 4 (ADR 0214). The fixed row height goes away with the new viewer.
  */
 export const GRID_ROW_STEPS = 25;
-/** El espacio entre celdas, en pasos de la escala de espacio. */
+/** The space between cells, in steps of the spacing scale. */
 export const GRID_GAP_STEPS = 4;
 
-/** Desde qué ancho vale cada punto de quiebre; el teléfono vale desde cero. */
+/** From which width each breakpoint applies; the phone applies from zero. */
 export const GRID_BREAKPOINTS = {
   tablet: breakpointScale.md,
   desktop: breakpointScale.lg,
@@ -25,14 +24,14 @@ export const GRID_BREAKPOINTS = {
 const steps = (n: number) => `calc(var(--spacing) * ${n})`;
 
 /**
- * El alto mínimo de una caja de `h` filas. Lo pone la celda, no la fila: una fila que quedó vacía
- * (un widget oculto) se cierra sola, y la silueta de carga ocupa ya el tamaño final.
+ * The minimum height of a box of `h` rows. The cell sets it, not the row: a row left empty (a
+ * hidden widget) closes by itself, and the loading silhouette already takes the final size.
  */
 const minHeight = (h: number) => steps(h * GRID_ROW_STEPS + (h - 1) * GRID_GAP_STEPS);
 
 /**
- * Una celda sin tarjeta (un control, ADR 0292) no toma el alto mínimo de su fila: mide lo que mide
- * su ficha, y una fila de filtros queda del alto de un campo.
+ * A cell without a card (a control, ADR 0292) does not take the minimum height of its row: it
+ * measures what its chip measures, and a filter row is left the height of a field.
  */
 function place(id: string, box: ViewBox, frame: ViewFrame, inside: boolean): string {
   const height = frame === "bare" ? "" : `;min-height:${minHeight(box.h)}`;
@@ -47,8 +46,8 @@ function place(id: string, box: ViewBox, frame: ViewFrame, inside: boolean): str
 const isBox = (box: ViewBox): boolean => Object.values(box).every((n) => Number.isInteger(n));
 
 /**
- * Las reglas de una página. Un id o una caja que no tengan la forma del documento no se escriben
- * (el documento ya los valida): nada de lo que se interpola puede salirse de la regla.
+ * The rules of a page. An id or a box that does not have the document's shape is not written (the
+ * document already validates them): nothing that is interpolated can get out of the rule.
  */
 export function gridCss(
   widgets: readonly (Pick<ViewWidget, "id" | "layout"> & {
@@ -56,11 +55,11 @@ export function gridCss(
     readonly parent?: ViewWidget["parent"];
   })[],
   /**
-   * Con un nombre, los puntos de quiebre miran el ancho de ese contenedor y no el de la ventana: la
-   * vista previa del editor se ve como la página en un espacio de ese ancho (ADR 0236).
+   * With a name, the breakpoints look at the width of that container and not that of the window:
+   * the editor preview looks like the page in a space of that width (ADR 0236).
    */
   container?: string,
-  /** Desde qué anchos cambia la disposición. */
+  /** From which widths the layout changes. */
   breakpoints: Readonly<Record<keyof typeof GRID_BREAKPOINTS, number>> = GRID_BREAKPOINTS,
 ): string {
   const from = (width: number) =>

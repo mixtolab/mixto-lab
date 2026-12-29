@@ -1,28 +1,28 @@
 /**
- * El estilo de un gráfico, armado solo con los tokens de gráficos del tema activo
- * (`chartTheme` de `@mixto/core`). Aquí no hay ningún color, letra ni tamaño de letra escrito:
- * lo que la librería traería por defecto se pisa con un token. `drawn.test.ts` mira el dibujo y
- * da rojo si algo pintado no sale del tema (ADR 0142).
+ * The style of a chart, built only with the chart tokens of the active theme (`chartTheme` of
+ * `@mixto/core`). There is no color, font or font size written here: what the library would bring
+ * by default is overridden with a token. `drawn.test.ts` looks at the drawing and goes red if
+ * something painted does not come from the theme (ADR 0142).
  */
 import { type ChartTheme, chartScale, mixedColors } from "@mixto/core";
 import { toHex } from "./color";
 
-/** El trazo de una figura de radar resaltada: uno más que en reposo. */
+/** The stroke of a highlighted radar figure: one more than at rest. */
 const EMPHASIS_LINE_WIDTH = 3;
-/** El aire sobre y bajo el nombre de un grupo del árbol de rectángulos. */
+/** The air above and below the name of a group of the rectangle tree. */
 const GROUP_NAME_PADDING = 4;
-/** Cuánto deja ver una banda de lo que tiene detrás. */
+/** How much a band lets one see of what is behind it. */
 const BAND_OPACITY = 0.5;
-/** El punto de una anotación, en píxeles. */
+/** The point of an annotation, in pixels. */
 const MARK_POINT_SIZE = 8;
-/** El aire de una etiqueta con fondo: arriba y abajo, y a los lados. */
+/** The air of a label with a background: top and bottom, and at the sides. */
 const CHIP_PADDING = [2, 4];
-/** El grosor del contorno de una etiqueta que no puede llevar fondo, en píxeles. */
+/** The thickness of the outline of a label that cannot carry a background, in pixels. */
 const HALO_WIDTH = 3;
 /**
- * Dónde va la etiqueta de una línea de referencia: dentro del dibujo, sobre su comienzo. Al final
- * es donde terminan las series y van sus marcas (un récord, el último valor): ahí las etiquetas se
- * pisaban, sobre todo en una celda angosta (ADR 0215).
+ * Where the label of a reference line goes: inside the drawing, over its start. At the end is where
+ * the series end and their marks go (a record, the last value): there the labels overlapped, above
+ * all in a narrow cell (ADR 0215).
  */
 export const MARK_LINE_LABEL_POSITION = "insideStartTop";
 
@@ -60,9 +60,12 @@ export function chartStyle(theme: ChartTheme) {
   const font = { fontFamily: theme.font.family, fontSize: theme.font.size };
   const body = { ...font, color: text };
   const muted = { ...font, color: axisLabel };
-  /** La librería no pone sombra donde el desenfoque es cero. */
+  /** The library puts no shadow where the blur is zero. */
   const noShadow = { shadowBlur: 0, shadowOffsetX: 0, shadowOffsetY: 0 };
-  /** La manija con que se arrastra el puntero de un eje, que se enciende sin escribir estilo. */
+  /**
+   * The handle with which the pointer of an axis is dragged, which is turned on without writing
+   * style.
+   */
   const handle = { color: axisColor, ...noShadow };
   const axis = {
     axisPointer: { handle },
@@ -76,27 +79,30 @@ export function chartStyle(theme: ChartTheme) {
     splitArea: { areaStyle: { color: [background, background] } },
   };
   /**
-   * Con el cursor encima la librería aclara por su cuenta el color de la marca, y el aclarado no
-   * está en el tema. `inherit` deja el relleno como está; lo resaltado se marca con un borde del
-   * color del texto, y en una línea con su grosor.
+   * With the cursor on top the library lightens the mark color on its own, and the lightened one is
+   * not in the theme. `inherit` leaves the fill as it is; what is highlighted is marked with a
+   * border of the text color, and on a line with its thickness.
    */
   const highlight = {
     itemStyle: { color: "inherit", borderColor: text, ...noShadow },
     label: body,
   };
-  /** Lo elegido se marca con el borde: de fábrica la librería le pone un borde de grosor cero. */
+  /**
+   * What is picked is marked with the border: by default the library puts a zero width border on
+   * it.
+   */
   const select = { itemStyle: { borderColor: text, borderWidth: 2 }, label: body };
   /**
-   * Una etiqueta que va encima de un color de dato (una celda del mapa de calor, un rectángulo del
-   * árbol): lleva su propio fondo, el de la página, así se lee sobre cualquier color de la paleta
-   * y en los dos extremos de la escala, en claro y en oscuro.
+   * A label that goes over a data color (a heat map cell, a tree rectangle): it carries its own
+   * background, that of the page, so it reads over any color of the palette and at both ends of the
+   * scale, in light and in dark.
    */
   const chip = { ...body, backgroundColor: background, padding: CHIP_PADDING };
   /**
-   * La misma idea donde el fondo no sirve. La librería estira la caja de la etiqueta de un
-   * rectángulo del árbol a todo el rectángulo, así que un fondo lo taparía entero y no se vería
-   * su color. Ahí la letra lleva un contorno del color de la página: se lee
-   * sobre cualquier color de la paleta y el rectángulo conserva el suyo.
+   * The same idea where the background does not serve. The library stretches the label box of a
+   * tree rectangle to the whole rectangle, so a background would cover it whole and its color would
+   * not be seen. There the text carries an outline of the page color: it reads over any color of
+   * the palette and the rectangle keeps its own.
    */
   const haloed = { ...body, textBorderColor: background, textBorderWidth: HALO_WIDTH };
   const marks = {
@@ -117,9 +123,9 @@ export function chartStyle(theme: ChartTheme) {
       selectorLabel: { ...body, borderColor: axisColor },
       emphasis: { selectorLabel: { ...body, backgroundColor: background } },
     },
-    // La grilla la fija la capa: sin esto quedan los márgenes de fábrica de la librería (un
-    // sexto del ancho a la izquierda y 80 px abajo), que dejan un hueco bajo el dibujo. El dibujo,
-    // con los nombres de sus ejes, cabe a una unidad de espacio del tema del borde del lienzo.
+    // The layer fixes the grid: without this the library's default margins stay (a sixth of the
+    // width on the left and 80 px below), which leave a gap under the drawing. The drawing, with
+    // the names of its axes, fits at one theme space unit from the canvas edge.
     grid: {
       borderColor: grid,
       left: theme.space,
@@ -146,8 +152,8 @@ export function chartStyle(theme: ChartTheme) {
       handle,
     },
     categoryAxis: axis,
-    // Unas cinco marcas, no las diez que la librería busca: la cifra exacta la dice el aviso, y el
-    // eje solo da la escala.
+    // Some five marks, not the ten the library looks for: the exact figure is said by the tooltip,
+    // and the axis only gives the scale.
     valueAxis: { ...axis, splitNumber: chartScale.valueTicks },
     timeAxis: axis,
     logAxis: axis,
@@ -162,24 +168,24 @@ export function chartStyle(theme: ChartTheme) {
     },
     line: {
       ...marks,
-      // El símbolo por defecto es hueco y su relleno es un blanco fijo. De los puntos solo se ve el
-      // último, con su anillo del color del fondo (`line-end.ts`); los demás están para poder
-      // elegirlos y aparecen bajo el cursor.
+      // The default symbol is hollow and its fill is a fixed white. Of the points only the last is
+      // seen, with its ring of the background color (`line-end.ts`); the others are there so they
+      // can be picked and appear under the cursor.
       symbol: "circle",
       symbolSize: 2 * chartScale.endPointRadius,
       lineStyle: { width: chartScale.lineWidth, join: "round", cap: "round" },
-      // El relleno bajo una línea no va aquí: para la librería, que el tema traiga `areaStyle`
-      // es pedirlo, y todas las líneas saldrían con relleno. Lo aclara `line-end.ts`, solo en la
-      // serie que lo pidió.
+      // The fill under a line does not go here: for the library, the theme bringing `areaStyle` is
+      // asking for it, and all lines would come out with fill. `line-end.ts` lightens it, only on
+      // the series that asked for it.
       endLabel: body,
       emphasis: { ...highlight, itemStyle: { ...highlight.itemStyle, opacity: 1 } },
     },
     bar: {
       ...marks,
       barMaxWidth: chartScale.barMaxWidth,
-      // Las barras de una misma categoría van pegadas: el aire entre ellas, y entre las partes de
-      // una pila, es su borde, del color del fondo. La punta redondeada la pone `bar-shape.ts`,
-      // que sabe hacia dónde crece cada barra.
+      // Bars of the same category go touching: the air between them, and between the parts of a
+      // stack, is their border, of the background color. The rounded tip is put by `bar-shape.ts`,
+      // which knows where each bar grows.
       barGap: 0,
       itemStyle: { borderColor: background, borderWidth: chartScale.markGap / 2 },
       backgroundStyle: { color: grid },
@@ -189,18 +195,18 @@ export function chartStyle(theme: ChartTheme) {
       ...marks,
       itemStyle: { borderColor: background, borderWidth: 1 },
       emphasis: { ...highlight, scale: true },
-      // El círculo que queda cuando no hay datos.
+      // The circle left when there is no data.
       emptyCircleStyle: { color: grid },
     },
     funnel: { ...marks, itemStyle: { borderColor: background, borderWidth: 1 } },
     heatmap: { ...marks, label: chip, itemStyle: { borderColor: background, borderWidth: 1 } },
-    // La caja va del color del fondo y su borde, del de la serie.
+    // The box goes in the background color and its border, in the series one.
     boxplot: { ...marks, itemStyle: { color: background, borderWidth: 1 } },
-    // La librería busca con el mismo nombre el estilo del componente (los ejes del radar) y el de
-    // la serie, así que van juntos. La serie va sin símbolos salvo que la opción pida una figura
-    // con relleno, que necesita para llevar la etiqueta de cada valor (`option.ts`). Resaltada,
-    // la figura conserva su color por la etapa de `series-colors.ts`. Lo resaltado se ve en el
-    // grosor del trazo.
+    // The library looks with the same name for the style of the component (the radar axes) and that
+    // of the series, so they go together. The series goes without symbols unless the option asks
+    // for a filled figure, which it needs to carry the label of each value (`option.ts`).
+    // Highlighted, the figure keeps its color by the stage of `series-colors.ts`. The highlight is
+    // seen in the thickness of the stroke.
     radar: {
       ...marks,
       axisName: muted,
@@ -215,12 +221,12 @@ export function chartStyle(theme: ChartTheme) {
     treemap: {
       ...marks,
       label: haloed,
-      // El nombre de un grupo va sobre su marco, que crece con la letra del tema.
+      // The name of a group goes over its frame, which grows with the theme font.
       upperLabel: { ...body, height: theme.font.size + 2 * GROUP_NAME_PADDING },
-      // El marco de un grupo y la separación entre rectángulos son el fondo de la página.
+      // The frame of a group and the separation between rectangles are the page background.
       itemStyle: { borderColor: background, borderWidth: 1, gapWidth: 1 },
-      // Resaltado, el marco de un grupo toma el color del borde, que es el del texto: su nombre
-      // lleva el mismo contorno para no perderse en él.
+      // Highlighted, the frame of a group takes the color of the border, which is that of the text:
+      // its name carries the same outline so as not to get lost in it.
       emphasis: { ...highlight, label: haloed, upperLabel: haloed },
       breadcrumb: {
         itemStyle: { color: grid, borderColor: axisColor, ...noShadow, textStyle: body },
@@ -230,7 +236,7 @@ export function chartStyle(theme: ChartTheme) {
     sankey: {
       ...marks,
       edgeLabel: body,
-      // Cada flujo lleva el color del nodo del que sale.
+      // Each flow carries the color of the node it comes from.
       lineStyle: { color: "source" },
       emphasis: { ...highlight, lineStyle: { color: "source" } },
     },
@@ -241,9 +247,9 @@ export function chartStyle(theme: ChartTheme) {
       lineStyle: { color: axisColor },
       emphasis: { ...highlight, lineStyle: { color: axisColor } },
     },
-    // Las marcas sobre una serie (ADR 0194): apoyo, no dato. Van en los colores de los ejes.
-    // La etiqueta va dentro del dibujo, sobre el final de la línea: la de fábrica va después del
-    // final, fuera de la grilla, donde nadie le guarda lugar y el borde del lienzo la corta.
+    // The marks over a series (ADR 0194): support, not data. They go in the colors of the axes. The
+    // label goes inside the drawing, over the end of the line: the default one goes after the end,
+    // outside the grid, where nobody keeps room for it and the canvas edge cuts it.
     markLine: {
       symbol: "none",
       lineStyle: { color: axisLabel, width: 1 },
@@ -252,8 +258,8 @@ export function chartStyle(theme: ChartTheme) {
     },
     markArea: {
       itemStyle: { color: grid, opacity: BAND_OPACITY, borderColor: axisColor },
-      // El nombre de una banda va dentro de ella, arriba: el de fábrica va encima, fuera de la
-      // grilla, donde el borde del lienzo lo corta.
+      // The name of a band goes inside it, at the top: the default one goes above, outside the
+      // grid, where the canvas edge cuts it.
       label: { ...muted, position: "insideTop" },
       emphasis: { itemStyle: { color: grid, opacity: BAND_OPACITY }, label: body },
     },

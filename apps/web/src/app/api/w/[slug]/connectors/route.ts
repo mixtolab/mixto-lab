@@ -3,15 +3,15 @@ import { z } from "zod";
 import { handleApi, respond } from "@/server/api";
 import { getConnectorRegistry } from "@/server/connectors";
 
-// Lo que se ve depende de quién pide: nunca se guarda una respuesta.
+// What is seen depends on who asks: a response is never saved.
 export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string }> };
 
 /**
- * Los conectores instalados, con su manifiesto: de ahí salen el formulario, qué campo es
- * secreto y qué sabe hacer cada uno. Lo ve quien puede administrar conexiones. El manifiesto es
- * una declaración pública del conector, sin dato alguno de la instalación.
+ * The installed connectors, with their manifest: from there come the form, which field is secret
+ * and what each one can do. Whoever can administer connections sees it. The manifest is a public
+ * declaration of the connector, without any data of the installation.
  */
 export async function GET(request: Request, { params }: Params) {
   const { slug } = await params;

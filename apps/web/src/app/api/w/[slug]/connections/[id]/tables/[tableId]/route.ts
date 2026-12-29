@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; id: string; tableId: string }> };
 
-/** Quita una tabla cargada, con el archivo que la alimentó. Lo que se consultaba deja de verse. */
+/** Removes a loaded table, with the file that fed it. What was queried is no longer seen. */
 export async function DELETE(request: Request, { params }: Params) {
   const { slug, id, tableId } = await params;
   return handleApi(request, slug, async (ctx) => {

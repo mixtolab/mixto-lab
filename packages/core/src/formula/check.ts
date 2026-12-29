@@ -1,9 +1,9 @@
 /**
- * La revisión de una fórmula (ADR 0228, punto 2): que lo nombrado exista, que los tipos calcen y
- * que no se mezclen niveles, monedas ni unidades. Devuelve todos los problemas, cada uno con la ruta del nodo que falla,
- * o el tipo y el nivel de cada nodo.
+ * The check of a formula (ADR 0228, point 2): that what is named exists, that the types fit and that levels,
+ * currencies and units do not mix. Returns all the problems, each with the path of the failing node, or the
+ * type and level of each node.
  *
- * Una fórmula guardada se revisa otra vez al usarla: una columna pudo desaparecer desde entonces.
+ * A saved formula is checked again when used: a column may have disappeared since then.
  */
 import type { Magnitude } from "../format";
 import {
@@ -30,12 +30,13 @@ import {
 } from "./nodes";
 
 /**
- * Lo que existe donde vive la fórmula. `null` si no está.
+ * What exists where the formula lives. `null` if it is not there.
  *
- * `magnitude` es en qué está la cifra (`magnitudeOf`): su moneda o su unidad, o `null` si no lo dice. Es
- * obligatorio a propósito: a quien revisa una fórmula no se le puede olvidar decirlo, porque entonces
- * dólares y pesos se sumarían sin aviso. La de una medida es la que entregó la revisión de su fórmula,
- * entera: con solo la que se muestra, «clientes por dólar» se juntaría con «clientes por euro».
+ * `magnitude` is what the figure is in (`magnitudeOf`): its currency or its unit, or `null` if it does
+ * not say. It is mandatory on purpose: whoever checks a formula must not forget to say it, because then
+ * dollars and pesos would be added up without warning. That of a measure is the one the check of its
+ * formula delivered, whole: with only the shown one, «customers per dollar» would be joined with
+ * «customers per euro».
  */
 export interface FormulaScope {
   readonly column: (
@@ -45,7 +46,7 @@ export interface FormulaScope {
     | {
         readonly type: FormulaType;
         readonly magnitude: Magnitude | null;
-        /** Es un monto cuya moneda dice otra columna, fila por fila. */
+        /** It is an amount whose currency is said by another column, row by row. */
         readonly varies?: boolean;
       }
     | "ambiguous"
@@ -57,21 +58,26 @@ export interface FormulaScope {
   } | null;
   readonly table: (name: string) => boolean;
   readonly variable: (name: string) => { readonly type: FormulaType } | null;
-  /** En qué queda el total de un resumen, si se convierte. Sin esto, en lo mismo que sus filas. */
+  /**
+   * What the total of a summary is left in, if it is converted. Without this, in the same as its
+   * rows.
+   */
   readonly total?: (magnitude: FormulaMagnitude | null) => FormulaMagnitude | null;
 }
 
 export interface FormulaKind {
   readonly type: FormulaType;
   readonly level: FormulaLevel;
-  /** En qué está el resultado. `null` si no se sabe o no lleva. Para mostrarlo: `shownMagnitude`. */
+  /**
+   * What the result is in. `null` if it is not known or it has none. To show it: `shownMagnitude`.
+   */
   readonly magnitude: FormulaMagnitude | null;
 }
 export type CheckedFormula =
   | ({ readonly ok: true; readonly kinds: ReadonlyMap<FormulaNode, FormulaKind> } & FormulaKind)
   | { readonly ok: false; readonly problems: readonly FormulaProblem[] };
 
-/** Los decimales que admite `ROUND`: negativos para decenas, centenas y miles. */
+/** The decimals that `ROUND` admits: negative for tens, hundreds and thousands. */
 export const FORMULA_MAX_PLACES = 12;
 
 const NUMBERS: readonly FormulaType[] = ["integer", "decimal", "float"];
@@ -79,14 +85,14 @@ const isNumber = (type: FormulaType) => NUMBERS.includes(type);
 const ORDERED: readonly FormulaType[] = [...NUMBERS, "date", "datetime", "time"];
 const COMPARABLE: readonly FormulaType[] = [...ORDERED, "text", "boolean"];
 
-/** El tipo que junta a dos, o `null`. Los números se mezclan; nada más se convierte solo. */
+/** The type that joins two, or `null`. Numbers mix; nothing else is converted on its own. */
 function joined(a: FormulaType, b: FormulaType): FormulaType | null {
   if (a === b) return a;
   if (!isNumber(a) || !isNumber(b)) return null;
   return a === "float" || b === "float" ? "float" : "decimal";
 }
 
-/** Un entero escrito, con o sin signo menos. */
+/** A written integer, with or without a minus sign. */
 function writtenInteger(node: FormulaNode): number | null {
   if (node.kind === "value" && node.type === "integer") return Number(node.value);
   if (node.kind !== "call" || node.fn !== "negate" || node.args.length !== 1) return null;
@@ -94,7 +100,7 @@ function writtenInteger(node: FormulaNode): number | null {
   return inside?.kind === "value" && inside.type === "integer" ? -Number(inside.value) : null;
 }
 
-/** El cero es cero en toda moneda: es el único número que se compara con un monto de cualquiera. */
+/** Zero is zero in every currency: it is the only number that is compared with an amount of any. */
 function isZero(node: FormulaNode): boolean {
   if (node.kind === "value") return node.type !== "text" && /^[0.]+$/.test(String(node.value));
   const [inside] = node.kind === "call" && node.fn === "negate" ? node.args : [];
@@ -103,7 +109,7 @@ function isZero(node: FormulaNode): boolean {
 
 const UNKNOWN: FormulaKind = { type: "json", level: "value", magnitude: null };
 
-/** Dónde está un nombre: dentro de un resumen, en un corte de `TOTAL` o fuera de los dos. */
+/** Where a name is: inside a summary, in a `TOTAL` cut or outside both. */
 type Place = "outside" | "summary" | "cut";
 
 class Checker {
@@ -120,7 +126,7 @@ class Checker {
     return null;
   }
 
-  /** `null` si falla: quien lo usa no suma otro problema por la misma causa. */
+  /** `null` if it fails: whoever uses it does not add another problem for the same cause. */
   visit(node: FormulaNode, path: FormulaPath, place: Place): FormulaKind | null {
     const kind = this.kindOf(node, path, place);
     if (kind) this.kinds.set(node, kind);
@@ -137,7 +143,7 @@ class Checker {
         if (found === null && shadow && place === "summary") {
           return this.fail(path, "nested_summary", { name: node.name });
         }
-        // Fuera de un resumen, ese nombre se escribe y se lee como la medida.
+        // Outside a summary, that name is written and read as the measure.
         if (found === "ambiguous" || (shadow && place === "outside")) {
           return this.fail(path, "ambiguous_field", { name: node.name });
         }
@@ -152,7 +158,7 @@ class Checker {
       case "measure": {
         const found = this.scope.measure(node.name);
         if (!found) return this.fail(path, "unknown_name", { name: node.name, table: null });
-        // Una medida ya resume: no va dentro de otro resumen.
+        // A measure already summarizes: it does not go inside another summary.
         if (place === "summary") return this.fail(path, "nested_summary", { name: node.name });
         return { type: found.type, level: found.level, magnitude: found.magnitude };
       }
@@ -194,7 +200,7 @@ class Checker {
     let level: FormulaLevel = "value";
     let failed = false;
     const magnitudes: (FormulaMagnitude | null)[] = node.args.map(() => null);
-    /** Los números que no salen de los datos: valen lo mismo en todas las filas. */
+    /** The numbers that do not come out of the data: they are worth the same in all rows. */
     const fixed: number[] = [];
     node.args.forEach((arg, i) => {
       const rule = rules[i] ?? "any";
@@ -210,7 +216,7 @@ class Checker {
       const next = this.levels(level, kind.level, at);
       if (next === null) failed = true;
       else level = next;
-      // Lo que se junta: ramas de un `IF`, lados de una comparación, números de una cuenta.
+      // What gets joined: branches of an `IF`, sides of a comparison, numbers of a calculation.
       if (rule !== "same" && rule !== "ordered" && rule !== "number" && rule !== "any") return;
       const type: FormulaType | null = shared === null ? kind.type : joined(shared, kind.type);
       if (type === null) {
@@ -247,15 +253,15 @@ class Checker {
     return kind && { ...kind, magnitude };
   }
 
-  /** La regla de cada argumento, o `null` si no calza cuántos son. */
+  /** The rule of each argument, or `null` if their number does not fit. */
   private rulesOf(fn: FormulaFunction, node: FormulaCallNode): readonly ArgumentRule[] | null {
     const count = node.args.length;
-    // En un dataset no se nombra la tabla: `COUNTROWS()` o `COUNTROWS(condición)`.
+    // In a dataset the table is not named: `COUNTROWS()` or `COUNTROWS(condition)`.
     if (fn.args[0] === "table" && node.args[0]?.kind !== "table") {
       return count < fn.args.length ? fn.args.slice(1) : null;
     }
     if (count < fn.minimum || (!fn.rest && count > fn.args.length)) return null;
-    // Lo que sobra al final de un `CASE` es el valor si nada se cumple.
+    // What is left over at the end of a `CASE` is the value if nothing holds.
     const rules: ArgumentRule[] = [...fn.args];
     while (fn.rest && rules.length < count) rules.push(...fn.rest);
     if (fn.id === "case" && count % 2 === 1) rules[count - 1] = "same";
@@ -330,14 +336,14 @@ class Checker {
     else if (fn.result === "average") type = shared === "float" ? "float" : "decimal";
     else type = fn.result;
     if (fn.use === "summary") {
-      // Sumar un valor fijo no dice de qué tabla son las filas.
+      // Adding up a fixed value does not say which table the rows are from.
       if (level !== "row" && fn.id !== "countrows") {
         return this.fail(path, "wrong_level", { expected: "row", actual: level });
       }
       return { type, level: "total" };
     }
     if (fn.use === "context") {
-      // Acumular un acumulado, o una participación, es sumar lo que ya tiene cada fila.
+      // Accumulating a running total, or a share, is adding up what each row already has.
       if (level !== "total" && !(fn.id === "running" && level === "result")) {
         return this.fail(path, "wrong_level", { expected: "total", actual: level });
       }

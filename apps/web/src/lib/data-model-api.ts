@@ -1,7 +1,7 @@
 /**
- * La forma de lo que entran y devuelven las rutas de modelos de datos. Lo usan el servidor (para
- * validar entrada y salida) y las pantallas, así que no importa nada del servidor. Las fechas
- * viajan como texto ISO.
+ * The shape of what goes into and comes out of the data model routes. The server uses it (to
+ * validate input and output) and the screens, so it imports nothing from the server. Dates travel
+ * as ISO text.
  */
 import { DATASET_COLUMN_TYPES } from "@mixto/core";
 import {
@@ -14,9 +14,9 @@ import { z } from "zod";
 const uuid = z.string().min(1).max(64);
 const isoDate = z.string().min(1).max(40);
 
-// ── Entrada ────────────────────────────────────────────────────────────────────────────
+// ── Input ────────────────────────────────────────────────────────────────────────────
 
-/** El documento entero más lo que lo envuelve. */
+/** The whole document plus what wraps it. */
 export const DATA_MODEL_MAX_BODY_BYTES = DATA_MODEL_MAX_BYTES + 4096;
 
 export const newDataModelInput = z.strictObject({
@@ -29,13 +29,16 @@ export const dataModelChangeInput = z.strictObject({
   description: z.string().max(5000).nullable().optional(),
 });
 
-/** La pregunta a lo publicado de un modelo: la del contrato, sin el modelo, que va en la ruta. */
+/**
+ * The question to what is published of a model: that of the contract, without the model, which goes
+ * in the path.
+ */
 export const dataModelQueryInput = dataModelQuestionSchema.omit({ model: true }).extend({
-  /** Los bytes que la persona aceptó leer, después de que el motor pidió confirmar (ADR 0090). */
+  /** The bytes the person accepted to read, after the engine asked to confirm (ADR 0090). */
   confirmRead: z.strictObject({ bytesRead: z.number().nullable() }).optional(),
 });
 
-/** El documento se revisa en el servicio, que responde con cada problema y su ruta. */
+/** The document is checked in the service, which answers with each problem and its path. */
 export const dataModelDraftInput = z.strictObject({
   document: z.unknown(),
   expectedRevision: z.number().int().min(1),
@@ -48,14 +51,14 @@ export const dataModelVersionInput = z.strictObject({
 });
 
 export const dataModelRestoreInput = z.strictObject({
-  /** Solo esta medida; sin ella, la versión entera. */
+  /** Only this measure; without it, the whole version. */
   measure: z.string().max(200).optional(),
   force: z.boolean().optional(),
 });
 
 const datasetVersions = z.record(uuid, uuid.nullable());
 
-/** Los ajustes del espacio que pueden cambiar la cifra (`dataModelMeasureSettings`). */
+/** The workspace settings that can change the figure (`dataModelMeasureSettings`). */
 const workspaceSettings = z.strictObject({
   timezone: z.string().max(100),
   weekStart: z.number().int().min(1).max(7),
@@ -63,8 +66,8 @@ const workspaceSettings = z.strictObject({
 });
 
 /**
- * Lo que quien verifica tiene a la vista: la versión del modelo, la de cada dataset y los ajustes
- * del espacio.
+ * What whoever verifies has in view: the model version, that of each dataset and the workspace
+ * settings.
  */
 export const measureVerificationInput = z.strictObject({
   versionId: uuid,
@@ -72,7 +75,7 @@ export const measureVerificationInput = z.strictObject({
   workspaceSettings,
 });
 
-// ── Salida ─────────────────────────────────────────────────────────────────────────────
+// ── Output ─────────────────────────────────────────────────────────────────────────────
 
 export const dataModelDto = z.strictObject({
   id: uuid,
@@ -151,7 +154,7 @@ export const measureHistoryDto = z.array(
   }),
 );
 
-/** La respuesta del motor, por posición (ADR 0225, punto 12). */
+/** The engine's answer, by position (ADR 0225, point 12). */
 export const dataModelAnswerDto = z.object({
   columns: z.array(
     z.object({
@@ -165,18 +168,18 @@ export const dataModelAnswerDto = z.object({
     }),
   ),
   rows: z.array(z.array(z.unknown())),
-  /** Qué fila es la del resto, o `null`. */
+  /** Which row is that of the rest, or `null`. */
   restRow: z.number().int().nullable(),
-  /** Lo que la cifra tiene de particular: cada aviso lleva su código y sus datos. */
+  /** What the figure has that is particular: each notice carries its code and its data. */
   notices: z.array(z.looseObject({ code: z.string() })),
   /**
-   * Las cifras salen de copias guardadas (ADR 0272): de cuándo es la más vieja que se leyó, y si
-   * alguna pasó de su plazo. Vacío si se consultó en vivo.
+   * The figures come from saved copies (ADR 0272): from when the oldest that was read is, and
+   * whether any went past its term. Empty if queried live.
    */
   saved: z.object({ readAt: isoDate, late: z.boolean() }).nullable(),
   /**
-   * Los resúmenes que respondieron en lugar de su detalle (ADR 0286), y por qué tablas del modelo.
-   * Sin número ni nombre si quien pregunta no puede ver el resumen.
+   * The summaries that answered instead of their detail (ADR 0286), and for which tables of the
+   * model. Without number or name if whoever asks cannot see the summary.
    */
   summaries: z.array(z.object({ id: z.string(), name: z.string(), tables: z.array(z.string()) })),
 });

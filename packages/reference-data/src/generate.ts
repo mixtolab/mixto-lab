@@ -1,7 +1,7 @@
 /**
- * Una corrida: produce todas las tablas, las entrega al destino por lotes y devuelve el
- * manifiesto, con las filas, la suma de control de cada tabla y los totales. En memoria quedan
- * las dimensiones, un lote por tabla y los totales por llave: no crece con las líneas de venta.
+ * A run: it produces all the tables, delivers them to the destination in batches and returns the
+ * manifest, with the rows, the checksum of each table and the totals. In memory stay the
+ * dimensions, one batch per table and the totals by key: it does not grow with the sales lines.
  */
 import { createHash, type Hash } from "node:crypto";
 import { chooseFiscalEndMonth, eventsOn, fiscalDay, holidayOn } from "./calendar";
@@ -31,23 +31,23 @@ import { budgetMonth, budgetMonths, inventoryDay, staffingDay, trafficDay } from
 import { civilDate, createClock, dayNumber, formatDate, formatInstant, weekday } from "./time";
 import { exact, SalesBreakdown, type Totals } from "./totals";
 
-/** Filas que se juntan por tabla antes de entregarlas: el tope de lo que espera en memoria. */
+/** Rows gathered per table before delivering them: the cap of what waits in memory. */
 export const BATCH_ROWS = 2000;
 
 export interface Sink {
-  /** Recibe un lote de una tabla. La corrida espera a que termine antes de seguir. */
+  /** Receives a batch of a table. The run waits for it to finish before going on. */
   write(table: TableName, rows: readonly Row[]): Promise<void>;
 }
 
 export interface TableSummary {
   readonly rows: number;
-  /** SHA-256 de las filas, una por línea como JSON, en el orden en que salen. */
+  /** SHA-256 of the rows, one per line as JSON, in the order they come out. */
   readonly sha256: string;
 }
 
 /**
- * La versión del manifiesto. La 2 suma las tablas y los totales de la venta en el exterior
- * (ADR 0219). La configuración sigue en su versión 1.
+ * The manifest version. 2 adds the tables and totals of sales abroad (ADR 0219). The configuration
+ * stays at its version 1.
  */
 export const MANIFEST_VERSION = 2;
 
@@ -58,11 +58,11 @@ export interface Manifest {
   readonly missingDay: string;
   readonly tables: Record<TableName, TableSummary>;
   readonly totals: Totals;
-  /** SHA-256 de las sumas de todas las tablas: si dos corridas la comparten, son iguales. */
+  /** SHA-256 of the checksums of all the tables: if two runs share it, they are equal. */
   readonly checksum: string;
 }
 
-/** Las tablas que no existían en un manifiesto de la versión 1. */
+/** The tables that did not exist in a version 1 manifest. */
 const ADDED_IN_2: readonly TableName[] = [
   "monedas",
   "sucursales_exterior",
@@ -71,8 +71,8 @@ const ADDED_IN_2: readonly TableName[] = [
 ];
 
 /**
- * La versión 1 era de una corrida sin venta en el exterior: sus tablas quedan con cero filas y
- * sus totales en cero. La suma de control sigue siendo la que se anunció entonces.
+ * Version 1 was of a run without sales abroad: its tables stay with zero rows and its totals at
+ * zero. The checksum stays the one announced then.
  */
 function fromVersion1(stored: Manifest): Manifest {
   const empty = { rows: 0, sha256: createHash("sha256").digest("hex") };
@@ -87,7 +87,9 @@ function fromVersion1(stored: Manifest): Manifest {
   };
 }
 
-/** Lee un manifiesto guardado y lo deja en la versión actual. De otra no adivina nada. */
+/**
+ * Reads a stored manifest and leaves it in the current version. From another it guesses nothing.
+ */
 export function parseManifest(text: string): Manifest {
   const value: unknown = JSON.parse(text);
   const version =
@@ -166,7 +168,7 @@ function calendarRows(context: SalesContext, endMonth: number): Row[] {
   return rows;
 }
 
-/** Lo que ya pasó al corte: una tienda no anuncia su cierre antes de cerrar. */
+/** What already happened at the cutoff: a store does not announce its closing before closing. */
 const past = (day: number | null, lastDay: number): string | null =>
   day === null || day > lastDay ? null : formatDate(day);
 
@@ -201,7 +203,7 @@ async function emitStores(emit: Emitter, context: SalesContext): Promise<void> {
     known.flatMap((s): Row[] =>
       s.remodel === null || s.remodel.from > lastDay
         ? []
-        : // El fin de una obra se sabe de antemano: es su plan.
+        : // The end of a construction work is known beforehand: it is its plan.
           [[s.id, formatDate(s.remodel.from), formatDate(s.remodel.to)]],
     ),
   );
@@ -211,7 +213,7 @@ async function emitPeople(emit: Emitter, context: SalesContext): Promise<void> {
   const { config, firstDay } = context.resolved;
   const customers = function* (): Generator<Row> {
     for (let id = 1; id <= config.size.customers; id += 1) {
-      // Uno de cada veinticinco es la misma persona que el anterior, escrita de otra forma.
+      // One in twenty-five is the same person as the previous one, written another way.
       const twin = id % 25 === 0;
       const person = inventPerson(config.seed, "cliente", twin ? id - 1 : id, firstDay);
       const rng = rngFor(config.seed, "ficha", id);
@@ -246,7 +248,7 @@ async function emitPeople(emit: Emitter, context: SalesContext): Promise<void> {
   await emit.add("empleados", employees);
 }
 
-/** Las personas con que se prueban los permisos: qué marcas o qué tiendas ve cada una. */
+/** The people permissions are tested with: which brands or which stores each one sees. */
 export function testUsers(stores: readonly Store[]): { users: Row[]; grants: Row[] } {
   const users: [string, string, string, [string, string][]][] = [
     [
@@ -296,7 +298,7 @@ export function testUsers(stores: readonly Store[]): { users: Row[]; grants: Row
         ["tienda", stores[2]?.code ?? ""],
       ],
     ],
-    // Sin ningún permiso: no debe ver ninguna fila.
+    // Without any permission: must see no row.
     ["sin.permiso@ejemplo.test", "Sin permisos", "ninguno", []],
   ];
   return {
@@ -318,7 +320,7 @@ interface SalesTotals {
   readonly byChain: SalesBreakdown;
 }
 
-/** La fila de una fuente en un día, para la tabla de cargas. */
+/** The row of a source on a day, for the loads table. */
 interface Loads {
   rows: number;
   upTo: number;
@@ -340,8 +342,9 @@ class LoadLog {
   }
 
   /**
-   * Una fila por fuente y día: `cargado`, `en_curso` (la venta del día del corte), `sin_carga`
-   * (el día que nunca llegó) o `sin_datos` (todavía no llega, o no hubo nada que cargar).
+   * One row per source and day: `cargado`, `en_curso` (the sales of the cutoff day), `sin_carga`
+   * (the day that never arrived) or `sin_datos` (has not arrived yet, or there was nothing to
+   * load).
    */
   rows({ firstDay, lastDay, missingDay }: ResolvedConfig): Row[] {
     const rows: Row[] = [];
@@ -393,7 +396,7 @@ async function emitSales(
     money(document.lines.reduce((sum, line) => sum + line.net, 0)),
     formatInstant(document.loadedAt),
   ];
-  // A lo más una entrada por día de la historia (3660, el tope de la configuración).
+  // At most one entry per day of the history (3660, the configuration cap).
   const fiscalYears = new Map<number, string>();
   const fiscalYearOf = (day: number): string => {
     const known = fiscalYears.get(day) ?? String(fiscalDay(day, endMonth).year);
@@ -443,7 +446,7 @@ async function emitSales(
   }
 }
 
-/** Una fila como objeto, con el nombre de cada columna. */
+/** A row as an object, with the name of each column. */
 const record = (table: TableName, row: Row): Record<string, Row[number]> =>
   Object.fromEntries(TABLES[table].columns.map((column, i) => [column.name, row[i] ?? null]));
 

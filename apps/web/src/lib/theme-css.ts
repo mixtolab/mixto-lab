@@ -1,11 +1,11 @@
 /**
- * Compila un tema ya resuelto a variables CSS. La interfaz solo usa estas variables (ver
- * `app/globals.css`), así que cambiar el tema en la base cambia la interfaz sin recompilar.
- * Las listas de declaraciones de aquí son también la fuente del catálogo de tokens.
+ * Compiles an already resolved theme into CSS variables. The interface only uses these variables
+ * (see `app/globals.css`), so changing the theme in the database changes the interface without
+ * recompiling. The declaration lists here are also the source of the token catalog.
  *
- * El texto que sale de aquí va dentro de una etiqueta <style>. Los valores ya vienen validados
- * por el esquema del tema, pero se vuelven a revisar uno por uno: un valor que no calza se
- * reemplaza por el del tema de fábrica, y nada que pueda cerrar la etiqueta llega a la página.
+ * The text that comes out of here goes inside a <style> tag. The values already come validated by
+ * the theme schema, but they are checked again one by one: a value that does not fit is replaced by
+ * that of the factory theme, and nothing that could close the tag reaches the page.
  */
 import {
   borderScale,
@@ -46,15 +46,15 @@ export function kebab(name: string): string {
   return name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`).replace(/(\d+)$/, "-$1");
 }
 
-/** Nombre de la variable CSS de un color del tema: `surfaceForeground` → `--mx-surface-foreground`. */
+/** Name of the CSS variable of a theme color: `surfaceForeground` → `--mx-surface-foreground`. */
 export function cssVar(token: ThemeColorToken): string {
   return `--mx-${kebab(token)}`;
 }
 
 /**
- * La regla de letras es la del esquema del tema (`fontSchema` de core), sin copia aquí: lo que el
- * tema guarda es lo que la hoja escribe. Una comilla que abre y no cierra se comería el resto de
- * la hoja; el esquema no la deja pasar.
+ * The font rule is that of the theme schema (core's `fontSchema`), without a copy here: what the
+ * theme saves is what the sheet writes. A quote that opens and does not close would eat the rest of
+ * the sheet; the schema does not let it through.
  */
 function safeFont(value: string, fallback: string): string {
   return fontSchema.safeParse(value).success ? value : fallback;
@@ -64,12 +64,12 @@ function safeNumber(value: number, min: number, max: number, fallback: number): 
   return Number.isFinite(value) ? Math.min(Math.max(value, min), max) : fallback;
 }
 
-/** Píxeles a `rem`, para que las medidas sigan al tamaño de letra del navegador. */
+/** Pixels to `rem`, so measures follow the browser's font size. */
 export const rem = (pixels: number): string => `${Number((pixels / 16).toFixed(4))}rem`;
 
-/** Una declaración de la hoja: el token que la origina y su variable. */
+/** A declaration of the sheet: the token that originates it and its variable. */
 export interface Declaration {
-  /** Identificador del token, estable: `color.surface`, `text.body`, `component.tableRowHeight`. */
+  /** Token identifier, stable: `color.surface`, `text.body`, `component.tableRowHeight`. */
   token: string;
   name: string;
   value: string;
@@ -85,7 +85,7 @@ function entries<K extends string, V>(record: Readonly<Record<K, V>>): [K, V][] 
   return Object.entries(record) as [K, V][];
 }
 
-/** Los colores de un modo. */
+/** The colors of a mode. */
 export function colorDeclarations(tokens: ThemeTokens, mode: ThemeMode): Declaration[] {
   return THEME_COLOR_TOKENS.map((token) => {
     const value = tokens[mode][token];
@@ -94,7 +94,7 @@ export function colorDeclarations(tokens: ThemeTokens, mode: ThemeMode): Declara
   });
 }
 
-/** Las medidas de componente con una densidad. */
+/** The component measures with a density. */
 export function componentSizeDeclarations(density: Density): Declaration[] {
   const chosen = DENSITIES.includes(density) ? density : factoryTheme.density;
   return entries(componentSizes).map(([name, byDensity]) =>
@@ -102,7 +102,7 @@ export function componentSizeDeclarations(density: Density): Declaration[] {
   );
 }
 
-/** Todo lo que no cambia entre claro y oscuro. */
+/** Everything that does not change between light and dark. */
 export function sharedDeclarations(tokens: ThemeTokens): Declaration[] {
   const factory = factoryTheme;
   const radius = safeNumber(tokens.radius, 0, 32, factory.radius);
@@ -158,7 +158,7 @@ export function sharedDeclarations(tokens: ThemeTokens): Declaration[] {
     ...entries(layoutScale).map(([name, width]) =>
       declare(`layout.${name}`, `layout-${kebab(name)}`, rem(width)),
     ),
-    // Las medidas de los gráficos: las que son un largo van en píxeles; la opacidad, tal cual.
+    // The chart measures: those that are a length go in pixels; opacity, as is.
     ...entries(chartScale).map(([name, value]) =>
       declare(
         `chart.${name}`,
@@ -174,7 +174,7 @@ export function sharedDeclarations(tokens: ThemeTokens): Declaration[] {
     ),
     ...entries(layerScale).map(([name, z]) => declare(`layer.${name}`, `layer-${name}`, String(z))),
     ...componentSizeDeclarations(tokens.density),
-    // Los colores de componente apuntan a su semántico: cambian con él y con el modo.
+    // Component colors point to their semantic one: they change with it and with the mode.
     ...entries(componentColors).map(([name, follows]) =>
       declare(`componentColor.${name}`, kebab(name), `var(${cssVar(follows)})`),
     ),
@@ -188,7 +188,7 @@ export function sharedDeclarations(tokens: ThemeTokens): Declaration[] {
   ];
 }
 
-/** Con movimiento reducido nada se mueve: todas las duraciones valen cero. */
+/** With reduced motion nothing moves: all durations are zero. */
 export function reducedMotionDeclarations(): Declaration[] {
   return entries(durationScale).map(([name]) =>
     declare(`duration.${name}`, `duration-${name}`, "0ms"),
@@ -196,8 +196,8 @@ export function reducedMotionDeclarations(): Declaration[] {
 }
 
 /**
- * En teléfono un control mide lo que se toca con el dedo, también el chico: 30 y 26 de alto en
- * escritorio y 44 en teléfono (ADR 0214 y 0292). Vale por debajo del quiebre de tableta.
+ * On a phone a control measures what is touched with the finger, the small one too: 30 and 26 high
+ * on desktop and 44 on phone (ADR 0214 and 0292). It applies below the tablet breakpoint.
  */
 export function phoneDeclarations(): Declaration[] {
   return [
@@ -207,8 +207,8 @@ export function phoneDeclarations(): Declaration[] {
 }
 
 /**
- * Escalas que no salen como variables: los puntos de quiebre de la ventana y de la celda, y los
- * pasos de espaciado.
+ * Scales that do not come out as variables: the breakpoints of the window and of the cell, and the
+ * spacing steps.
  */
 export const STATIC_SCALES = {
   breakpoint: breakpointScale,
@@ -220,12 +220,12 @@ const body = (declarations: readonly Declaration[]) =>
   declarations.map((d) => `${d.name}:${d.value};`).join("");
 
 /**
- * Hoja de estilo del tema: claro por defecto, oscuro cuando la persona lo elige o cuando eligió
- * seguir al sistema y el sistema está en oscuro.
+ * Theme stylesheet: light by default, dark when the person chooses it or when they chose to follow
+ * the system and the system is in dark.
  *
- * Cada juego vale también para cualquier elemento con `data-mx-scope`: así el catálogo muestra
- * los dos modos a la vez. Las variables que apuntan a otra se declaran en esos mismos
- * elementos, porque una referencia se resuelve donde se declara.
+ * Each set also applies to any element with `data-mx-scope`: that way the catalog shows both modes
+ * at once. The variables that point to another are declared on those same elements, because a
+ * reference is resolved where it is declared.
  */
 export function themeCss(tokens: ThemeTokens): string {
   const light = `${body(colorDeclarations(tokens, "light"))}color-scheme:light;`;
@@ -235,7 +235,8 @@ export function themeCss(tokens: ThemeTokens): string {
     `[data-mx-scope="light"],:root{${light}}` +
     `[data-mx-scope="dark"],:root[data-mode="dark"]{${dark}}` +
     `@media (prefers-color-scheme: dark){:root[data-mode="system"]{${dark}}}` +
-    // Con `max-width` y no con `<`: la hoja escapa todo `<` para que nada la cierre desde adentro.
+    // With `max-width` and not with `<`: the sheet escapes every `<` so nothing closes it from
+    // inside.
     `@media (max-width: ${breakpointScale.md - 0.02}px){[data-mx-scope],:root{${body(phoneDeclarations())}}}` +
     `@media (prefers-reduced-motion: reduce){[data-mx-scope],:root{${body(reducedMotionDeclarations())}}}`
   ).replaceAll("<", "\\3c ");

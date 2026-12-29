@@ -1,7 +1,7 @@
 /**
- * Plantilla de conector. La app lo descubre sola: su `package.json` dice en `mixto.factory` que `createPlantillaConnector()` lo crea (ADR 0081).
- * Todo el código del conector que la app carga vive en este `src/`: `exports` apunta aquí y nada de
- * aquí importa de fuera de `src/` (ADR 0094).
+ * Connector template. The app discovers it on its own: its `package.json` says in `mixto.factory` that
+ * `createPlantillaConnector()` creates it (ADR 0081). All the connector code the app loads lives in this
+ * `src/`: `exports` points here and nothing in here imports from outside `src/` (ADR 0094).
  */
 export { createPlantillaConnector, type PlantillaOptions } from "./connector";
 export { plantillaDriver } from "./driver";

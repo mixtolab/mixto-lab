@@ -21,13 +21,13 @@ import { type ReactNode, useMemo } from "react";
 import { readOptions } from "./options";
 
 /**
- * La tarjeta de indicador: la cifra, su variación frente a otra medida, cuánto lleva de la meta y
- * el minigráfico. Todo pegado arriba, en el orden en que se lee; si la celda es más alta, el
- * minigráfico crece hasta su tope y el resto queda en blanco abajo. Los estados (cargando, sin
- * datos, error…) los dibuja el visor. Todo texto sale de las claves de idioma, todo número de la
- * función de formato y todo color de las clases del tema (ADR 0173). Desde la versión 2, si la
- * página le da interacciones al evento `select`, la cifra es un botón que cubre la tarjeta: emite la
- * fila 0 y el nombre del campo de su valor (ADR 0195).
+ * The indicator card: the figure, its change against another measure, how much of the goal it has
+ * and the sparkline. Everything stuck to the top, in the order it is read; if the cell is taller,
+ * the sparkline grows up to its cap and the rest is left blank below. States (loading, no data,
+ * error…) are drawn by the viewer. Every text comes from the language keys, every number from the
+ * format function and every color from the theme classes (ADR 0173). Since version 2, if the page
+ * gives interactions to the `select` event, the figure is a button that covers the card: it emits
+ * row 0 and the name of its value's field (ADR 0195).
  */
 export default function KpiCard({
   data,
@@ -39,7 +39,7 @@ export default function KpiCard({
   const shared = useTranslations("widgets.shared");
   const chosen = readOptions(options);
   const write = useMemo(() => makeWriters(format), [format]);
-  // Con interacciones en `select`, la tarjeta se elige con un toque (versión 2, ADR 0195).
+  // With interactions in `select`, the card is chosen with a tap (version 2, ADR 0195).
   const selection = pointSelection(interactions);
   if (!data) return null;
   const main = data.main;
@@ -49,7 +49,7 @@ export default function KpiCard({
   const value = firstValue(main, "value");
   const current = toNumber(value);
 
-  // Sin otra medida puesta, contra el período anterior si la forma se comparó.
+  // Without another measure set, against the previous period if the shape was compared.
   const previous =
     chosen.showChange && field !== undefined && columnOf("against") === undefined
       ? comparedValue(main, 0, field)
@@ -64,7 +64,8 @@ export default function KpiCard({
 
   const goalColumn = chosen.showGoal ? columnOf("goal") : undefined;
   const goal = firstValue(main, "goal");
-  // Una meta en otra moneda o unidad no dice cuánto se lleva: se muestra, y se dice por qué.
+  // A goal in another currency or unit says nothing about how far it got: it is shown, and why is
+  // said.
   const otherGoal = goalColumn !== undefined && !write.comparable(columnOf("value"), goalColumn);
   const progress = goalColumn && !otherGoal ? goalProgress(current, toNumber(goal)) : null;
 
@@ -81,8 +82,8 @@ export default function KpiCard({
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <p className="m-0">
         {selection && field !== undefined ? (
-          // El nombre que lee el lector de pantalla empieza por la cifra que se ve (y sigue con el
-          // campo): el botón se nombra por lo que muestra.
+          // The name the screen reader reads starts with the figure that is seen (and goes on with
+          // the field): the button is named by what it shows.
           <button
             type="button"
             aria-pressed={selection.isChosen(field)}

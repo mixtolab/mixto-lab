@@ -1,9 +1,9 @@
 /**
- * Caché en la base de configuración (tabla `cache_entry`). Sirve con cualquier número de
- * instancias y en modo serverless, porque no guarda nada en el proceso.
+ * Cache in the configuration database (`cache_entry` table). It works with any number of instances
+ * and in serverless mode, because it stores nothing in the process.
  *
- * La hora sale de la base, para que todas las instancias vean vencer una entrada al mismo
- * tiempo aunque sus relojes difieran. Las pruebas pasan su propio reloj.
+ * The time comes from the database, so that all instances see an entry expire at the same time even
+ * if their clocks differ. Tests pass their own clock.
  */
 import { cacheEntry, type DatabaseExecutor } from "@mixto/db";
 import { and, eq, gt, isNull, lte, or, type SQL, sql } from "drizzle-orm";
@@ -20,7 +20,7 @@ import {
 } from "./types";
 
 export interface PostgresCacheOptions {
-  /** Reloj propio; sin él se usa la hora de la base. */
+  /** Own clock; without it the database time is used. */
   now?: Clock;
 }
 
@@ -31,7 +31,7 @@ export function createPostgresCache(
   const at = (): SQL =>
     options.now ? sql`${options.now().toISOString()}::timestamptz` : sql`now()`;
 
-  // Vigente: no vence nunca, o vence después de ahora. Una fila vencida cuenta como ausente.
+  // Current: it never expires, or expires after now. An expired row counts as absent.
   const alive = (): SQL | undefined =>
     or(isNull(cacheEntry.expiresAt), gt(cacheEntry.expiresAt, at()));
 
@@ -72,9 +72,9 @@ export function createPostgresCache(
       const text = encodeCacheValue(value);
       const expiresAt =
         ttl === undefined ? sql`null` : sql`${at()} + make_interval(secs => ${ttl / 1000})`;
-      // Una sola sentencia: inserta, o pisa la entrada solo si ya venció. Con otra llamada a la
-      // vez sobre la misma clave, la base hace esperar a la segunda hasta que la primera termina
-      // y vuelve a mirar la condición, así que una sola recibe una fila de vuelta.
+      // A single statement: it inserts, or overwrites the entry only if it already expired. With
+      // another call at the same time on the same key, the database makes the second wait until the
+      // first ends and looks at the condition again, so only one receives a row back.
       const rows = await db
         .insert(cacheEntry)
         .values({ key, value: text, expiresAt, updatedAt: at() })
@@ -95,9 +95,10 @@ export function createPostgresCache(
       assertCacheKey(key);
       const ttl = assertRenewTtl(renewOptions);
       const text = encodeCacheOwner(owner);
-      // Una sola sentencia: compara el dueño y el vencimiento y escribe en la misma fila. Si otra
-      // llamada cambia la fila a la vez, la base hace esperar a esta hasta que la otra termina y
-      // vuelve a evaluar la condición sobre la fila ya cambiada: nunca renueva el reclamo de otro.
+      // A single statement: it compares the owner and the expiry and writes on the same row. If
+      // another call changes the row at the same time, the database makes this one wait until the
+      // other ends and evaluates the condition again on the already changed row: it never renews
+      // someone else's claim.
       const rows = await db
         .update(cacheEntry)
         .set({ expiresAt: sql`${at()} + make_interval(secs => ${ttl / 1000})`, updatedAt: at() })

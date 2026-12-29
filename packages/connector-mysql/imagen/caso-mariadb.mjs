@@ -1,14 +1,14 @@
-// El caso de la imagen del segundo conector de este paquete, contra un MariaDB de verdad. Los pasos
-// son los de `caso.mjs`.
+// The image case of the second connector of this package, against a real MariaDB. The steps are
+// those of `caso.mjs`.
 import { randomBytes } from "node:crypto";
 import { DATABASE, probar } from "./caso.mjs";
 
-/** El `id` del manifiesto del conector. */
+/** The `id` of the connector manifest. */
 export const connectorId = "mariadb";
 
 const rootPassword = randomBytes(16).toString("hex");
 
-/** El MariaDB de la fuente. */
+/** The source's MariaDB. */
 export const servicio = {
   imagen: "mariadb:11.4",
   entorno: { MARIADB_ROOT_PASSWORD: rootPassword, MARIADB_DATABASE: DATABASE },
@@ -20,7 +20,7 @@ export const run = (ctx) =>
     id: connectorId,
     cliente: "mariadb",
     clave: rootPassword,
-    // La imagen de MariaDB no trae certificado.
+    // The MariaDB image brings no certificate.
     sslMode: "disable",
     nombre: "MariaDB de prueba",
   });

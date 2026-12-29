@@ -1,7 +1,7 @@
 /**
- * Adaptadores de la instalación: caché, archivos, correo y tareas programadas. Cada adaptador tiene
- * su contrato y su suite de conformidad (`@mixto/platform/testing`); sumar un servicio nuevo es
- * escribir la implementación y pasar esa suite.
+ * Installation adapters: cache, files, mail and scheduled tasks. Each adapter has its contract and
+ * its conformance suite (`@mixto/platform/testing`); adding a new service is writing the
+ * implementation and passing that suite.
  */
 export * from "./cache/deadline";
 export * from "./cache/memory";

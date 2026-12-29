@@ -1,21 +1,21 @@
 #!/bin/sh
-# Respaldo de una instalación de Mixto Lab en modo servidor. Corre dentro del servicio `backup` del
-# compose, sobre la imagen de Postgres (trae pg_dump de la misma versión que la base).
+# Backup of a Mixto Lab installation in server mode. It runs inside the compose `backup` service,
+# on the Postgres image (it carries pg_dump of the same version as the database).
 #
-#   mixto-backup loop             respalda una vez al día, desde la hora BACKUP_TIME
-#   mixto-backup now [etiqueta]   respalda ya y termina (la etiqueta va en el nombre)
+#   mixto-backup loop             backs up once a day, from the BACKUP_TIME hour on
+#   mixto-backup now [label]      backs up right away and ends (the label goes in the name)
 #
-# Cada respaldo es una carpeta /backups/mixto-<fecha UTC>[-etiqueta] con:
-#   database.dump   la base completa (pg_dump, formato propio de Postgres)
-#   files.tar.gz    la carpeta de archivos de la instalación, sin restos de escrituras cortadas
-#   manifest.json   versión de la app, última migración aplicada y fecha
-#   SHA256SUMS      huellas de los tres archivos, para comprobar la copia antes de restaurar
+# Each backup is a folder /backups/mixto-<UTC date>[-label] with:
+#   database.dump   the whole database (pg_dump, Postgres's custom format)
+#   files.tar.gz    the installation's files folder, without leftovers of interrupted writes
+#   manifest.json   app version, last applied migration and date
+#   SHA256SUMS      hashes of the three files, to check the copy before restoring
 #
-# La carpeta se arma con otro nombre y se renombra al final: o está completa o no está.
-# La llave maestra NO va en el respaldo: se guarda aparte (ver docs/deployment/restore.md).
+# The folder is built under another name and renamed at the end: either it is complete or it is not there.
+# The master key does NOT go in the backup: it is kept apart (see docs/deployment/restore.md).
 #
-# El respaldo no va cifrado y trae la base entera (correos, huellas de contraseñas, sesiones):
-# sus carpetas y archivos quedan con permiso solo para quien administra la máquina.
+# The backup is not encrypted and carries the whole database (emails, password hashes, sessions):
+# its folders and files are left readable only by whoever administers the machine.
 set -eu
 umask 077
 
@@ -23,14 +23,14 @@ BACKUP_DIR="${BACKUP_DIR:-/backups}"
 FILES_DIR="${FILES_DIR:-/data/files}"
 BACKUP_TIME="${BACKUP_TIME:-03:00}"
 BACKUP_KEEP_DAYS="${BACKUP_KEEP_DAYS:-14}"
-# Cada cuánto mira la hora y cuánto espera para reintentar un respaldo diario que falló.
+# How often it looks at the time and how long it waits before retrying a daily backup that failed.
 BACKUP_CHECK_SECONDS=20
 BACKUP_RETRY_SECONDS=600
 MIXTO_VERSION="${MIXTO_VERSION:-unknown}"
 
 log() {
-  # Una línea JSON por evento, como el resto de la instalación. Los valores son fijos o vienen
-  # de este script: no llevan comillas que haya que escapar.
+  # One JSON line per event, like the rest of the installation. The values are fixed or come
+  # from this script: they carry no quotes that need escaping.
   printf '{"time":"%s","level":"%s","msg":"%s"%s}\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2" "${3:-}"
 }
@@ -49,7 +49,7 @@ case "$BACKUP_KEEP_DAYS" in
 esac
 [ "$BACKUP_KEEP_DAYS" -ge 1 ] || fail "BACKUP_KEEP_DAYS must be at least 1"
 
-# Cualquier orden que falle detiene el respaldo (`set -e`) y la carpeta a medias no se publica.
+# Any command that fails stops the backup (`set -e`) and the half-made folder is not published.
 make_backup() {
   label="${1:-}"
   if [ -n "$label" ]; then
@@ -63,9 +63,9 @@ make_backup() {
   rm -rf "$work"
   mkdir -p "$work"
 
-  # Una sola foto de la base, aunque la app siga escribiendo.
+  # A single snapshot of the database, even if the app keeps writing.
   pg_dump --format=custom --no-owner --no-privileges --file="$work/database.dump"
-  # Una base recién creada, antes de su primera migración, todavía no tiene esa tabla.
+  # A freshly created database, before its first migration, does not have that table yet.
   migrated="$(psql -Atc "select to_regclass('drizzle.__drizzle_migrations') is not null")"
   if [ "$migrated" = "t" ]; then
     last_migration="$(psql -Atc 'select coalesce(max(created_at), 0) from drizzle.__drizzle_migrations')"
@@ -91,15 +91,15 @@ make_backup() {
   log info backup.done ",\"backup\":\"$name\",\"sizeKb\":$size"
 }
 
-# Borra los respaldos diarios más viejos que BACKUP_KEEP_DAYS. Los que llevan etiqueta (por
-# ejemplo, los de antes de actualizar) se quedan: los borra quien los pidió.
+# Deletes the daily backups older than BACKUP_KEEP_DAYS. The ones with a label (for
+# example, those from before an update) stay: whoever asked for them deletes them.
 prune() {
   find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -name 'mixto-*Z' \
     -mtime "+$((BACKUP_KEEP_DAYS - 1))" | while read -r old; do
     rm -rf "$old"
     log info backup.pruned ",\"backup\":\"$(basename "$old")\""
   done
-  # Restos de un respaldo que se cortó (el contenedor se detuvo a mitad).
+  # Leftovers of a backup that was cut off (the container stopped halfway).
   find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -name '.partial-*' -mmin +60 \
     -exec rm -rf {} +
 }
@@ -109,9 +109,9 @@ mkdir -p "$BACKUP_DIR"
 case "${1:-loop}" in
   now)
     shift
-    # Corre directo, no dentro de un `if`: ahí el intérprete deja de detenerse ante una orden
-    # que falla (aunque esté `set -e`) y un respaldo con la base a medias quedaría como bueno.
-    # Si falla, se borra la carpeta a medias y se anota.
+    # It runs directly, not inside an `if`: there the shell stops halting on a command
+    # that fails (even with `set -e`) and a backup with half a database would pass as good.
+    # If it fails, the half-made folder is deleted and it is noted.
     work=""
     on_exit() {
       if [ "$1" -ne 0 ]; then
@@ -125,16 +125,16 @@ case "${1:-loop}" in
     ;;
   loop)
     log info backup.start ",\"dailyAt\":\"$BACKUP_TIME\",\"timezone\":\"${TZ:-UTC}\",\"keepDays\":$BACKUP_KEEP_DAYS"
-    # El respaldo del día se hace en la primera mirada desde la hora BACKUP_TIME en adelante,
-    # no solo en ese minuto exacto: si la máquina o el servicio estaban detenidos a esa hora,
-    # se hace al volver. El día queda anotado recién cuando el respaldo sale bien; si falla
-    # (la base se estaba reiniciando, el disco se llenó), se reintenta a los diez minutos.
+    # The day's backup is made at the first look from the BACKUP_TIME hour onwards,
+    # not only at that exact minute: if the machine or the service were stopped at that time,
+    # it is made when they come back. The day is noted only once the backup comes out well; if it fails
+    # (the database was restarting, the disk filled up), it is retried after ten minutes.
     marker="$BACKUP_DIR/.last-daily"
     due_from="1${BACKUP_TIME%:*}${BACKUP_TIME#*:}"
     while true; do
       today="$(date +%Y-%m-%d)"
       if [ "1$(date +%H%M)" -ge "$due_from" ] && [ "$(cat "$marker" 2>/dev/null || true)" != "$today" ]; then
-        # En un proceso aparte, por lo mismo que arriba: que una falla lo detenga.
+        # In a separate process, for the same reason as above: so that a failure stops it.
         if /bin/sh "$0" now; then
           echo "$today" >"$marker"
         else

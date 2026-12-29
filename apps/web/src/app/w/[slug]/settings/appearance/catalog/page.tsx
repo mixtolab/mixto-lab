@@ -9,7 +9,7 @@ import { getWorkspaceContext } from "@/server/access";
 import { getDb } from "@/server/db";
 import { workspaceTheme } from "@/server/theme";
 
-/** El catálogo de tokens del tema del espacio, en claro y en oscuro. */
+/** The token catalog of the workspace theme, in light and in dark. */
 export default async function TokenCatalogPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const [ctx, t] = await Promise.all([
@@ -54,7 +54,7 @@ export default async function TokenCatalogPage({ params }: { params: Promise<{ s
             radiusBase: t("catalog.sample.radiusBase"),
             radiusLarge: t("catalog.sample.radiusLarge"),
             radiusPill: t("catalog.sample.radiusPill"),
-            // Números inventados.
+            // Made-up numbers.
             figures: [1111, 8888.88].map((n) => format.number(n, 2)).join(" · "),
           },
         }}

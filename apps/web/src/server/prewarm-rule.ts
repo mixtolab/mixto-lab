@@ -1,25 +1,25 @@
 /**
- * La regla del precalentado (ADR 0116): un dataset con un parámetro obligatorio sin valor no
- * se precalienta. El precalentado corre con los valores por defecto (ADR 0043), y sin valor por
- * defecto cada intento falla.
+ * The prewarming rule (ADR 0116): a dataset with a mandatory parameter without a value is not
+ * prewarmed. The prewarming runs with the default values (ADR 0043), and without a default value
+ * every attempt fails.
  *
- * "Sin valor" lo decide el motor, no una copia de su regla: se resuelve cada parámetro con
- * `resolveParameters` y sin valores de quien pregunta, como corre el precalentado, y cuenta el
- * problema `required`. Así un valor nulo, una lista vacía o lo que el motor trate hoy como "sin
- * valor" cuenta igual que en una corrida de verdad. Los otros problemas de un valor por defecto
- * (uno fuera de su rango, por ejemplo) no los decide esta regla: siguen fallando en la corrida.
+ * "Without a value" is decided by the engine, not by a copy of its rule: each parameter is resolved
+ * with `resolveParameters` and without values from whoever asks, as the prewarming runs, and the
+ * `required` problem counts. That way a null value, an empty list or whatever the engine treats
+ * today as "without a value" counts the same as in a real run. The other problems of a default
+ * value (one out of its range, for example) are not decided by this rule: they keep failing in the
+ * run.
  *
- * La regla vive aquí, en el servidor, y la usan los tres caminos: encender el precalentado
- * (`setDatasetPrewarm`), la tarea que precalienta (`prewarm.ts`) y la ficha de la caché. La
- * pantalla solo la muestra. Se mira siempre la versión publicada de hoy: lo único que se
- * precalienta.
+ * The rule lives here, on the server, and three paths use it: turning on prewarming
+ * (`setDatasetPrewarm`), the task that prewarms (`prewarm.ts`) and the cache sheet. The screen only
+ * shows it. Today's published version is always looked at: the only thing that is prewarmed.
  */
 import { datasetDefinitionDocument, isAppError, type QueryParameter } from "@mixto/core";
 import { type DatabaseExecutor, dataset, datasetVersion, workspace } from "@mixto/db";
 import { resolveParameters } from "@mixto/query";
 import { and, eq } from "drizzle-orm";
 
-/** Si la lista de problemas del motor trae un `required`. */
+/** Whether the engine's list of problems brings a `required`. */
 function hasRequired(problems: unknown): boolean {
   return (
     Array.isArray(problems) &&
@@ -32,7 +32,10 @@ function hasRequired(problems: unknown): boolean {
   );
 }
 
-/** Los nombres de los parámetros obligatorios que, sin valores de quien pregunta, quedan sin valor. */
+/**
+ * The names of the mandatory parameters that, without values from whoever asks, are left without a
+ * value.
+ */
 export function parametersWithoutValue(
   parameters: readonly QueryParameter[],
   workspaceSettings: { timezone: string; weekStart: number },
@@ -40,7 +43,7 @@ export function parametersWithoutValue(
 ): string[] {
   const context = { user: { email: "", groups: [] }, workspace: workspaceSettings, now };
   const names: string[] = [];
-  // Uno por uno: la lista de problemas del motor tiene un tope y esta regla no lo hereda.
+  // One by one: the engine's list of problems has a cap and this rule does not inherit it.
   for (const declaration of parameters) {
     if (!declaration.required) continue;
     try {
@@ -54,13 +57,16 @@ export function parametersWithoutValue(
 }
 
 export interface PrewarmCheck {
-  /** La versión publicada que se miró, o `null` si el dataset todavía no tiene una. */
+  /** The published version that was looked at, or `null` if the dataset does not have one yet. */
   versionId: string | null;
-  /** Los parámetros obligatorios sin valor. Vacío: se puede precalentar. */
+  /** The mandatory parameters without a value. Empty: it can be prewarmed. */
   missing: string[];
 }
 
-/** Mira la versión publicada de un dataset contra la regla. Sin versión publicada, no falta nada. */
+/**
+ * Looks at the published version of a dataset against the rule. Without a published version, nothing
+ * is missing.
+ */
 export async function checkPrewarm(
   db: DatabaseExecutor,
   target: { workspaceId: string; datasetId: string },

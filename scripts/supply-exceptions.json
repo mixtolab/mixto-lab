@@ -5,22 +5,22 @@
     {
       "package": "@img/sharp-libvips-*",
       "license": "LGPL-3.0-or-later",
-      "reason": "Biblioteca nativa precompilada (libvips) enlazada dinámicamente por sharp para optimización de imágenes en next, sin modificaciones nuestras. Compatible con uso sin modificar si se mantiene enlace dinámico y aviso de licencia al distribuir la imagen; se revisa en la tarea legal L3 y en F6."
+      "reason": "Precompiled native library (libvips) linked dynamically by sharp for image optimisation in next, with no modifications of ours. Compatible with unmodified use if dynamic linking and the license notice are kept when distributing the image; it is reviewed in legal task L3 and in F6."
     },
     {
       "package": "lightningcss",
       "license": "MPL-2.0",
-      "reason": "Copyleft débil por archivo usada sin modificar solo en compilación y pruebas (vía @tailwindcss/postcss y vite). No se modifica ni se distribuye en el servidor de producción."
+      "reason": "Weak file-level copyleft used unmodified only at build and in tests (via @tailwindcss/postcss and vite). It is neither modified nor distributed on the production server."
     },
     {
       "package": "lightningcss-*",
       "license": "MPL-2.0",
-      "reason": "Binarios nativos por plataforma de lightningcss (MPL-2.0), usados sin modificar solo en compilación y pruebas."
+      "reason": "Native per-platform binaries of lightningcss (MPL-2.0), used unmodified only at build and in tests."
     },
     {
       "package": "caniuse-lite",
       "license": "CC-BY-4.0",
-      "reason": "Tabla de datos de soporte de navegadores requerida por next. No es código con copyleft; solo exige mantener atribución."
+      "reason": "Table of browser support data required by next. It is not copyleft code; it only requires keeping attribution."
     }
   ]
 }

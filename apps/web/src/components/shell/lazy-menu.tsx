@@ -1,18 +1,18 @@
 "use client";
 
 /**
- * Un menú del armazón cuyo código no viaja en la carga inicial (ADR 0166). Hasta que alguien lo
- * usa es un botón propio; al acercar el puntero o el foco se pide el código, y al activarlo se
- * cambia por el menú de verdad, ya abierto. La carga la corta `createComponentLoader`. Si no
- * llega (por ejemplo, una pestaña abierta antes de un despliegue pide un trozo que ya no está),
- * se dice y se ofrece recargar: «Salir» solo existe dentro del menú.
+ * A shell menu whose code does not travel in the initial load (ADR 0166). Until someone uses it, it
+ * is a button of its own; on bringing the pointer or focus near the code is requested, and on
+ * activating it it is swapped for the real menu, already open. `createComponentLoader` cuts the
+ * load. If it does not arrive (for example, a tab opened before a deployment asks for a chunk that
+ * is no longer there), it is said and reloading is offered: «Salir» only exists inside the menu.
  */
 import { useTranslations } from "next-intl";
 import { type ComponentType, type ReactNode, useRef, useState } from "react";
 import { buttonSecondary } from "@/components/forms/classes";
 import { menuContent } from "./menu-parts";
 
-/** Lo que lleva el botón que abre el menú, antes y después de cargarlo. */
+/** What the button that opens the menu carries, before and after loading it. */
 export interface MenuTriggerProps {
   readonly "aria-label": string;
   readonly className: string;
@@ -29,7 +29,7 @@ export function LazyMenu<Props extends object>({
   load: () => Promise<ComponentType<Props & { trigger: MenuTriggerProps }>>;
   trigger: MenuTriggerProps;
   panelProps: Props;
-  /** Dónde queda el aviso de que no se pudo abrir, respecto del botón. */
+  /** Where the notice that it could not be opened stays, relative to the button. */
   noticePosition: string;
   /** The box around the button before the menu loads: it has to stretch what the button does. */
   className?: string;
@@ -37,12 +37,15 @@ export function LazyMenu<Props extends object>({
   const t = useTranslations("shell");
   const [Panel, setPanel] = useState<ComponentType<Props & { trigger: MenuTriggerProps }>>();
   const [status, setStatus] = useState<"idle" | "opening" | "failed">("idle");
-  /** Sigue queriendo abrirlo: si se fue a otra parte mientras cargaba, no se le abre encima. */
+  /**
+   * They still want to open it: if they went elsewhere while it was loading, it is not opened on
+   * top of them.
+   */
   const wanted = useRef(false);
 
   if (Panel) return <Panel {...panelProps} trigger={trigger} />;
 
-  // Adelantar la carga no avisa nada: si falla, se dirá al activarlo.
+  // Loading ahead warns of nothing: if it fails, it will be said on activating it.
   const preload = () => void load().catch(() => {});
   const open = () => {
     wanted.current = true;

@@ -1,4 +1,7 @@
-/** Junta clases, sin las vacías. No resuelve conflictos: cada componente arma las suyas enteras. */
+/**
+ * Joins classes, without the empty ones. It does not resolve conflicts: each component builds its
+ * own whole.
+ */
 export function cn(...parts: readonly (string | false | null | undefined)[]): string {
   return parts.filter(Boolean).join(" ");
 }

@@ -1,6 +1,6 @@
 /**
- * Arma los adaptadores que eligió la instalación en su configuración. Es el único lugar que
- * decide entre implementaciones; el resto de la app recibe el contrato.
+ * Builds the adapters the installation chose in its configuration. It is the only place that
+ * decides between implementations; the rest of the app receives the contract.
  */
 import { type AppConfig, AppError } from "@mixto/core";
 import type { Database, DatabaseExecutor } from "@mixto/db";
@@ -35,8 +35,9 @@ export function createCacheFromConfig(config: CacheConfig, db: DatabaseExecutor)
     case "postgres":
       return createPostgresCache(db);
     case "redis": {
-      // La configuración ya lo exige al arrancar; esto cubre a quien la arme a mano. Armar la caché
-      // no conecta: el primer uso lo hace, con los plazos de la configuración (ADR 0097).
+      // The configuration already requires it at startup; this covers whoever builds it by hand.
+      // Building the cache does not connect: the first use does, with the configured deadlines (ADR
+      // 0097).
       if (!config.REDIS_URL) {
         throw new AppError("config_invalid", "REDIS_URL is required when CACHE_DRIVER=redis");
       }
@@ -88,7 +89,7 @@ type MailConfig = Pick<
   "SMTP_HOST" | "SMTP_PORT" | "SMTP_SECURITY" | "SMTP_USER" | "SMTP_PASSWORD" | "MAIL_FROM"
 >;
 
-/** El envío de correo de la instalación, o nulo si no configuró un servidor de correo. */
+/** The installation's mail sending, or null if it did not configure a mail server. */
 export function createMailerFromConfig(config: MailConfig): Mailer | null {
   if (!config.SMTP_HOST) return null;
   if (!config.MAIL_FROM) {
@@ -107,19 +108,18 @@ export function createMailerFromConfig(config: MailConfig): Mailer | null {
 
 type MaterializationConfig = Pick<AppConfig, "DATABASE_URL" | "DATABASE_POOL_MAX" | "AUTH_SECRET">;
 
-/** Los topes de conexiones de lectura del almacén (ADR 0114). Sin ellos, los de siempre. */
+/** The caps of read connections of the store (ADR 0114). Without them, the usual ones. */
 export interface MaterializationPoolLimits {
-  /** Entre todos los espacios de la instancia. Sin valor, `DATABASE_POOL_MAX`. */
+  /** Across all the workspaces of the instance. Without a value, `DATABASE_POOL_MAX`. */
   readonly poolMax?: number;
-  /** Los que puede tener un solo espacio. Sin valor, la mitad del total hacia arriba. */
+  /** Those a single workspace can have. Without a value, half of the total rounded up. */
   readonly poolMaxPerSpace?: number;
 }
 
 /**
- * El almacén de materialización de la instalación (ADR 0033). Hoy hay una implementación: en la
- * misma base de la app, con un esquema y un rol de lectura aislado por conexión de archivos
- * (ADR 0064). La clave de cada rol se deriva
- * de `AUTH_SECRET`: no hay variables nuevas.
+ * The installation's materialization store (ADR 0033). Today there is one implementation: in the
+ * same database as the app, with a schema and an isolated read role per file connection (ADR 0064).
+ * The password of each role is derived from `AUTH_SECRET`: there are no new variables.
  */
 export function createMaterializationStoreFromConfig(
   config: MaterializationConfig,

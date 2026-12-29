@@ -1,20 +1,21 @@
 /**
- * Las filas de un resultado como una tabla por columnas en un solo `ArrayBuffer` (ADR
- * 0189, segunda ronda). Es como viajan al hilo de formas: el proceso arma la tabla una vez y suelta
- * las filas, y a cada tramo le manda al hilo una copia del búfer que se transfiere sin pasar por el
- * clon estructurado (`copyForTurn`). El hilo la lee celda por celda (`packedCells`) y la desprende al
- * terminar su tramo (`releasePacked`): su memoria se libera en el acto, sin esperar al recolector.
+ * The rows of a result as a table by columns in a single `ArrayBuffer` (ADR 0189, second round). It
+ * is how they travel to the shape thread: the process builds the table once and releases the rows,
+ * and for each stretch sends the thread a copy of the buffer that is transferred without going
+ * through the structured clone (`copyForTurn`). The thread reads it cell by cell (`packedCells`) and
+ * detaches it on finishing its stretch (`releasePacked`): its memory is freed at once, without
+ * waiting for the collector.
  *
- * Cada columna guarda, por fila, una marca de qué valor tiene (nulo, falso, verdadero, número,
- * texto u otro), el número si lo hay (`Float64Array`: conserva `-0` y `NaN`) y el código del texto o
- * del otro valor. Cada texto distinto de una columna se guarda una vez (un diccionario): en latin1 si
- * todas sus letras caben en un byte, y si no, en UTF-16 tal cual, con sus sustitutos sueltos. Así
- * leer la tabla da exactamente las mismas celdas que las filas. Lo que no es texto, número, booleano
- * ni nulo (un objeto o una lista de una columna `json`) va aparte, en `others`, y viaja con el clon
- * estructurado como antes. Una columna con textos casi todos distintos no usa diccionario y guarda
- * cada texto en el orden de las filas (`DICTIONARY_SHARE`). Una celda que falta (una fila más
- * corta) o que es `undefined` se lee como nulo, igual que la lee el motor (`row[index] ?? null`);
- * lo que sobra de una fila más larga no se guarda, porque el motor nunca lo lee.
+ * Each column keeps, per row, a mark of which value it has (null, false, true, number, text or
+ * other), the number if there is one (`Float64Array`: it keeps `-0` and `NaN`) and the code of the
+ * text or of the other value. Each distinct text of a column is kept once (a dictionary): in latin1
+ * if all its letters fit in a byte, and if not, in UTF-16 as is, with its loose surrogates. That way
+ * reading the table gives exactly the same cells as the rows. What is not text, number, boolean or
+ * null (an object or a list of a `json` column) goes apart, in `others`, and travels with the
+ * structured clone as before. A column with almost all distinct texts uses no dictionary and keeps
+ * each text in the order of the rows (`DICTIONARY_SHARE`). A cell that is missing (a shorter row) or
+ * that is `undefined` is read as null, the same as the engine reads it (`row[index] ?? null`); what
+ * is left over of a longer row is not kept, because the engine never reads it.
  */
 import type { CommonValue, JsonValue } from "@mixto/connectors";
 import type { QueryResult } from "./execute";
@@ -27,14 +28,14 @@ const NUMBER = 3;
 const TEXT = 4;
 const OTHER = 5;
 
-/** Dónde está cada parte de una columna en el búfer, en bytes; -1 si la columna no la necesita. */
+/** Where each part of a column is in the buffer, in bytes; -1 if the column does not need it. */
 export interface PackedColumn {
   readonly tags: number;
   readonly numbers: number;
   readonly codes: number;
-  /** El comienzo de cada texto del diccionario en `data`, y uno más al final. */
+  /** The start of each dictionary text in `data`, and one more at the end. */
   readonly starts: number;
-  /** 1 si el texto va en UTF-16, 0 si en latin1. */
+  /** 1 if the text goes in UTF-16, 0 if in latin1. */
   readonly wide: number;
   readonly data: number;
   readonly entries: number;
@@ -49,36 +50,36 @@ export interface PackedRows {
   readonly others: readonly JsonValue[];
 }
 
-/** Una letra que no cabe en un byte: cualquier unidad UTF-16 desde 0x100, sustitutos incluidos. */
+/** A letter that does not fit in a byte: any UTF-16 unit from 0x100, surrogates included. */
 const NOT_LATIN1 = /[Ā-￿]/;
 const align = (bytes: number): number => Math.ceil(bytes / 8) * 8;
-/** Lo que ocupa un texto en la tabla: un byte por letra en latin1, dos en UTF-16. */
+/** What a text takes up in the table: one byte per letter in latin1, two in UTF-16. */
 const textBytes = (text: string): number => (NOT_LATIN1.test(text) ? 2 * text.length : text.length);
 
 /**
- * Una columna guarda un diccionario (cada texto distinto una vez) mientras sus textos distintos son
- * a lo más una cuarta parte de las filas (y no menos de `DICTIONARY_FLOOR`). Si pasan de ahí, la
- * columna deja el diccionario y guarda cada texto en el orden de las filas: con textos casi todos
- * distintos (un instante, un código) el diccionario no ahorra nada y su `Map` pesaría tanto como los
- * textos. Las celdas que se leen son las mismas de las dos maneras.
+ * A column keeps a dictionary (each distinct text once) while its distinct texts are at most a
+ * quarter of the rows (and no fewer than `DICTIONARY_FLOOR`). If they go beyond that, the column
+ * drops the dictionary and keeps each text in the order of the rows: with almost all distinct texts
+ * (an instant, a code) the dictionary saves nothing and its `Map` would weigh as much as the texts.
+ * The cells read are the same both ways.
  */
 const DICTIONARY_SHARE = 4;
 const DICTIONARY_FLOOR = 256;
-/** Cuántas filas arma una tanda antes de mirar el reloj (`packRowsInTurns`). */
+/** How many rows a batch builds before looking at the clock (`packRowsInTurns`). */
 const BLOCK_ROWS = 512;
-/** Lo más que corre una tanda de `packRowsInTurns` antes de ceder el turno, en ms. */
+/** The most a batch of `packRowsInTurns` runs before yielding the turn, in ms. */
 export const PACK_SLICE_MS = 8;
 
 interface Plan {
   numbers: boolean;
   codes: boolean;
-  /** Los textos distintos y su código; `undefined` si la columna dejó el diccionario. */
+  /** The distinct texts and their code; `undefined` if the column dropped the dictionary. */
   dictionary: Map<string, number> | undefined;
-  /** Los bytes de cada texto del diccionario, por código. */
+  /** The bytes of each dictionary text, by code. */
   sizes: number[];
-  /** Los textos que guarda: los distintos con diccionario, todos sin él. */
+  /** The texts it keeps: the distinct ones with a dictionary, all without it. */
   entries: number;
-  /** Sus bytes, con diccionario y sin él (el segundo cuenta cada celda de texto). */
+  /** Its bytes, with a dictionary and without it (the second counts each text cell). */
   dictionaryBytes: number;
   allBytes: number;
   textCells: number;
@@ -112,9 +113,9 @@ function planCell(plan: Plan, value: CommonValue | undefined, limit: number): vo
 }
 
 /**
- * Arma la tabla en pasos: cada `yield` deja hechas `BLOCK_ROWS` filas (primero el plan de todas, después
- * el llenado). Las filas no cambian mientras tanto (las de un resultado no se tocan después de
- * leerlas); si cambiaran, el llenado lo nota y lanza en vez de escribir fuera de su lugar.
+ * Builds the table in steps: each `yield` leaves `BLOCK_ROWS` rows done (first the plan of all, then the
+ * filling). The rows do not change meanwhile (those of a result are not touched after reading them); if
+ * they changed, the filling notices and throws instead of writing out of place.
  */
 function* packing(
   input: Pick<QueryResult, "columns" | "rows" | "truncated">,
@@ -179,7 +180,8 @@ function* packing(
     if (place.entries === 0 || plan === undefined) return;
     const starts = new Uint32Array(buffer, place.starts, place.entries + 1);
     const expected = plan.dictionary === undefined ? plan.allBytes : plan.dictionaryBytes;
-    // Lo escrito tiene que ser lo planeado: si no, las filas cambiaron mientras se armaba.
+    // What is written has to be what was planned: if not, the rows changed while it was being
+    // built.
     if (starts[place.entries] !== expected) throw changedRows();
   });
   return { columns: input.columns, truncated: input.truncated, count, buffer, layout, others };
@@ -187,7 +189,7 @@ function* packing(
 
 const changedRows = (): Error => new Error("The rows changed while they were being packed");
 
-/** Lo que escribe una celda de una columna en su lugar del búfer. */
+/** What writes a cell of a column in its place in the buffer. */
 function columnFill(
   buffer: ArrayBuffer,
   raw: Buffer,
@@ -205,8 +207,8 @@ function columnFill(
   const dataBytes =
     plan === undefined ? 0 : plan.dictionary === undefined ? plan.allBytes : plan.dictionaryBytes;
   const dictionary = plan?.dictionary;
-  // El próximo texto que se guarda y dónde: con diccionario, los textos aparecen por primera vez en
-  // el mismo orden que en el plan, así que su código es el próximo.
+  // The next text kept and where: with a dictionary, the texts appear for the first time in the
+  // same order as in the plan, so its code is the next one.
   let next = 0;
   let offset = 0;
   const store = (text: string): number => {
@@ -248,7 +250,7 @@ function columnFill(
   };
 }
 
-/** Arma la tabla de una vez, sin ceder el turno. Para lo chico (y las pruebas). */
+/** Builds the table at once, without yielding the turn. For small things (and tests). */
 export function packRows(input: Pick<QueryResult, "columns" | "rows" | "truncated">): PackedRows {
   const steps = packing(input);
   for (;;) {
@@ -258,25 +260,28 @@ export function packRows(input: Pick<QueryResult, "columns" | "rows" | "truncate
 }
 
 export interface PackTurns {
-  /** Quien ya no espera: entre tanda y tanda se mira, y la promesa falla con lo que la cortó. */
+  /**
+   * Whoever no longer waits: it is looked at between batches, and the promise fails with what cut
+   * it.
+   */
   readonly signal?: AbortSignal | undefined;
-  /** Lo más que corre una tanda, en ms (`PACK_SLICE_MS`). */
+  /** The most a batch runs, in ms (`PACK_SLICE_MS`). */
   readonly sliceMs?: number | undefined;
-  /** El reloj, en ms. Las pruebas lo cambian para no depender del de la máquina. */
+  /** The clock, in ms. Tests change it so as not to depend on the machine's. */
   readonly now?: (() => number) | undefined;
-  /** Cómo se cede el turno: el que comparten todos los armados del proceso (`SharedTurns`). */
+  /** How the turn is yielded: the one all the builds of the process share (`SharedTurns`). */
   readonly yieldTurn?: (() => Promise<void>) | undefined;
 }
 
 /**
- * El turno que comparten todos los armados del proceso: en cada vuelta del bucle de eventos corre
- * la tanda de uno solo, el primero de la fila, y el que termina su tanda vuelve al final. Si cada
- * armado cediera con su propio `setImmediate`, Node correría en una misma vuelta las tandas de todos
- * los que esperan, y veinte armados a la vez dejarían al proceso unos 150 ms sin atender un
- * temporizador (medido en el ADR 0189).
+ * The turn all the builds of the process share: in each round of the event loop only one's batch
+ * runs, the first in the queue, and whoever finishes their batch goes back to the end. If each build
+ * yielded with its own `setImmediate`, Node would run in the same round the batches of all those
+ * waiting, and twenty builds at once would leave the process some 150 ms without serving a timer
+ * (measured in ADR 0189).
  *
- * La fila tiene a lo más un armado por pedido de formas abierto, y el grupo de hilos acota cuántos
- * hay (`SHAPE_QUEUE_MAX` más los que corren): no necesita un tope propio.
+ * The queue has at most one build per open shape request, and the thread pool bounds how many there
+ * are (`SHAPE_QUEUE_MAX` plus those running): it needs no cap of its own.
  */
 export class SharedTurns {
   readonly #waiting: (() => void)[] = [];
@@ -284,15 +289,15 @@ export class SharedTurns {
   readonly #defer: (run: () => void) => void;
 
   /**
-   * `defer` deja algo para la próxima vuelta del bucle (`setImmediate`: lo que se pide mientras
-   * corre una vuelta queda para la siguiente, así entre dos tandas pasan los temporizadores). Las
-   * pruebas lo cambian para correr las vueltas a mano.
+   * `defer` leaves something for the next round of the loop (`setImmediate`: what is asked while a
+   * round runs is left for the next one, that way timers pass between two batches). Tests change it
+   * to run rounds by hand.
    */
   constructor(defer: (run: () => void) => void = (run) => setImmediate(run)) {
     this.#defer = defer;
   }
 
-  /** Espera el turno: se cumple en una vuelta en que no corre ningún otro armado. */
+  /** Waits for the turn: it resolves in a round in which no other build runs. */
   readonly next = (): Promise<void> =>
     new Promise((resolve) => {
       this.#waiting.push(resolve);
@@ -312,11 +317,11 @@ export class SharedTurns {
 const sharedTurns = new SharedTurns();
 
 /**
- * Arma la tabla por tandas: ninguna corre más de `sliceMs` (más lo que tarda un bloque de
- * `BLOCK_ROWS` filas) sin ceder el turno, así el proceso sigue atendiendo mientras tanto. Antes de la
- * primera también cede: quien la llama acaba de pesar las filas, y eso ya tomó su tiempo. Si la
- * señal se corta, falla con su razón y lo armado queda para el recolector. Cuando termina no guarda
- * nada de las filas.
+ * Builds the table in batches: none runs more than `sliceMs` (plus what a block of `BLOCK_ROWS` rows
+ * takes) without yielding the turn, that way the process keeps serving meanwhile. Before the first it
+ * also yields: whoever calls it has just weighed the rows, and that already took its time. If the
+ * signal is cut, it fails with its reason and what was built is left for the collector. When it ends
+ * it keeps nothing of the rows.
  */
 export async function packRowsInTurns(
   input: Pick<QueryResult, "columns" | "rows" | "truncated">,
@@ -338,20 +343,21 @@ export async function packRowsInTurns(
   }
 }
 
-/** Lo que ocupa la tabla fuera de `others`, en bytes. */
+/** What the table takes up outside `others`, in bytes. */
 export const packedBytes = (packed: PackedRows): number => packed.buffer.byteLength;
 
 /**
- * Lo que pesa un pedido de formas mientras está en curso, en bytes: lo más entre lo que pesaban sus
- * filas (`resultMemoryBytes`, la cuenta de siempre) y lo que guarda el pedido después de armar su
- * tabla, la tabla y lo que va fuera de ella (`others`). Así un pedido nunca cuenta menos que antes,
- * y los topes de la talla (`shapeRowsMb`) siguen valiendo.
+ * What a shape request weighs while it is in progress, in bytes: the larger of what its rows
+ * weighed (`resultMemoryBytes`, the usual count) and what the request keeps after building its
+ * table, the table and what goes outside it (`others`). That way a request never counts less than
+ * before, and the size caps (`shapeRowsMb`) still hold.
  *
- * Lo que dura solo un rato no se cuenta aquí, como no se contaba el clon de las filas en cada tramo
- * antes del ADR 0189: mientras se arma la tabla conviven las filas y la tabla, y mientras corre un
- * tramo, la tabla y su copia en el hilo. Cada una de esas es a lo más lo que el pedido ya reserva,
- * así que todo lo de los pedidos en curso es a lo más el doble de lo reservado; la medida con la
- * cola llena (`shape-measure.ts --cola`) comprueba que eso cabe en la talla.
+ * What lasts only a while is not counted here, as the clone of the rows in each stretch was not
+ * counted before ADR 0189: while the table is built the rows and the table live together, and while
+ * a stretch runs, the table and its copy in the thread. Each of those is at most what the request
+ * already reserves, so everything of the requests in progress is at most twice what is reserved;
+ * the measurement with the queue full (`shape-measure.ts --cola`) checks that this fits in the
+ * size.
  */
 export function packedWeight(packed: PackedRows, rowsBytes: number): number {
   const others = packed.others.length === 0 ? 0 : resultMemoryBytes({ rows: [packed.others] });
@@ -359,9 +365,9 @@ export function packedWeight(packed: PackedRows, rowsBytes: number): number {
 }
 
 /**
- * Lo que se le manda al hilo en un tramo: la misma tabla con una copia de su búfer, para pasarla en
- * la lista de transferencia. La tabla del proceso no cambia: sirve para el tramo siguiente y para un
- * hilo nuevo si este cae.
+ * What is sent to the thread in a stretch: the same table with a copy of its buffer, to pass it in
+ * the transfer list. The process table does not change: it serves for the next stretch and for a new
+ * thread if this one falls.
  */
 export function copyForTurn(packed: PackedRows): {
   readonly packed: PackedRows;
@@ -371,18 +377,18 @@ export function copyForTurn(packed: PackedRows): {
   return { packed: { ...packed, buffer }, transfer: buffer };
 }
 
-/** Suelta la memoria de la tabla en el acto. Leerla después es un error. */
+/** Releases the memory of the table at once. Reading it afterwards is an error. */
 export function releasePacked(packed: PackedRows): void {
   if (!packed.buffer.detached) packed.buffer.transfer(0);
 }
 
-/** Una celda por fila y columna, como `row[index] ?? null`. */
+/** One cell per row and column, like `row[index] ?? null`. */
 export interface PackedCells {
   readonly count: number;
   cell(at: number, index: number): CommonValue;
 }
 
-/** La lectura de la tabla. Cada texto distinto se decodifica una sola vez, la primera que se lee. */
+/** The reading of the table. Each distinct text is decoded only once, the first time it is read. */
 export function packedCells(packed: PackedRows): PackedCells {
   const readers: ((at: number) => CommonValue)[] = [];
   const readerOf = (index: number): ((at: number) => CommonValue) => {
@@ -400,8 +406,8 @@ export function packedCells(packed: PackedRows): PackedCells {
 }
 
 /**
- * Las filas de una tabla, para lo que necesita recorrerlas enteras (la comparación de período en el
- * hilo de formas, ADR 0264). Son las mismas celdas que lee `packedCells`.
+ * The rows of a table, for what needs to walk them whole (the period comparison in the shape
+ * thread, ADR 0264). They are the same cells `packedCells` reads.
  */
 export function unpackRows(
   packed: PackedRows,

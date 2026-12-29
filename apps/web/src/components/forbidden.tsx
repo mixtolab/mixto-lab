@@ -5,9 +5,9 @@ import { registerPageDenied } from "@/server/auth/denied";
 import { StatePanel } from "./state-panel";
 
 /**
- * Estado "sin permiso" de una pantalla. Es el único lugar donde se dibuja, y por eso el único donde
- * se anota que alguien pidió una pantalla que su rol no abre (el evento de permiso negado, ADR 0122): cada
- * página le dice quién pide y qué permiso le faltó.
+ * "No permission" state of a screen. It is the only place where it is drawn, and therefore the only one
+ * where it is noted that someone asked for a screen their role does not open (the permission denied event,
+ * ADR 0122): each page tells it who asks and which permission they lacked.
  */
 export async function Forbidden({
   ctx,

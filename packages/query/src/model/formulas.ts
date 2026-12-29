@@ -1,10 +1,11 @@
 /**
- * Una medida por fórmula frente a una pregunta (ADR 0228, punto 7, y ADR 0251): qué totales necesita, en
- * qué cortes, y la cuenta entre ellos.
+ * A measure by formula facing a question (ADR 0228, point 7, and ADR 0251): which totals it needs, in which
+ * cuts, and the calculation between them.
  *
- * Un total es lo que resume la fuente: una medida del modelo que junta una columna, o un resumen escrito en
- * la fórmula (`SUM(...)`). Cada uno se pide como una medida más de su tabla, con las reglas de siempre
- * (caminos, permisos, fotos, moneda); lo que va entre totales se calcula aquí, exacto, después.
+ * A total is what the source summarizes: a measure of the model that gathers a column, or a summary written
+ * in the formula (`SUM(...)`). Each one is asked for as one more measure of its table, with the usual rules
+ * (paths, permissions, snapshots, currency); what goes between totals is calculated here, exactly,
+ * afterwards.
  */
 import type { CommonType } from "@mixto/connectors";
 import {
@@ -44,33 +45,36 @@ import {
 import { outputType } from "./fact-query";
 import { spotKey } from "./source";
 
-/** Lo que resume la fuente para una fórmula. */
+/** What the source summarizes for a formula. */
 export type Leaf =
   | { readonly kind: "measure"; readonly table: string; readonly name: string }
   | { readonly kind: "summary"; readonly table: string; readonly summary: ModelSummary };
 
-/** Un total que la fórmula pide: cuál y por qué cortes de la pregunta. */
+/** A total the formula asks for: which one and by which cuts of the question. */
 export interface NeededTotal {
   readonly leaf: string;
   readonly cuts: readonly number[];
-  /** En el período con que se compara la pregunta. */
+  /** In the period the question is compared with. */
   readonly compared: boolean;
-  /** No es plata, pero sale separado por esta moneda porque la fórmula lo junta con un monto que sí. */
+  /**
+   * It is not money, but comes out separated by this currency because the formula joins it with an
+   * amount that is.
+   */
   readonly apart?: ModelCurrency;
 }
 
-/** Una fórmula lista para pedir sus totales. */
+/** A formula ready to ask for its totals. */
 export interface FormulaRequest {
   readonly name: string;
-  /** La fórmula entera, con una medida por cada total. */
+  /** The whole formula, with one measure per total. */
   readonly formula: FormulaNode;
   readonly leaves: ReadonlyMap<string, Leaf>;
   readonly totals: readonly NeededTotal[];
-  /** Los totales que se suman de una fila a la siguiente (`RUNNING`). */
+  /** The totals added from one row to the next (`RUNNING`). */
   readonly accumulated: ReadonlySet<string>;
-  /** La fórmula de cada medida por fórmula que entra, sin desplegar. */
+  /** The formula of each measure by formula that goes in, unexpanded. */
   readonly definitions: ReadonlyMap<string, FormulaNode>;
-  /** De qué medida es cada una. */
+  /** Of which measure each one is. */
   readonly owners: ReadonlyMap<string, string>;
 }
 
@@ -81,12 +85,12 @@ export type FormulaRead =
 const unavailable = (reason: DataModelErrorCode, name: string | null = null) =>
   ({ kind: "unavailable", unavailable: { reason, name } }) as const;
 
-// Un nombre del modelo nunca lleva comillas: estos no chocan con ninguno, ni entre ellos.
+// A name of the model never has quotes: these do not clash with any, or among themselves.
 const formulaTag = (name: string) => JSON.stringify(["formula", name]);
 export const measureTag = (name: string) => JSON.stringify(["measure", name]);
 const named = (name: string): FormulaNode => ({ kind: "measure", name });
 
-/** Los cortes de la pregunta, como los nombra una fórmula. */
+/** The cuts of the question, as a formula names them. */
 export const questionCuts = (engine: Engine): FormulaColumnNode[] =>
   engine.prepared.question.by.map(({ dimension }) => ({ kind: "column", name: dimension }));
 
@@ -98,13 +102,13 @@ export function readFormula(engine: Engine, name: string): FormulaRead {
   const definitions = new Map<string, FormulaNode>();
   let unreachable = false;
   const calendar = model.time?.calendar?.table;
-  // Al calendario se llega por la fecha de la tabla.
+  // The calendar is reached through the date of the table.
   const reaches = (from: string, to: string) =>
     from === to ||
     (to === calendar && factDate(engine, from) !== null) ||
     prepared.route(from, to).kind !== "none";
 
-  /** Cada resumen y cada medida, por el nombre de su total. */
+  /** Each summary and each measure, by the name of its total. */
   const define = (owner: string): FormulaNode => {
     const known = definitions.get(formulaTag(owner));
     if (known !== undefined) return known;
@@ -137,7 +141,7 @@ export function readFormula(engine: Engine, name: string): FormulaRead {
       const photo = model.tables[table]?.kind === "snapshot";
       const overTime = photo ? measure.overTime : undefined;
       const { currency } = measure.value;
-      // El mismo resumen en dos medidas es el mismo total solo si dicen lo mismo de él.
+      // The same summary in two measures is the same total only if they say the same of it.
       const tag = JSON.stringify([
         "summary",
         printFormula(node),
@@ -183,14 +187,14 @@ export function readFormula(engine: Engine, name: string): FormulaRead {
   };
 }
 
-/** De dónde sale la moneda de un total, para saber si dos están en la misma. */
+/** Where the currency of a total comes from, to know whether two are in the same. */
 function currencyName({ currency }: MeasurePlan): string {
   if (currency === null) return "";
   if (currency.kind === "fixed") return currency.currency;
   return JSON.stringify([currency.columns.map(spotKey), currency.fallback]);
 }
 
-/** Si un total es un monto, o va dividido por uno. */
+/** Whether a total is an amount, or is divided by one. */
 function isMoney(leaf: Leaf, { format }: MeasurePlan): boolean {
   if (leaf.kind === "measure") return format?.kind === "currency";
   const magnitude = summedMagnitude(leaf.summary);
@@ -198,10 +202,10 @@ function isMoney(leaf: Leaf, { format }: MeasurePlan): boolean {
 }
 
 /**
- * Cómo salen los totales de una fórmula cuando nadie pidió una moneda. `by`: separados por la de cada fila, y
- * entonces todos, también los que no son plata (`apart`): si no, un monto en una moneda se dividiría por la
- * cuenta de las filas de todas. `mixed`: hay montos de más de una parte, y no hay una columna donde poner el
- * resultado.
+ * How the totals of a formula come out when no one asked for a currency. `by`: separated by that of each row,
+ * and then all, also those that are not money (`apart`): if not, an amount in one currency would be divided
+ * by the count of the rows of all. `mixed`: there are amounts of more than one part, and there is no column
+ * where to put the result.
  */
 export type Separation =
   | { readonly kind: "none" }
@@ -238,7 +242,7 @@ export function separationOf(
   return { kind: "none" };
 }
 
-/** El total que de verdad se pide. */
+/** The total that is really asked for. */
 export const separated = (total: NeededTotal, separation: Separation): NeededTotal =>
   separation.kind === "by" && separation.apart.has(total.leaf)
     ? { ...total, apart: separation.currency }
@@ -246,25 +250,30 @@ export const separated = (total: NeededTotal, separation: Separation): NeededTot
 
 export interface FormulaResult {
   readonly type: CommonType;
-  /** En qué moneda queda, si es un monto y no sale separada por moneda. */
+  /**
+   * In which currency it is left, if it is an amount and does not come out separated by currency.
+   */
   readonly currency: string | null;
   readonly unit: string | null;
-  /** Sin moneda pedida, los montos salen separados por la de cada fila, y la fórmula también. */
+  /**
+   * Without a requested currency, the amounts come out separated by that of each row, and the
+   * formula too.
+   */
   readonly split: boolean;
-  /** Si el resultado es un monto. */
+  /** Whether the result is an amount. */
   readonly money: boolean;
-  /** Si lleva un acumulado: hay que darle las filas de la respuesta en orden. */
+  /** Whether it has a running total: it has to be given the rows of the response in order. */
   readonly ordered: boolean;
-  /** Empieza la cuenta de una columna de la respuesta. Los acumulados parten vacíos. */
+  /** Starts the calculation of a column of the response. The running ones start empty. */
   readonly start: () => (read: FormulaSummaryReader) => FormulaCell;
-  /** Qué total es cada posición que pide `value`. */
+  /** Which total each position `value` asks for is. */
   readonly totalAt: (grouping: number, summary: number) => NeededTotal;
 }
 
 /**
- * La cuenta entre totales, cuando ya se sabe cómo llega cada uno. Se revisa otra vez con la moneda en que
- * de verdad llegan: dos montos en monedas distintas que nadie pidió convertir no se juntan. Un monto que se
- * puede convertir junto a un número escrito ya lo rechazó la revisión del modelo.
+ * The calculation between totals, when it is already known how each arrives. It is checked again with the
+ * currency they really arrive in: two amounts in different currencies that no one asked to convert are not
+ * joined. An amount that can be converted next to a written number was already rejected by the model check.
  */
 export function finishFormula(
   engine: Engine,
@@ -302,13 +311,13 @@ export function finishFormula(
   };
 
   const scope = {
-    // Solo llega aquí un corte de `TOTAL`.
+    // Only a `TOTAL` cut gets here.
     column: () => ({ type: "text", magnitude: null }) as const,
     table: () => false,
     variable: () => null,
   };
   const known = new Map<string, FormulaKind | null>();
-  /** Medida por medida, porque cada una puede ponerle nombre a su unidad. */
+  /** Measure by measure, because each one may give its unit a name. */
   const kindOf = (tag: string, owner: string): FormulaKind | null => {
     const before = known.get(tag);
     if (before !== undefined) return before;
@@ -324,7 +333,7 @@ export function finishFormula(
           return { type: outputType(planOf(one)), level: "total", magnitude: magnitudeOf(one) };
         }
         const inner = owners.get(one);
-        // Un corte de `TOTAL`: el revisor pregunta si con ese nombre también hay una medida.
+        // A `TOTAL` cut: the reviewer asks whether there is also a measure with that name.
         if (inner === undefined) return null;
         const kind = kindOf(one, inner);
         const level = kind?.level === "total" ? "total" : "result";
@@ -335,7 +344,8 @@ export function finishFormula(
     known.set(tag, kind);
     return kind;
   };
-  // Los tipos y los niveles ya se revisaron contra los datasets: lo único que puede fallar es la moneda.
+  // The types and levels were already checked against the datasets: the only thing that can fail is the
+  // currency.
   const kind = kindOf(formulaTag(name), name);
   if (kind === null || separation.kind === "mixed") return { reason: "mixed_units", name: null };
   const split = separation.kind === "by";

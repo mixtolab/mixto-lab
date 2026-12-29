@@ -1,6 +1,6 @@
 /**
- * La capa de gráficos: la única puerta del producto a la librería (ADR 0142). Nadie más la
- * importa (`pnpm lint` lo comprueba) y esta puerta no entrega la instancia ni sus tipos.
+ * The chart layer: the product's only door to the library (ADR 0142). Nobody else imports it
+ * (`pnpm lint` checks it) and this door delivers neither the instance nor its types.
  */
 export { type ChartHandle, type ChartLanguage, type ChartSettings, createChart } from "./chart";
 export {

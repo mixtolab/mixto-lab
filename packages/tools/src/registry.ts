@@ -1,10 +1,10 @@
 /**
- * El registro de herramientas. La app arma uno al arrancar y anota ahí cada herramienta; desde
- * entonces nadie pregunta por una en particular: quien atiende a un agente lista las que esa
- * persona puede usar y ejecuta la que el agente nombra.
+ * The tool registry. The app builds one on starting and records each tool there; from then on
+ * nobody asks for one in particular: whoever serves an agent lists those that person can use and
+ * runs the one the agent names.
  *
- * Anotar una herramienta la revisa entera, sin ejecutarla. Lo que el registro guarda del
- * manifiesto es una copia: cambiar el original después no cambia permisos, efecto ni topes.
+ * Recording a tool checks it whole, without running it. What the registry keeps of the manifest is
+ * a copy: changing the original afterwards does not change permissions, effect or caps.
  */
 import { type Actor, AppError, can, PERMISSIONS, type ResourceFor } from "@mixto/core";
 import type { z } from "zod";
@@ -23,34 +23,34 @@ import {
 import { okReplySchema } from "./reply";
 import { RUNNER } from "./runner";
 
-/** Tope de herramientas en un registro. Al llegar, `register` lanza y no se descarta ninguna. */
+/** Cap of tools in a registry. On reaching it, `register` throws and none is discarded. */
 export const TOOL_REGISTRY_MAX = 200;
 
-/** Por quién se actúa, y con qué alcance. Se vuelve a leer en cada llamada. */
+/** On whose behalf one acts, and with what scope. It is read again on each call. */
 export interface ToolCaller {
-  /** La persona, con sus permisos de este momento. */
+  /** The person, with their permissions of this moment. */
   readonly actor: Actor;
-  /** Lo que esa persona le entregó a este agente. */
+  /** What that person gave this agent. */
   readonly scope: ToolScope;
-  /** La llave o la aprobación con que entró. Nulo para el agente de la propia app. */
+  /** The key or the approval it came in with. Null for the app's own agent. */
   readonly grantId: string | null;
 }
 
-/** Una herramienta en datos llanos, como se le muestra a un agente. */
+/** A tool in plain data, as it is shown to an agent. */
 export interface ToolDescription {
   readonly name: string;
   readonly title: ToolText;
   readonly description: string;
   readonly effect: ToolEffect;
-  /** JSON Schema (2020-12) de la entrada. */
+  /** JSON Schema (2020-12) of the input. */
   readonly inputSchema: Readonly<Record<string, unknown>>;
-  /** JSON Schema de una respuesta buena, con su envoltura. */
+  /** JSON Schema of a good response, with its envelope. */
   readonly outputSchema: Readonly<Record<string, unknown>>;
 }
 
 type AnyDefinition<Services> = ToolDefinition<z.ZodType, z.ZodType, Services>;
 
-/** Una herramienta anotada. Congelada. No trae `run`: a una herramienta la ejecuta `runTool`. */
+/** A recorded tool. Frozen. It does not bring `run`: a tool is run by `runTool`. */
 export interface RegisteredTool<Services> {
   readonly manifest: ToolManifest;
   readonly definition: Omit<AnyDefinition<Services>, "run">;
@@ -58,27 +58,30 @@ export interface RegisteredTool<Services> {
 }
 
 export interface ToolRegistry<Services> {
-  /** Anota una herramienta. Lanza si no cumple el contrato, si se repite o si no cabe. */
+  /**
+   * Records a tool. Throws if it does not meet the contract, if it is repeated or if it does not
+   * fit.
+   */
   register(definition: ToolDefinition<z.ZodType, z.ZodType, Services>): void;
   get(name: string): RegisteredTool<Services> | undefined;
-  /** Todas, por nombre. Para una persona que administra, no para un agente. */
+  /** All of them, by name. For a person who administers, not for an agent. */
   list(): readonly ToolDescription[];
   /**
-   * Las que este agente puede usar, siempre en el mismo orden: su ámbito alcanza y la persona tiene
-   * cada permiso. Lo que no está aquí no se le ofrece.
+   * Those this agent can use, always in the same order: its scope is enough and the person has each
+   * permission. What is not here is not offered to it.
    */
   offered(caller: ToolCaller): readonly ToolDescription[];
-  /** Solo para `runTool`, dentro de este paquete. */
+  /** Only for `runTool`, inside this package. */
   readonly [RUNNER]: (name: string) => AnyDefinition<Services>["run"] | undefined;
 }
 
-/** El primer permiso que le falta a la persona para usar la herramienta, o nada. */
+/** The first permission the person lacks to use the tool, or nothing. */
 export function missingPermission(actor: Actor, manifest: ToolManifest): ToolPermission | null {
   for (const permission of new Set<ToolPermission>([
     TOOL_BASE_PERMISSION,
     ...manifest.permissions,
   ])) {
-    // Sobre el conjunto del espacio: el objeto en particular lo comprueba el servicio que lo lee.
+    // On the whole workspace: the particular object is checked by the service that reads it.
     const resource = { type: PERMISSIONS[permission].on, workspaceId: actor.workspaceId };
     if (!can(actor, permission, resource as ResourceFor<typeof permission>)) return permission;
   }

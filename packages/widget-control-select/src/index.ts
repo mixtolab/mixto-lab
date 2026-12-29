@@ -1,7 +1,7 @@
 /**
- * El selector (tarea 17 de F2, ADR 0195): una opción o varias, de una lista que sale de los datos
- * del control o de los candidatos de una variable de campo, con búsqueda. Escribe la variable que
- * nombra la interacción de su evento `change`.
+ * The picker (task 17 of F2, ADR 0195): one option or several, from a list that comes from the
+ * control's data or from the candidates of a field variable, with search. It writes the variable
+ * named by the interaction of its `change` event.
  */
 import type { LocalizedText, WidgetDefinition, WidgetVersion } from "@mixto/widgets";
 import { z } from "zod";
@@ -11,7 +11,7 @@ import { MAX_ALL_LABEL, SEARCH, WRITES } from "./options";
 const t = (es: string, en: string): LocalizedText => ({ es, en });
 const KEYS = ["text", "integer", "decimal", "boolean", "date"] as const;
 
-/** La versión 1: sin texto propio para «nada elegido». Su copia congelada no cambia. */
+/** Version 1: without its own text for «nothing chosen». Its frozen copy does not change. */
 const v1: WidgetVersion = {
   size: {
     phone: { min: { w: 6, h: 2 }, recommended: { w: 6, h: 3 } },
@@ -19,7 +19,7 @@ const v1: WidgetVersion = {
     desktop: { min: { w: 2, h: 2 }, recommended: { w: 3, h: 3 } },
   },
   data: {
-    // Una variable de campo trae sus opciones en el documento: ahí no hacen falta datos.
+    // A field variable brings its options in the document: no data needed there.
     required: false,
     compare: false,
     slots: {
@@ -67,7 +67,7 @@ const v1: WidgetVersion = {
   },
 };
 
-/** La versión 2: el texto de «nada elegido» se puede escribir (ADR 0292). */
+/** Version 2: the text of «nothing chosen» can be written (ADR 0292). */
 const v2: WidgetVersion = {
   ...v1,
   options: z.strictObject({
@@ -97,7 +97,7 @@ export const widget: WidgetDefinition = {
     exports: [],
   },
   versions: { 1: v1, 2: v2 },
-  // Nada de la versión 1 deja de valer: la conversión deja el widget como estaba.
+  // Nothing of version 1 stops being valid: the conversion leaves the widget as it was.
   upgrades: { 1: (previous) => previous },
   load,
 };

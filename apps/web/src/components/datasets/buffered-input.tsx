@@ -4,12 +4,12 @@ import { type ChangeEvent, useEffect, useState } from "react";
 import { inputClass } from "@/components/forms/field";
 
 /**
- * Un campo que guarda lo que la persona escribe tal cual mientras el valor de fondo (un número,
- * una lista) solo cambia cuando el texto se puede leer. Así escribir `-` o `1.` no borra el campo.
- * Si el valor cambia desde fuera, el texto se pone al día.
+ * A field that keeps what the person types as is while the underlying value (a number, a list) only
+ * changes when the text can be read. That way typing `-` or `1.` does not erase the field. If the
+ * value changes from outside, the text is brought up to date.
  *
- * Si hay algo escrito y no se pudo leer nada de eso (un número con coma decimal, por ejemplo),
- * el campo se marca como inválido: lo escrito no se pierde en silencio.
+ * If there is something typed and nothing of it could be read (a number with a decimal comma, for
+ * example), the field is marked as invalid: what was typed is not lost in silence.
  */
 export function BufferedInput<T>({
   id,
@@ -33,7 +33,7 @@ export function BufferedInput<T>({
   invalid?: boolean;
 }) {
   const [text, setText] = useState(() => format(value));
-  // biome-ignore lint/correctness/useExhaustiveDependencies: solo reaccionar a `value`, no a cada tecla
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only react to `value`, not to each keystroke
   useEffect(() => {
     if (JSON.stringify(parse(text)) !== JSON.stringify(value)) setText(format(value));
   }, [value]);

@@ -6,7 +6,7 @@ import { checkHealth } from "@/server/health";
 import { REQUEST_ID_HEADER } from "@/server/request-guard";
 import { getSecretBox } from "@/server/secrets";
 
-// El estado se mira en cada llamada: nunca se guarda una respuesta.
+// The state is looked at on each call: a response is never saved.
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {

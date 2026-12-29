@@ -1,7 +1,7 @@
 /**
- * Archivos en un almacenamiento con protocolo S3. Habla el protocolo directamente con `fetch`,
- * sin el cliente de ningún proveedor: la instalación dice la dirección del servicio, la región
- * y el contenedor, y el producto no supone ninguno.
+ * Files in a storage with the S3 protocol. It speaks the protocol directly with `fetch`, without
+ * any provider's client: the installation says the service address, the region and the bucket, and
+ * the product assumes none.
  */
 import { AppError } from "@mixto/core";
 import {
@@ -15,19 +15,19 @@ import {
 import { assertFileKey, assertFolder, type FileInfo, type FileStore, isFileKey } from "./types";
 
 export interface S3FileStoreOptions {
-  /** Dirección del servicio, sin ruta: `https://files.example.test`. */
+  /** Service address, without a path: `https://files.example.test`. */
   endpoint: string;
   region: string;
   bucket: string;
   accessKeyId: string;
   secretAccessKey: string;
-  /** `path` (por defecto) pone el contenedor en la ruta; `virtual`, en el nombre del servidor. */
+  /** `path` (by default) puts the bucket in the path; `virtual`, in the server name. */
   urlStyle?: "path" | "virtual";
-  /** Tope de espera de cada petición, en milisegundos. Por defecto 30 segundos. */
+  /** Cap on the wait of each request, in milliseconds. By default 30 seconds. */
   timeoutMs?: number;
-  /** Reloj para la firma. Las pruebas pasan uno propio. */
+  /** Clock for the signature. Tests pass their own. */
   now?: () => Date;
-  /** Cliente HTTP. Las pruebas pasan uno propio para mirar las peticiones. */
+  /** HTTP client. Tests pass their own to look at the requests. */
   fetch?: typeof fetch;
 }
 
@@ -53,7 +53,7 @@ function tag(xml: string, name: string): string | undefined {
   return match?.[1] === undefined ? undefined : decodeXml(match[1]);
 }
 
-/** Lee una página de la lista del protocolo (ListObjectsV2). */
+/** Reads a page of the protocol's listing (ListObjectsV2). */
 export function parseListPage(xml: string): {
   items: FileInfo[];
   nextToken: string | undefined;
@@ -63,7 +63,7 @@ export function parseListPage(xml: string): {
     const block = match[1] ?? "";
     const key = tag(block, "Key");
     const size = Number(tag(block, "Size"));
-    // Un objeto que otra herramienta dejó con un nombre fuera de las reglas no es de la app.
+    // An object that another tool left with a name outside the rules is not the app's.
     if (key !== undefined && isFileKey(key) && Number.isFinite(size)) items.push({ key, size });
   }
   const truncated = tag(xml, "IsTruncated") === "true";
@@ -71,10 +71,10 @@ export function parseListPage(xml: string): {
 }
 
 /**
- * El servidor al que conecta el almacén, con su puerto si la dirección lo trae (`host` de una
- * URL): el de la dirección en estilo `path`, y `<contenedor>.<servidor>` en estilo `virtual`. Lo
- * usa también la regla de los conectores, que no los deja llegar al almacén de la instalación
- * (ADR 0121): así los dos miran el mismo servidor.
+ * The server the store connects to, with its port if the address brings it (`host` of a URL): that
+ * of the address in `path` style, and `<bucket>.<server>` in `virtual` style. The connector rule
+ * uses it too, which does not let them reach the installation's store (ADR 0121): that way both
+ * look at the same server.
  */
 export function s3RequestHost(
   options: Pick<S3FileStoreOptions, "endpoint" | "bucket" | "urlStyle">,
@@ -122,7 +122,7 @@ export function createS3FileStore(options: S3FileStoreOptions): FileStore {
       payloadHash,
       amzDate,
     };
-    // La consulta viaja codificada igual que se firmó.
+    // The query travels encoded the same as it was signed.
     const search = canonicalQuery(query);
     const url = `${endpoint.protocol}//${host}${path}${search ? `?${search}` : ""}`;
     const init: RequestInit = {
@@ -133,12 +133,13 @@ export function createS3FileStore(options: S3FileStoreOptions): FileStore {
         "x-amz-date": amzDate,
       },
       signal: AbortSignal.timeout(timeoutMs),
-      // Sin seguir redirecciones: una a `http://` llevaría el contenido sin cifrar. La
-      // respuesta 3xx llega tal cual y es una falla del almacén.
+      // Without following redirects: one to `http://` would carry the content unencrypted. The 3xx
+      // response arrives as is and is a store failure.
       redirect: "manual",
     };
     if (body !== undefined) {
-      // `fetch` pide bytes sobre un ArrayBuffer común; solo se copian si vienen de otro tipo.
+      // `fetch` asks for bytes over a plain ArrayBuffer; they are only copied if they come from
+      // another type.
       init.body =
         body.buffer instanceof ArrayBuffer
           ? new Uint8Array(body.buffer, body.byteOffset, body.byteLength)
@@ -159,8 +160,8 @@ export function createS3FileStore(options: S3FileStoreOptions): FileStore {
   }
 
   /**
-   * Un 404 dice que el archivo no existe, salvo que lo que falte sea el contenedor: eso es
-   * una instalación mal configurada y tiene que verse como error, no como "no hay archivo".
+   * A 404 says the file does not exist, unless what is missing is the bucket: that is a badly
+   * configured installation and has to be seen as an error, not as "there is no file".
    */
   const isMissingFile = (response: S3Response) =>
     response.status === 404 && storageCode(response) !== "NoSuchBucket";

@@ -1,13 +1,15 @@
 /**
- * Separar las fórmulas de una pregunta en los resúmenes que hace la fuente y la cuenta final, que la
- * hace siempre el servidor (ADR 0228, punto 3): `(SUM(a) - SUM(b)) / SUM(a)` pide dos sumas por grupo.
+ * Splitting the formulas of a question into the summaries that the source makes and the final
+ * calculation, which the server always makes (ADR 0228, point 3): `(SUM(a) - SUM(b)) / SUM(a)` asks for
+ * two sums per group.
  *
- * Un resumen se pide una vez por cada agrupación donde hace falta, aunque se nombre veinte. Hay tres
- * clases de agrupación: la de la pregunta; la misma en el período de comparación (`COMPARED`, `CHANGE`);
- * y la de cada `TOTAL`, que conserva solo los cortes que nombra.
+ * A summary is asked for once for each grouping where it is needed, even if it is named twenty times.
+ * There are three kinds of grouping: that of the question; the same one in the comparison period
+ * (`COMPARED`, `CHANGE`); and that of each `TOTAL`, which keeps only the cuts it names.
  *
- * Trabaja sobre fórmulas revisadas y ya desplegadas. Una medida que quede sin desplegar es un total que
- * calcula otro (en un modelo, una medida que junta una columna): se pide entera, igual que un resumen.
+ * It works on checked and already expanded formulas. A measure that remains unexpanded is a total
+ * computed by someone else (in a model, a measure that puts together a column): it is asked for whole,
+ * like a summary.
  */
 import { AppError } from "../errors";
 import { FORMULA_FUNCTIONS, type FormulaSettings, type FormulaValue } from "./catalog";
@@ -16,22 +18,22 @@ import { compileFormula } from "./evaluate";
 import type { FormulaCallNode, FormulaColumnNode, FormulaMeasureNode, FormulaNode } from "./nodes";
 import { printFormula } from "./print";
 
-/** Los topes de una pregunta, con todas sus fórmulas juntas. */
+/** The caps of a question, with all its formulas together. */
 export const FORMULA_MAX_SUMMARIES = 100;
 export const FORMULA_MAX_TOTAL_GROUPINGS = 10;
 
 export interface FormulaGrouping {
-  /** Los cortes de la pregunta que conserva, por su posición y en orden. */
+  /** The cuts of the question it keeps, by their position and in order. */
   readonly cuts: readonly number[];
-  /** En el período de comparación, y no en el de la pregunta. */
+  /** In the comparison period, and not in that of the question. */
   readonly compared: boolean;
-  /** Los que hay que pedir ahí, cada uno una vez. */
+  /** The ones that have to be asked for there, each one once. */
   readonly summaries: readonly FormulaCallNode[];
-  /** Las medidas que calcula otro, cada una una vez. */
+  /** The measures computed by someone else, each one once. */
   readonly measures: readonly FormulaMeasureNode[];
 }
 export interface FormulaPlan {
-  /** Solo las que hacen falta. */
+  /** Only the ones needed. */
   readonly groupings: readonly FormulaGrouping[];
 }
 export type PlannedFormulas =
@@ -52,8 +54,8 @@ const isSameColumn = (a: FormulaColumnNode, b: FormulaNode) =>
   b.kind === "column" && a.name === b.name && a.table === b.table;
 
 /**
- * Dónde se calcula lo de adentro de una función de contexto. Un corte que nombra `TOTAL` y la pregunta
- * no tiene no cambia nada: ahí la respuesta ya no distingue por esa columna.
+ * Where what is inside a context function is computed. A cut that names `TOTAL` and that the question
+ * does not have changes nothing: there the answer no longer distinguishes by that column.
  */
 function placeInside(
   node: FormulaCallNode,
@@ -73,7 +75,7 @@ const inside = (node: FormulaCallNode): FormulaNode => {
   return first;
 };
 
-/** `cuts`: por qué está cortada la pregunta. */
+/** `cuts`: what the question is cut by. */
 export function planFormulas(
   formulas: readonly FormulaNode[],
   cuts: readonly FormulaColumnNode[],
@@ -131,8 +133,8 @@ export function planFormulas(
 }
 
 /**
- * Lo que dio un resumen para la fila en curso: `grouping` y `summary` son posiciones del plan, con las
- * medidas después de los resúmenes. Un `AVERAGE` llega dividido exacto, desde su suma y su cuenta.
+ * What a summary gave for the current row: `grouping` and `summary` are positions in the plan, with
+ * the measures after the summaries. An `AVERAGE` arrives divided exactly, from its sum and its count.
  */
 export type FormulaSummaryReader = (grouping: number, summary: number) => FormulaValue;
 
@@ -142,11 +144,11 @@ export interface FormulaFinalOptions {
   readonly kinds: ReadonlyMap<FormulaNode, FormulaKind>;
   readonly settings: FormulaSettings;
   readonly variable?: (name: string) => FormulaValue;
-  /** El acumulado hasta la fila en curso. Lo lleva quien tiene las filas de la respuesta. */
+  /** The running total up to the current row. Whoever has the rows of the answer keeps it. */
   readonly running?: (node: FormulaCallNode) => () => FormulaValue;
 }
 
-/** La cuenta final de una fórmula del plan. Las divisiones van exactas hasta el final. */
+/** The final calculation of a formula of the plan. Divisions stay exact to the end. */
 export function compileFinal(
   formula: FormulaNode,
   { plan, cuts, kinds, settings, variable, running }: FormulaFinalOptions,
@@ -206,7 +208,8 @@ export function compileFinal(
         const here = compile(inside(leaf), place);
         return (read) => {
           const before = there(read);
-          // La cuenta del ADR 0162: vacía si la comparación es cero o falta uno de los dos.
+          // The calculation of ADR 0162: empty if the comparison is zero or one of the two is
+          // missing.
           return run("divide", run("subtract", here(read), before), run("abs", before));
         };
       },

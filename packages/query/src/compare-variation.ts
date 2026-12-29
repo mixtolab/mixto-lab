@@ -1,7 +1,7 @@
 /**
- * El valor, el valor de comparación y la variación (ADR 0162). La variación son dos números, la
- * diferencia y la razón, y un estado que dice qué se puede mostrar. Nunca sale `Infinity` ni
- * `NaN`: lo que no se puede calcular es `null`, y el estado dice por qué.
+ * The value, the comparison value and the variation (ADR 0162). The variation is two numbers, the
+ * difference and the ratio, and a status that says what can be shown. `Infinity` or `NaN` never
+ * come out: what cannot be calculated is `null`, and the status says why.
  */
 import type { CommonType, CommonValue } from "@mixto/connectors";
 import {
@@ -16,27 +16,30 @@ import {
 } from "./shape-values";
 
 export type VariationStatus =
-  /** Hay diferencia y razón. */
+  /** There is a difference and a ratio. */
   | "ok"
-  /** La comparación es cero: hay diferencia, y la razón es `null` (no hay sobre qué dividir). */
+  /**
+   * The comparison is zero: there is a difference, and the ratio is `null` (there is nothing to
+   * divide by).
+   */
   | "zero_base"
-  /** No hay dato en el período de comparación (un hueco, o llegó nulo). */
+  /** There is no data in the comparison period (a gap, or it arrived null). */
   | "no_comparison"
-  /** No hay dato actual y sí de comparación. */
+  /** There is no current data and there is comparison data. */
   | "no_value"
-  /** Esa fecha no tiene con qué compararse: el 31 de marzo contra febrero. */
+  /** That date has nothing to be compared with: 31 March against February. */
   | "no_counterpart"
-  /** El número de comparación de esa fila no se puede calcular (una participación en el resto). */
+  /** The comparison number of that row cannot be calculated (a share in the rest). */
   | "not_comparable"
-  /** Una de las dos columnas llega vacía por los permisos de quien mira. */
+  /** One of the two columns arrives empty because of the viewer's permissions. */
   | "masked"
-  /** La diferencia o la razón no caben en un número. */
+  /** The difference or the ratio do not fit in a number. */
   | "too_large";
 
 export interface Variation {
-  /** `valor - comparación`, en el tipo de la columna. */
+  /** `value - comparison`, in the column type. */
   readonly delta: CommonValue;
-  /** `(valor - comparación) / |comparación|`: 0.25 es 25 % más. */
+  /** `(value - comparison) / |comparison|`: 0.25 is 25% more. */
   readonly ratio: number | null;
   readonly status: VariationStatus;
 }
@@ -54,7 +57,7 @@ export interface Side {
 
 const blank = (status: VariationStatus): Variation => ({ delta: null, ratio: null, status });
 
-/** Una comparación que no se calcula: lleva el valor actual y la razón. */
+/** A comparison that is not calculated: it carries the current value and the reason. */
 export const uncompared = (value: CommonValue, status: VariationStatus): ComparedValue => ({
   value,
   comparison: null,
@@ -89,8 +92,8 @@ function floatVariation(current: Side, base: Side): Variation {
 }
 
 /**
- * Compara dos números. Sobre una base negativa la razón se divide por su valor absoluto, así el
- * signo de la razón es el de la diferencia: de -100 a -50 es +0,5 (subió).
+ * Compares two numbers. Over a negative base the ratio is divided by its absolute value, so the
+ * sign of the ratio is that of the difference: from -100 to -50 is +0.5 (it went up).
  */
 export function compareValues(current: Side, base: Side): ComparedValue {
   const make = (variation: Variation): ComparedValue => ({

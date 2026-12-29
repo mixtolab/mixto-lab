@@ -1,37 +1,37 @@
 import { Icon, segmentClass, segmentedClass } from "@mixto/ui";
 import { type KeyboardEvent, type ReactNode, useId } from "react";
 
-/** Una opción de un grupo, ya escrita para la persona. */
+/** An option of a group, already written for the person. */
 export interface ChoiceItem {
-  /** Distinta en el grupo: dice cuál se eligió. */
+  /** Distinct in the group: it says which one was chosen. */
   readonly key: string;
   readonly label: string;
   readonly checked: boolean;
 }
 
 export interface ChoiceGroupProps {
-  /** El nombre del grupo para quien lo lee: la etiqueta de la variable. */
+  /** The name of the group for whoever reads it: the variable's label. */
   readonly legend: string;
-  /** Si se muestra arriba; si no, queda solo para el lector de pantalla. */
+  /** Whether it is shown above; if not, it stays only for the screen reader. */
   readonly showLegend: boolean;
-  /** Varias a la vez (casillas) o una sola (botones de opción). */
+  /** Several at once (checkboxes) or only one (radio buttons). */
   readonly multiple: boolean;
   /**
-   * `segments`: juntas en una pieza, como en la muestra aprobada (ADR 0292). `list`: una por
-   * renglón, como dentro del cuadro de un filtro. En `list` con una sola, cada opción es un botón:
-   * las flechas recorren sin elegir, y Enter, Espacio o un clic eligen. Así quien usa el teclado
-   * no elige (ni cierra el cuadro, ni pide datos) en cada paso.
+   * `segments`: together in one piece, as in the approved sample (ADR 0292). `list`: one per line,
+   * as inside a filter's box. In `list` with only one, each option is a button: the arrows walk
+   * without choosing, and Enter, Space or a click choose. That way whoever uses the keyboard does
+   * not choose (or close the box, or ask for data) at each step.
    */
   readonly look: "segments" | "list";
   readonly items: readonly ChoiceItem[];
   readonly onPick: (key: string) => void;
-  /** Lo que va entre la etiqueta y las opciones (la búsqueda de un selector). */
+  /** What goes between the label and the options (a picker's search). */
   readonly lead?: ReactNode;
-  /** Lo que va debajo de las opciones (un aviso). */
+  /** What goes below the options (a notice). */
   readonly after?: ReactNode;
 }
 
-/** Recorre los botones de una lista con las flechas, Inicio y Fin, sin elegir. */
+/** Walks the buttons of a list with the arrows, Home and End, without choosing. */
 function moveFocus(event: KeyboardEvent<HTMLButtonElement>) {
   const buttons = [
     ...(event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
@@ -61,8 +61,8 @@ function moveFocus(event: KeyboardEvent<HTMLButtonElement>) {
 }
 
 /**
- * Una fila de un menú de una sola opción: la elegida, en gris y con su visto bueno, como la pieza
- * flotante de la muestra (ADR 0292). Sin círculos: no es un formulario, es una lista para elegir.
+ * A row of a single-option menu: the chosen one, in gray and with its check mark, like the floating
+ * piece of the sample (ADR 0292). Without circles: it is not a form, it is a list to choose from.
  */
 const PICK_ROW =
   "flex min-h-control w-full cursor-pointer items-center gap-2 rounded-theme px-2 text-left text-body text-foreground hover:bg-accent hover:text-accent-foreground aria-pressed:bg-accent aria-pressed:font-emphasis aria-pressed:text-accent-foreground max-md:min-h-touch";
@@ -71,13 +71,13 @@ const ROW =
   "relative flex min-h-control cursor-pointer items-center gap-2 rounded-theme px-2 text-body text-foreground hover:bg-accent hover:text-accent-foreground has-checked:font-emphasis max-md:min-h-touch";
 
 /**
- * Un grupo de opciones con los controles del navegador: botones de opción o casillas, con sus
- * teclas de siempre (flechas, espacio) y su nombre para el lector de pantalla. El control queda
- * encima de la etiqueta, transparente: así el contorno de foco del tema lo dibuja alrededor de la
- * opción entera y no hay que escribir uno propio.
+ * A group of options with the browser controls: radio buttons or checkboxes, with their usual keys
+ * (arrows, space) and their name for the screen reader. The control sits over the label,
+ * transparent: that way the theme's focus outline draws around the whole option and there is no
+ * need to write one of our own.
  *
- * En `segments` el nombre del grupo va a la izquierda, en la misma línea, para que el control
- * quepa en una fila de filtros.
+ * In `segments` the group name goes on the left, on the same line, so that the control fits in a
+ * filter row.
  */
 export function ChoiceGroup({
   legend,
@@ -92,8 +92,9 @@ export function ChoiceGroup({
   const name = useId();
   const segments = look === "segments";
   const pickOne = look === "list" && !multiple;
-  // Una sola parada de Tab para la lista: la elegida, o la primera si no hay. Así, al abrir, el foco
-  // llega a la elegida, y Tab sale de la lista en vez de pasar por cada opción.
+  // A single Tab stop for the list: the chosen one, or the first if there is none. That way, on
+  // opening, focus reaches the chosen one, and Tab leaves the list instead of going through each
+  // option.
   const stop = items.find((item) => item.checked)?.key ?? items[0]?.key;
   const button = (item: ChoiceItem) => (
     <button
@@ -136,8 +137,8 @@ export function ChoiceGroup({
     </label>
   );
   if (segments) {
-    // La leyenda flota a la izquierda: así queda en la misma línea que las opciones y sigue siendo
-    // el nombre del grupo para el lector de pantalla.
+    // The legend floats to the left: that way it stays on the same line as the options and is still
+    // the group name for the screen reader.
     return (
       <fieldset className="m-0 min-w-0 border-0 p-0">
         <legend

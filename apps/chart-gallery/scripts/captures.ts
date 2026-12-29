@@ -1,6 +1,6 @@
 /**
- * Una captura de cada gráfico de cada candidata en escritorio y teléfono, en claro y oscuro,
- * con una página que las pone lado a lado. Queda en `dist/site/captures/`.
+ * A capture of each chart of each candidate on desktop and phone, in light and dark, with a page
+ * that puts them side by side. It stays in `dist/site/captures/`.
  */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

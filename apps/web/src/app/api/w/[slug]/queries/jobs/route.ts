@@ -8,13 +8,13 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ slug: string }> };
 
 /**
- * Pide una consulta larga: lo mismo que `queries/run`, pero corre por la cola y responde de
- * inmediato (202) con su número. El estado y el resultado se piden por `queries/jobs/[jobId]`.
- * Revisa el permiso, los parámetros y el filtro de solo lectura antes de aceptarla.
+ * Asks for a long query: the same as `queries/run`, but it runs through the queue and answers at
+ * once (202) with its number. The state and the result are asked through `queries/jobs/[jobId]`. It
+ * checks the permission, the parameters and the read-only filter before accepting it.
  *
- * El umbral de aviso de la conexión (ADR 0090) se mira al correr, con la estimación de ese
- * momento: sin `confirmRead`, una consulta cuya estimación lo alcanza termina fallida con
- * `read_confirmation_required` y no se ejecuta.
+ * The connection's warning threshold (ADR 0090) is looked at on running, with the estimate of that
+ * moment: without `confirmRead`, a query whose estimate reaches it ends failed with
+ * `read_confirmation_required` and does not run.
  */
 export async function POST(request: Request, { params }: Params) {
   const { slug } = await params;

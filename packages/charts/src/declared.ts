@@ -1,49 +1,53 @@
 /**
- * Lo que una opción declara y la capa dibuja (ADR 0194). Una opción no escribe estilo, pero hay
- * cosas que la librería solo sabe decir con estilo: una línea punteada, una barra que no se ve,
- * una banda sin relleno. La opción dice **qué es** y aquí se le pone el cómo. `option.ts` revisa
- * antes dónde puede ir cada declaración.
+ * What an option declares and the layer draws (ADR 0194). An option writes no style, but there are
+ * things the library only knows how to say with style: a dotted line, a bar that is not seen, a
+ * band without fill. The option says **what it is** and here the how is put on it. `option.ts`
+ * checks before where each declaration may go.
  *
- * - `series[i].projected: true`, en una línea: es una proyección y va punteada. Lleva el color de
- *   la serie que continúa: la de antes con el mismo `name` (`CONTINUES`, `series-colors.ts`). Fuera
- *   de eso, cada serie toma su color por su lugar, aunque se llame como otra.
- * - `series[i].compared: true`, en una línea: es el período con que se compara la serie de antes.
- *   Lleva su color (`FOLLOWS`, `series-colors.ts`), apagada, sin relleno y sin puntos.
+ * - `series[i].projected: true`, on a line: it is a projection and goes dotted. It takes the color
+ *   of the series it continues: the earlier one with the same `name` (`CONTINUES`,
+ *   `series-colors.ts`). Outside that, each series takes its color by its place, even if it is
+ *   called like another.
+ * - `series[i].compared: true`, on a line: it is the period the earlier series is compared with. It
+ *   takes its color (`FOLLOWS`, `series-colors.ts`), muted, without fill and without points.
  * - `series[i].muted: true`, on a line: what the others are compared against, in a quiet gray.
  * - `series[i].goalLine: true`, on a line: a goal to reach, dashed and gray (ADR 0296).
  * - `series[i].lastValue: true`, on a line: its last value is written at its end.
- * - `series[i].spacer: true`, en unas barras apiladas y sin nombre: solo sostiene a las que van
- *   encima (la base de una cascada). No se pinta, no responde al cursor, no sale en el aviso, en
- *   la leyenda ni en el resumen para lector de pantalla.
- * - `series[i].markArea.filled: false`: la banda no se rellena y solo deja su nombre (los
- *   cuadrantes de una dispersión).
- * - `series[i].labelShows`: qué dice la etiqueta de cada marca, el valor, la parte o el nombre
- *   (ADR 0204). La escribe `value-format.ts`; aquí solo se le quita a la librería.
- * - `series[i].markLine.data[j].valueIs` (y en `markPoint`): si el valor fijo lo puso una persona o
- *   sale de una cuenta. Lo lee `value-format.ts` para escribirlo; aquí solo se le quita a la
- *   librería.
- * - `series[i].shareStack: true`, en una pila de barras: se dibuja en partes y cada barra llega al
- *   100 % (ADR 0204). `value-format.ts` cambia los datos por sus partes; aquí solo se le quita a la
- *   librería.
+ * - `series[i].spacer: true`, on stacked bars and without a name: it only holds up those that go on
+ *   top (the base of a waterfall). It is not painted, does not respond to the cursor, does not
+ *   appear in the tooltip, in the legend or in the screen reader summary.
+ * - `series[i].markArea.filled: false`: the band is not filled and leaves only its name (the
+ *   quadrants of a scatter).
+ * - `series[i].labelShows`: what the label of each mark says, the value, the share or the name (ADR
+ *   0204). `value-format.ts` writes it; here it is only removed for the library.
+ * - `series[i].markLine.data[j].valueIs` (and in `markPoint`): whether the fixed value was put by a
+ *   person or comes from a calculation. `value-format.ts` reads it to write it; here it is only
+ *   removed for the library.
+ * - `series[i].shareStack: true`, on a stack of bars: it is drawn in shares and each bar reaches
+ *   100% (ADR 0204). `value-format.ts` changes the data for its shares; here it is only removed for
+ *   the library.
  */
 
 import { chartScale } from "@mixto/core";
 
 type Dict = Record<string, unknown>;
 
-/** La clave con que una serie le dice a la etapa del resumen que no se nombra (`spoken-values.ts`). */
+/** The key with which a series tells the summary stage that it is not named (`spoken-values.ts`). */
 export const UNSPOKEN = "mxUnspoken";
 
 /**
- * La clave con que una proyección le dice a la etapa de los colores que continúa a la serie de
- * antes con su mismo nombre (`series-colors.ts`).
+ * The key with which a projection tells the colors stage that it continues the earlier series with
+ * its same name (`series-colors.ts`).
  */
 export const CONTINUES = "mxContinues";
 
-/** La clave con que una serie de comparación pide el color de la serie que va justo antes. */
+/** The key with which a comparison series asks for the color of the series right before. */
 export const FOLLOWS = "mxFollows";
 
-/** Las marcas son apoyo: no responden al cursor ni abren aviso. Lo que dicen va en su etiqueta. */
+/**
+ * The marks are support: they do not respond to the cursor or open a tooltip. What they say goes in
+ * their label.
+ */
 const QUIET = { silent: true, tooltip: { show: false } };
 
 function isDict(value: unknown): value is Dict {
@@ -83,7 +87,9 @@ const toneStyle = (color: string, style: Dict) => ({
   areaStyle: undefined,
 });
 
-/** La serie como la recibe la librería: sin las declaraciones y con lo que cada una pide. */
+/**
+ * The series as the library receives it: without the declarations and with what each one asks for.
+ */
 export function drawDeclared(series: Dict, tones?: DeclaredTones): Dict {
   const {
     projected,

@@ -1,7 +1,7 @@
 /**
- * Las pestañas (tarea 18 de F2, ADR 0208): un contenedor con un área por pestaña, que sale de
- * `options.tabs[].id`. Se navegan con el teclado (patrón de pestañas de ARIA, `@mixto/ui`) y
- * pueden anotar la pestaña abierta en una variable de la página, así un enlace abre en ella.
+ * The tabs (task 18 of F2, ADR 0208): a container with one area per tab, which comes from
+ * `options.tabs[].id`. They are navigated with the keyboard (ARIA tabs pattern, `@mixto/ui`) and
+ * can note the open tab in a page variable, that way a link opens on it.
  */
 import { PAGE_NAME_PATTERN } from "@mixto/core";
 import type { LocalizedText, WidgetDefinition } from "@mixto/widgets";

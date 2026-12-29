@@ -1,4 +1,4 @@
-/** Cuánto se vende un día respecto de uno normal, en por ciento. Solo enteros. */
+/** How much is sold on a day with respect to a normal one, in percent. Integers only. */
 import { eventsOn, holidayOn } from "./calendar";
 import { civilDate, weekday } from "./time";
 

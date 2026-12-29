@@ -1,14 +1,14 @@
 /**
- * Los permisos negados que nacen en una acción del servidor o en una pantalla, que no reciben la
- * petición: las cabeceras se leen de la petición en curso. Los de una ruta JSON se anotan en
- * `handleApi` (`../api`). Los tres terminan en `SecurityLog.denied` (ADR 0122).
+ * The denied permissions born in a server action or on a screen, which do not receive the request:
+ * the headers are read from the current request. Those of a JSON route are noted in `handleApi`
+ * (`../api`). All three end in `SecurityLog.denied` (ADR 0122).
  */
 import type { Permission } from "@mixto/core";
 import { headers } from "next/headers";
 import { addressOfRequest, getSecurityLog } from "./instance";
 import { requestInfoFrom } from "./security-log";
 
-/** Quién pidió y dónde, tal como lo sabe quien llama. */
+/** Who asked and where, as the caller knows it. */
 export interface DeniedWho {
   userId?: string | null;
   workspaceId?: string;
@@ -16,8 +16,8 @@ export interface DeniedWho {
 }
 
 /**
- * Anota el error de una acción del servidor si es un `403`. Es seguro llamarla con cualquier error
- * y más de una vez con el mismo: el mismo error queda en una sola línea.
+ * Notes the error of a server action if it is a `403`. It is safe to call it with any error and
+ * more than once with the same: the same error stays in a single line.
  */
 export async function registerActionDenied(error: unknown, who: DeniedWho): Promise<void> {
   getSecurityLog().registerDenied(error, {
@@ -28,18 +28,19 @@ export async function registerActionDenied(error: unknown, who: DeniedWho): Prom
 }
 
 /**
- * Lo que ya se anotó en cada petición. La llave es el objeto de cabeceras que el marco entrega: es
- * uno solo por petición y nadie de afuera lo elige. El identificador de la petición no sirve para
- * esto, porque `proxy.ts` conserva el que mande quien pide: repitiéndolo, sus pantallas negadas
- * no dejarían línea ni cuenta. Lo recordado se va con la petición, sin tope que cuidar.
+ * What was already noted in each request. The key is the headers object the framework delivers:
+ * there is a single one per request and nobody outside chooses it. The request identifier is no use
+ * for this, because `proxy.ts` keeps the one sent by whoever asks: by repeating it, their denied
+ * screens would leave neither line nor count. What is remembered goes away with the request, with
+ * no cap to watch.
  */
 const drawnInRequest = new WeakMap<object, Set<string>>();
 
 /**
- * La pantalla "sin permiso" se dibujó: alguien pidió una pantalla que su rol no abre. Una página
- * puede dibujar su aviso más de una vez en la misma petición; se anota una. Si el marco dejara de
- * entregar el mismo objeto de cabeceras en toda la petición, se anotaría una por dibujo, que pasa
- * por el cupo y queda contada: nunca se pierde una.
+ * The "no permission" screen was drawn: someone asked for a screen their role does not open. A page
+ * may draw its notice more than once in the same request; one is noted. If the framework stopped
+ * delivering the same headers object throughout the request, one per drawing would be noted, which
+ * goes through the quota and stays counted: none is ever lost.
  */
 export async function registerPageDenied(
   who: Required<DeniedWho>,

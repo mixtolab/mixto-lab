@@ -4,9 +4,9 @@ import { useLocale } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
 
 /**
- * Las monedas que se pueden elegir, con su nombre en el idioma de la pantalla. La lista depende de
- * los datos de idioma de cada motor (el servidor y el navegador pueden traer listas distintas), así
- * que se arma después de montar. Una moneda ya guardada (`saved`) se ofrece aunque no esté.
+ * The currencies that can be chosen, with their name in the screen language. The list depends on
+ * each engine's language data (the server and the browser can carry different lists), so it is
+ * built after mounting. An already saved currency (`saved`) is offered even if it is not there.
  */
 export function useCurrencyOptions(
   saved: string | null,

@@ -1,7 +1,7 @@
-// Pruebas de `deploy/server/backup.sh` sin Postgres ni Docker: las órdenes que usa (`pg_dump`,
-// `psql`, `date`, `sleep`) se cambian por otras de prueba puestas primero en el PATH. Así se
-// puede adelantar el reloj y hacer fallar un respaldo a propósito. Lo demás (`tar`,
-// `sha256sum`, `find`) es lo del sistema. Solo corre en Linux, donde corre el servicio.
+// Tests of `deploy/server/backup.sh` without Postgres or Docker: the commands it uses (`pg_dump`,
+// `psql`, `date`, `sleep`) are swapped for test ones put first on the PATH. That way the clock can
+// be moved forward and a backup made to fail on purpose. The rest (`tar`,
+// `sha256sum`, `find`) is the system's. It only runs on Linux, where the service runs.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -27,17 +27,17 @@ const LAST_MIGRATION = "1700000000000";
 
 const epoch = (iso) => String(Math.floor(Date.parse(iso) / 1000));
 
-/** Arma una carpeta de trabajo con las órdenes de prueba y dice cómo correr el respaldo ahí. */
+/** Sets up a working folder with the test commands and says how to run the backup there. */
 function setup({ now }) {
   const root = mkdtempSync(join(tmpdir(), "mixto-backup-"));
   const bin = join(root, "bin");
   const backups = join(root, "backups");
   const files = join(root, "files");
   mkdirSync(bin);
-  mkdirSync(join(files, "exportes"), { recursive: true });
+  mkdirSync(join(files, "exports"), { recursive: true });
   mkdirSync(join(files, ".tmp"));
-  writeFileSync(join(files, "exportes", "informe.txt"), "contenido inventado\n");
-  writeFileSync(join(files, ".tmp", "resto"), "escritura cortada\n");
+  writeFileSync(join(files, "exports", "report.txt"), "made-up content\n");
+  writeFileSync(join(files, ".tmp", "leftover"), "interrupted write\n");
   writeFileSync(join(root, "now"), epoch(now));
 
   const realDate = execFileSync("sh", ["-c", "command -v date"], { encoding: "utf8" }).trim();
@@ -45,9 +45,9 @@ function setup({ now }) {
     writeFileSync(join(bin, name), `#!/bin/sh\nset -eu\n${body}\n`);
     chmodSync(join(bin, name), 0o755);
   };
-  // El reloj es el del archivo `now`.
+  // The clock is the one in the `now` file.
   stub("date", `exec ${realDate} -d "@$(cat "${root}/now")" "$@"`);
-  // Dormir adelanta el reloj un paso fijo. Al llegar a `end`, detiene al servicio.
+  // Sleeping moves the clock forward a fixed step. On reaching `end`, it stops the service.
   stub(
     "sleep",
     `now=$(( $(cat "${root}/now") + $(cat "${root}/step") ))
@@ -55,17 +55,17 @@ echo "$now" >"${root}/now"
 echo "$1" >>"${root}/sleeps"
 if [ "$now" -ge "$(cat "${root}/end")" ]; then kill "$PPID"; fi`,
   );
-  // Falla tantas veces como diga `dump-failures`, dejando el archivo a medias; después escribe.
+  // It fails as many times as `dump-failures` says, leaving the file half made; then it writes.
   stub(
     "pg_dump",
     `for arg in "$@"; do case "$arg" in --file=*) out="\${arg#--file=}" ;; esac; done
 left=$(cat "${root}/dump-failures" 2>/dev/null || echo 0)
 if [ "$left" -gt 0 ]; then
   echo $((left - 1)) >"${root}/dump-failures"
-  printf 'a medias' >"$out"
+  printf 'half made' >"$out"
   exit 1
 fi
-printf 'base inventada' >"$out"`,
+printf 'made-up database' >"$out"`,
   );
   stub(
     "psql",
@@ -82,11 +82,11 @@ esac`,
         PATH: `${bin}:${process.env.PATH}`,
         BACKUP_DIR: backups,
         FILES_DIR: files,
-        MIXTO_VERSION: "version-de-prueba",
+        MIXTO_VERSION: "test-version",
         ...env,
       },
     });
-  /** Corre el servicio diario con el reloj adelantando `stepSeconds` por espera, hasta `until`. */
+  /** Runs the daily service with the clock moving `stepSeconds` forward per wait, until `until`. */
   const runLoop = ({ stepSeconds, until, env }) => {
     writeFileSync(join(root, "step"), String(stepSeconds));
     writeFileSync(join(root, "end"), epoch(until));
@@ -104,8 +104,8 @@ esac`,
   };
 }
 
-describe("los guiones del modo servidor", () => {
-  it("no tienen errores de sintaxis", () => {
+describe("the server mode scripts", () => {
+  it("have no syntax errors", () => {
     for (const name of ["install.sh", "backup.sh", "restore.sh"]) {
       const check = spawnSync("sh", ["-n", join(SERVER, name)], { encoding: "utf8" });
       assert.equal(check.status, 0, `${name}: ${check.stderr}`);
@@ -114,12 +114,12 @@ describe("los guiones del modo servidor", () => {
 });
 
 describe("un respaldo", { skip }, () => {
-  it("deja una carpeta completa, con sus huellas, que solo puede leer quien administra", () => {
+  it("leaves a complete folder, with its hashes, that only the administrator can read", () => {
     const t = setup({ now: "2026-03-10T15:04:05Z" });
     try {
-      const result = t.run(["now", "antes-de-probar"]);
+      const result = t.run(["now", "before-testing"]);
       assert.equal(result.status, 0, result.stderr);
-      const name = "mixto-20260310T150405Z-antes-de-probar";
+      const name = "mixto-20260310T150405Z-before-testing";
       assert.deepEqual(t.published(), [name]);
       const folder = join(t.backups, name);
       assert.deepEqual(readdirSync(folder).sort(), [
@@ -136,12 +136,12 @@ describe("un respaldo", { skip }, () => {
       assert.equal(sums.status, 0);
       const manifest = JSON.parse(readFileSync(join(folder, "manifest.json"), "utf8"));
       assert.equal(manifest.lastMigrationAt, Number(LAST_MIGRATION));
-      assert.equal(manifest.mixtoVersion, "version-de-prueba");
-      // Los archivos van; los restos de escrituras cortadas, no.
+      assert.equal(manifest.mixtoVersion, "test-version");
+      // The files go; the leftovers of interrupted writes do not.
       const listed = execFileSync("tar", ["-tzf", join(folder, "files.tar.gz")], {
         encoding: "utf8",
       });
-      assert.match(listed, /exportes\/informe\.txt/);
+      assert.match(listed, /exports\/report\.txt/);
       assert.doesNotMatch(listed, /\.tmp/);
       assert.match(result.stdout, /"msg":"backup.done"/);
     } finally {
@@ -149,14 +149,14 @@ describe("un respaldo", { skip }, () => {
     }
   });
 
-  it("si la copia de la base falla, no queda publicado y termina con error", () => {
+  it("if copying the database fails, nothing is published and it ends with an error", () => {
     const t = setup({ now: "2026-03-10T15:04:05Z" });
     try {
       writeFileSync(join(t.root, "dump-failures"), "1");
       const result = t.run(["now", "antes-de-actualizar"]);
       assert.notEqual(result.status, 0);
       assert.deepEqual(t.published(), []);
-      // Tampoco queda la carpeta a medias.
+      // The half-made folder is not left either.
       assert.deepEqual(readdirSync(t.backups), []);
       assert.match(result.stdout, /"msg":"backup.failed"/);
       assert.doesNotMatch(result.stdout, /"msg":"backup.done"/);
@@ -165,7 +165,7 @@ describe("un respaldo", { skip }, () => {
     }
   });
 
-  it("de una base que todavía no migró sale con la migración en cero", () => {
+  it("of a database that has not migrated yet comes out with the migration at zero", () => {
     const t = setup({ now: "2026-03-10T15:04:05Z" });
     try {
       writeFileSync(join(t.root, "not-migrated"), "");
@@ -179,10 +179,10 @@ describe("un respaldo", { skip }, () => {
     }
   });
 
-  it("rechaza una etiqueta con otros caracteres", () => {
+  it("rejects a label with other characters", () => {
     const t = setup({ now: "2026-03-10T15:04:05Z" });
     try {
-      const result = t.run(["now", "../afuera"]);
+      const result = t.run(["now", "../outside"]);
       assert.notEqual(result.status, 0);
       assert.deepEqual(t.published(), []);
     } finally {
@@ -190,7 +190,7 @@ describe("un respaldo", { skip }, () => {
     }
   });
 
-  it("borra los diarios más viejos que los días pedidos y deja los que llevan etiqueta", () => {
+  it("deletes the daily ones older than the days asked and keeps the labeled ones", () => {
     const t = setup({ now: "2026-03-10T15:04:05Z" });
     try {
       const old = new Date(Date.now() - 5 * 24 * 60 * 60_000);
@@ -211,9 +211,9 @@ describe("un respaldo", { skip }, () => {
 });
 
 describe("el respaldo diario", { skip }, () => {
-  it("respalda una vez por día, aunque ninguna mirada caiga en el minuto exacto", () => {
-    // Parte a las 09:40 sin respaldo de hoy (el servicio no corría a las 03:00): respalda al
-    // volver. Al día siguiente, la primera mirada desde las 03:00 cae a las 03:03.
+  it("backs up once a day, even if no look falls on the exact minute", () => {
+    // It starts at 09:40 with no backup of today (the service was not running at 03:00): it backs up on
+    // coming back. The next day, the first look from 03:00 falls at 03:03.
     const t = setup({ now: "2026-03-10T09:40:00Z" });
     try {
       t.runLoop({ stepSeconds: 420, until: "2026-03-11T12:00:00Z", env: { BACKUP_TIME: "03:00" } });
@@ -224,7 +224,7 @@ describe("el respaldo diario", { skip }, () => {
     }
   });
 
-  it("no respalda antes de la hora", () => {
+  it("does not back up before the hour", () => {
     const t = setup({ now: "2026-03-10T00:10:00Z" });
     try {
       t.runLoop({ stepSeconds: 420, until: "2026-03-10T02:59:00Z", env: { BACKUP_TIME: "03:00" } });
@@ -234,7 +234,7 @@ describe("el respaldo diario", { skip }, () => {
     }
   });
 
-  it("si falla, reintenta el mismo día y anota el día recién cuando sale bien", () => {
+  it("if it fails, it retries the same day and notes the day only once it comes out well", () => {
     const t = setup({ now: "2026-03-10T03:07:00Z" });
     try {
       writeFileSync(join(t.root, "dump-failures"), "2");
@@ -243,10 +243,10 @@ describe("el respaldo diario", { skip }, () => {
         until: "2026-03-10T06:00:00Z",
         env: { BACKUP_TIME: "03:00" },
       });
-      // Falló a las 03:07 y a las 03:17; salió a las 03:27 y no se repitió.
+      // It failed at 03:07 and at 03:17; it came out at 03:27 and was not repeated.
       assert.deepEqual(t.published(), ["mixto-20260310T032700Z"]);
       assert.equal(result.stdout.match(/"msg":"backup.failed"/g)?.length, 2);
-      // Tras cada falla espera los diez minutos del reintento, no la mirada de siempre.
+      // After each failure it waits the ten minutes of the retry, not the usual look.
       const sleeps = readFileSync(join(t.root, "sleeps"), "utf8").trim().split("\n");
       assert.deepEqual(sleeps.slice(0, 3), ["600", "600", "20"]);
     } finally {

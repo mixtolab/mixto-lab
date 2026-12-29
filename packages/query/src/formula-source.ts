@@ -1,18 +1,19 @@
 /**
- * Las fórmulas de una pregunta, como columnas de la consulta de origen (ADR 0228, puntos 3 y 10). Sale
- * otra consulta de origen, y con ella se agrupa por el mismo camino de siempre (`compilePushdown`, ADR
- * 0226): una columna calculada es una columna más, y un resumen junta la columna que le toca.
+ * The formulas of a question, as columns of the source query (ADR 0228, points 3 and 10). Another
+ * source query comes out, and with it grouping goes through the same path as always (`compilePushdown`,
+ * ADR 0226): a calculated column is one more column, and a summary gathers the column that corresponds
+ * to it.
  *
- *   select <columnas>, <fórmulas> from (select <columnas leídas> from (<filas que le tocan>) as d) as f
+ * select <columns>, <formulas> from (select <columns read> from (<rows that are theirs>) as d) as f
  *
- * Los permisos van primero y desde la estructura:
- * - Antes que nada se comprueba que la política se pueda aplicar a estas columnas, con la misma puerta
- *   de siempre (`openAccessGate`). Si no, no se entrega nada, a nadie: comparar con un tipo que no es
- *   haría fallar la consulta, y ese error muestra el valor de una fila escondida.
- * - La política de fila va en la consulta de más adentro, detrás de la barrera del dialecto: ninguna
- *   fórmula se calcula sobre una fila escondida, ni para fallar.
- * - Una fórmula que nombra una columna sensible llega vacía sin calcularse. Una oculta no existe:
- *   ni su nombre se confirma, tampoco si una calculada se llama igual.
+ * The permissions go first and from the structure:
+ * - Before anything it is checked that the policy can be applied to these columns, with the same gate
+ *   as always (`openAccessGate`). If not, nothing is delivered, to anyone: comparing with a type that
+ *   it is not would make the query fail, and that error shows the value of a hidden row.
+ * - The row policy goes in the innermost query, behind the dialect's barrier: no formula is calculated
+ *   over a hidden row, not even to fail.
+ * - A formula that names a sensitive column arrives empty without being calculated. A hidden one does
+ *   not exist: not even its name is confirmed, not even if a calculated one is called the same.
  */
 import {
   columnValueSql,
@@ -45,8 +46,8 @@ import { assertParamCount, type CompiledQuery } from "./compile";
 import { accessibleRows, asSubquery, type SourceColumnRef, type SourceMeasure } from "./pushdown";
 
 /**
- * Los valores que una fórmula pone en una consulta que ya trae los suyos en `inner`, y que envuelve: sus
- * marcas van después. `params` da la lista entera, cuando ya se escribió todo.
+ * The values a formula puts into a query that already brings its own in `inner`, and that it wraps: its
+ * placeholders go after. `params` gives the whole list, when everything has been written.
  */
 export function formulaValues(
   dialect: SqlDialect,
@@ -65,13 +66,14 @@ export function formulaValues(
       const typed = parameterTypeKey(type, value) !== undefined;
       return placeholder(dialect, position, param, { typed });
     },
-    // Con marcas `?`, el orden de la lista es el del texto: los de las fórmulas van antes.
+    // With `?` placeholders, the order of the list is that of the text: those of the formulas go
+    // first.
     params: () =>
       dialect.parameters.style === "positional" ? [...own, ...inner] : [...inner, ...own],
   };
 }
 
-/** Una columna calculada: una fórmula por fila, ya desplegada. */
+/** A calculated column: one formula per row, already expanded. */
 export interface FormulaColumn {
   readonly name: string;
   readonly formula: FormulaNode;
@@ -79,34 +81,37 @@ export interface FormulaColumn {
 
 export interface FormulaSourceRequest {
   /**
-   * Todas las columnas que de verdad entrega la consulta de origen, también las ocultas, con el tipo que
-   * dijo la fuente al leerla. No las que declara el dataset: con ellas se decide si la política de acceso
-   * se puede aplicar, y un tipo que no es dejaría pasar una que no.
+   * All the columns the source query really delivers, also the hidden ones, with the type the source said
+   * on reading it. Not those the dataset declares: with them it is decided whether the access policy can
+   * be applied, and a type that it is not would let through one that cannot.
    */
   readonly columns: readonly SourceColumnRef[];
-  /** Las que la pregunta usa tal cual: claves, filtros y campos. */
+  /** Those the question uses as is: keys, filters and fields. */
   readonly keep: readonly string[];
   readonly calculated: readonly FormulaColumn[];
-  /** Los resúmenes de una agrupación del plan (`planFormulas`). */
+  /** The summaries of a grouping of the plan (`planFormulas`). */
   readonly summaries: readonly FormulaCallNode[];
-  /** Lo que entregó la revisión, de todas estas fórmulas. */
+  /** What the check delivered, of all these formulas. */
   readonly kinds: ReadonlyMap<FormulaNode, FormulaKind>;
-  /** Qué trae cada columna `datetime`. La que falta no se puede usar en una cuenta. */
+  /** What each `datetime` column brings. One that is missing cannot be used in a calculation. */
   readonly datetimes: Readonly<Record<string, FormulaDatetime>>;
   readonly settings: FormulaSettings;
   readonly timezone: string;
   readonly variable?: (name: string) => FormulaValue;
-  /** Si la respuesta tiene que respetar el orden de la consulta. */
+  /** Whether the response has to respect the order of the query. */
   readonly keepOrder: boolean;
 }
 
 export interface FormulaSource {
   readonly source: CompiledQuery;
-  /** Lo que falta aplicar sobre `source`: la política de fila ya se revisó y ya está adentro. */
+  /**
+   * What is left to apply over `source`: the row policy has already been checked and is already
+   * inside.
+   */
   readonly access: AccessDecision | null;
-  /** Las columnas calculadas, en su orden. */
+  /** The calculated columns, in their order. */
   readonly calculated: readonly SourceColumnRef[];
-  /** Los resúmenes, en su orden. */
+  /** The summaries, in their order. */
   readonly measures: readonly SourceMeasure[];
 }
 
@@ -120,7 +125,7 @@ export function sourceWithFormulas(
   if (barrier === undefined || dialect.parameters.style === "inline") {
     throw formulaNotInSource("barrier");
   }
-  // De aquí en adelante la política solo se escribe: esta es la única vez que se revisa.
+  // From here on the policy is only written: this is the only time it is checked.
   if (access !== null) openAccessGate(access, request.columns);
   const hidden = new Set(access?.hidden ?? []);
   const masked = new Set(access?.masked ?? []);
@@ -129,7 +134,7 @@ export function sourceWithFormulas(
   );
   const columnOf = (name: string): SourceColumnRef => {
     const column = known.get(name);
-    // Una oculta se trata igual que una que no está: ni su nombre se confirma.
+    // A hidden one is treated the same as one that is not there: not even its name is confirmed.
     if (column === undefined) {
       throw new AppError("validation_failed", "The formula names a column that does not exist", {
         details: { reason: "unknown_name", name },
@@ -137,12 +142,12 @@ export function sourceWithFormulas(
     }
     return column;
   };
-  /** Si una fórmula nombra una columna sensible, en cualquier parte. */
+  /** Whether a formula names a sensitive column, anywhere. */
   const touchesMasked = (formula: FormulaNode) =>
     namesIn(formula).columns.filter(({ name }) => masked.has(columnOf(name).name)).length > 0;
 
-  // Las columnas que se leen, con un nombre propio: `c3`, ya como las entregaría el conector, para
-  // calcular; `p2`, tal cual, para la capa de afuera, que las lee por su cuenta.
+  // The columns being read, with a name of their own: `c3`, already as the connector would deliver
+  // them, to calculate; `p2`, as is, for the outer layer, which reads them on its own.
   const inside = new Map<string, string>();
   const read = (prefix: "c" | "p", column: SourceColumnRef): string => {
     const quoted = `d.${quoteIdentifier(dialect, column.name)}`;
@@ -177,17 +182,18 @@ export function sourceWithFormulas(
       throw new AppError("internal", "A calculated column has the name of another column");
     }
     visible.add(name);
-    // Si se llama como una oculta, desde aquí ese nombre es el suyo: la oculta no sale de esta consulta.
+    // If it is called like a hidden one, from here that name is its own: the hidden one does not come
+    // out of this query.
     nowMasked.delete(name);
     const kind = request.kinds.get(formula);
     if (!kind) throw new AppError("internal", "The formula was not checked before writing it");
     if (touchesMasked(formula)) nowMasked.add(name);
     else outputs.push({ name, value: formulaSql(formula, options) });
-    // Una cuenta entera se hace en decimal: puede no caber en el entero de la fuente.
+    // A whole calculation is done in decimal: it may not fit in the source's integer.
     return { name, type: kind.type === "integer" ? "decimal" : kind.type };
   });
 
-  // Un nombre que nadie más usa.
+  // A name no one else uses.
   let prefix = "s";
   while ([...visible].some((name) => name.startsWith(prefix))) prefix = `_${prefix}`;
   const measures = request.summaries.map((node, at): SourceMeasure => {
@@ -204,7 +210,7 @@ export function sourceWithFormulas(
     return { agg: aggregate, column: { name, type } };
   });
 
-  // ── El texto ──
+  // ── The text ──
 
   const rows = access === null ? source : accessibleRows(source, dialect, access);
   const limited = rows !== source;
@@ -215,7 +221,7 @@ export function sourceWithFormulas(
   const selected = outputs.map(
     ({ name, value }) => `${writeFragment(value, write)} AS ${quoteIdentifier(dialect, name)}`,
   );
-  // Sin columnas que leer (solo se cuentan filas), cada capa igual necesita una.
+  // Without columns to read (only rows are counted), each layer still needs one.
   const columns = [...inside].map(([text, name]) => `${text} AS ${name}`);
   if (columns.length === 0) columns.push("1 AS c0");
   if (selected.length === 0) selected.push("1 AS one");

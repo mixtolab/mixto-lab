@@ -4,7 +4,7 @@ import { useLocale, useTimeZone, useTranslations } from "next-intl";
 import { createContext, createElement, type ReactNode, useContext, useMemo } from "react";
 import { type AppFormat, appFormat, screenLocale } from "./format";
 
-/** El formato regional del espacio que se está mirando; fuera de un espacio, ninguno. */
+/** The regional format of the workspace being looked at; outside a workspace, none. */
 const FormatRegion = createContext<string | null>(null);
 
 export function FormatRegionProvider({
@@ -18,8 +18,8 @@ export function FormatRegionProvider({
 }
 
 /**
- * El formato en un componente de cliente. La zona horaria es la que pone el proveedor de textos:
- * dentro de un espacio, la de su ajuste (`app/w/[slug]/layout.tsx`).
+ * The format in a client component. The time zone is that set by the text provider: inside a
+ * workspace, that of its setting (`app/w/[slug]/layout.tsx`).
  */
 export function useAppFormat(): AppFormat {
   const uiLocale = useLocale();

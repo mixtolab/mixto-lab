@@ -1,7 +1,7 @@
 /**
- * Las cuentas de la pantalla que marca la clase de cada columna de un dataset (ADR 0273), sin
- * nada de pantalla: qué filas se muestran, qué cambió, qué se manda y qué hay que avisar antes de
- * guardar. Así se prueban sin navegador.
+ * The sums of the screen that marks the class of each column of a dataset (ADR 0273), with nothing
+ * of the screen: which rows are shown, what changed, what is sent and what has to be warned before
+ * saving. That way they are tested without a browser.
  */
 import {
   type ColumnClass,
@@ -14,31 +14,31 @@ import {
 import type { ColumnClassesInput, DatasetAccessDto } from "./data-access-api";
 
 /**
- * De dónde sale una fila de la lista:
- * - `published`: la trae la versión publicada, que es la que leen las páginas y los agentes.
- * - `draft`: está en el borrador de quien mira y no en la versión publicada.
- * - `stored`: tiene clase guardada y no está en ninguna de las dos.
- * - `added`: la agregó por su nombre quien mira, y todavía no se guarda.
+ * Where a row of the list comes from:
+ * - `published`: the published version brings it, which is the one pages and agents read.
+ * - `draft`: it is in the draft of whoever looks and not in the published version.
+ * - `stored`: it has a saved class and is in neither of the two.
+ * - `added`: whoever looks added it by its name, and it is not yet saved.
  */
 export type ColumnOrigin = "published" | "draft" | "stored" | "added";
 
 export interface AccessRow {
   name: string;
-  /** El tipo, si se conoce. Una columna nombrada a mano no lo tiene. */
+  /** The type, if known. A column named by hand has none. */
   type: DatasetColumnType | null;
   label: string | null;
   origin: ColumnOrigin;
-  /** Cuántas columnas del resultado llevan este nombre. La clase vale para todas (ADR 0032). */
+  /** How many columns of the result carry this name. The class holds for all (ADR 0032). */
   times: number;
   /**
-   * El nombre pudo cambiar al guardar las columnas: la fuente lo entregó vacío o demasiado largo
-   * y el dataset le puso otro. La política busca el nombre que entrega la fuente, así que una
-   * clase sobre este nombre puede no calzar.
+   * The name may have changed on saving the columns: the source delivered it empty or too long and
+   * the dataset gave it another. The policy looks for the name the source delivers, so a class on
+   * this name may not match.
    */
   adjusted: boolean;
-  /** La clase guardada. */
+  /** The saved class. */
   stored: ColumnClass;
-  /** La clase elegida en pantalla. */
+  /** The class chosen on screen. */
   chosen: ColumnClass;
 }
 
@@ -50,33 +50,33 @@ export interface KnownColumn {
 
 export interface AccessFormState {
   sheet: DatasetAccessDto;
-  /** Las columnas del borrador de quien mira, como las tiene el editor. */
+  /** The columns of the draft of whoever looks, as the editor has them. */
   draftColumns: readonly KnownColumn[];
-  /** Los nombres que se agregaron a mano, en el orden en que se agregaron. */
+  /** The names that were added by hand, in the order they were added. */
   added: readonly string[];
-  /** Lo elegido en pantalla, por nombre. Lo que no está aquí sigue como está guardado. */
+  /** What was chosen on screen, by name. What is not here stays as it is saved. */
   choices: ReadonlyMap<string, ColumnClass>;
 }
 
 /**
- * Lo que alguien eligió en la pantalla y todavía no guarda, con la última ficha que leyó. Lo lleva
- * el editor del dataset y no la pestaña, para que salir de ella no lo pierda.
+ * What someone chose on the screen and has not saved yet, with the last sheet they read. The
+ * dataset editor carries it and not the tab, so that leaving it does not lose it.
  */
 export interface AccessDraft {
-  /** La última ficha leída; `null` hasta que llega la primera. */
+  /** The last sheet read; `null` until the first arrives. */
   sheet: DatasetAccessDto | null;
-  /** Los nombres que se agregaron a mano, en el orden en que se agregaron. */
+  /** The names that were added by hand, in the order they were added. */
   added: readonly string[];
-  /** Lo elegido en pantalla, por nombre. Lo que no está aquí sigue como está guardado. */
+  /** What was chosen on screen, by name. What is not here stays as it is saved. */
   choices: ReadonlyMap<string, ColumnClass>;
   /**
-   * Hay un guardado en camino. También es del editor: quien sale de la pestaña y vuelve antes de
-   * que termine lo encuentra guardando, y no puede elegir ni guardar otra vez encima.
+   * A save is on the way. It also belongs to the editor: whoever leaves the tab and comes back
+   * before it finishes finds it saving, and cannot choose or save again on top.
    */
   saving: boolean;
 }
 
-/** Nada leído ni elegido: así parte el editor. */
+/** Nothing read or chosen: this is how the editor starts. */
 export const EMPTY_ACCESS_DRAFT: AccessDraft = {
   sheet: null,
   added: [],
@@ -84,15 +84,15 @@ export const EMPTY_ACCESS_DRAFT: AccessDraft = {
   saving: false,
 };
 
-/** ¿Pudo este nombre salir de un ajuste al guardar las columnas? Depende de su lugar. */
+/** Could this name have come from an adjustment on saving the columns? It depends on its place. */
 const mayBeAdjusted = (name: string, position: number): boolean =>
   name === `${UNNAMED_COLUMN_PREFIX}${position + 1}` ||
   name.length >= DATASET_COLUMN_NAME_MAX_LENGTH;
 
 /**
- * Las filas de la lista, sin repetir nombre: primero las de la versión publicada en su orden,
- * después las que solo están en el borrador, las que tienen clase guardada y no están en ninguna,
- * y al final las agregadas a mano.
+ * The rows of the list, without repeating a name: first those of the published version in its
+ * order, then those only in the draft, those that have a saved class and are in neither, and at the
+ * end those added by hand.
  */
 export function accessRows(state: AccessFormState): AccessRow[] {
   const stored = new Map<string, ColumnClass>(
@@ -102,8 +102,8 @@ export function accessRows(state: AccessFormState): AccessRow[] {
   const see = (column: KnownColumn, position: number, origin: "published" | "draft") => {
     const found = rows.get(column.name);
     if (found !== undefined) {
-      // La misma columna en el borrador no es otra fila; un nombre repetido en el mismo
-      // resultado sí cuenta.
+      // The same column in the draft is not another row; a repeated name in the same result does
+      // count.
       if (found.origin === origin) {
         found.times += 1;
         found.adjusted ||= mayBeAdjusted(column.name, position);
@@ -146,13 +146,14 @@ export function accessRows(state: AccessFormState): AccessRow[] {
   return [...rows.values()];
 }
 
-/** Las filas cuya clase elegida no es la guardada. */
+/** The rows whose chosen class is not the saved one. */
 export const changedRows = (rows: readonly AccessRow[]): AccessRow[] =>
   rows.filter((row) => row.chosen !== row.stored);
 
 /**
- * Cuántas columnas tienen elegida una clase que no es la guardada: lo que se perdería al salir sin
- * guardar. Sin ficha leída no hay nada elegido. Cuenta lo mismo que la pantalla dice sin guardar.
+ * How many columns have a chosen class that is not the saved one: what would be lost on leaving
+ * without saving. Without a sheet read there is nothing chosen. It counts the same the screen says
+ * is unsaved.
  */
 export function unsavedClasses(draft: AccessDraft, draftColumns: readonly KnownColumn[]): number {
   if (draft.sheet === null) return 0;
@@ -165,20 +166,20 @@ export function unsavedClasses(draft: AccessDraft, draftColumns: readonly KnownC
   return changedRows(rows).length;
 }
 
-/** Lo que se manda: todas las columnas que quedan con clase. */
+/** What is sent: all the columns that are left with a class. */
 export const classesToSave = (rows: readonly AccessRow[]): ColumnClassesInput["columns"] =>
   rows
     .filter((row) => row.chosen !== "normal")
     .map((row) => ({ column: row.name, class: row.chosen }));
 
-/** ¿Caben las clases elegidas en el tope de un dataset? */
+/** Do the chosen classes fit in the cap of a dataset? */
 export const fitsClassLimit = (rows: readonly AccessRow[]): boolean =>
   classesToSave(rows).length <= DATASET_MAX_COLUMN_CLASSES;
 
 /**
- * Las columnas con clase guardada que la versión publicada no trae. Mientras sigan marcadas, esa
- * versión no entrega nada a nadie (ADR 0032, regla 6). Vacío si no hay versión publicada o no se
- * sabe qué columnas trae.
+ * The columns with a saved class that the published version does not bring. While they stay marked,
+ * that version delivers nothing to anyone (ADR 0032, rule 6). Empty if there is no published
+ * version or it is not known which columns it brings.
  */
 export function brokenColumns(sheet: DatasetAccessDto, rows: readonly AccessRow[]): string[] {
   if (!sheet.published?.columns) return [];
@@ -187,29 +188,31 @@ export function brokenColumns(sheet: DatasetAccessDto, rows: readonly AccessRow[
     .map((row) => row.name);
 }
 
-/** Lo que hay que decir antes de guardar. */
+/** What has to be said before saving. */
 export interface SaveConfirmation {
   /**
-   * Este guardado pone la primera política de la conexión: desde ahí, el SQL libre contra ella y
-   * publicar, mover o borrar sus datasets queda para quien ve todo lo protegido.
+   * This save sets the first policy of the connection: from there on, free SQL against it and
+   * publishing, moving or deleting its datasets is left to whoever sees everything protected.
    */
   firstProtection: boolean;
   /**
-   * Las columnas que se marcan ahora y de las que no se puede confirmar que la versión publicada
-   * las traiga con ese nombre. Si alguna falta, esa versión deja de entregar datos.
+   * The columns marked now of which it cannot be confirmed that the published version brings them
+   * with that name. If any is missing, that version stops delivering data.
    */
   unconfirmed: string[];
 }
 
-/** Lo que este guardado pide confirmar, o `null` si se guarda sin preguntar. */
+/** What this save asks to confirm, or `null` if it is saved without asking. */
 export function confirmationOf(
   sheet: DatasetAccessDto,
   rows: readonly AccessRow[],
 ): SaveConfirmation | null {
-  // Sin conexión (lee de otros datasets) no hay SQL libre que cerrar: no hay primera protección.
+  // Without a connection (it reads from other datasets) there is no free SQL to close: there is no
+  // first protection.
   const firstProtection =
     sheet.connection !== null && !sheet.connection.governed && classesToSave(rows).length > 0;
-  // Sin versión publicada nadie lee el dataset todavía: no hay nada que pueda dejar de entregar.
+  // Without a published version nobody reads the dataset yet: there is nothing that can stop
+  // delivering.
   const unconfirmed =
     sheet.published === null
       ? []
@@ -229,8 +232,8 @@ export type AddedName =
   | { ok: false; problem: "empty" | "invalid" | "exists" };
 
 /**
- * El nombre que alguien escribió para agregar una columna a la lista. Se le quitan los espacios
- * de los bordes: una columna que de verdad los lleva aparece en la lista sin escribirla.
+ * The name someone typed to add a column to the list. The spaces at the edges are removed: a column
+ * that really carries them appears in the list without typing it.
  */
 export function addedName(rows: readonly AccessRow[], typed: string): AddedName {
   const name = typed.trim();

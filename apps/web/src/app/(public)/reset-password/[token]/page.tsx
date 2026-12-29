@@ -13,15 +13,15 @@ export async function generateMetadata() {
   const t = await getTranslations("auth.reset");
   return {
     title: t("title"),
-    // La dirección de esta página lleva el token: no se le pasa a ningún otro sitio ni se indexa.
+    // The address of this page carries the token: it is not passed to any other site or indexed.
     referrer: "no-referrer" as const,
     robots: { index: false, follow: false },
   };
 }
 
 /**
- * Elegir una contraseña nueva con el enlace. Abrir la página no gasta el enlace: solo se usa al
- * guardar la contraseña. Un enlace vencido, usado o reemplazado muestra que ya no sirve.
+ * Choose a new password with the link. Opening the page does not spend the link: it is only used on
+ * saving the password. An expired, used or replaced link shows that it no longer serves.
  */
 export default async function ResetPasswordPage({
   params,

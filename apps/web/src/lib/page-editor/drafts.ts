@@ -1,30 +1,30 @@
 /**
- * Lo escrito y no guardado se deja en el navegador (ADR 0236): así sobrevive al botón Atrás, a una
- * recarga, a una sesión terminada o a cualquier salida que no pregunta. Cada editor abierto tiene
- * su propia entrada, con un identificador al azar: dos pestañas de la misma persona no se pisan.
- * Una entrada solo se borra cuando su texto ya está guardado, cuando otro editor se la llevó o
- * cuando la persona la descarta. Si el navegador no deja escribir (lleno o bloqueado), no se guarda
- * nada y queda el aviso al salir.
+ * What is typed and not saved is left in the browser (ADR 0236): that way it survives the Back
+ * button, a reload, an ended session or any exit that does not ask. Each open editor has its own
+ * entry, with a random identifier: two tabs of the same person do not overwrite each other. An
+ * entry is only deleted when its text is already saved, when another editor took it or when the
+ * person discards it. If the browser does not let write (full or blocked), nothing is saved and the
+ * warning on leaving stays.
  */
 import { sameDocument } from "./document";
 
 const PREFIX = "mixto.page-draft";
-/** La forma de lo que se deja en el navegador. Otra forma no se lee. */
+/** The shape of what is left in the browser. Another shape is not read. */
 const SCHEMA_VERSION = 1;
 
 export interface Draft {
-  /** El editor que lo escribió. */
+  /** The editor that wrote it. */
   readonly id: string;
-  /** El número de la versión guardada sobre la que se escribió. */
+  /** The number of the saved version it was written on. */
   readonly base: number;
   readonly text: string;
-  /** Cuándo se escribió: solo ordena cuál se ofrece primero. */
+  /** When it was written: it only orders which is offered first. */
   readonly at: number;
 }
 
 export type DraftStorage = Pick<Storage, "length" | "key" | "getItem" | "setItem" | "removeItem">;
 
-/** Un identificador nuevo. `randomUUID` no existe sin HTTPS; esto sí. */
+/** A new identifier. `randomUUID` does not exist without HTTPS; this does. */
 export function newDraftId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -32,11 +32,11 @@ export function newDraftId(): string {
 
 const prefixOf = (owner: string, pageId: string) => `${PREFIX}:${owner}:${pageId}:`;
 
-/** Dónde queda el borrador de un editor: con esto reconoce que otra pestaña lo borró. */
+/** Where an editor's draft is left: with this it recognizes that another tab deleted it. */
 export const draftKey = (owner: string, pageId: string, id: string) =>
   `${prefixOf(owner, pageId)}${id}`;
 
-/** Devuelve si quedó escrito. */
+/** Returns whether it was written. */
 export function writeDraft(
   storage: DraftStorage,
   owner: string,
@@ -50,7 +50,7 @@ export function writeDraft(
     );
     return true;
   } catch {
-    // Sin lugar o sin permiso: el aviso al salir sigue valiendo.
+    // No room or no permission: the warning on leaving still holds.
     return false;
   }
 }
@@ -64,7 +64,7 @@ export function removeDraft(
   try {
     storage.removeItem(draftKey(owner, pageId, id));
   } catch {
-    // Lo mismo que al escribir.
+    // The same as on writing.
   }
 }
 
@@ -81,7 +81,7 @@ function parse(id: string, stored: string): Draft | null {
   }
 }
 
-/** Los borradores de una página, del último escrito al primero. */
+/** The drafts of a page, from the last written to the first. */
 export function readDrafts(storage: DraftStorage, owner: string, pageId: string): Draft[] {
   const prefix = prefixOf(owner, pageId);
   const found: Draft[] = [];
@@ -99,7 +99,7 @@ export function readDrafts(storage: DraftStorage, owner: string, pageId: string)
   return found.sort((a, b) => b.at - a.at);
 }
 
-/** Borra los borradores que dicen lo mismo que lo guardado: ya no hay nada que perder en ellos. */
+/** Deletes the drafts that say the same as what is saved: there is nothing left to lose in them. */
 export function removeSavedDrafts(
   storage: DraftStorage,
   owner: string,

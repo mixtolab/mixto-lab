@@ -5,140 +5,140 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { revisarIndiceDeAdr } from "./check-adr-index.mjs";
+import { reviewAdrIndex } from "./check-adr-index.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./check-adr-index.mjs", import.meta.url));
-const RAIZ = fileURLToPath(new URL("..", import.meta.url));
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
-const carpetas = [];
+const folders = [];
 after(() => {
-  for (const carpeta of carpetas) rmSync(carpeta, { recursive: true, force: true });
+  for (const folder of folders) rmSync(folder, { recursive: true, force: true });
 });
 
-/** Una copia inventada del repo con estos archivos (ruta relativa → texto). */
-function repo(archivos) {
-  const raiz = mkdtempSync(join(tmpdir(), "mixto-adr-"));
-  carpetas.push(raiz);
-  for (const [ruta, texto] of Object.entries(archivos)) {
-    mkdirSync(dirname(join(raiz, ruta)), { recursive: true });
-    writeFileSync(join(raiz, ruta), texto);
+/** A made-up copy of the repo with these files (relative path → text). */
+function repo(files) {
+  const root = mkdtempSync(join(tmpdir(), "mixto-adr-"));
+  folders.push(root);
+  for (const [filePath, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, filePath)), { recursive: true });
+    writeFileSync(join(root, filePath), text);
   }
-  return raiz;
+  return root;
 }
 
-const CABECERA = ["# Decisiones", "", "| N.º  | Decisión | Fase |", "| ---- | --- | --- |"];
-const FILA_1 = "| 0001 | Una decisión | F0 · 1 |";
-const FILA_2 = "| 0002 | Otra con `a \\| b` | F0 · 2 |";
-const indice = (...filas) => [...CABECERA, ...filas, "", "Más texto.", ""].join("\n");
-const DOS = { "docs/adr/0001-una.md": "# 0001\n", "docs/adr/0002-otra-mas.md": "# 0002\n" };
-const problemas = (archivos) => revisarIndiceDeAdr(repo(archivos)).problemas;
+const HEADING = ["# Decisions", "", "| N.º  | Decision | Phase |", "| ---- | --- | --- |"];
+const ROW_1 = "| 0001 | One decision | F0 · 1 |";
+const ROW_2 = "| 0002 | Another with `a \\| b` | F0 · 2 |";
+const index = (...rows) => [...HEADING, ...rows, "", "More text.", ""].join("\n");
+const BOTH = { "docs/adr/0001-one.md": "# 0001\n", "docs/adr/0002-another.md": "# 0002\n" };
+const problems = (files) => reviewAdrIndex(repo(files)).problems;
 
-test("el índice del repo calza con los archivos, y se miraron", () => {
-  const resultado = revisarIndiceDeAdr(RAIZ);
-  assert.deepEqual(resultado.problemas, []);
-  assert.ok(resultado.archivos > 0);
-  assert.equal(resultado.filas, resultado.archivos);
+test("the repo's index matches the files, and they were looked at", () => {
+  const result = reviewAdrIndex(ROOT);
+  assert.deepEqual(result.problems, []);
+  assert.ok(result.files > 0);
+  assert.equal(result.rows, result.files);
 });
 
-test("un índice que calza no marca nada, aunque falten números", () => {
-  const raiz = repo({ ...DOS, "docs/adr/README.md": indice(FILA_1, FILA_2) });
-  assert.deepEqual(revisarIndiceDeAdr(raiz), { archivos: 2, filas: 2, problemas: [] });
+test("an index that matches flags nothing, even if numbers are missing", () => {
+  const root = repo({ ...BOTH, "docs/adr/README.md": index(ROW_1, ROW_2) });
+  assert.deepEqual(reviewAdrIndex(root), { files: 2, rows: 2, problems: [] });
 });
 
-test("un ADR sin fila se nombra", () => {
-  assert.deepEqual(problemas({ ...DOS, "docs/adr/README.md": indice(FILA_1) }), [
-    "docs/adr/0002-otra-mas.md:1: no tiene fila en docs/adr/README.md",
+test("an ADR with no row is named", () => {
+  assert.deepEqual(problems({ ...BOTH, "docs/adr/README.md": index(ROW_1) }), [
+    "docs/adr/0002-another.md:1: has no row in docs/adr/README.md",
   ]);
 });
 
-test("una fila sin archivo se nombra con su línea", () => {
-  const readme = indice(FILA_1, FILA_2, "| 0003 | No existe | F0 · 3 |");
-  assert.deepEqual(problemas({ ...DOS, "docs/adr/README.md": readme }), [
-    "docs/adr/README.md:7: la fila del 0003 no tiene archivo en docs/adr",
+test("a row with no file is named with its line", () => {
+  const readme = index(ROW_1, ROW_2, "| 0003 | Does not exist | F0 · 3 |");
+  assert.deepEqual(problems({ ...BOTH, "docs/adr/README.md": readme }), [
+    "docs/adr/README.md:7: the row of 0003 has no file in docs/adr",
   ]);
 });
 
-test("un número repetido, en filas o en archivos, da rojo", () => {
-  assert.deepEqual(problemas({ ...DOS, "docs/adr/README.md": indice(FILA_1, FILA_2, FILA_1) }), [
-    "docs/adr/README.md:7: el 0001 ya tiene fila en la 5",
+test("a repeated number, in rows or in files, goes red", () => {
+  assert.deepEqual(problems({ ...BOTH, "docs/adr/README.md": index(ROW_1, ROW_2, ROW_1) }), [
+    "docs/adr/README.md:7: 0001 already has a row at line 5",
   ]);
-  const archivos = { ...DOS, "docs/adr/0002-repetida.md": "# 0002\n" };
-  assert.deepEqual(problemas({ ...archivos, "docs/adr/README.md": indice(FILA_1, FILA_2) }), [
-    "docs/adr/0002-repetida.md:1: repite el número de 0002-otra-mas.md",
+  const files = { ...BOTH, "docs/adr/0002-repeated.md": "# 0002\n" };
+  assert.deepEqual(problems({ ...files, "docs/adr/README.md": index(ROW_1, ROW_2) }), [
+    "docs/adr/0002-repeated.md:1: repeats the number of 0002-another.md",
   ]);
 });
 
-test("una fila que no se entiende da rojo con su línea", () => {
-  for (const rota of [
-    "| 0002 | Sin la última barra | F0",
-    "| 0002 | Dos celdas |",
+test("a row that is not understood goes red with its line", () => {
+  for (const broken of [
+    "| 0002 | Without the last bar | F0",
+    "| 0002 | Two cells |",
     "| 2 | a | b |",
   ]) {
-    const marcado = problemas({ ...DOS, "docs/adr/README.md": indice(FILA_1, rota) });
-    assert.match(marcado[0], /^docs\/adr\/README\.md:6: fila que no se entiende/, rota);
+    const marked = problems({ ...BOTH, "docs/adr/README.md": index(ROW_1, broken) });
+    assert.match(marked[0], /^docs\/adr\/README\.md:6: row not understood/, broken);
   }
 });
 
-test("una tabla cortada o una fila sin la barra del comienzo dan rojo", () => {
-  const cortada = indice(FILA_1, "", FILA_2);
+test("a cut-off table or a row without the leading bar go red", () => {
+  const cut = index(ROW_1, "", ROW_2);
   assert.match(
-    problemas({ ...DOS, "docs/adr/README.md": cortada })[0],
-    /^docs\/adr\/README\.md:7: fila fuera de la tabla/,
+    problems({ ...BOTH, "docs/adr/README.md": cut })[0],
+    /^docs\/adr\/README\.md:7: row outside the table/,
   );
-  // Aun si el archivo de la fila que no se ve no existe: la fila se marca por sí misma.
-  const sinBarra = indice(FILA_1, FILA_2, "0003 | Fantasma | F0 · 3 |");
+  // Even if the file of the row that is not seen does not exist: the row is flagged on its own.
+  const withoutPipe = index(ROW_1, ROW_2, "0003 | Fantasma | F0 · 3 |");
   assert.match(
-    problemas({ ...DOS, "docs/adr/README.md": sinBarra })[0],
-    /^docs\/adr\/README\.md:7: fila fuera de la tabla/,
+    problems({ ...BOTH, "docs/adr/README.md": withoutPipe })[0],
+    /^docs\/adr\/README\.md:7: row outside the table/,
   );
 });
 
-test("sin tabla, sin cabecera o sin filas nunca sale verde", () => {
-  const casos = [
-    ["# Decisiones\n", /ninguna tabla/],
-    [[FILA_1, FILA_2, ""].join("\n"), /no empieza con su cabecera/],
-    [indice(), /ninguna fila/],
+test("with no table, no header or no rows it never comes out green", () => {
+  const cases = [
+    ["# Decisions\n", /no table of decisions/],
+    [[ROW_1, ROW_2, ""].join("\n"), /does not start with its header/],
+    [index(), /no row/],
   ];
-  for (const [readme, esperado] of casos) {
-    assert.match(problemas({ ...DOS, "docs/adr/README.md": readme })[0], esperado, readme);
+  for (const [readme, expected] of cases) {
+    assert.match(problems({ ...BOTH, "docs/adr/README.md": readme })[0], expected, readme);
   }
 });
 
-test("un índice o una carpeta que no se leen dan rojo", () => {
-  assert.match(problemas(DOS)[0], /no se pudo mirar el índice: ENOENT/);
-  // El índice es una carpeta: falla también para root, a diferencia de quitarle el permiso.
+test("an index or a folder that cannot be read go red", () => {
+  assert.match(problems(BOTH)[0], /the index could not be looked at: ENOENT/);
+  // The index is a folder: it fails for root too, unlike taking its permission away.
   assert.match(
-    problemas({ ...DOS, "docs/adr/README.md/x": "" })[0],
-    /no se pudo mirar el índice: EISDIR/,
+    problems({ ...BOTH, "docs/adr/README.md/x": "" })[0],
+    /the index could not be looked at: EISDIR/,
   );
-  assert.match(problemas({ "otro.txt": "" })[0], /no se pudo mirar el índice: ENOENT/);
+  assert.match(problems({ "other.txt": "" })[0], /the index could not be looked at: ENOENT/);
   assert.ok(
-    problemas({ "docs/adr/README.md": indice(FILA_1) }).includes(
-      "docs/adr/README.md:1: no se encontró ningún ADR en docs/adr",
+    problems({ "docs/adr/README.md": index(ROW_1) }).includes(
+      "docs/adr/README.md:1: no ADR was found in docs/adr",
     ),
   );
 });
 
-test("un archivo con otro nombre en la carpeta da rojo", () => {
-  const archivos = {
-    ...DOS,
-    "docs/adr/borrador.md": "x",
-    "docs/adr/README.md": indice(FILA_1, FILA_2),
+test("a file with another name in the folder goes red", () => {
+  const files = {
+    ...BOTH,
+    "docs/adr/draft.md": "x",
+    "docs/adr/README.md": index(ROW_1, ROW_2),
   };
-  assert.deepEqual(problemas(archivos), ["docs/adr/borrador.md:1: no se llama `NNNN-tema.md`"]);
+  assert.deepEqual(problems(files), ["docs/adr/draft.md:1: is not named `NNNN-topic.md`"]);
 });
 
-test("el guion sale con 1 y nombra el archivo; en verde dice cuánto miró", () => {
-  const mal = spawnSync(process.execPath, [SCRIPT], {
-    cwd: repo({ ...DOS, "docs/adr/README.md": indice(FILA_1) }),
+test("the script exits with 1 and names the file; in green it says how much it looked at", () => {
+  const wrong = spawnSync(process.execPath, [SCRIPT], {
+    cwd: repo({ ...BOTH, "docs/adr/README.md": index(ROW_1) }),
     encoding: "utf8",
   });
-  assert.equal(mal.status, 1);
-  assert.match(mal.stderr, /docs\/adr\/0002-otra-mas\.md:1: no tiene fila/);
-  const bien = spawnSync(process.execPath, [SCRIPT], {
-    cwd: repo({ ...DOS, "docs/adr/README.md": indice(FILA_1, FILA_2) }),
+  assert.equal(wrong.status, 1);
+  assert.match(wrong.stderr, /docs\/adr\/0002-another\.md:1: has no row/);
+  const ok = spawnSync(process.execPath, [SCRIPT], {
+    cwd: repo({ ...BOTH, "docs/adr/README.md": index(ROW_1, ROW_2) }),
     encoding: "utf8",
   });
-  assert.equal(bien.status, 0);
-  assert.match(bien.stdout, /2 archivos y 2 filas/);
+  assert.equal(ok.status, 0);
+  assert.match(ok.stdout, /2 files and 2 rows/);
 });

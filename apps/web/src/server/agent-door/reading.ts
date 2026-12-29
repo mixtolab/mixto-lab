@@ -1,13 +1,12 @@
 /**
- * Lo que comparten las herramientas de descubrir (ADR 0268): sus topes, la búsqueda por texto de
- * las listas y cómo se contesta lo que no existe. Una herramienta no importa a otra, así que lo
- * común vive aquí.
+ * What the discovery tools share (ADR 0268): their caps, the text search of the lists and how what
+ * does not exist is answered. A tool does not import another, so what is common lives here.
  */
 import { isAppError } from "@mixto/core";
 import { type ToolLimits, toolError } from "@mixto/tools";
 import { z } from "zod";
 
-/** Cuántos elementos trae una lista por llamada. Con más, se afina con `search`. */
+/** How many elements a list brings per call. With more, it is narrowed with `search`. */
 export const LIST_ITEMS = 200;
 
 export const READ_LIMITS: ToolLimits = {
@@ -30,14 +29,14 @@ export const searchInput = z
 export const idInput = (what: string, from: string) =>
   z.string().min(1).max(100).describe(`The id of ${what}, as returned by ${from}.`);
 
-/** Sin mayúsculas ni tildes: «región» se encuentra escribiendo «REGION». */
+/** Without capitals or accents: «región» is found by typing «REGION». */
 const folded = (text: string): string =>
   text
     .normalize("NFD")
     .replace(/\p{Mark}/gu, "")
     .toLowerCase();
 
-/** Dice si alguno de unos textos lleva `search`. Sin `search`, todos cumplen. */
+/** Says whether any of some texts carries `search`. Without `search`, all match. */
 export function matcher(search: string | undefined) {
   const wanted = search === undefined ? null : folded(search);
   return (texts: readonly (string | null)[]): boolean =>
@@ -45,8 +44,8 @@ export function matcher(search: string | undefined) {
 }
 
 /**
- * Lo que un servicio no encuentra, dicho para que el agente sepa qué hacer. El servicio contesta
- * igual si no existe, si la persona no lo puede ver o si es de otro espacio.
+ * What a service does not find, said so that the agent knows what to do. The service answers the
+ * same whether it does not exist, the person cannot see it or it is from another workspace.
  */
 export async function found<T>(
   work: Promise<T>,

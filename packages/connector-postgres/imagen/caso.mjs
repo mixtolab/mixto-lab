@@ -1,18 +1,17 @@
-// El caso de este conector para la prueba de la imagen del modo servidor
-// (`deploy/server/image-connectors.test.mjs`). Corre dentro de la imagen real: comprueba que
-// el conector carga, abre una conexión y lee de su fuente con lo que la imagen instaló (`pg` y
-// `pg-cursor` incluidos). Qué tiene que probar un caso: `docs/connectors/guide.md`, "The image case".
+// This connector's case for the server mode image test (`deploy/server/image-connectors.test.mjs`).
+// It runs inside the real image: it checks that the connector loads, opens a connection and reads
+// from its source with what the image installed (`pg` and `pg-cursor` included). What a case has to
+// test: `docs/connectors/guide.md`, "The image case".
 import assert from "node:assert/strict";
 
-/** El `id` del manifiesto del conector. */
+/** The `id` of the connector manifest. */
 export const connectorId = "postgres";
 
 /**
- * `ctx` (lo arma la prueba de la imagen):
- *   api(ruta, opciones)  llama a la app dentro del espacio de la prueba y devuelve `{ status, text, json }`
- *   db                   un Postgres temporal: `{ host, port, database, user, password }`
- *   psql(sql)            corre SQL en ese Postgres, para sembrar datos
- *   fuenteUrl(id)        dirección de la fuente simulada del conector `id` (solo si trae `fuente-simulada.mjs`)
+ * `ctx` (the image test builds it): api(path, options) calls the app inside the test workspace and returns
+ * `{ status, text, json }` db a temporary Postgres: `{ host, port, database, user, password }` psql(sql) runs
+ * SQL on that Postgres, to seed data fuenteUrl(id) address of the fake source of connector `id` (only if it
+ * brings `fuente-simulada.mjs`)
  */
 export async function run(ctx) {
   await ctx.psql(`
@@ -25,7 +24,8 @@ export async function run(ctx) {
     host: ctx.db.host,
     port: ctx.db.port,
     database: ctx.db.database,
-    // La cuenta de `ctx.db` es superusuaria, y con una así el conector no consulta (ADR 0234).
+    // The `ctx.db` account is a superuser, and with one like that the connector does not query (ADR
+    // 0234).
     user: "imagen_lectora",
     password: "clave-inventada-de-lectura",
     sslMode: "disable",
@@ -46,7 +46,7 @@ export async function run(ctx) {
   });
   assert.equal(created.status, 201, created.text);
 
-  // Ejecutar una consulta real ejercita `open()` y `pg-cursor` dentro de la imagen.
+  // Running a real query exercises `open()` and `pg-cursor` inside the image.
   const ran = await ctx.api("/queries/run", {
     method: "POST",
     headers: { "content-type": "application/json" },

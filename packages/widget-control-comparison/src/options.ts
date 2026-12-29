@@ -1,11 +1,13 @@
 /**
- * Las opciones del alternador de comparación, leídas en el navegador sin Zod. Las listas son las
- * mismas que usa el esquema de `index.ts`; `options.test.ts` comprueba que los dos dan lo mismo.
+ * The options of the comparison toggle, read in the browser without Zod. The lists are the same
+ * ones the schema of `index.ts` uses; `options.test.ts` checks that both give the same.
  */
 import type { PageVariableValue } from "@mixto/core";
 import { choice, flag, option } from "@mixto/widgets-kit/choices";
 
-/** Lo que ofrece: no comparar, o comparar con el período anterior o con el año anterior. */
+/**
+ * What it offers: not comparing, or comparing with the previous period or with the previous year.
+ */
 export const COMPARISONS = ["none", "previous_period", "previous_year"] as const;
 export type Comparison = (typeof COMPARISONS)[number];
 
@@ -17,7 +19,7 @@ export const SWITCH_TARGETS = ["previous_year", "previous_period"] as const;
 export type SwitchTarget = (typeof SWITCH_TARGETS)[number];
 
 export interface ComparisonOptions {
-  /** Cuáles ofrece, en el orden de `COMPARISONS`. */
+  /** Which ones it offers, in the order of `COMPARISONS`. */
   readonly choices: readonly Comparison[];
   readonly showLabel: boolean;
   readonly look: Look;
@@ -37,7 +39,10 @@ function choicesOf(value: unknown): readonly Comparison[] {
   return choices.length === value.length ? choices : DEFAULT_OPTIONS.choices;
 }
 
-/** Las opciones que el visor entrega ya validadas, con su valor de fábrica si algo faltara. */
+/**
+ * The options the viewer delivers already validated, with their factory value if something were
+ * missing.
+ */
 export function readOptions(options: unknown): ComparisonOptions {
   return {
     choices: choicesOf(option(options, "choices")),
@@ -47,7 +52,7 @@ export function readOptions(options: unknown): ComparisonOptions {
   };
 }
 
-/** El valor que escribe cada opción: sin comparar es `null` (la variable sin nada elegido). */
+/** The value each option writes: not comparing is `null` (the variable with nothing chosen). */
 export function comparisonValue(choice: Comparison): PageVariableValue {
   return choice === "none" ? null : { kind: choice };
 }

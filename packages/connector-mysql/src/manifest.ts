@@ -1,10 +1,10 @@
 /**
- * Lo que declaran de sí mismos los dos conectores de este paquete: MySQL (con las versiones
- * administradas compatibles) y MariaDB. Del manifiesto salen el formulario de la conexión, la
- * validación y qué campo se guarda cifrado: no traen pantalla propia.
+ * What the two connectors of this package declare about themselves: MySQL (with the compatible
+ * managed versions) and MariaDB. From the manifest come the connection form, the validation and
+ * which field is stored encrypted: they bring no screen of their own.
  *
- * Son dos tipos de conexión con el mismo código porque los servidores no se comportan igual: lo
- * que un conector declara vale para todo lo que se conecta con él (ADR 0233).
+ * They are two connection types with the same code because the servers do not behave the same: what
+ * a connector declares holds for everything that connects with it (ADR 0233).
  */
 import type { ConnectorField, ConnectorManifest } from "@mixto/connectors";
 import {
@@ -18,7 +18,7 @@ import {
 export const MYSQL_CONNECTOR_ID = "mysql";
 export const MARIADB_CONNECTOR_ID = "mariadb";
 
-/** Cómo se cifra la conexión. */
+/** How the connection is encrypted. */
 export const SSL_MODES = ["verify-full", "require", "disable"] as const;
 export type SslMode = (typeof SSL_MODES)[number];
 
@@ -103,16 +103,17 @@ const DIALECT = {
   name: "mysql",
   identifierQuote: "backtick",
   identifierEscape: "doubled",
-  // La sesión quita `NO_BACKSLASH_ESCAPES` del modo del servidor (`connection.ts`), así que la
-  // barra invertida siempre escapa dentro de un texto.
+  // The session removes `NO_BACKSLASH_ESCAPES` from the server mode (`connection.ts`), so the
+  // backslash always escapes inside a text.
   stringEscape: "backslash",
   statementSeparator: "semicolon",
   parameters: { style: "positional" },
-  // Los valores viajan como texto y la marca lleva su tipo, para que se comparen como lo que
-  // son también donde ninguna columna les da tipo. `DECIMAL(65,0)` y no `SIGNED`: un entero sin
-  // signo de 64 bits no cabe en `SIGNED` y el servidor lo daría vuelta sin avisar. El conector
-  // rechaza antes un número que no quepa en el tipo, porque el servidor lo recortaría callado.
-  // Un instante llega con `Z` y el conector lo manda como hora de UTC, la zona de la sesión.
+  // The values travel as text and the placeholder carries its type, so that they are compared as
+  // what they are also where no column gives them a type. `DECIMAL(65,0)` and not `SIGNED`: a
+  // 64-bit unsigned integer does not fit in `SIGNED` and the server would wrap it around without
+  // warning. The connector rejects beforehand a number that does not fit in the type, because the
+  // server would trim it silently. An instant arrives with `Z` and the connector sends it as UTC
+  // time, the session zone.
   parameterTypes: {
     integer: "DECIMAL(65,0)",
     decimal: "DECIMAL(65,30)",
@@ -124,7 +125,7 @@ const DIALECT = {
     time: "TIME(6)",
   },
   rowLimit: "limit",
-  // Con uno más, el error 1473 en los dos servidores.
+  // With one more, error 1473 in both servers.
   nestedSelects: 63,
 } as const;
 
@@ -142,10 +143,10 @@ export const MYSQL_MANIFEST = {
   config: { fields: MYSQL_CONNECTION_FIELDS },
   dialect: {
     ...DIALECT,
-    // MySQL conserva a veces el orden de una subconsulta: no al numerar las filas de una unión de
-    // tablas.
-    // El texto como lo entrega el conector, comparado por sus bytes y sin ignorar los espacios del
-    // final. Un `FLOAT` se escribe con seis cifras, así que sobre esas columnas no se opera allá.
+    // MySQL sometimes keeps the order of a subquery: not when numbering the rows of a union of
+    // tables. The text as the connector delivers it, compared by its bytes and without ignoring
+    // trailing spaces. A `FLOAT` is written with six digits, so no operation is done on those
+    // columns there.
     grouping: {
       exactText: "CONVERT({x} USING utf8mb4) COLLATE utf8mb4_0900_bin",
       textRoundsFloats: true,
@@ -161,11 +162,11 @@ export const MYSQL_MANIFEST = {
 export const MARIADB_MANIFEST = {
   ...MYSQL_MANIFEST,
   id: MARIADB_CONNECTOR_ID,
-  // El nombre lo leen quien escribe la consulta, una persona o el agente: no es el SQL de MySQL.
+  // The name is read by whoever writes the query, a person or the agent: it is not MySQL's SQL.
   dialect: {
     ...DIALECT,
     name: "mariadb",
-    // MariaDB ignora el `ORDER BY` de una subconsulta, también si por fuera solo se filtra.
+    // MariaDB ignores the `ORDER BY` of a subquery, also if outside it is only filtered.
     grouping: {
       exactText: "CONVERT({x} USING utf8mb4) COLLATE utf8mb4_nopad_bin",
       textRoundsFloats: true,

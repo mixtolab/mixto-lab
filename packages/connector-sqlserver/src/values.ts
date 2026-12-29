@@ -1,10 +1,10 @@
 /**
- * Cómo se llevan los tipos de SQL Server a los diez tipos comunes del contrato, y los valores de un
- * lado al otro.
+ * How SQL Server types are carried to the ten common types of the contract, and the values from one
+ * side to the other.
  *
- * El controlador entrega como texto los enteros grandes y, con el parche del repositorio, los
- * `decimal`, `numeric`, `money` y `smallmoney`: así no pasan por un número de la máquina, que
- * guarda unas 15 cifras.
+ * The driver delivers large integers as text and, with the repository patch, `decimal`, `numeric`,
+ * `money` and `smallmoney`: that way they do not go through a machine number, which holds about 15
+ * digits.
  */
 import {
   type ColumnInfo,
@@ -18,7 +18,7 @@ import {
 import { AppError } from "@mixto/core";
 import { MAX_DIGITS, MAX_FRACTION } from "./manifest";
 
-/** Lo que se usa de la columna que describe el controlador. */
+/** What is used of the column the driver describes. */
 export interface ResultField {
   readonly colName: string;
   readonly type: { readonly name: string };
@@ -29,7 +29,7 @@ const INTEGERS = ["TinyInt", "SmallInt", "Int", "IntN", "BigInt"];
 const DECIMALS = ["Decimal", "DecimalN", "Numeric", "NumericN", "Money", "MoneyN", "SmallMoney"];
 const FLOATS = ["Real", "Float", "FloatN"];
 const DATETIMES = ["DateTime", "DateTimeN", "SmallDateTime", "DateTime2", "DateTimeOffset"];
-/** `UDT` son los tipos propios del servidor (`geography`, `hierarchyid`), que llegan en bytes. */
+/** `UDT` are the server's own types (`geography`, `hierarchyid`), which arrive in bytes. */
 const BINARIES = ["Binary", "VarBinary", "Image", "UDT"];
 
 const TYPE_OF: ReadonlyMap<string, CommonType> = new Map<string, CommonType>([
@@ -45,7 +45,7 @@ const TYPE_OF: ReadonlyMap<string, CommonType> = new Map<string, CommonType>([
   ["Json", "json"],
 ]);
 
-/** Todo lo demás es texto, también `xml`, `uniqueidentifier` y `sql_variant`. */
+/** Everything else is text, also `xml`, `uniqueidentifier` and `sql_variant`. */
 export function commonTypeOf(field: ResultField): CommonType {
   return TYPE_OF.get(field.type.name) ?? "text";
 }
@@ -55,8 +55,8 @@ export function columnsOf(fields: readonly ResultField[]): ColumnInfo[] {
 }
 
 /**
- * Una fecha y hora del controlador como texto, con las diezmillonésimas de segundo que guarda el
- * servidor. El controlador entrega un `Date` (milésimas) y aparte lo que sobra, en segundos
+ * A date and time of the driver as text, with the ten-millionths of a second the server holds. The
+ * driver delivers a `Date` (thousandths) and apart what is left over, in seconds
  * (`nanosecondsDelta`).
  */
 export function clockText(value: Date): string {
@@ -66,7 +66,7 @@ export function clockText(value: Date): string {
   return ticks === 0 ? iso.slice(0, -1) : `${iso.slice(0, -1)}${String(ticks).padStart(4, "0")}`;
 }
 
-/** Un `sql_variant` trae un valor de cualquier tipo: se escribe como texto. */
+/** A `sql_variant` brings a value of any type: it is written as text. */
 function variantText(raw: unknown): string {
   if (raw instanceof Date) return clockText(raw);
   if (raw instanceof Uint8Array) return Buffer.from(raw).toString("hex");
@@ -74,15 +74,15 @@ function variantText(raw: unknown): string {
 }
 
 /**
- * Un número exacto llega como texto. Uno que llegue como número de la máquina ya perdió cifras: el
- * parche del controlador no está puesto, y eso es una falla de la instalación.
+ * An exact number arrives as text. One that arrives as a machine number already lost digits: the
+ * driver patch is not applied, and that is a failure of the installation.
  */
 function exactText(raw: unknown): string {
   if (typeof raw === "string") return raw;
   throw new AppError("internal", "The driver gave an exact number as a floating point number");
 }
 
-/** Un valor tal como lo entrega el controlador a la forma única de su tipo común. */
+/** A value as the driver delivers it to the single form of its common type. */
 export function convertValue(field: ResultField, raw: unknown): CommonValue {
   if (raw === null || raw === undefined) return null;
   const type = commonTypeOf(field);
@@ -95,7 +95,7 @@ export function convertValue(field: ResultField, raw: unknown): CommonValue {
   if (raw instanceof Date) {
     if (type === "date") return toCommonValue("date", raw.toISOString().slice(0, 10));
     if (type === "time") return toCommonValue("time", clockText(raw).slice(11));
-    // `datetimeoffset` llega ya en UTC: es un instante. Los demás son horas de reloj.
+    // `datetimeoffset` arrives already in UTC: it is an instant. The others are clock times.
     if (type === "datetime") {
       const zone = name === "DateTimeOffset" ? "Z" : "";
       return toCommonValue("datetime", `${clockText(raw)}${zone}`);
@@ -112,7 +112,9 @@ function outOfRange(): SourceError {
   });
 }
 
-/** El servidor redondea callado lo que no cabe en el tipo de la marca: se rechaza antes. */
+/**
+ * The server silently rounds what does not fit in the placeholder type: it is rejected beforehand.
+ */
 function numberText(value: string, fraction: number): string {
   const match = /^-?(\d+)(?:\.(\d+))?$/.exec(value);
   if (!match) throw outOfRange();
@@ -121,7 +123,7 @@ function numberText(value: string, fraction: number): string {
   return value;
 }
 
-/** El valor de un parámetro como texto, que es como se manda; la marca le da su tipo. */
+/** The value of a parameter as text, which is how it is sent; the placeholder gives it its type. */
 export function paramText(param: QueryParam): string | null {
   const { value, type } = param;
   if (value === null) return null;
@@ -129,7 +131,7 @@ export function paramText(param: QueryParam): string | null {
   const text = String(value);
   if (type === "integer") return numberText(text, 0);
   if (type === "decimal") return numberText(text, MAX_FRACTION);
-  // Un instante se manda como su hora de UTC, sin la `Z`.
+  // An instant is sent as its UTC time, without the `Z`.
   if (type === "datetime") return text.replace(/Z$/, "");
   return text;
 }

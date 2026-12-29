@@ -1,66 +1,71 @@
 /**
- * Las operaciones de una fórmula en SQL Server (ADR 0228, punto 9, y ADR 0291).
+ * The operations of a formula in SQL Server (ADR 0228, point 9, and ADR 0291).
  *
- * Un `decimal` guarda 38 cifras. Al sumar o multiplicar, el servidor le saca decimales al resultado sin
- * avisar si no le caben. Por eso todo número exacto va siempre en el mismo tipo, 20 cifras enteras y 18
- * decimales: sumar dos da otro igual, y uno que no cabe hace fallar la consulta. Un producto se arma por
- * partes (`multiply`).
+ * A `decimal` holds 38 digits. On adding or multiplying, the server removes decimals from the result without
+ * warning if they do not fit. That is why every exact number always goes in the same type, 20 integer digits
+ * and 18 decimals: adding two gives another one the same, and one that does not fit makes the query fail. A
+ * product is assembled by parts (`multiply`).
  *
- * Una condición no es un valor: `flag` y `condition` pasan de una al otro. Y al comparar dos textos el
- * servidor ignora los espacios del final, así que se comparan con algo detrás (`grouping.distinctText`).
+ * A condition is not a value: `flag` and `condition` go from one to the other. And on comparing two texts the
+ * server ignores trailing spaces, so they are compared with something behind (`grouping.distinctText`).
  *
- * Faltan `upper` y `lower`, porque el servidor deja igual letras como `ß`, e `instant_clock`, porque sus zonas
- * horarias tienen otros nombres.
+ * `upper` and `lower` are missing, because the server leaves letters like `ß` the same, and `instant_clock`,
+ * because its time zones have other names.
  */
 import type { ExactNumbers, SourceFormulas } from "@mixto/connectors";
 
-/** Una cifra entera menos de las que caben: las partes de un producto tienen que caber también. */
+/** One integer digit fewer than fit: the parts of a product have to fit too. */
 export const EXACT_NUMBERS = { whole: 19, decimals: 18 } as const satisfies ExactNumbers;
 
 const EXACT = "decimal(38,18)";
-/** El texto como `grouping.exactText`. */
+/** The text as `grouping.exactText`. */
 export const EXACT_COLLATION = "Latin1_General_100_BIN2";
 const text = (value: string) => `CAST(${value} AS nvarchar(max)) COLLATE ${EXACT_COLLATION}`;
-/** Con esta intercalación, una letra fuera del plano básico es una sola. */
+/** With this collation, a letter outside the basic plane is a single one. */
 const LETTERS = "COLLATE Latin1_General_100_CI_AS_SC";
 
-/** La consulta falla, y solo si se llega a calcular esa fila: `why` no es un número. */
+/** The query fails, and only if that row gets to be calculated: `why` is not a number. */
 const failing = (why: string, type: string) =>
   `CAST(CAST(CONCAT(N'no cabe: ', ${why}) AS int) AS ${type})`;
 
-// ── El producto de dos exactos ──
+// ── The product of two exact ones ──
 
 const whole = (value: string) => `CAST(ROUND(${value}, 0, 1) AS decimal(19,0))`;
 const fraction = (value: string) => `CAST(${value} - ROUND(${value}, 0, 1) AS decimal(18,18))`;
-/** Dos de hasta nueve cifras enteras y nueve decimales: el producto cabe entero. */
+/** Two of up to nine integer digits and nine decimals: the product fits whole. */
 const isShort = (value: string) => `${value} = ROUND(${value}, 9) AND ABS(${value}) < 1000000000`;
 const shortened = (value: string) => `CAST(${value} AS decimal(18,9))`;
-/** Lo que sale de multiplicar las dos partes decimales tiene 36: si no caben en 18, falla. */
+/**
+ * What comes out of multiplying the two decimal parts has 36: if they do not fit in 18, it fails.
+ */
 const SMALL_PRODUCT = `${fraction("{0}")} * ${fraction("{1}")}`;
 const LONG_PRODUCT =
   `CAST(${whole("{0}")} * ${whole("{1}")} AS ${EXACT}) + ` +
   `CAST(${whole("{0}")} * ${fraction("{1}")} AS ${EXACT}) + ` +
   `CAST(${fraction("{0}")} * ${whole("{1}")} AS ${EXACT}) + CAST(${SMALL_PRODUCT} AS ${EXACT})`;
 
-// ── Las 15 cifras de un aproximado ──
+// ── The 15 digits of an approximate one ──
 //
-// `CONVERT(…, 3)` da 17 cifras, que bastan para saber a cuál de 15 redondear, salvo si las dos últimas
-// son un 50: el número puede estar justo en la mitad o un poco a un lado. Ahí se compara el doble del
-// número con el impar que está en la mitad, con un producto y su error exacto (Dekker).
+// `CONVERT(…, 3)` gives 17 digits, which are enough to know which of 15 to round to, except if the
+// last two are a 50: the number may be exactly in the middle or a bit to one side. There the double of
+// the number is compared with the odd number in the middle, with a product and its exact error
+// (Dekker).
 
-//
-// Cada paso va dentro de un `MAX`, que es el de un solo valor: sin él, el servidor copia cada cuenta en todos los
-// lugares que la usan (`once`), y pocas comparaciones ya no le caben.
+// Each step goes inside a `MAX`, which is that of a single value: without it, the server copies each
+// calculation in all the places that use it (`once`), and a few comparisons no longer fit.
 
-/** `from` con el producto `p` de `a` y `b`, y las mitades de cada uno (`i`, `o`), que se multiplican sin error. */
+/**
+ * `from` with the product `p` of `a` and `b`, and the halves of each one (`i`, `o`), which multiply without
+ * error.
+ */
 const product = (from: string, alias: string) =>
   `(SELECT *, a * b AS p, 134217729 * a - (134217729 * a - a) AS i, ` +
   `134217729 * b - (134217729 * b - b) AS o FROM ${from}) AS ${alias}`;
-/** Lo que le falta a `p` para ser el producto exacto. */
+/** What `p` lacks to be the exact product. */
 const LOST = "(i * o - p + i * (b - o) + (a - i) * o + (a - i) * (b - o))";
-/** Una potencia de cinco, exacta hasta 22. */
+/** A power of five, exact up to 22. */
 const power5 = (exponent: string) => `CAST(POWER(CAST(5 AS decimal(38,0)), ${exponent}) AS float)`;
-/** Desde 23 la potencia va en dos: primero lo que pasa de 22, y su error se suma al final. */
+/** From 23 the power goes in two: first what goes beyond 22, and its error is added at the end. */
 const TIE_FROM =
   "(SELECT MAX(j) AS j, MAX(a) AS a, MAX(m) AS m, MAX(b) AS b FROM " +
   "(SELECT c.j, c.x * POWER(CAST(2 AS float), c.j + 1) AS a, CAST(2 * c.n + 1 AS float) AS m, " +
@@ -73,14 +78,16 @@ const TIE =
   "(SELECT CASE WHEN t > 0 OR (t = 0 AND c.n % 2 = 1) THEN 1 ELSE 0 END FROM (SELECT " +
   `MAX(CASE WHEN j < 0 THEN x - p - ${LOST} ELSE p - m + ${LOST} + e * b END) AS t ` +
   `FROM ${product(TIE_REST, "g")}) AS h)`;
-/** El número como `q`, de 15 cifras, por diez elevado a `-j`. */
+/** The number as `q`, of 15 digits, times ten to the power of `-j`. */
 const FIFTEEN_PARTS =
   "(SELECT MAX(q) AS q, MAX(j) AS j FROM " +
   `(SELECT c.n + CASE WHEN c.r <> 50 THEN c.r / 50 ELSE ${TIE} END AS q, c.j FROM ` +
   "(SELECT MAX(x) AS x, MAX(h / 100) AS n, MAX(h % 100) AS r, MAX(14 - z) AS j FROM " +
   "(SELECT x, CAST(STUFF(LEFT(s, 18), 2, 1, '') AS bigint) AS h, CAST(SUBSTRING(s, 20, 5) AS int) AS z FROM " +
   "(SELECT ABS({0}) AS x, CONVERT(varchar(30), ABS({0}), 3) AS s) AS a) AS b) AS c) AS k) AS k";
-/** Escrito con sus 18 decimales. Uno muy chico tiene más: se aleja del cero en el último. */
+/**
+ * Written with its 18 decimals. A very small one has more: it moves away from zero in the last one.
+ */
 const FIFTEEN_DIGITS =
   "(SELECT CONCAT('0000000000000000000', CASE WHEN j <= 18 THEN q WHEN j > 36 THEN 1 " +
   "ELSE (q - 1) / POWER(CAST(10 AS bigint), j - 18) + 1 END, " +
@@ -90,14 +97,14 @@ const fifteen = (result: string, largest: string, type: string) =>
   `THEN (SELECT ${result}) ` +
   `WHEN {0} IS NOT NULL THEN ${failing("{0}", type)} END`;
 
-// ── Fechas ──
+// ── Dates ──
 
-/** Los días desde el 0001-01-01, que es un lunes. */
+/** The days since 0001-01-01, which is a Monday. */
 const days = (date: string) => `DATEDIFF(day, CAST('0001-01-01' AS date), ${date})`;
-/** Los días que van desde el primero de la semana: 0 a 6. */
+/** The days that go from the first of the week: 0 to 6. */
 const intoWeek = (date: string, shift: string) => `((${days(date)} + ${shift}) % 7)`;
 const weeks = (date: string, shift: string) => `((${days(date)} + ${shift}) / 7)`;
-/** Los meses desde el año 0. */
+/** The months since year 0. */
 const months = (date: string) => `(YEAR(${date}) * 12 + MONTH(${date}) - 1)`;
 const monthStart = "DATEADD(day, 1 - DAY({0}), {0})";
 const isWhole = (value: string, from: number, to: number) =>
@@ -108,7 +115,7 @@ const padded = (value: string, size: number) =>
 export const SQLSERVER_FORMULAS = {
   exact: `CAST({0} AS ${EXACT})`,
   float: "CAST({0} AS float)",
-  // Con el signo por delante el tipo cambiaría: va en el texto.
+  // With the sign in front the type would change: it goes in the text.
   fifteen: fifteen(
     `CAST(IIF({0} < 0, '-', '') + STUFF(w, LEN(w) - 17, 0, '.') AS ${EXACT}) FROM ${FIFTEEN_DIGITS}`,
     "1e19",
@@ -121,10 +128,10 @@ export const SQLSERVER_FORMULAS = {
   ),
   text: `(${text("{0}")})`,
   divide: "({0} / NULLIF({1}, 0))",
-  // Sin el máximo de ese único valor, el servidor copia la expresión en cada lugar que la usa: con ocho
-  // una dentro de otra se le acaba la memoria.
+  // Without the maximum of that single value, the server copies the expression in each place that uses
+  // it: with eight one inside another it runs out of memory.
   once: "(SELECT {1} FROM (SELECT MAX(w) AS v FROM (SELECT {0} AS w) AS w) AS {2})",
-  // Con un tope el servidor no pasa nada de afuera hacia adentro. Uno en por ciento lo ignora.
+  // With a cap the server passes nothing from outside to inside. One in percent it ignores.
   barrier: "SELECT TOP (9223372036854775807) b.*\nFROM (\n{0}\n) AS b",
   fits: `CAST({0} AS ${EXACT})`,
   multiply:
@@ -142,14 +149,14 @@ export const SQLSERVER_FORMULAS = {
   whole: "CAST({0} AS int)",
 
   concat: "({0} + {1})",
-  // `TRIM` no está en todas las versiones, y estas dos quitan solo espacios.
+  // `TRIM` is not in all versions, and these two remove only spaces.
   trim: "LTRIM(RTRIM({0}))",
-  // `LEN` no cuenta los espacios del final.
+  // `LEN` does not count trailing spaces.
   length: `(LEN(({0} + N'.') ${LETTERS}) - 1)`,
   left: `(LEFT({0} ${LETTERS}, {1}) COLLATE ${EXACT_COLLATION})`,
   right: `(RIGHT({0} ${LETTERS}, {1}) COLLATE ${EXACT_COLLATION})`,
   mid: `(SUBSTRING({0} ${LETTERS}, {1}, {2}) COLLATE ${EXACT_COLLATION})`,
-  // Buscar un texto sin letras da cero, y todo texto lo contiene.
+  // Looking for a text without letters gives zero, and every text contains it.
   contains: "(CHARINDEX({1}, {0}) > 0 OR (DATALENGTH({1}) = 0 AND {0} IS NOT NULL))",
   starts_with: "(LEFT({0}, DATALENGTH({1}) / 2) + N'.' = {1} + N'.')",
   replace: "REPLACE({0}, {1}, {2})",
@@ -162,7 +169,7 @@ export const SQLSERVER_FORMULAS = {
   month: "MONTH({0})",
   day: "DAY({0})",
   weekday: `(${intoWeek("{0}", "{1}")} + 1)`,
-  // Un día que ese mes no tiene da vacío.
+  // A day that month does not have gives empty.
   make_date:
     `CASE WHEN ${isWhole("{0}", 1, 9999)} AND ${isWhole("{1}", 1, 12)} AND ${isWhole("{2}", 1, 31)} ` +
     `THEN TRY_CONVERT(date, ${padded("{0}", 4)} + ${padded("{1}", 2)} + ${padded("{2}", 2)}, 112) END`,
@@ -172,10 +179,10 @@ export const SQLSERVER_FORMULAS = {
   month_start: monthStart,
   quarter_start: `DATEADD(month, -((MONTH({0}) - 1) % 3), ${monthStart})`,
   year_start: "DATEFROMPARTS(YEAR({0}), 1, 1)",
-  // Si el resultado cabe se mira antes: fuera de sus fechas, el servidor falla.
+  // Whether the result fits is looked at before: outside its dates, the server fails.
   add_days: `CASE WHEN ${days("{0}")} + {1} BETWEEN 0 AND 3652058 THEN DATEADD(day, {1}, {0}) END`,
   add_months: `CASE WHEN ${months("{0}")} + {1} BETWEEN 12 AND 119999 THEN DATEADD(month, {1}, {0}) END`,
-  // Las tres cuentan los cambios de mes, de trimestre y de año, no los que se cumplen.
+  // The three count the changes of month, of quarter and of year, not the ones completed.
   diff_days: "DATEDIFF(day, {0}, {1})",
   diff_weeks: `(${weeks("{1}", "{2}")} - ${weeks("{0}", "{2}")})`,
   diff_months: "DATEDIFF(month, {0}, {1})",

@@ -12,7 +12,7 @@ fijas viene de un complemento público para agentes; el texto y las piezas se es
 
 ## Qué se decidió
 
-1. **La habilidad** `.claude/skills/verificar-mixto/` con un solo comando, `verificar`. El código
+1. **La habilidad** `.claude/skills/verify-mixto/` con un solo comando, `verificar`. El código
    está en `apps/web/e2e/verificar/`: usa el Playwright y los paquetes de la app, sin dependencias
    nuevas.
 2. **Instancia propia, ninguna de las de los recorridos.** «Reusar `serve.ts`» quedó en reusar sus
@@ -62,7 +62,7 @@ fijas viene de un complemento público para agentes; el texto y las piezas se es
 8. **La comprobación** `scripts/check-feature-map.mjs`: rojo por una pantalla sin mapa, por una
    pantalla nombrada que no existe, por un archivo sin sus cuatro secciones, y por no poder mirar.
    Una pantalla solo cuenta si se nombra en «Cómo se llega». Excepciones con razón en
-   `sin-mapa.json`, hoy vacía. Corre por `node --test scripts/*.test.mjs`.
+   `unmapped.json`, hoy vacía. Corre por `node --test scripts/*.test.mjs`.
 9. **Propuestas, que el plan no pedía:** la comprobación exige además que el índice y los archivos
    calcen y que cada clave citada sea un texto en `es` y en `en`; una prueba de la app lee todas las
    órdenes `V manejar` del mapa (pasos, datos y claves) y compara la tabla de pasos de la habilidad

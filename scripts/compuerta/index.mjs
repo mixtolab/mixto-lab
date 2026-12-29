@@ -1,1287 +1,1354 @@
 #!/usr/bin/env node
-// La compuerta de pruebas (ADR 0119). Corre desde una copia de origin/main, nunca desde el
-// árbol del PR: lo lanza `~/.mixto/compuerta.sh`, que la saca con `git archive`. Lo que un PR cambie
-// de este guion vale para el PR siguiente, no para él.
+// The test gate (ADR 0119). It runs from a copy of origin/main, never from the PR's tree: it is
+// launched by `~/.mixto/compuerta.sh`, which takes it out with `git archive`. Whatever a PR changes
+// in this script applies to the next PR, not to itself.
 //
-//   node index.mjs --arbol <carpeta del PR ya juntado con main> --main <revisión de main>
-//                  [--pr <número> | --cuerpo <archivo>] [--declaracion <archivo>]
-//                  [--guardar-en <carpeta>]
+//   node index.mjs --arbol <folder with the PR already merged with main> --main <main's revision>
+//                  [--pr <number> | --cuerpo <file>] [--declaracion <file>]
+//                  [--guardar-en <folder>]
+//                  [--parte k/n --dejar-en <folder> | --juntar <folder>]   (see reparto.mjs)
 //
-// Con un rojo, la salida de los paquetes de vitest y los archivos de node:test que cayeron en P, A, C
-// o con carga se copia a `--guardar-en` o, sin él, junto a `--cuerpo` (ADR 0206). Con todo verde no
-// se guarda nada.
+// On red, the output of the vitest packages and node:test files that failed in P, A, C or under load
+// is copied to `--guardar-en` or, without it, next to `--cuerpo` (ADR 0206). With everything green
+// nothing is saved.
 //
-// Sale con 0 si todo está en verde (con o sin cambios declarados) y con 1 si algo no se puede aceptar.
-// Con 3, si no pudo leer la descripción del PR: no juzgó nada (ADR 0139). Con 2, si no pudo correr.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+// Exits with 0 if everything is green (with or without declared changes) and with 1 if something
+// cannot be accepted. With 3, if it could not read the PR's description: it judged nothing (ADR
+// 0139). With 2, if it could not run.
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  copiarArbol,
-  guardarGit,
-  iniciarGit,
-  instalar,
-  listar,
-  reponerDeMain,
-  superponerLadoDePruebas,
+  commitGit,
+  copyTree,
+  initGit,
+  installDependencies,
+  list,
+  overlayTestSide,
+  restoreFromMain,
 } from "./arboles.mjs";
-import { arrancarCarga } from "./carga.mjs";
-import { cruzar, leerDeclaraciones, usarLasDeCarga } from "./declaracion.mjs";
-import { DescripcionIlegible, leerDescripcion } from "./descripcion.mjs";
+import { startLoad } from "./carga.mjs";
+import { crossCheck, readDeclarations, useUnderLoadOnes } from "./declaracion.mjs";
+import { readDescription, UnreadableDescription } from "./descripcion.mjs";
 import {
-  ajuste,
-  correr,
-  correrVitest,
-  cortarTodo,
-  dependientesDe,
-  enParalelo,
-  grafoDePaquetes,
-  listarVitest,
-  PARALELO,
-  paquetesConVitest,
+  dependentsOf,
+  inParallel,
+  killAll,
+  listVitest,
+  PARALLEL,
+  packageGraph,
+  packagesWithVitest,
+  runCommand,
+  runVitest,
+  setting,
 } from "./ejecutar.mjs";
-import { reglasDeTexto } from "./estatica.mjs";
+import { textRules } from "./estatica.mjs";
 import {
-  archivos as archivosDe,
-  cambios as cambiosDe,
-  esAncestro,
-  extraer,
-  resolver,
-  sucio,
+  changes as changesOf,
+  dirty,
+  extract,
+  files as filesOf,
+  isAncestor,
+  resolve,
 } from "./git.mjs";
-import { cayo, cayoNode, guardarCaidas } from "./guardar.mjs";
-import { lineasTocadas, pasanConMain } from "./igual-con-main.mjs";
+import { failed, failedNode, saveFailures } from "./guardar.mjs";
+import { passWithMain, touchedLines } from "./igual-con-main.mjs";
 import {
-  carpetaDePaquete,
-  esArchivoDePrueba,
-  esConfigDeVitest,
-  esDelLadoDePruebas,
-  esPruebaDeNode,
-  esRecorrido,
-  paqueteDe,
-  paquetesSinMain,
+  isNodeTest,
+  isTestFile,
+  isTestSide,
+  isVitestConfig,
+  isWalk,
+  packageFolder,
+  packageOf,
+  packagesNotOnMain,
 } from "./lado-de-pruebas.mjs";
-import { correrNode } from "./nodetest.mjs";
-import { pruebasSinJuzgar } from "./paquetes-nuevos.mjs";
-import { listarRecorridos } from "./recorridos.mjs";
-import { vigilarResiduos } from "./residuos.mjs";
-import { comprobarServicios, VARIABLE_LISTA } from "./servicios.mjs";
+import { runNode } from "./nodetest.mjs";
+import { testsNotJudged } from "./paquetes-nuevos.mjs";
+import { listWalks } from "./recorridos.mjs";
+import {
+  createSplit,
+  FILES_TO_SLICE,
+  joinSlices,
+  weightOfList,
+  weightOfPackage,
+  weightOfScript,
+} from "./reparto.mjs";
+import { watchLeftovers } from "./residuos.mjs";
+import { checkServices, LIST_VARIABLE } from "./servicios.mjs";
 
-const SIN_ASERCION = "expected any number of assertion";
-/** Cómo se nombra cada paso en el motivo de un paquete que no terminó. */
-const NOMBRE_DE_FASE = {
-  P: "las pruebas del PR",
-  A: "las pruebas de main contra el código del PR",
-  lista: "al listar las pruebas de main",
-  C: "las pruebas nuevas o cambiadas contra el código de main",
-  carga: "las pruebas nuevas o cambiadas con la máquina cargada",
+const NO_ASSERTION = "expected any number of assertion";
+/** How each step is named in the reason of a package that did not finish. */
+const PHASE_NAME = {
+  P: "the PR's tests",
+  A: "main's tests against the PR's code",
+  list: "while listing main's tests",
+  C: "the new or changed tests against main's code",
+  load: "the new or changed tests with the machine loaded",
 };
 
-function textoDeTope(ms) {
+function limitText(ms) {
   return ms < 60_000 ? `${Math.round(ms / 1000)} s` : `${Math.round((ms / 60_000) * 10) / 10} min`;
 }
 
 /**
- * Un solo motivo por paquete que no terminó, con lo que quedó sin correr y la ruta de su rastro. No
- * es una falla de sus pruebas ni un cambio por declarar: el resultado es rojo y la causa se busca en
- * el rastro (ADR 0129).
+ * A single reason per package that did not finish, with what was left unrun and the path of its
+ * trace. It is not a failure of its tests nor a change to declare: the result is red and the cause is
+ * looked for in the trace (ADR 0129).
  */
-function motivoDeNoTermino(paquete, entradas) {
-  const partes = entradas.map((e) => {
-    let sinCorrer = `${e.sinCorrer} pruebas de main quedaron sin correr`;
-    if (e.sinCorrer === null)
-      sinCorrer = "no se pudo contar las pruebas de main que quedaron sin correr";
-    if (e.fase === "C") sinCorrer = "no se supo cuáles de sus pruebas pasan con el código de main";
-    if (e.fase === "carga") sinCorrer = "no se supo si sus pruebas pasan con la máquina cargada";
-    const rastro = e.rastro
-      ? `rastro: ${e.rastro}`
-      : `sin rastro (${e.motivoSinRastro ?? "no se recogió"})`;
-    // El aviso solo existe en las pruebas de la compuerta (ADR 0170): no se dice que pasó un tope.
-    const corte = e.porAviso
-      ? "se cortó porque avisó que estaba colgado"
-      : `pasó el tope de ${textoDeTope(e.limiteMs)}`;
-    return `${NOMBRE_DE_FASE[e.fase] ?? e.fase} ${corte} (${sinCorrer}; ${rastro})`;
+function notFinishedReason(pkg, entries) {
+  const parts = entries.map((e) => {
+    let notRun = `${e.notRun} tests of main were left unrun`;
+    if (e.notRun === null) notRun = "the tests of main left unrun could not be counted";
+    if (e.phase === "C") notRun = "it could not be known which of its tests pass with main's code";
+    if (e.phase === "load")
+      notRun = "it could not be known whether its tests pass with the machine loaded";
+    const trace = e.trace
+      ? `trace: ${e.trace}`
+      : `no trace (${e.noTraceReason ?? "it was not collected"})`;
+    // The notice only exists in the gate's tests (ADR 0170): it is not said that a limit passed.
+    const match = e.byNotice
+      ? "it was cut because it reported it was hung"
+      : `it passed the limit of ${limitText(e.limitMs)}`;
+    return `${PHASE_NAME[e.phase] ?? e.phase} ${match} (${notRun}; ${trace})`;
   });
-  return `${paquete} no terminó: ${partes.join("; ")}`;
+  return `${pkg} did not finish: ${parts.join("; ")}`;
 }
-/** Cuántas líneas de un mismo tipo se imprimen antes de resumir. */
-const TOPE_LINEAS = 25;
+/** How many lines of one same kind are printed before summarizing. */
+const LINE_CAP = 25;
 
-function leerArgumentos(argv) {
-  const opciones = {};
+function readArguments(argv) {
+  const options = {};
   for (let i = 0; i < argv.length; i += 2) {
-    const nombre = argv[i];
-    if (!nombre.startsWith("--") || argv[i + 1] === undefined) {
-      throw new Error(`Argumento que no entiendo: ${nombre}`);
+    const name = argv[i];
+    if (!name.startsWith("--") || argv[i + 1] === undefined) {
+      throw new Error(`Argument I do not understand: ${name}`);
     }
-    opciones[nombre.slice(2)] = argv[i + 1];
+    options[name.slice(2)] = argv[i + 1];
   }
-  return opciones;
+  return options;
 }
 
 /**
- * Si algún paquete de main declara `pg`: entonces hay pruebas que pueden dejar bases, y hay que
- * mirarlas. Lo dice main, para que un PR no apague la mirada quitando la dependencia. Un
- * `package.json` que no se puede leer cuenta como que sí: no se sabe, así que se mira.
+ * Whether some package of main declares `pg`: then there are tests that can leave databases behind,
+ * and they have to be looked at. Main says so, so that a PR cannot switch the look off by removing
+ * the dependency. A `package.json` that cannot be read counts as yes: there is no knowing, so it is
+ * looked at.
  */
-function declaraPg(base, archivosMain) {
-  return archivosMain
-    .filter((ruta) => /(^|\/)package\.json$/.test(ruta))
-    .some((ruta) => {
+function declaresPg(base, mainFiles) {
+  return mainFiles
+    .filter((filePath) => /(^|\/)package\.json$/.test(filePath))
+    .some((filePath) => {
       try {
-        const paquete = JSON.parse(readFileSync(join(base, ruta), "utf8"));
-        return ["dependencies", "devDependencies"].some((c) => paquete[c]?.pg !== undefined);
+        const pkg = JSON.parse(readFileSync(join(base, filePath), "utf8"));
+        return ["dependencies", "devDependencies"].some((c) => pkg[c]?.pg !== undefined);
       } catch {
         return true;
       }
     });
 }
 
-/** La salida de «no pude leer la descripción»: ni verde ni un rojo de lo que el PR declara. */
-const SIN_DESCRIPCION = 3;
+/** The exit of "I could not read the description": neither green nor a red of what the PR declares. */
+const NO_DESCRIPTION = 3;
 
-function cerrarSinDescripcion(motivo) {
-  console.log("\n== Resumen de la compuerta de pruebas ==");
-  console.log(`  No se pudo leer la descripción del PR: ${motivo}`);
+function closeWithoutDescription(reason) {
+  console.log("\n== Test gate summary ==");
+  console.log(`  Could not read the PR's description: ${reason}`);
   console.log(
-    "  Sin ella no se sabe qué declara el PR, así que no se corrió ni se juzgó nada: no es un rojo " +
-      "de sus declaraciones ni de sus pruebas. Hay que volver a correr la compuerta.",
+    "  Without it there is no knowing what the PR declares, so nothing was run or judged: it is not a red " +
+      "of its declarations or of its tests. The gate has to be run again.",
   );
-  console.log("RESULTADO DE LA COMPUERTA: NO SE PUDO LEER LA DESCRIPCIÓN DEL PR");
-  return SIN_DESCRIPCION;
+  console.log("GATE RESULT: COULD NOT READ THE PR'S DESCRIPTION");
+  return NO_DESCRIPTION;
 }
 
-function cortar(lineas) {
-  if (lineas.length <= TOPE_LINEAS) return lineas;
-  return [...lineas.slice(0, TOPE_LINEAS), `… y ${lineas.length - TOPE_LINEAS} más`];
+function truncate(lines) {
+  if (lines.length <= LINE_CAP) return lines;
+  return [...lines.slice(0, LINE_CAP), `… and ${lines.length - LINE_CAP} more`];
 }
 
-/** Agrupa fallas por archivo: más de tres en uno se declaran por el archivo entero. */
-function hallazgosPorArchivo(items, tipoPrueba, tipoArchivo, texto) {
-  const porArchivo = new Map();
+/** Groups failures by file: more than three in one are declared through the whole file. */
+function findingsByFile(items, testKind, fileKind, text) {
+  const perFile = new Map();
   for (const item of items) {
-    const lista = porArchivo.get(item.archivo) ?? [];
-    lista.push(item);
-    porArchivo.set(item.archivo, lista);
+    const list = perFile.get(item.file) ?? [];
+    list.push(item);
+    perFile.set(item.file, list);
   }
-  const hallazgos = [];
-  for (const [archivo, lista] of porArchivo) {
-    if (lista.length > 3) {
-      hallazgos.push({
-        tipo: tipoArchivo,
-        clave: archivo,
-        archivo,
-        mensaje:
-          `${texto} en ${archivo}: ${lista.length} pruebas (la primera: ${lista[0].nombre})` +
-          (lista[0].donde ? `\n      ${lista.map((i) => i.donde).join("\n      ")}` : ""),
+  const findings = [];
+  for (const [file, list] of perFile) {
+    if (list.length > 3) {
+      findings.push({
+        kind: fileKind,
+        key: file,
+        file,
+        message:
+          `${text} in ${file}: ${list.length} tests (the first: ${list[0].name})` +
+          (list[0].where ? `\n      ${list.map((i) => i.where).join("\n      ")}` : ""),
       });
     } else {
-      for (const item of lista) {
-        hallazgos.push({
-          tipo: tipoPrueba,
-          clave: item.id,
-          archivo,
-          mensaje: `${texto}: ${item.id}${item.mensaje ? `\n      ${item.mensaje.split("\n")[0]}` : ""}`,
+      for (const item of list) {
+        findings.push({
+          kind: testKind,
+          key: item.id,
+          file,
+          message: `${text}: ${item.id}${item.message ? `\n      ${item.message.split("\n")[0]}` : ""}`,
         });
       }
     }
   }
-  return hallazgos;
+  return findings;
 }
 
-/** Lo que hay que borrar pase lo que pase, también si a la compuerta la corta una señal. */
-const limpiezas = [];
+/** What has to be removed come what may, also if the gate is cut by a signal. */
+const cleanups = [];
 process.on("exit", () => {
-  cortarTodo();
-  for (const limpiar of limpiezas) {
+  killAll();
+  for (const cleanUp of cleanups) {
     try {
-      limpiar();
+      cleanUp();
     } catch {
-      // se sigue con lo demás
+      // carry on with the rest
     }
   }
 });
-for (const senal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
-  process.on(senal, () => {
-    console.error(`\nLa compuerta se cortó (${senal}): mata lo que lanzó y borra sus árboles.`);
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  process.on(signal, () => {
+    console.error(
+      `\nThe gate was cut (${signal}): it kills what it launched and removes its trees.`,
+    );
     process.exit(130);
   });
 }
 
-async function ejecutar() {
-  const inicio = Date.now();
-  const opciones = leerArgumentos(process.argv.slice(2));
-  if (!opciones.arbol || !opciones.main) {
+async function execute() {
+  const start = Date.now();
+  const options = readArguments(process.argv.slice(2));
+  if (!options.arbol || !options.main) {
     throw new Error(
-      "Uso: index.mjs --arbol <carpeta> --main <revisión> [--pr N | --cuerpo f] [--declaracion f] " +
-        "[--guardar-en carpeta]",
+      "Usage: index.mjs --arbol <folder> --main <revision> [--pr N | --cuerpo f] [--declaracion f] " +
+        "[--guardar-en folder]",
     );
   }
-  const arbol = realpathSync(opciones.arbol);
+  const tree = realpathSync(options.arbol);
   const env = { ...process.env };
-  const rojos = [];
-  const avisos = [];
-  const hallazgos = [];
-  const informe = [];
-  // Lo que corrió con la máquina cargada: de ahí sale qué declaraciones de carga valen.
-  const corrieronConCarga = { pruebas: new Set(), archivos: new Set() };
-  // Los paquetes que pasaron su tope: paquete -> una entrada por paso. Un solo motivo por paquete.
-  const noTerminaron = new Map();
-  // Los paquetes que cayeron en una fase, con las rutas de sus salidas: si el resultado es rojo, se
-  // guardan antes de borrar la carpeta temporal (ADR 0206).
-  const caidas = [];
-  const anotarCaida = (fase, paquete, corrida, { fallasCuentan = true } = {}) => {
-    if (cayo(corrida, { fallasCuentan })) caidas.push({ fase, paquete, salidas: corrida.salidas });
+  const reds = [];
+  const notices = [];
+  const findings = [];
+  const report = [];
+  // What ran with the machine loaded: from there comes which load declarations hold.
+  const ranUnderLoad = { tests: new Set(), files: new Set() };
+  // The packages that passed their limit: package -> one entry per step. A single reason per package.
+  const unfinished = new Map();
+  // The packages that failed in a phase, with the paths of their outputs: if the result is red, they
+  // are saved before removing the temporary folder (ADR 0206).
+  const failures = [];
+  const recordFailure = (phase, pkg, run, { failuresCount = true } = {}) => {
+    if (failed(run, { failuresCount })) failures.push({ phase, pkg, outputs: run.outputs });
   };
-  // Lo mismo con node:test, archivo por archivo: cada uno corre en su proceso y deja su salida.
-  const anotarCaidasNode = (fase, archivos, { fallasCuentan = true } = {}) => {
-    for (const a of archivos) {
-      if (cayoNode(a, { fallasCuentan }))
-        caidas.push({ fase, paquete: a.archivo, salidas: [a.salida] });
+  // The same with node:test, file by file: each one runs in its own process and leaves its output.
+  const recordNodeFailures = (phase, files, { failuresCount = true } = {}) => {
+    for (const a of files) {
+      if (failedNode(a, { failuresCount }))
+        failures.push({ phase, pkg: a.file, outputs: [a.output] });
     }
   };
-  /** Los paquetes cuyo vitest no dejó informe en P: de ellos tampoco se sabe qué cambia. */
-  const paquetesSinInforme = new Set();
-  const anotarNoTermino = (noTermino, sinCorrer) => {
-    const entradas = noTerminaron.get(noTermino.paquete) ?? [];
-    entradas.push({ ...noTermino, sinCorrer });
-    noTerminaron.set(noTermino.paquete, entradas);
-    avisos.push(...noTermino.avisos);
+  /** The packages whose vitest left no report in P: there is no knowing what changes in them either. */
+  const packagesWithoutReport = new Set();
+  const recordNotFinished = (notFinished, notRun) => {
+    const entries = unfinished.get(notFinished.pkg) ?? [];
+    entries.push({ ...notFinished, notRun });
+    unfinished.set(notFinished.pkg, entries);
+    notices.push(...notFinished.notices);
   };
-  const motivosDeNoTermino = () =>
-    [...noTerminaron].map(([paquete, entradas]) => motivoDeNoTermino(paquete, entradas));
-  const fase = (texto) =>
-    console.log(`\n== ${texto} (${Math.round((Date.now() - inicio) / 1000)} s)`);
-  const terminar = (extra = []) => {
-    rojos.push(...extra, ...motivosDeNoTermino());
-    return cerrar(rojos, [], avisos, informe, inicio);
+  const notFinishedReasons = () =>
+    [...unfinished].map(([pkg, entries]) => notFinishedReason(pkg, entries));
+  const phase = (text) =>
+    console.log(`\n== ${text} (${Math.round((Date.now() - start) / 1000)} s)`);
+  const finish = (extra = []) => {
+    reds.push(...extra, ...notFinishedReasons());
+    return close(reds, [], notices, report, start);
   };
 
-  fase("Antes de empezar");
+  phase("Before starting");
   let main;
-  let punta;
+  let tip;
   try {
-    main = resolver(arbol, opciones.main);
-    punta = resolver(arbol, "HEAD");
+    main = resolve(tree, options.main);
+    tip = resolve(tree, "HEAD");
   } catch (error) {
-    return terminar([`No se pudo leer la revisión de main o la punta: ${error.message}`]);
+    return finish([`Could not read main's revision or the tip: ${error.message}`]);
   }
-  if (!esAncestro(arbol, main, punta)) {
-    return terminar([
-      `main (${main.slice(0, 7)}) no está dentro de esta rama: trae main a la rama y vuelve a correr.`,
+  if (!isAncestor(tree, main, tip)) {
+    return finish([
+      `main (${main.slice(0, 7)}) is not inside this branch: bring main into the branch and run again.`,
     ]);
   }
-  if (sucio(arbol)) {
-    return terminar(["El árbol tiene cambios sin guardar: guarda (commit) lo que quieres probar."]);
+  if (dirty(tree)) {
+    return finish(["The tree has uncommitted changes: commit what you want to test."]);
   }
-  const errores = await comprobarServicios(env);
-  if (errores.length > 0) return terminar(errores);
+  const errors = await checkServices(env);
+  if (errors.length > 0) return finish(errors);
 
-  const corteDeGh = new AbortController();
-  limpiezas.push(() => corteDeGh.abort());
-  let descripcion;
+  const ghAbort = new AbortController();
+  cleanups.push(() => ghAbort.abort());
+  let description;
   try {
-    descripcion = await leerDescripcion(opciones, { env, signal: corteDeGh.signal });
+    description = await readDescription(options, { env, signal: ghAbort.signal });
   } catch (error) {
-    if (!(error instanceof DescripcionIlegible)) throw error;
-    return cerrarSinDescripcion(error.message);
+    if (!(error instanceof UnreadableDescription)) throw error;
+    return closeWithoutDescription(error.message);
   }
-  const { declaraciones, errores: erroresDeclaracion } = leerDeclaraciones(descripcion);
-  rojos.push(...erroresDeclaracion);
-  const cambios = cambiosDe(arbol, main, punta);
-  console.log(
-    `main ${main.slice(0, 7)}, punta ${punta.slice(0, 7)}: ${cambios.length} archivos cambiados`,
-  );
+  const { declarations, errors: declarationErrors } = readDeclarations(description);
+  reds.push(...declarationErrors);
+  const changes = changesOf(tree, main, tip);
+  console.log(`main ${main.slice(0, 7)}, tip ${tip.slice(0, 7)}: ${changes.length} changed files`);
 
-  fase("Reglas de texto");
-  const texto = reglasDeTexto({ cwd: arbol, main, punta, cambios });
-  rojos.push(...texto.rojos);
-  hallazgos.push(...texto.hallazgos);
-  avisos.push(...texto.avisos);
+  // One machine or several (ADR 0301): it only changes where the long runs happen, never a rule.
+  const split = createSplit(options, { main, tip });
+
+  phase("Text rules");
+  const text = textRules({ cwd: tree, main, tip, changes });
+  reds.push(...text.reds);
+  findings.push(...text.findings);
+  notices.push(...text.notices);
 
   const tmp = mkdtempSync(join(tmpdir(), "compuerta-"));
-  // Si la cortan (el control se interrumpe), no deja nada atrás: `finally` no corre con una señal.
-  limpiezas.push(() => rmSync(tmp, { recursive: true, force: true }));
+  // If it is cut (the control is interrupted), it leaves nothing behind: `finally` does not run on a signal.
+  cleanups.push(() => rmSync(tmp, { recursive: true, force: true }));
   try {
-    fase("Árboles de trabajo");
+    phase("Working trees");
     const base = join(tmp, "base");
-    const cabeza = join(tmp, "cabeza");
-    for (const carpeta of [base, cabeza]) mkdirSync(carpeta);
-    extraer(arbol, main, base);
-    extraer(arbol, punta, cabeza);
-    const arbolA = join(tmp, "a");
-    const arbolC = join(tmp, "c");
-    const arbolL = join(tmp, "l");
-    copiarArbol(cabeza, arbolA);
-    superponerLadoDePruebas(arbolA, base);
-    // El árbol C empieza como main puro: de ahí sale la lista de las pruebas de main. Las pruebas
-    // del PR que main puede correr se le ponen encima después de listar.
-    copiarArbol(base, arbolC);
-    copiarArbol(cabeza, arbolL);
-    // Toda configuración de biome sale de main, no solo la de la raíz: una anidada del PR
-    // (`packages/x/biome.json`) apaga el lint de su carpeta igual que cambiar la de arriba.
-    reponerDeMain(arbolL, base, (ruta) => /(^|\/)biome\.jsonc?$/.test(ruta));
+    const headDir = join(tmp, "cabeza");
+    for (const folder of [base, headDir]) mkdirSync(folder);
+    extract(tree, main, base);
+    extract(tree, tip, headDir);
+    const treeA = join(tmp, "a");
+    const treeC = join(tmp, "c");
+    const treeL = join(tmp, "l");
+    copyTree(headDir, treeA);
+    overlayTestSide(treeA, base);
+    // Tree C starts as pure main: the list of main's tests comes from there. The PR's tests that main
+    // can run are put on top of it after listing.
+    copyTree(base, treeC);
+    copyTree(headDir, treeL);
+    // All of biome's configuration comes from main, not just the root one: a nested one of the PR
+    // (`packages/x/biome.json`) switches off the lint of its folder just like changing the one above.
+    restoreFromMain(treeL, base, (filePath) => /(^|\/)biome\.jsonc?$/.test(filePath));
 
-    const archivosMain = archivosDe(arbol, main);
-    // Los paquetes del PR que main no tiene: sus pruebas no van al árbol C y la fase C lo
-    // dice en vez de correrlas. Una sola cuenta para las dos cosas.
-    const archivosPunta = archivosDe(arbol, punta);
-    const paquetesNuevos = paquetesSinMain(archivosMain, archivosPunta);
-    const paquetesMain = paquetesConVitest(base);
-    const paquetesPunta = paquetesConVitest(cabeza);
-    if (paquetesPunta.length === 0) {
-      rojos.push("No se encontró ningún paquete con pruebas de vitest: no se probó nada.");
+    const mainFiles = filesOf(tree, main);
+    // The PR's packages that main does not have: their tests do not go into tree C and phase C says
+    // so instead of running them. A single reckoning for both things.
+    const tipFiles = filesOf(tree, tip);
+    const newPackages = packagesNotOnMain(mainFiles, tipFiles);
+    const mainPackages = packagesWithVitest(base);
+    const tipPackages = packagesWithVitest(headDir);
+    if (tipPackages.length === 0) {
+      reds.push("No package with vitest tests was found: nothing was tested.");
     }
 
-    fase("Lint con la configuración de main");
-    {
-      const biome = ajuste("COMPUERTA_BIOME", join(arbol, "node_modules", ".bin", "biome"));
-      if (existsSync(biome)) {
-        const r = await correr(biome, ["check", "."], {
-          cwd: arbolL,
-          env,
-          limiteMs: 5 * 60 * 1000,
+    const testFiles = (folder) => {
+      const files = list(folder).filter((f) => isTestFile(f) && !isWalk(f));
+      return (pkg) => files.filter((f) => f.startsWith(`${pkg}/`)).length;
+    };
+    const filesInMain = testFiles(base);
+    const filesInHead = testFiles(headDir);
+    /** Runs vitest on each package, whole or in slices, and returns one run per package. */
+    const runPackages = async (phaseName, jobs, filesOf, vitestOptions) => {
+      const units = jobs.map(({ pkg, files }) => {
+        const fileCount = filesOf(pkg);
+        // Never more slices than files: vitest takes an empty slice as an error.
+        const slices =
+          files.length === 0 && fileCount >= FILES_TO_SLICE ? Math.min(split.slices, fileCount) : 1;
+        const weight =
+          files.length === 0 ? weightOfPackage(pkg, fileCount) / slices : 5 + files.length * 3;
+        return Array.from({ length: slices }, (_, i) => {
+          const slice = slices === 1 ? null : `${i + 1}/${slices}`;
+          return {
+            key: slice === null ? pkg : `${pkg} ${slice}`,
+            weight,
+            start: () => runVitest({ ...vitestOptions, pkg, files, slice, phase: phaseName, env }),
+          };
         });
-        if (r.codigo !== 0) {
-          rojos.push(
-            `biome check con la configuración de biome de main da error (no se puede declarar):\n${r.salida.slice(-1500)}`,
+      });
+      const runs = await split.run(phaseName, units.flat(), {
+        maximum: PARALLEL,
+        empty: () => ({
+          tests: [],
+          failedFiles: [],
+          switchedOff: [],
+          outputs: [],
+          problem: null,
+        }),
+      });
+      return units.map((slices) => joinSlices(runs.splice(0, slices.length)));
+    };
+    /** Runs node:test files, one unit each, and returns everything together. */
+    const runNodeFiles = async (phaseName, { tree: where, files, outputFolder }) => {
+      const runs = await split.run(
+        phaseName,
+        files.map((file) => ({
+          key: file,
+          weight: weightOfScript(file, statSync(join(where, file)).size),
+          start: () => runNode({ tree: where, files: [file], env, outputFolder }),
+        })),
+        {
+          maximum: PARALLEL,
+          empty: () => ({ tests: [], problems: [], incomplete: [], files: [] }),
+        },
+      );
+      return {
+        tests: runs.flatMap((r) => r.tests),
+        problems: runs.flatMap((r) => r.problems),
+        files: runs.flatMap((r) => r.files),
+      };
+    };
+
+    phase("Lint with main's configuration");
+    if (!split.isPart) {
+      const biome = setting("COMPUERTA_BIOME", join(tree, "node_modules", ".bin", "biome"));
+      if (existsSync(biome)) {
+        const r = await runCommand(biome, ["check", "."], {
+          cwd: treeL,
+          env,
+          limitMs: 5 * 60 * 1000,
+        });
+        if (r.code !== 0) {
+          reds.push(
+            `biome check with main's biome configuration gives an error (cannot be declared):\n${r.output.slice(-1500)}`,
           );
         }
       } else {
-        rojos.push(
-          `No hay biome en ${biome}: no se corrió el lint con la configuración de main ` +
-            "(no se puede declarar). Instala las dependencias del árbol y vuelve a correr.",
+        reds.push(
+          `There is no biome at ${biome}: the lint with main's configuration did not run ` +
+            "(cannot be declared). Install the tree's dependencies and run again.",
         );
       }
     }
 
-    fase("Dependencias de los árboles");
-    const [falloA, falloC] = await Promise.all(
-      [arbolA, arbolC].map(
-        async (carpeta) => (await iniciarGit(carpeta, env)) ?? (await instalar(carpeta, env)),
+    phase("Dependencies of the trees");
+    const [failureA, failureC] = await Promise.all(
+      [treeA, treeC].map(
+        async (folder) => (await initGit(folder, env)) ?? (await installDependencies(folder, env)),
       ),
     );
-    if (falloA !== null) return terminar([falloA]);
-    if (falloC !== null) return terminar([falloC]);
+    if (failureA !== null) return finish([failureA]);
+    if (failureC !== null) return finish([failureC]);
 
-    // La lista de las pruebas de main sale de main puro: su código, su configuración y sus
-    // ayudantes. Si saliera de un árbol con algo del PR, lo que el PR cambie fuera del lado de las
-    // pruebas (los datos que recorre un `it.each`, una configuración que excluye) borraría la
-    // prueba de las dos listas a la vez y nadie la echaría de menos. Para listar no se exige ningún
-    // servicio: esa lista vale para correr, y main puede no conocer un nombre que este PR estrena.
-    fase("La lista de las pruebas de main, desde main puro");
-    const envDeLista = { ...env };
-    delete envDeLista[VARIABLE_LISTA];
-    const paquetesListados = paquetesMain.filter((p) => paquetesPunta.includes(p));
-    const listasMain = await enParalelo(
-      paquetesListados.map(
-        (paquete) => () =>
-          listarVitest({
-            arbol: arbolC,
-            paquete,
-            carpetaSalida: join(tmp, "listas"),
-            env: envDeLista,
+    // The list of main's tests comes from pure main: its code, its configuration and its helpers. If
+    // it came from a tree with something of the PR, whatever the PR changes outside the test side (the
+    // data an `it.each` goes through, a configuration that excludes) would remove the test from both
+    // lists at once and nobody would miss it. No service is required for listing: that list holds for
+    // running, and main may not know a name that this PR introduces.
+    phase("The list of main's tests, from pure main");
+    const listEnv = { ...env };
+    delete listEnv[LIST_VARIABLE];
+    const listedPackages = mainPackages.filter((p) => tipPackages.includes(p));
+    const mainLists = await split.run(
+      "list",
+      listedPackages.map((pkg) => ({
+        key: pkg,
+        weight: weightOfList(filesInMain(pkg)),
+        start: () =>
+          listVitest({
+            tree: treeC,
+            pkg,
+            outputFolder: join(tmp, "listas"),
+            env: listEnv,
           }),
-      ),
-      PARALELO,
+      })),
+      {
+        maximum: PARALLEL,
+        empty: () => ({ ids: new Set(), problem: null, failedFiles: [] }),
+      },
     );
-    const idsMain = new Set();
-    // Las pruebas de main de cada paquete, de su propia lista (no del prefijo de una ruta).
-    const idsDelPaquete = new Map();
-    listasMain.forEach((lista, i) => {
-      if (lista.noTermino) anotarNoTermino(lista.noTermino, null);
-      // De una lista que falló sin una sola prueba no se sabe cuántas tiene el paquete: no son cero.
-      else if (!lista.problema || lista.ids.size > 0)
-        idsDelPaquete.set(paquetesListados[i], lista.ids);
+    const mainIds = new Set();
+    // Main's tests of each package, from its own list (not from a path prefix).
+    const packageIds = new Map();
+    mainLists.forEach((list, i) => {
+      if (list.notFinished) recordNotFinished(list.notFinished, null);
+      // From a list that failed without a single test there is no knowing how many the package has: not zero.
+      else if (!list.problem || list.ids.size > 0) packageIds.set(listedPackages[i], list.ids);
     });
-    for (const lista of listasMain) {
-      if (lista.problema) rojos.push(lista.problema);
-      for (const f of lista.archivosFallidos) {
-        rojos.push(
-          `La prueba de main ${f.archivo} no carga en main mismo, así que no se sabe qué pruebas tiene: ${f.mensaje.split("\n")[0]}`,
+    for (const list of mainLists) {
+      if (list.problem) reds.push(list.problem);
+      for (const f of list.failedFiles) {
+        reds.push(
+          `Main's test ${f.file} does not load on main itself, so there is no knowing which tests it has: ${f.message.split("\n")[0]}`,
         );
       }
-      for (const id of lista.ids) idsMain.add(id);
+      for (const id of list.ids) mainIds.add(id);
     }
-    // Una lista vacía de un paquete con pruebas no es «nada puede desaparecer»: es no haber mirado.
-    listasMain.forEach((lista, i) => {
-      if (lista.noTermino || lista.problema || lista.archivosFallidos.length > 0) return;
-      if (lista.ids.size === 0) {
-        rojos.push(
-          `La lista de las pruebas de main de ${paquetesListados[i]} salió vacía: no se sabe si alguna desaparece`,
+    // An empty list for a package with tests is not "nothing can disappear": it is not having looked.
+    mainLists.forEach((list, i) => {
+      if (list.notFinished || list.problem || list.failedFiles.length > 0) return;
+      if (list.ids.size === 0) {
+        reds.push(
+          `The list of main's tests of ${listedPackages[i]} came out empty: there is no knowing whether any disappears`,
         );
       }
     });
-    const recorridosDeMain = await listarRecorridos(arbolC, envDeLista);
-    if (recorridosDeMain.problema) {
-      rojos.push(
-        `Los recorridos de main no se pueden listar en main mismo: ${recorridosDeMain.problema}`,
-      );
+    const walksOnMain = split.isPart
+      ? { ids: null, problem: null }
+      : await listWalks(treeC, listEnv);
+    if (walksOnMain.problem) {
+      reds.push(`Main's end-to-end tests cannot be listed on main itself: ${walksOnMain.problem}`);
     }
-    superponerLadoDePruebas(arbolC, cabeza, paquetesNuevos);
-    const falloGuardar = await guardarGit(arbolC, env);
-    if (falloGuardar !== null) return terminar([falloGuardar]);
+    overlayTestSide(treeC, headDir, newPackages);
+    const commitFailure = await commitGit(treeC, env);
+    if (commitFailure !== null) return finish([commitFailure]);
 
-    // P: todas las pruebas del PR, con las reglas de la compuerta.
-    fase("P: las pruebas del PR con las reglas de la compuerta");
-    const salidaP = join(tmp, "salida-p");
-    const corridasP = await enParalelo(
-      paquetesPunta.map(
-        (paquete) => () => correrVitest({ arbol, paquete, carpetaSalida: salidaP, env }),
-      ),
-      PARALELO,
+    // P: all the PR's tests, with the gate's rules.
+    phase("P: the PR's tests with the gate's rules");
+    const outputP = join(tmp, "salida-p");
+    const runsP = await runPackages(
+      "P",
+      tipPackages.map((pkg) => ({ pkg, files: [] })),
+      filesInHead,
+      { tree, outputFolder: outputP },
     );
-    const pruebasP = [];
-    // Las pruebas de main de un paquete que no terminó en P no corrieron: no están desaparecidas.
-    const idsSinCorrer = new Set();
-    // Tampoco las de uno cuyo vitest murió o no arrancó sin dejar informe (ADR 0170).
-    const idsSinInforme = new Set();
-    corridasP.forEach((corrida, i) => {
-      const paquete = paquetesPunta[i];
-      anotarCaida("P", paquete, corrida);
-      if (corrida.noTermino) {
-        const ids = idsDelPaquete.get(paquete);
-        anotarNoTermino(corrida.noTermino, ids === undefined ? null : ids.size);
-        for (const id of ids ?? []) idsSinCorrer.add(id);
+    const testsP = [];
+    // The tests of main of a package that did not finish in P did not run: they have not disappeared.
+    const notRunIds = new Set();
+    // Nor have those of one whose vitest died or did not start without leaving a report (ADR 0170).
+    const noReportIds = new Set();
+    runsP.forEach((run, i) => {
+      const pkg = tipPackages[i];
+      recordFailure("P", pkg, run);
+      if (run.notFinished) {
+        const ids = packageIds.get(pkg);
+        recordNotFinished(run.notFinished, ids === undefined ? null : ids.size);
+        for (const id of ids ?? []) notRunIds.add(id);
       }
-      if (corrida.sinInforme) {
-        const ids = idsDelPaquete.get(paquete);
-        for (const id of ids ?? []) idsSinInforme.add(id);
-        paquetesSinInforme.add(paquete);
-        const cuantas =
+      if (run.withoutReport) {
+        const ids = packageIds.get(pkg);
+        for (const id of ids ?? []) noReportIds.add(id);
+        packagesWithoutReport.add(pkg);
+        const howManyText =
           ids === undefined
-            ? "no se pudo contar las pruebas de main que quedaron sin correr"
-            : `${ids.size} pruebas de main quedaron sin correr`;
-        const [causa, ...resto] = corrida.problema.split("\n");
-        rojos.push([`${causa} ${cuantas}`, ...resto].join("\n"));
-      } else if (corrida.problema) rojos.push(corrida.problema);
-      rojos.push(...corrida.apagadas);
-      pruebasP.push(...corrida.pruebas);
-      for (const f of corrida.archivosFallidos) rojos.push(`${f.archivo} no cargó: ${f.mensaje}`);
-      if (!corrida.problema && !corrida.noTermino && corrida.pruebas.length === 0)
-        rojos.push(`${paquete} no tiene ninguna prueba`);
+            ? "the tests of main left unrun could not be counted"
+            : `${ids.size} tests of main were left unrun`;
+        const [cause, ...rest] = run.problem.split("\n");
+        reds.push([`${cause} ${howManyText}`, ...rest].join("\n"));
+      } else if (run.problem) reds.push(run.problem);
+      reds.push(...run.switchedOff);
+      testsP.push(...run.tests);
+      for (const f of run.failedFiles) reds.push(`${f.file} did not load: ${f.message}`);
+      if (!run.problem && !run.notFinished && run.tests.length === 0)
+        reds.push(`${pkg} has no tests at all`);
     });
-    const sinAsercion = pruebasP.filter(
-      (p) => p.estado === "failed" && p.mensaje.includes(SIN_ASERCION),
+    const withoutAssertion = testsP.filter(
+      (p) => p.status === "failed" && p.message.includes(NO_ASSERTION),
     );
-    const fallan = pruebasP.filter(
-      (p) => p.estado === "failed" && !p.mensaje.includes(SIN_ASERCION),
+    const failing = testsP.filter(
+      (p) => p.status === "failed" && !p.message.includes(NO_ASSERTION),
     );
-    const saltadas = pruebasP.filter((p) => !["passed", "failed"].includes(p.estado));
-    rojos.push(
-      ...cortar(
-        sinAsercion.map((p) => `Prueba sin ninguna aserción (no se puede declarar): ${p.id}`),
+    const skipped = testsP.filter((p) => !["passed", "failed"].includes(p.status));
+    reds.push(
+      ...truncate(
+        withoutAssertion.map((p) => `Test with no assertion at all (cannot be declared): ${p.id}`),
       ),
     );
-    rojos.push(...cortar(fallan.map((p) => `Falla: ${p.id}\n      ${p.mensaje.split("\n")[0]}`)));
-    rojos.push(
-      ...cortar(
-        saltadas.map(
-          (p) => `Prueba saltada o pendiente (${p.estado}; no se puede declarar): ${p.id}`,
-        ),
+    reds.push(...truncate(failing.map((p) => `Fails: ${p.id}\n      ${p.message.split("\n")[0]}`)));
+    reds.push(
+      ...truncate(
+        skipped.map((p) => `Skipped or pending test (${p.status}; cannot be declared): ${p.id}`),
       ),
     );
-    informe.push(
-      `P: ${pruebasP.length} pruebas; ${fallan.length} fallan, ${sinAsercion.length} sin aserción, ${saltadas.length} saltadas o pendientes`,
+    report.push(
+      `P: ${testsP.length} tests; ${failing.length} fail, ${withoutAssertion.length} with no assertion, ${skipped.length} skipped or pending`,
     );
-    const idsPunta = new Set(pruebasP.map((p) => p.id));
+    const tipIds = new Set(testsP.map((p) => p.id));
 
-    // A: las pruebas de main contra el código del PR, solo lo que el PR toca.
-    fase("A: las pruebas de main contra el código del PR");
-    const grafos = [grafoDePaquetes(base), grafoDePaquetes(cabeza)];
-    const renombres = new Map(
-      cambios.filter((c) => c.estado === "R").map((c) => [c.anterior, c.ruta]),
+    // A: main's tests against the PR's code, only what the PR touches.
+    phase("A: main's tests against the PR's code");
+    const graphs = [packageGraph(base), packageGraph(headDir)];
+    const renameMap = new Map(
+      changes.filter((c) => c.status === "R").map((c) => [c.previousPath, c.filePath]),
     );
-    const completos = new Set();
-    const porPaquete = new Map();
-    const nodeCambiadas = new Set();
-    for (const c of cambios) {
-      const rutaMain = c.estado === "A" ? null : (c.anterior ?? c.ruta);
-      const lado =
-        esDelLadoDePruebas(c.ruta) || (rutaMain !== null && esDelLadoDePruebas(rutaMain));
-      if (!lado) continue;
-      if (rutaMain !== null && esPruebaDeNode(rutaMain)) {
-        nodeCambiadas.add(rutaMain);
+    const wholePackages = new Set();
+    const byPackage = new Map();
+    const changedNodeTests = new Set();
+    for (const c of changes) {
+      const mainPath = c.status === "A" ? null : (c.previousPath ?? c.filePath);
+      const testSide = isTestSide(c.filePath) || (mainPath !== null && isTestSide(mainPath));
+      if (!testSide) continue;
+      if (mainPath !== null && isNodeTest(mainPath)) {
+        changedNodeTests.add(mainPath);
         continue;
       }
-      // Los recorridos y su apoyo no son de vitest: se comparan por su lista, abajo.
-      if (rutaMain !== null && /(^|\/)(e2e\/|playwright\.config\.)/.test(rutaMain)) continue;
-      const paquete = paqueteDe(rutaMain ?? c.ruta, paquetesMain);
-      if (paquete === null) continue;
-      if (rutaMain === null) {
-        // Lo que el PR agrega, main no lo tiene: ninguna prueba de main lo usa. La excepción es la
-        // configuración de vitest de un paquete que no tenía: cambia cómo corren todas sus pruebas.
-        if (esConfigDeVitest(c.ruta)) completos.add(paquete);
+      // The end-to-end tests and their support are not vitest's: they are compared by their list, below.
+      if (mainPath !== null && /(^|\/)(e2e\/|playwright\.config\.)/.test(mainPath)) continue;
+      const pkg = packageOf(mainPath ?? c.filePath, mainPackages);
+      if (pkg === null) continue;
+      if (mainPath === null) {
+        // What the PR adds, main does not have: no test of main uses it. The exception is the vitest
+        // configuration of a package that had none: it changes how all its tests run.
+        if (isVitestConfig(c.filePath)) wholePackages.add(pkg);
         continue;
       }
-      if (esArchivoDePrueba(rutaMain)) {
-        const lista = porPaquete.get(paquete) ?? new Set();
-        lista.add(rutaMain.slice(paquete.length + 1));
-        porPaquete.set(paquete, lista);
-      } else if (esConfigDeVitest(rutaMain)) {
-        // Una configuración solo afecta a su paquete.
-        completos.add(paquete);
+      if (isTestFile(mainPath)) {
+        const list = byPackage.get(pkg) ?? new Set();
+        list.add(mainPath.slice(pkg.length + 1));
+        byPackage.set(pkg, list);
+      } else if (isVitestConfig(mainPath)) {
+        // A configuration only affects its own package.
+        wholePackages.add(pkg);
       } else {
-        // Un ayudante de prueba lo usan otros paquetes: corren también los que dependen del suyo.
-        completos.add(paquete);
-        for (const otro of dependientesDe(paquete, grafos)) completos.add(otro);
+        // A test helper is used by other packages: the ones depending on its own run too.
+        wholePackages.add(pkg);
+        for (const other of dependentsOf(pkg, graphs)) wholePackages.add(other);
       }
     }
-    const quitados = paquetesMain.filter((p) => !paquetesPunta.includes(p));
-    for (const quitado of quitados) {
-      for (const ruta of archivosMain.filter(
-        (r) => r.startsWith(`${quitado}/`) && esArchivoDePrueba(r),
+    const removedPackages = mainPackages.filter((p) => !tipPackages.includes(p));
+    for (const removedPackage of removedPackages) {
+      for (const filePath of mainFiles.filter(
+        (r) => r.startsWith(`${removedPackage}/`) && isTestFile(r),
       )) {
-        hallazgos.push({
-          tipo: "quita",
-          clave: ruta,
-          archivo: ruta,
-          mensaje: `El PR borra el paquete ${quitado} y con él ${ruta}`,
+        findings.push({
+          kind: "quita",
+          key: filePath,
+          file: filePath,
+          message: `The PR removes package ${removedPackage} and ${filePath} with it`,
         });
       }
     }
-    const trabajosA = [];
-    for (const paquete of paquetesMain.filter((p) => paquetesPunta.includes(p))) {
-      if (completos.has(paquete)) trabajosA.push({ paquete, archivos: [] });
-      else if (porPaquete.has(paquete))
-        trabajosA.push({ paquete, archivos: [...porPaquete.get(paquete)] });
+    const jobsA = [];
+    for (const pkg of mainPackages.filter((p) => tipPackages.includes(p))) {
+      if (wholePackages.has(pkg)) jobsA.push({ pkg, files: [] });
+      else if (byPackage.has(pkg)) jobsA.push({ pkg, files: [...byPackage.get(pkg)] });
     }
-    const salidaA = join(tmp, "salida-a");
-    const corridasA = await enParalelo(
-      trabajosA.map(
-        (t) => () =>
-          correrVitest({
-            arbol: arbolA,
-            paquete: t.paquete,
-            archivos: t.archivos,
-            // Que una prueba tenga aserciones lo exige P sobre las pruebas del PR; aquí se mira la
-            // conducta de las de main, y una de main sin aserción (de antes de la compuerta) no es de este PR.
-            exigirAserciones: false,
-            fase: "A",
-            carpetaSalida: salidaA,
-            env,
-          }),
-      ),
-      PARALELO,
-    );
-    const fallanA = [];
-    const saltadasA = [];
-    corridasA.forEach((corrida, i) => {
-      anotarCaida("A", trabajosA[i].paquete, corrida);
-      if (corrida.noTermino) {
-        // Lo que no corrió son las pruebas de main que este paso tenía que correr.
-        const { paquete, archivos } = trabajosA[i];
-        const ids = idsDelPaquete.get(paquete);
-        const sinCorrer =
+    const outputA = join(tmp, "salida-a");
+    const runsA = await runPackages("A", jobsA, filesInMain, {
+      tree: treeA,
+      // That a test has assertions is required by P over the PR's tests; here the behaviour of
+      // main's is looked at, and one of main with no assertion (from before the gate) is not this PR's.
+      requireAssertions: false,
+      outputFolder: outputA,
+    });
+    const failingA = [];
+    const skippedA = [];
+    runsA.forEach((run, i) => {
+      recordFailure("A", jobsA[i].pkg, run);
+      if (run.notFinished) {
+        // What did not run are the tests of main this step had to run.
+        const { pkg, files } = jobsA[i];
+        const ids = packageIds.get(pkg);
+        const notRun =
           ids === undefined
             ? null
             : [...ids].filter(
-                (id) =>
-                  archivos.length === 0 ||
-                  archivos.some((a) => id.startsWith(`${paquete}/${a} :: `)),
+                (id) => files.length === 0 || files.some((a) => id.startsWith(`${pkg}/${a} :: `)),
               ).length;
-        anotarNoTermino(corrida.noTermino, sinCorrer);
+        recordNotFinished(run.notFinished, notRun);
       }
-      if (corrida.problema) rojos.push(corrida.problema);
-      rojos.push(...corrida.apagadas);
-      const archivosRotos = new Set(corrida.archivosFallidos.map((f) => f.archivo));
-      for (const f of corrida.archivosFallidos) {
-        hallazgos.push({
-          tipo: "cambia-conducta-archivo",
-          clave: f.archivo,
-          archivo: f.archivo,
-          mensaje: `La prueba de main ${f.archivo} ya no carga, o falla uno de sus ganchos, con el código del PR: ${f.mensaje.split("\n")[0]}`,
+      if (run.problem) reds.push(run.problem);
+      reds.push(...run.switchedOff);
+      const brokenFiles = new Set(run.failedFiles.map((f) => f.file));
+      for (const f of run.failedFiles) {
+        findings.push({
+          kind: "cambia-conducta-archivo",
+          key: f.file,
+          file: f.file,
+          message: `Main's test ${f.file} no longer loads, or one of its hooks fails, with the PR's code: ${f.message.split("\n")[0]}`,
         });
       }
-      for (const p of corrida.pruebas) {
-        if (p.estado === "failed") fallanA.push(p);
-        // Lo que se saltó porque su archivo falló ya está dicho arriba (y se declara por archivo).
-        else if (p.estado !== "passed" && !archivosRotos.has(p.archivo)) saltadasA.push(p);
+      for (const p of run.tests) {
+        if (p.status === "failed") failingA.push(p);
+        // What was skipped because its file failed is already said above (and is declared by file).
+        else if (p.status !== "passed" && !brokenFiles.has(p.file)) skippedA.push(p);
       }
     });
-    hallazgos.push(
-      ...hallazgosPorArchivo(
-        fallanA,
+    findings.push(
+      ...findingsByFile(
+        failingA,
         "cambia-conducta",
         "cambia-conducta-archivo",
-        "Una prueba de main falla con el código del PR",
+        "A test of main fails with the PR's code",
       ),
     );
-    // Una prueba de main que con el código del PR se salta dejó de comprobar algo: se declara como
-    // cambio de conducta (las del PR, en P, no se pueden saltar nunca).
-    hallazgos.push(
-      ...hallazgosPorArchivo(
-        saltadasA,
+    // A test of main that is skipped with the PR's code stopped checking something: it is declared as
+    // a change of behaviour (the PR's own, in P, can never be skipped).
+    findings.push(
+      ...findingsByFile(
+        skippedA,
         "cambia-conducta",
         "cambia-conducta-archivo",
-        "Una prueba de main se salta con el código del PR",
+        "A test of main is skipped with the PR's code",
       ),
     );
-    informe.push(
-      `A: ${trabajosA.length} paquetes (${trabajosA.filter((t) => t.archivos.length === 0).length} completos); ` +
-        `${corridasA.reduce((n, c) => n + c.pruebas.length, 0)} pruebas de main; ${fallanA.length} fallan con el código del PR`,
+    report.push(
+      `A: ${jobsA.length} packages (${jobsA.filter((t) => t.files.length === 0).length} whole); ` +
+        `${runsA.reduce((n, c) => n + c.tests.length, 0)} tests of main; ${failingA.length} fail with the PR's code`,
     );
 
-    // Ninguna prueba de main desaparece.
-    fase("Ninguna prueba de main desaparece");
-    const faltan = [];
-    for (const id of idsMain) {
-      if (idsSinCorrer.has(id) || idsSinInforme.has(id)) continue;
-      const separador = id.indexOf(" :: ");
-      const archivo = id.slice(0, separador);
-      const nombre = id.slice(separador + 4);
-      const nuevoId = `${renombres.get(archivo) ?? archivo} :: ${nombre}`;
-      if (!idsPunta.has(nuevoId)) faltan.push({ id, archivo, nombre, mensaje: "" });
+    // No test of main disappears.
+    phase("No test of main disappears");
+    const missingOnes = [];
+    for (const id of mainIds) {
+      if (notRunIds.has(id) || noReportIds.has(id)) continue;
+      const separatorAt = id.indexOf(" :: ");
+      const file = id.slice(0, separatorAt);
+      const name = id.slice(separatorAt + 4);
+      const newId = `${renameMap.get(file) ?? file} :: ${name}`;
+      if (!tipIds.has(newId)) missingOnes.push({ id, file, name, message: "" });
     }
-    hallazgos.push(
-      ...hallazgosPorArchivo(faltan, "quita", "quita-archivo", "Una prueba de main desaparece"),
+    findings.push(
+      ...findingsByFile(missingOnes, "quita", "quita-archivo", "A test of main disappears"),
     );
-    informe.push(
-      `Pruebas de main: ${idsMain.size}; desaparecen ${faltan.length}` +
-        (idsSinCorrer.size > 0
-          ? `; ${idsSinCorrer.size} sin correr porque su paquete no terminó`
+    report.push(
+      `Tests of main: ${mainIds.size}; ${missingOnes.length} disappear` +
+        (notRunIds.size > 0
+          ? `; ${notRunIds.size} not run because their package did not finish`
           : "") +
-        (idsSinInforme.size > 0
-          ? `; ${idsSinInforme.size} sin correr porque su vitest no dejó informe`
+        (noReportIds.size > 0
+          ? `; ${noReportIds.size} not run because their vitest left no report`
           : ""),
     );
 
     // node:test
-    fase("node:test");
-    const nodePunta = listar(cabeza).filter(esPruebaDeNode).sort();
+    phase("node:test");
+    const nodeTip = list(headDir).filter(isNodeTest).sort();
     const {
-      pruebas: pruebasNodeP,
-      problemas: problemasNodeP,
-      archivos: archivosNodeP,
-    } = await correrNode({
-      arbol,
-      archivos: nodePunta,
-      env,
-      carpetaSalida: join(tmp, "salida-node-p"),
+      tests: nodeTestsP,
+      problems: nodeProblemsP,
+      files: nodeFilesP,
+    } = await runNodeFiles("node-P", {
+      tree,
+      files: nodeTip,
+      outputFolder: join(tmp, "salida-node-p"),
     });
-    anotarCaidasNode("P", archivosNodeP);
-    rojos.push(...problemasNodeP);
-    for (const p of pruebasNodeP) {
-      if (p.estado === "failed") rojos.push(`Falla (node:test): ${p.id}`);
-      else if (p.estado !== "passed")
-        rojos.push(`Prueba de node:test saltada o pendiente (no se puede declarar): ${p.id}`);
+    recordNodeFailures("P", nodeFilesP);
+    reds.push(...nodeProblemsP);
+    for (const p of nodeTestsP) {
+      if (p.status === "failed") reds.push(`Fails (node:test): ${p.id}`);
+      else if (p.status !== "passed")
+        reds.push(`Skipped or pending node:test test (cannot be declared): ${p.id}`);
     }
-    const idsNodePunta = new Set(pruebasNodeP.map((p) => p.id));
-    // Las pruebas de node:test que main tiene en los archivos que el PR cambia.
-    const idsNodeMain = new Set();
-    if (nodeCambiadas.size > 0) {
+    const nodeTipIds = new Set(nodeTestsP.map((p) => p.id));
+    // The node:test tests main has in the files the PR changes.
+    const nodeMainIds = new Set();
+    if (changedNodeTests.size > 0) {
       const {
-        pruebas: pruebasNodeA,
-        problemas,
-        archivos: archivosNodeA,
-      } = await correrNode({
-        arbol: arbolA,
-        archivos: [...nodeCambiadas].filter((r) => existsSync(join(arbolA, r))),
-        env,
-        carpetaSalida: join(tmp, "salida-node-a"),
+        tests: nodeTestsA,
+        problems,
+        files: nodeFilesA,
+      } = await runNodeFiles("node-A", {
+        tree: treeA,
+        files: [...changedNodeTests].filter((r) => existsSync(join(treeA, r))),
+        outputFolder: join(tmp, "salida-node-a"),
       });
-      anotarCaidasNode("A", archivosNodeA);
-      rojos.push(...problemas);
-      for (const p of pruebasNodeA) idsNodeMain.add(p.id);
-      hallazgos.push(
-        ...hallazgosPorArchivo(
-          pruebasNodeA.filter((p) => p.estado === "failed"),
+      recordNodeFailures("A", nodeFilesA);
+      reds.push(...problems);
+      for (const p of nodeTestsA) nodeMainIds.add(p.id);
+      findings.push(
+        ...findingsByFile(
+          nodeTestsA.filter((p) => p.status === "failed"),
           "cambia-conducta",
           "cambia-conducta-archivo",
-          "Una prueba de main (node:test) falla con el código del PR",
+          "A test of main (node:test) fails with the PR's code",
         ),
       );
-      const faltanNode = pruebasNodeA.filter((p) => {
-        const nuevo = `${renombres.get(p.archivo) ?? p.archivo} :: ${p.nombre}`;
-        return !idsNodePunta.has(nuevo);
+      const missingNode = nodeTestsA.filter((p) => {
+        const newOne = `${renameMap.get(p.file) ?? p.file} :: ${p.name}`;
+        return !nodeTipIds.has(newOne);
       });
-      hallazgos.push(
-        ...hallazgosPorArchivo(
-          faltanNode,
+      findings.push(
+        ...findingsByFile(
+          missingNode,
           "quita",
           "quita-archivo",
-          "Una prueba de main (node:test) desaparece",
+          "A test of main (node:test) disappears",
         ),
       );
     }
-    informe.push(`node:test: ${pruebasNodeP.length} pruebas del PR`);
+    report.push(`node:test: ${nodeTestsP.length} tests of the PR`);
 
-    // Recorridos
-    fase("Recorridos (lista, sin correrlos)");
-    const recorridosMain = await listarRecorridos(arbolA, env);
-    const recorridosPunta = await listarRecorridos(arbol, env);
-    if (recorridosPunta.problema) rojos.push(recorridosPunta.problema);
-    // Los recorridos de main que ya no se pueden ni listar con el código del PR son un cambio de
-    // conducta de todos ellos (se declara con la carpeta). La comparación de abajo no depende de
-    // eso: usa la lista de main puro, así que declarar la carpeta no esconde un recorrido borrado.
-    if (recorridosMain.problema) {
-      hallazgos.push({
-        tipo: "cambia-conducta-archivo",
-        clave: "apps/web/e2e",
-        archivo: "apps/web/e2e",
-        mensaje: `Los recorridos de main no se pueden listar con el código del PR: ${recorridosMain.problema.split("\n").slice(0, 2).join(" ")}`,
+    // A part has already left what it ran; whoever joins the parts judges it.
+    if (split.isPart) {
+      phase("Part finished: its results are judged when the parts are joined");
+      return 0;
+    }
+
+    // End-to-end tests
+    phase("End-to-end tests (list, without running them)");
+    const mainWalks = await listWalks(treeA, env);
+    const tipWalks = await listWalks(tree, env);
+    if (tipWalks.problem) reds.push(tipWalks.problem);
+    // Main's end-to-end tests that can no longer even be listed with the PR's code are a change of
+    // behaviour of all of them (declared with the folder). The comparison below does not depend on
+    // that: it uses the list from pure main, so declaring the folder does not hide a removed one.
+    if (mainWalks.problem) {
+      findings.push({
+        kind: "cambia-conducta-archivo",
+        key: "apps/web/e2e",
+        file: "apps/web/e2e",
+        message: `Main's end-to-end tests cannot be listed with the PR's code: ${mainWalks.problem.split("\n").slice(0, 2).join(" ")}`,
       });
     }
-    if (recorridosDeMain.problema === null && recorridosDeMain.ids !== null) {
-      // Si el PR ya no tiene con qué listarlos (borró la configuración y los recorridos), no es que
-      // no haya nada que comparar: desaparecen todos.
-      const idsDeRecorridos = recorridosPunta.ids ?? new Set();
-      const faltanRecorridos = [...recorridosDeMain.ids]
+    if (walksOnMain.problem === null && walksOnMain.ids !== null) {
+      // If the PR no longer has anything to list them with (it removed the configuration and the
+      // tests), it is not that there is nothing to compare: they all disappear.
+      const walkIds = tipWalks.ids ?? new Set();
+      const missingWalks = [...walksOnMain.ids]
         .filter((id) => {
-          const separador = id.indexOf(" :: ");
-          const archivo = id.slice(0, separador);
-          return !idsDeRecorridos.has(
-            `${renombres.get(archivo) ?? archivo} :: ${id.slice(separador + 4)}`,
-          );
+          const separatorAt = id.indexOf(" :: ");
+          const file = id.slice(0, separatorAt);
+          return !walkIds.has(`${renameMap.get(file) ?? file} :: ${id.slice(separatorAt + 4)}`);
         })
         .map((id) => ({
           id,
-          archivo: id.slice(0, id.indexOf(" :: ")),
-          nombre: id.slice(id.indexOf(" :: ") + 4),
-          mensaje: "",
+          file: id.slice(0, id.indexOf(" :: ")),
+          name: id.slice(id.indexOf(" :: ") + 4),
+          message: "",
         }));
-      hallazgos.push(
-        ...hallazgosPorArchivo(
-          faltanRecorridos,
+      findings.push(
+        ...findingsByFile(
+          missingWalks,
           "quita",
           "quita-archivo",
-          "Un recorrido de main desaparece",
+          "An end-to-end test of main disappears",
         ),
       );
-      informe.push(
-        `Recorridos: ${recorridosDeMain.ids.size} en main, ${idsDeRecorridos.size} en el PR`,
-      );
+      report.push(`End-to-end tests: ${walksOnMain.ids.size} on main, ${walkIds.size} in the PR`);
     }
 
-    // C: las pruebas nuevas o cambiadas contra el código de main. De aquí salen las cifras "N de M
-    // fallan con main" y las pruebas que también pasan sin el cambio (K1, ADR 0139): como de esto
-    // depende el resultado, no poder correrlas o leerlas es rojo.
-    fase("C: las pruebas nuevas o cambiadas contra el código de main");
-    const delPR = new Map();
-    const archivosC = new Map();
+    // C: the new or changed tests against main's code. From here come the figures "N of M fail with
+    // main" and the tests that also pass without the change (K1, ADR 0139): since the result depends
+    // on this, not being able to run or read them is red.
+    phase("C: the new or changed tests against main's code");
+    const fromPr = new Map();
+    const filesC = new Map();
     const nodeC = [];
-    let recorridosSinMirar = 0;
-    // Archivos de prueba del PR que no son de un paquete con vitest ni de node:test de `scripts/` o
-    // `deploy/` (por ejemplo, `deploy/server/…`): la compuerta no los corre en ningún paso, y el
-    // resumen lo dice en vez de contarlos como si no existieran.
-    const sinCorrer = [];
-    for (const c of cambios) {
-      if (c.estado === "D" || !esArchivoDePrueba(c.ruta)) continue;
-      if (esRecorrido(c.ruta)) {
-        recorridosSinMirar += 1;
+    let walksNotChecked = 0;
+    // Test files of the PR that are not of a package with vitest nor node:test ones of `scripts/` or
+    // `deploy/` (for example, `deploy/server/…`): the gate runs them in no step, and the summary says
+    // so instead of counting them as if they did not exist.
+    const notRun = [];
+    for (const c of changes) {
+      if (c.status === "D" || !isTestFile(c.filePath)) continue;
+      if (isWalk(c.filePath)) {
+        walksNotChecked += 1;
         continue;
       }
-      if (esPruebaDeNode(c.ruta)) {
-        delPR.set(c.ruta, c);
-        nodeC.push(c.ruta);
+      if (isNodeTest(c.filePath)) {
+        fromPr.set(c.filePath, c);
+        nodeC.push(c.filePath);
         continue;
       }
-      const paquete = paqueteDe(c.ruta, paquetesPunta);
-      if (paquete === null) {
-        sinCorrer.push(c.ruta);
+      const pkg = packageOf(c.filePath, tipPackages);
+      if (pkg === null) {
+        notRun.push(c.filePath);
         continue;
       }
-      delPR.set(c.ruta, c);
-      const lista = archivosC.get(paquete) ?? [];
-      lista.push(c.ruta.slice(paquete.length + 1));
-      archivosC.set(paquete, lista);
+      fromPr.set(c.filePath, c);
+      const list = filesC.get(pkg) ?? [];
+      list.push(c.filePath.slice(pkg.length + 1));
+      filesC.set(pkg, list);
     }
-    // De un paquete que main no tiene (ni un archivo en su carpeta) no hay código de main contra el
-    // cual correr sus pruebas: se dice y no se corre aquí; en P ya corrieron. Tampoco están
-    // en el árbol C. Uno que main sí tiene y cuyo package.json no se puede leer es rojo: no
-    // es lo mismo que no existir.
-    const sinMain = [];
-    const archivosSinMain = new Map();
-    for (const paquete of [...archivosC.keys()]) {
-      if (paquetesNuevos.has(paquete)) {
-        sinMain.push(paquete);
-        archivosSinMain.set(
-          paquete,
-          (archivosC.get(paquete) ?? []).map((a) => `${paquete}/${a}`),
+    // Of a package main does not have (not one file in its folder) there is no code of main to run
+    // its tests against: it is said and not run here; they already ran in P. Nor are they in tree C.
+    // One main does have and whose package.json cannot be read is red: it is not the same as not
+    // existing.
+    const notOnMain = [];
+    const filesNotOnMain = new Map();
+    for (const pkg of [...filesC.keys()]) {
+      if (newPackages.has(pkg)) {
+        notOnMain.push(pkg);
+        filesNotOnMain.set(
+          pkg,
+          (filesC.get(pkg) ?? []).map((a) => `${pkg}/${a}`),
         );
-        archivosC.delete(paquete);
+        filesC.delete(pkg);
         continue;
       }
       try {
-        JSON.parse(readFileSync(join(arbolC, paquete, "package.json"), "utf8"));
+        JSON.parse(readFileSync(join(treeC, pkg, "package.json"), "utf8"));
       } catch (error) {
-        rojos.push(
-          `C: ${paquete} existe en main y su package.json no se puede leer ahí: ${error.message}`,
+        reds.push(
+          `C: ${pkg} exists on main and its package.json cannot be read there: ${error.message}`,
         );
-        archivosC.delete(paquete);
+        filesC.delete(pkg);
       }
     }
-    for (const paquete of sinMain) {
-      informe.push(
-        `C: ${paquete} no existe en main, así que no hay código de main contra el cual correr sus ` +
-          "pruebas (corren en P, con las reglas de la compuerta)",
+    for (const pkg of notOnMain) {
+      report.push(
+        `C: ${pkg} does not exist on main, so there is no code of main to run its tests against ` +
+          "(they run in P, with the gate's rules)",
       );
     }
-    // Que corren en P se comprueba, no se supone: la configuración de vitest de un paquete nuevo
-    // no se declara (`estatica.mjs`), y con un `exclude` o un `include` dejaría fuera una prueba del
-    // PR sin que nada lo dijera. Se mira el informe de P, no el texto de la configuración. Un paquete
-    // que no terminó en P o cuya corrida tuvo un problema ya es rojo por eso.
-    for (const paquete of sinMain) {
-      const corridaP = corridasP[paquetesPunta.indexOf(paquete)];
-      if (corridaP === undefined || corridaP.problema || corridaP.noTermino) continue;
-      const corrieron = new Set([
-        ...corridaP.pruebas.map((p) => p.archivo),
-        ...corridaP.archivosFallidos.map((f) => f.archivo),
+    // That they run in P is checked, not assumed: the vitest configuration of a new package is not
+    // declared (`estatica.mjs`), and with an `exclude` or an `include` it would leave a test of the PR
+    // out without anything saying so. P's report is looked at, not the text of the configuration. A
+    // package that did not finish in P or whose run had a problem is already red for that.
+    for (const pkg of notOnMain) {
+      const runP = runsP[tipPackages.indexOf(pkg)];
+      if (runP === undefined || runP.problem || runP.notFinished) continue;
+      const ran = new Set([
+        ...runP.tests.map((p) => p.file),
+        ...runP.failedFiles.map((f) => f.file),
       ]);
-      for (const archivo of archivosSinMain.get(paquete) ?? []) {
-        if (!corrieron.has(archivo)) {
-          rojos.push(
-            `${archivo} es una prueba del PR en un paquete que main no tiene y no corrió en P ` +
-              "(¿la deja fuera la configuración de vitest del paquete?; no se puede declarar)",
+      for (const file of filesNotOnMain.get(pkg) ?? []) {
+        if (!ran.has(file)) {
+          reds.push(
+            `${file} is a test of the PR in a package main does not have and it did not run in P ` +
+              "(does the package's vitest configuration leave it out?; cannot be declared)",
           );
         }
       }
     }
-    if (delPR.size > 0) {
-      // La corrida con main que se cuelga o sale mal sin decir qué falló es lo que hace la prueba
-      // de un arreglo de un cuelgue o de un error sin atrapar: no se sabe cuáles pasan, así que se
-      // declara por archivo, con su razón. No poder leer nada, en cambio, no se declara.
-      const sinSaberArchivos = new Set();
-      const sinSaber = (archivo, motivo) => {
-        sinSaberArchivos.add(archivo);
-        hallazgos.push({
-          tipo: "igual-con-main-archivo",
-          clave: archivo,
-          archivo,
-          mensaje: `No se pudo saber qué pruebas de ${archivo} pasan con el código de main: ${motivo}`,
+    if (fromPr.size > 0) {
+      // A run with main that hangs or ends badly without saying what failed is what the test of a fix
+      // for a hang or for an uncaught error does: there is no knowing which pass, so it is declared by
+      // file, with its reason. Not being able to read anything, on the other hand, is not declared.
+      const unknownFiles = new Set();
+      const markUnknown = (file, reason) => {
+        unknownFiles.add(file);
+        findings.push({
+          kind: "igual-con-main-archivo",
+          key: file,
+          file,
+          message: `It could not be known which tests of ${file} pass with main's code: ${reason}`,
         });
       };
-      // Una prueba de un paquete que main tiene y que nombra lo del lado de las pruebas de un
-      // paquete que main no tiene falla en C porque eso no llegó al árbol, no por el código
-      // de main: no cuenta como que falla con main, y el PR dice su razón (ADR 0179). No se corre.
-      const sinJuzgar = pruebasSinJuzgar({
-        arbol: cabeza,
-        pruebas: [...[...archivosC].flatMap(([p, as]) => as.map((a) => `${p}/${a}`)), ...nodeC],
-        // Los apoyos que el PR agrega o cambia. Ni otras pruebas ni lo de `e2e/`: C no corre
-        // recorridos, y lo que solo ellos usan no cambia lo que C juzga.
-        cambiados: cambios
+      // A test of a package main has that names something of the test side of a package main does not
+      // have fails in C because that did not reach the tree, not because of main's code: it does not
+      // count as failing with main, and the PR gives its reason (ADR 0179). It is not run.
+      const unjudged = testsNotJudged({
+        tree: headDir,
+        tests: [
+          ...[...filesC].flatMap(([p, testPaths]) => testPaths.map((a) => `${p}/${a}`)),
+          ...nodeC,
+        ],
+        // The support files the PR adds or changes. Neither other tests nor what is in `e2e/`: C does
+        // not run end-to-end tests, and what only they use does not change what C judges.
+        changedOnes: changes
           .filter(
             (c) =>
-              c.estado !== "D" &&
-              esDelLadoDePruebas(c.ruta) &&
-              !esArchivoDePrueba(c.ruta) &&
-              !/(^|\/)e2e\//.test(c.ruta) &&
-              !paquetesNuevos.has(carpetaDePaquete(c.ruta)),
+              c.status !== "D" &&
+              isTestSide(c.filePath) &&
+              !isTestFile(c.filePath) &&
+              !/(^|\/)e2e\//.test(c.filePath) &&
+              !newPackages.has(packageFolder(c.filePath)),
           )
-          .map((c) => c.ruta),
-        paquetesNuevos,
-        archivosPr: new Set(archivosPunta),
+          .map((c) => c.filePath),
+        newPackages,
+        prFiles: new Set(tipFiles),
       });
-      for (const [archivo, motivo] of sinJuzgar.pruebas) sinSaber(archivo, motivo);
-      for (const { archivo, motivo } of sinJuzgar.apoyos) {
-        hallazgos.push({
-          tipo: "igual-con-main-archivo",
-          clave: archivo,
-          archivo,
-          mensaje: motivo,
+      for (const [file, reason] of unjudged.tests) markUnknown(file, reason);
+      for (const { file, reason } of unjudged.supports) {
+        findings.push({
+          kind: "igual-con-main-archivo",
+          key: file,
+          file,
+          message: reason,
         });
       }
-      for (const [paquete, archivos] of [...archivosC]) {
-        const quedan = archivos.filter((a) => !sinJuzgar.pruebas.has(`${paquete}/${a}`));
-        if (quedan.length === 0) archivosC.delete(paquete);
-        else archivosC.set(paquete, quedan);
+      for (const [pkg, files] of [...filesC]) {
+        const remaining = files.filter((a) => !unjudged.tests.has(`${pkg}/${a}`));
+        if (remaining.length === 0) filesC.delete(pkg);
+        else filesC.set(pkg, remaining);
       }
-      const nodeAJuzgar = nodeC.filter((a) => !sinJuzgar.pruebas.has(a));
-      const salidaC = join(tmp, "salida-c");
-      const trabajosC = [...archivosC];
-      const corridasC = await enParalelo(
-        trabajosC.map(
-          ([paquete, archivos]) =>
+      const nodeToJudge = nodeC.filter((a) => !unjudged.tests.has(a));
+      const outputC = join(tmp, "salida-c");
+      const jobsC = [...filesC];
+      const runsC = await inParallel(
+        jobsC.map(
+          ([pkg, files]) =>
             () =>
-              correrVitest({
-                arbol: arbolC,
-                paquete,
-                archivos,
-                fase: "C",
-                conLugar: true,
-                carpetaSalida: salidaC,
+              runVitest({
+                tree: treeC,
+                pkg,
+                files,
+                phase: "C",
+                withLocation: true,
+                outputFolder: outputC,
                 env,
               }),
         ),
-        PARALELO,
+        PARALLEL,
       );
-      const marcadas = [];
-      const mirar = ({ archivo, pruebas, enMain }) => {
-        const cambio = delPR.get(archivo);
-        const tocada =
-          cambio.estado === "A"
+      const flaggedOnes = [];
+      const check = ({ file, tests, onMain }) => {
+        const change = fromPr.get(file);
+        const isTouched =
+          change.status === "A"
             ? () => true
-            : lineasTocadas({
-                cwd: arbol,
+            : touchedLines({
+                cwd: tree,
                 main,
-                punta,
-                ruta: archivo,
-                anterior: cambio.anterior,
+                tip,
+                filePath: file,
+                previousPath: change.previousPath,
               });
-        marcadas.push(...pasanConMain({ pruebas, enMain, tocada }));
+        flaggedOnes.push(...passWithMain({ tests, onMain, isTouched }));
       };
-      // El nombre que una prueba tenía en main: su archivo pudo moverse.
-      const idEnMain = (p) => `${delPR.get(p.archivo)?.anterior ?? p.archivo} :: ${p.nombre}`;
-      let noPasan = 0;
-      let noCargan = 0;
-      // Las de node:test se cuentan por lo que corrió en P: un archivo que no carga con el código de
-      // main deja una sola falla, la del archivo, y no sus pruebas.
-      const deNodeEnP = (archivo) => pruebasNodeP.filter((p) => p.archivo === archivo);
-      const totalNode = nodeC.reduce((suma, archivo) => suma + deNodeEnP(archivo).length, 0);
-      corridasC.forEach((corrida, i) => {
-        const [paquete, archivos] = trabajosC[i];
-        // Aquí una prueba que falla con el código de main es lo esperado: no es una caída.
-        anotarCaida("C", paquete, corrida, { fallasCuentan: false });
-        if (corrida.noTermino || corrida.sinExplicacion) {
-          const motivo = corrida.noTermino
-            ? motivoDeNoTermino(paquete, [corrida.noTermino])
-            : corrida.problema.split("\n")[0];
-          avisos.push(...(corrida.noTermino?.avisos ?? []));
-          for (const a of archivos) sinSaber(`${paquete}/${a}`, motivo);
+      // The name a test had on main: its file may have moved.
+      const idOnMain = (p) => `${fromPr.get(p.file)?.previousPath ?? p.file} :: ${p.name}`;
+      let notPassing = 0;
+      let notLoading = 0;
+      // The node:test ones are counted by what ran in P: a file that does not load with main's code
+      // leaves a single failure, the file's, and not its tests.
+      const nodeTestsOfFile = (file) => nodeTestsP.filter((p) => p.file === file);
+      const totalNode = nodeC.reduce((sum, file) => sum + nodeTestsOfFile(file).length, 0);
+      runsC.forEach((run, i) => {
+        const [pkg, files] = jobsC[i];
+        // Here a test failing with main's code is the expected thing: it is not a failure to save.
+        recordFailure("C", pkg, run, { failuresCount: false });
+        if (run.notFinished || run.unexplained) {
+          const reason = run.notFinished
+            ? notFinishedReason(pkg, [run.notFinished])
+            : run.problem.split("\n")[0];
+          notices.push(...(run.notFinished?.notices ?? []));
+          for (const a of files) markUnknown(`${pkg}/${a}`, reason);
           return;
         }
-        if (corrida.problema) {
-          rojos.push(
-            `No se pudo mirar qué pruebas pasan con el código de main: ${corrida.problema}`,
-          );
+        if (run.problem) {
+          reds.push(`It could not be checked which tests pass with main's code: ${run.problem}`);
           return;
         }
-        const rotos = new Set(corrida.archivosFallidos.map((f) => f.archivo));
-        for (const archivo of archivos.map((a) => `${paquete}/${a}`)) {
-          const pruebas = corrida.pruebas.filter((p) => p.archivo === archivo);
-          if (rotos.has(archivo)) {
-            noCargan += pruebasP.filter((p) => p.archivo === archivo).length;
-          } else if (pruebas.length === 0) {
-            rojos.push(
-              `${archivo}: al correrlo contra el código de main no dejó ninguna prueba ni una falla: no se pudo mirar`,
+        const brokenSet = new Set(run.failedFiles.map((f) => f.file));
+        for (const file of files.map((a) => `${pkg}/${a}`)) {
+          const tests = run.tests.filter((p) => p.file === file);
+          if (brokenSet.has(file)) {
+            notLoading += testsP.filter((p) => p.file === file).length;
+          } else if (tests.length === 0) {
+            reds.push(
+              `${file}: running it against main's code left neither a test nor a failure: it could not be checked`,
             );
           }
-          noPasan += pruebas.filter((p) => p.estado === "failed").length;
-          mirar({ archivo, pruebas, enMain: (p) => idsMain.has(idEnMain(p)) });
+          notPassing += tests.filter((p) => p.status === "failed").length;
+          check({ file, tests, onMain: (p) => mainIds.has(idOnMain(p)) });
         }
       });
-      if (nodeAJuzgar.length > 0) {
+      if (nodeToJudge.length > 0) {
         const {
-          pruebas,
-          problemas,
-          incompletas,
-          archivos: archivosNodeC,
-        } = await correrNode({
-          arbol: arbolC,
-          archivos: nodeAJuzgar,
+          tests,
+          problems,
+          incomplete,
+          files: nodeFilesC,
+        } = await runNode({
+          tree: treeC,
+          files: nodeToJudge,
           env,
-          conLineas: true,
-          carpetaSalida: join(tmp, "salida-node-c"),
+          withLines: true,
+          outputFolder: join(tmp, "salida-node-c"),
         });
-        // Como en vitest: aquí una prueba que falla con el código de main es lo esperado.
-        anotarCaidasNode("C", archivosNodeC, { fallasCuentan: false });
-        for (const { archivo, problema } of incompletas) {
-          sinSaber(archivo, problema.split("\n")[0]);
+        // As in vitest: here a test failing with main's code is the expected thing.
+        recordNodeFailures("C", nodeFilesC, { failuresCount: false });
+        for (const { file, problem } of incomplete) {
+          markUnknown(file, problem.split("\n")[0]);
         }
-        const declarables = new Set(incompletas.map((i) => i.problema));
-        rojos.push(
-          ...problemas
-            .filter((p) => !declarables.has(p))
-            .map((p) => `No se pudo mirar qué pruebas pasan con el código de main: ${p}`),
+        const declarable = new Set(incomplete.map((i) => i.problem));
+        reds.push(
+          ...problems
+            .filter((p) => !declarable.has(p))
+            .map((p) => `It could not be checked which tests pass with main's code: ${p}`),
         );
-        for (const archivo of nodeAJuzgar) {
-          if (incompletas.some((i) => i.archivo === archivo)) continue;
-          const enC = pruebas.filter((p) => p.archivo === archivo);
-          const nombresP = new Set(deNodeEnP(archivo).map((p) => p.nombre));
-          // No cargó: con el código de main no corrió ninguna de las pruebas que corrieron en P
-          // (node deja en su lugar una falla con el nombre del archivo). Cuenta las suyas, no esa.
-          if (nombresP.size > 0 && !enC.some((p) => nombresP.has(p.nombre))) {
-            noCargan += nombresP.size;
+        for (const file of nodeToJudge) {
+          if (incomplete.some((i) => i.file === file)) continue;
+          const inC = tests.filter((p) => p.file === file);
+          const namesP = new Set(nodeTestsOfFile(file).map((p) => p.name));
+          // It did not load: with main's code none of the tests that ran in P ran (node leaves in
+          // their place a failure with the file's name). It counts its own, not that one.
+          if (namesP.size > 0 && !inC.some((p) => namesP.has(p.name))) {
+            notLoading += namesP.size;
             continue;
           }
-          noPasan += enC.filter((p) => p.estado === "failed").length;
-          mirar({ archivo, pruebas: enC, enMain: (p) => idsNodeMain.has(idEnMain(p)) });
+          notPassing += inC.filter((p) => p.status === "failed").length;
+          check({ file, tests: inC, onMain: (p) => nodeMainIds.has(idOnMain(p)) });
         }
       }
-      for (const archivo of [...archivosSinMain.values()].flat())
-        noCargan += pruebasP.filter((p) => p.archivo === archivo).length;
-      hallazgos.push(
-        ...hallazgosPorArchivo(
-          marcadas.map((p) => {
-            const donde = `${p.archivo}:${p.linea} (${p.motivo})`;
-            return { ...p, mensaje: donde, donde };
+      for (const file of [...filesNotOnMain.values()].flat())
+        notLoading += testsP.filter((p) => p.file === file).length;
+      findings.push(
+        ...findingsByFile(
+          flaggedOnes.map((p) => {
+            const where = `${p.file}:${p.line} (${p.reason})`;
+            return { ...p, message: where, where };
           }),
           "igual-con-main",
           "igual-con-main-archivo",
-          "Una prueba nueva o cambiada también pasa con el código de main",
+          "A new or changed test also passes with main's code",
         ),
       );
-      const totalM = pruebasP.filter((p) => delPR.has(p.archivo)).length + totalNode;
-      const sinSaberPruebas = [...pruebasP, ...pruebasNodeP].filter((p) =>
-        sinSaberArchivos.has(p.archivo),
+      const totalM = testsP.filter((p) => fromPr.has(p.file)).length + totalNode;
+      const unknownTests = [...testsP, ...nodeTestsP].filter((p) =>
+        unknownFiles.has(p.file),
       ).length;
-      informe.push(
-        `Cifras (las calcula la compuerta; no las escribas en el PR): ${totalM} pruebas en archivos nuevos o cambiados; ` +
-          `con el código de main fallan ${noPasan + noCargan} (${noCargan} porque su archivo no carga o su paquete no está en main, ${noPasan} por una aserción); ` +
-          `de ${sinSaberPruebas} no se pudo saber (se declaran por archivo); ` +
-          `nuevas o cambiadas que también pasan: ${marcadas.length}`,
+      report.push(
+        `Figures (the gate computes them; do not write them in the PR): ${totalM} tests in new or changed files; ` +
+          `with main's code ${notPassing + notLoading} fail (${notLoading} because their file does not load or their package is not on main, ${notPassing} on an assertion); ` +
+          `for ${unknownTests} it could not be known (they are declared by file); ` +
+          `new or changed ones that also pass: ${flaggedOnes.length}`,
       );
     } else {
-      informe.push(
-        sinCorrer.length === 0
-          ? "Cifras: el PR no agrega ni cambia archivos de prueba de vitest ni de node:test."
-          : "Cifras: el PR no agrega ni cambia archivos de prueba que la compuerta corra.",
+      report.push(
+        notRun.length === 0
+          ? "Figures: the PR neither adds nor changes vitest or node:test test files."
+          : "Figures: the PR neither adds nor changes test files the gate runs.",
       );
     }
-    if (sinCorrer.length > 0) {
-      informe.push(
-        `Archivos de prueba nuevos o cambiados que la compuerta no corre (ni contra el código de main ni con carga): ${sinCorrer.length}: ${sinCorrer.slice(0, 10).join(", ")}${sinCorrer.length > 10 ? ", …" : ""}`,
+    if (notRun.length > 0) {
+      report.push(
+        `New or changed test files the gate does not run (neither against main's code nor under load): ${notRun.length}: ${notRun.slice(0, 10).join(", ")}${notRun.length > 10 ? ", …" : ""}`,
       );
     }
-    if (recorridosSinMirar > 0) {
-      informe.push(
-        `Recorridos nuevos o cambiados que no se corrieron contra el código de main: ${recorridosSinMirar} archivo(s)`,
+    if (walksNotChecked > 0) {
+      report.push(
+        `New or changed end-to-end tests that were not run against main's code: ${walksNotChecked} file(s)`,
       );
     }
 
-    // Los archivos de prueba nuevos o cambiados se corren una vez más, solos y con la máquina
-    // cargada (K2, ADR 0139). Va al final: la carga no puede alterar los pasos de antes.
-    fase("Las pruebas nuevas o cambiadas con la máquina cargada");
-    // La última corrida es la de los archivos del PR: lo que quede después de ella es suyo (K3).
-    const residuos = await vigilarResiduos({
-      arbol,
+    // The new or changed test files run once more, alone and with the machine loaded (K2, ADR 0139).
+    // It goes at the end: the load cannot alter the previous steps.
+    phase("The new or changed tests with the machine loaded");
+    // The last run is the one of the PR's files: whatever is left after it is theirs (K3).
+    const leftovers = await watchLeftovers({
+      tree,
       env,
-      conBase: declaraPg(base, archivosMain),
-      raices: [arbol, tmp],
+      withDatabase: declaresPg(base, mainFiles),
+      roots: [tree, tmp],
     });
-    const conCarga = await correrConCarga({
-      arbol,
+    const underLoad = await runUnderLoad({
+      tree,
       env,
-      archivos: [...delPR.keys()],
-      paquetes: paquetesPunta,
-      // Un paquete que en P no terminó o no se pudo correr ya es rojo: con carga no se vuelve a
-      // esperar su tope.
-      yaEnRojo: new Set(
-        paquetesPunta.filter((_, i) => corridasP[i].noTermino || corridasP[i].problema),
-      ),
-      pruebasDeAntes: [...pruebasP, ...pruebasNodeP],
-      carpetaSalida: join(tmp, "salida-carga"),
-      anotarNoTermino,
-      anotarCaida,
-      anotarCaidasNode,
-      corrieron: corrieronConCarga,
+      files: [...fromPr.keys()],
+      packages: tipPackages,
+      // A package that did not finish in P or could not be run is already red: under load its limit
+      // is not waited for again.
+      alreadyRed: new Set(tipPackages.filter((_, i) => runsP[i].notFinished || runsP[i].problem)),
+      earlierTests: [...testsP, ...nodeTestsP],
+      outputFolder: join(tmp, "salida-carga"),
+      recordNotFinished,
+      recordFailure,
+      recordNodeFailures,
+      ran: ranUnderLoad,
     });
-    rojos.push(...conCarga.rojos);
-    hallazgos.push(...conCarga.hallazgos);
-    informe.push(conCarga.informe);
-    if (recorridosSinMirar > 0) {
-      informe.push(
-        `Recorridos que no se corrieron con la máquina cargada: ${recorridosSinMirar} archivo(s)`,
+    reds.push(...underLoad.reds);
+    findings.push(...underLoad.findings);
+    report.push(underLoad.report);
+    if (walksNotChecked > 0) {
+      report.push(
+        `End-to-end tests that were not run with the machine loaded: ${walksNotChecked} file(s)`,
       );
     }
 
-    fase("Sin residuos");
-    const dejado = await residuos.terminar();
-    rojos.push(...dejado.rojos);
-    hallazgos.push(...dejado.hallazgos);
-    informe.push(dejado.informe);
+    phase("No leftovers");
+    const leftBehind = await leftovers.finish();
+    reds.push(...leftBehind.reds);
+    findings.push(...leftBehind.findings);
+    report.push(leftBehind.report);
 
-    // De un paquete que no terminó no se sabe qué pruebas desaparecen ni cuáles cambian de conducta:
-    // lo que el PR declaró de él no queda "sin uso" por eso (el resultado ya es rojo por el paquete).
-    for (const declaracion of declaraciones) {
-      const sinSaber = [...noTerminaron.keys(), ...paquetesSinInforme];
-      if (sinSaber.some((paquete) => declaracion.clave.startsWith(`${paquete}/`))) {
-        declaracion.usada = true;
+    // Of a package that did not finish there is no knowing which tests disappear or change behaviour:
+    // what the PR declared about it is not "unused" because of that (the result is already red for the package).
+    for (const declaration of declarations) {
+      const markUnknown = [...unfinished.keys(), ...packagesWithoutReport];
+      if (markUnknown.some((pkg) => declaration.key.startsWith(`${pkg}/`))) {
+        declaration.used = true;
       }
     }
-    if (noTerminaron.size > 0) informe.push(`Paquetes que no terminaron: ${noTerminaron.size}`);
-    for (const d of usarLasDeCarga(declaraciones, corrieronConCarga)) {
-      informe.push(
-        `Declaración de carga que vale aunque la prueba pase esta vez: ${d.tipo}: ${d.clave}`,
+    if (unfinished.size > 0) report.push(`Packages that did not finish: ${unfinished.size}`);
+    for (const d of useUnderLoadOnes(declarations, ranUnderLoad)) {
+      report.push(
+        `Load declaration that holds even though the test passes this time: ${d.kind}: ${d.key}`,
       );
     }
-    const { rojos: sinDeclarar, declarados, sinUso } = cruzar(hallazgos, declaraciones);
-    const motivos = [...motivosDeNoTermino(), ...rojos, ...sinDeclarar, ...sinUso];
-    // Lo que cayó se guarda solo si el resultado es rojo, y antes de borrar la carpeta temporal.
-    if (motivos.length > 0 && caidas.length > 0) motivos.push(guardarCaidas(caidas, opciones));
-    return cerrar(motivos, declarados, avisos, informe, inicio);
+    const { reds: undeclared, declared, unused } = crossCheck(findings, declarations);
+    const reasons = [...notFinishedReasons(), ...reds, ...undeclared, ...unused];
+    // What failed is saved only if the result is red, and before removing the temporary folder.
+    if (reasons.length > 0 && failures.length > 0) reasons.push(saveFailures(failures, options));
+    return close(reasons, declared, notices, report, start);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
 }
 
 /**
- * Corre otra vez los archivos de prueba del PR, de vitest y de node:test, mientras un proceso por
- * núcleo ocupa la máquina. Lo que falla así y pasaba antes depende de la carga y se declara. No
- * haber podido cargar la máquina, correr o leer es rojo y no se declara.
+ * Runs the PR's test files, vitest's and node:test's, once more while one process per core keeps the
+ * machine busy. What fails like this and used to pass depends on the load and is declared. Not having
+ * been able to load the machine, run or read is red and is not declared.
  */
-async function correrConCarga({
-  arbol,
+async function runUnderLoad({
+  tree,
   env,
-  archivos,
-  paquetes,
-  yaEnRojo,
-  pruebasDeAntes,
-  carpetaSalida,
-  anotarNoTermino,
-  anotarCaida,
-  anotarCaidasNode,
-  corrieron,
+  files,
+  packages,
+  alreadyRed,
+  earlierTests,
+  outputFolder,
+  recordNotFinished,
+  recordFailure,
+  recordNodeFailures,
+  ran,
 }) {
-  const rojos = [];
-  const hallazgos = [];
-  const deNode = archivos.filter(esPruebaDeNode);
-  const porPaquete = new Map();
-  for (const ruta of archivos.filter((r) => !esPruebaDeNode(r))) {
-    const paquete = paqueteDe(ruta, paquetes);
-    if (paquete === null || yaEnRojo.has(paquete)) continue;
-    porPaquete.set(paquete, [...(porPaquete.get(paquete) ?? []), ruta.slice(paquete.length + 1)]);
+  const reds = [];
+  const findings = [];
+  const nodeOnes = files.filter(isNodeTest);
+  const byPackage = new Map();
+  for (const filePath of files.filter((r) => !isNodeTest(r))) {
+    const pkg = packageOf(filePath, packages);
+    if (pkg === null || alreadyRed.has(pkg)) continue;
+    byPackage.set(pkg, [...(byPackage.get(pkg) ?? []), filePath.slice(pkg.length + 1)]);
   }
-  const mirados = [
-    ...[...porPaquete].flatMap(([paquete, lista]) => lista.map((a) => `${paquete}/${a}`)),
-    ...deNode,
+  const covered = [
+    ...[...byPackage].flatMap(([pkg, list]) => list.map((a) => `${pkg}/${a}`)),
+    ...nodeOnes,
   ];
-  if (mirados.length === 0) {
+  if (covered.length === 0) {
     return {
-      rojos,
-      hallazgos,
-      informe: "Con carga: el PR no agrega ni cambia archivos de prueba que correr",
+      reds,
+      findings,
+      report: "Under load: the PR neither adds nor changes test files to run",
     };
   }
-  let carga;
+  let load;
   try {
-    carga = await arrancarCarga({ env });
+    load = await startLoad({ env });
   } catch (error) {
-    rojos.push(`No se pudo cargar la máquina, así que nada se probó con carga: ${error.message}`);
-    return { rojos, hallazgos, informe: "Con carga: no corrió" };
+    reds.push(`Could not load the machine, so nothing was tested under load: ${error.message}`);
+    return { reds, findings, report: "Under load: did not run" };
   }
-  limpiezas.push(carga.detener);
-  const noPudo = (motivo) => rojos.push(`No se pudo correr con la máquina cargada: ${motivo}`);
-  const fallan = [];
-  const noCargan = [];
-  const juzgar = (archivo, corridas, roto) => {
-    const antes = pruebasDeAntes.filter((p) => p.archivo === archivo);
-    const ahora = corridas.filter((p) => p.archivo === archivo);
-    if (roto !== undefined) {
-      noCargan.push({ archivo, mensaje: roto });
-      corrieron.archivos.add(archivo);
-      for (const p of antes) corrieron.pruebas.add(p.id);
+  cleanups.push(load.stopLoad);
+  const couldNot = (reason) => reds.push(`Could not run with the machine loaded: ${reason}`);
+  const failing = [];
+  const notLoading = [];
+  const judge = (file, runs, brokenFile) => {
+    const before = earlierTests.filter((p) => p.file === file);
+    const after = runs.filter((p) => p.file === file);
+    if (brokenFile !== undefined) {
+      notLoading.push({ file, message: brokenFile });
+      ran.files.add(file);
+      for (const p of before) ran.tests.add(p.id);
       return;
     }
-    const idsAhora = new Set(ahora.map((p) => p.id));
-    const faltan = antes.filter((p) => !idsAhora.has(p.id));
-    if (ahora.length === 0 || faltan.length > 0) {
-      noPudo(
-        ahora.length === 0
-          ? `${archivo} no dejó ninguna prueba ni una falla`
-          : `en ${archivo} faltan ${faltan.length} pruebas que sí corrieron sin carga (la primera: ${faltan[0].nombre})`,
+    const nowIds = new Set(after.map((p) => p.id));
+    const missingOnes = before.filter((p) => !nowIds.has(p.id));
+    if (after.length === 0 || missingOnes.length > 0) {
+      couldNot(
+        after.length === 0
+          ? `${file} left neither a test nor a failure`
+          : `in ${file} ${missingOnes.length} tests that did run without load are missing (the first: ${missingOnes[0].name})`,
       );
       return;
     }
-    corrieron.archivos.add(archivo);
-    const pasaban = new Set(antes.filter((p) => p.estado === "passed").map((p) => p.id));
-    for (const p of ahora) {
-      corrieron.pruebas.add(p.id);
-      // Lo que ya fallaba sin carga está dicho arriba.
-      if (p.estado !== "passed" && pasaban.has(p.id)) fallan.push(p);
+    ran.files.add(file);
+    const passedBefore = new Set(before.filter((p) => p.status === "passed").map((p) => p.id));
+    for (const p of after) {
+      ran.tests.add(p.id);
+      // What already failed without load is said above.
+      if (p.status !== "passed" && passedBefore.has(p.id)) failing.push(p);
     }
   };
   try {
-    const trabajos = [...porPaquete];
-    const corridas = await enParalelo(
-      trabajos.map(
-        ([paquete, lista]) =>
+    const jobs = [...byPackage];
+    const runs = await inParallel(
+      jobs.map(
+        ([pkg, list]) =>
           () =>
-            correrVitest({ arbol, paquete, archivos: lista, fase: "carga", carpetaSalida, env }),
+            runVitest({ tree, pkg, files: list, phase: "load", outputFolder, env }),
       ),
-      PARALELO,
+      PARALLEL,
     );
-    corridas.forEach((corrida, i) => {
-      const [paquete, lista] = trabajos[i];
-      anotarCaida("carga", paquete, corrida);
-      if (corrida.noTermino) {
-        anotarNoTermino(corrida.noTermino, null);
+    runs.forEach((run, i) => {
+      const [pkg, list] = jobs[i];
+      recordFailure("load", pkg, run);
+      if (run.notFinished) {
+        recordNotFinished(run.notFinished, null);
         return;
       }
-      if (corrida.problema) {
-        noPudo(corrida.problema);
+      if (run.problem) {
+        couldNot(run.problem);
         return;
       }
-      rojos.push(...corrida.apagadas);
-      for (const archivo of lista.map((a) => `${paquete}/${a}`)) {
-        const roto = corrida.archivosFallidos.find((f) => f.archivo === archivo);
-        juzgar(archivo, corrida.pruebas, roto?.mensaje);
+      reds.push(...run.switchedOff);
+      for (const file of list.map((a) => `${pkg}/${a}`)) {
+        const brokenFile = run.failedFiles.find((f) => f.file === file);
+        judge(file, run.tests, brokenFile?.message);
       }
     });
-    if (deNode.length > 0) {
+    if (nodeOnes.length > 0) {
       const {
-        pruebas,
-        problemas,
-        incompletas,
-        archivos: archivosNode,
-      } = await correrNode({
-        arbol,
-        archivos: deNode,
+        tests,
+        problems,
+        incomplete,
+        files: nodeFiles,
+      } = await runNode({
+        tree,
+        files: nodeOnes,
         env,
-        carpetaSalida: join(carpetaSalida, "node"),
+        outputFolder: join(outputFolder, "node"),
       });
-      anotarCaidasNode("carga", archivosNode);
-      for (const problema of problemas) noPudo(problema);
-      const sinLeer = new Set(incompletas.map((i) => i.archivo));
-      for (const archivo of deNode) {
-        if (!sinLeer.has(archivo)) juzgar(archivo, pruebas, undefined);
+      recordNodeFailures("load", nodeFiles);
+      for (const problem of problems) couldNot(problem);
+      const unreadFiles = new Set(incomplete.map((i) => i.file));
+      for (const file of nodeOnes) {
+        if (!unreadFiles.has(file)) judge(file, tests, undefined);
       }
     }
-    // Un proceso de carga que se murió a mitad deja la máquina menos cargada de lo que se dice.
-    if (!carga.entera()) {
-      rojos.push("La carga no se mantuvo hasta el final: un proceso de carga se murió antes");
+    // A load process that died halfway leaves the machine less loaded than stated.
+    if (!load.intact()) {
+      reds.push("The load was not kept up to the end: a load process died before");
     }
   } finally {
-    carga.detener();
+    load.stopLoad();
   }
-  hallazgos.push(
-    ...hallazgosPorArchivo(
-      fallan,
+  findings.push(
+    ...findingsByFile(
+      failing,
       "falla-con-carga",
       "falla-con-carga-archivo",
-      "Una prueba nueva o cambiada falla con la máquina cargada",
+      "A new or changed test fails with the machine loaded",
     ),
-    ...noCargan.map(({ archivo, mensaje }) => ({
-      tipo: "falla-con-carga-archivo",
-      clave: archivo,
-      archivo,
-      mensaje: `Con la máquina cargada ${archivo} no carga, o falla uno de sus ganchos: ${mensaje.split("\n")[0]}`,
+    ...notLoading.map(({ file, message }) => ({
+      kind: "falla-con-carga-archivo",
+      key: file,
+      file,
+      message: `With the machine loaded ${file} does not load, or one of its hooks fails: ${message.split("\n")[0]}`,
     })),
   );
   return {
-    rojos,
-    hallazgos,
-    informe: `Con carga (${carga.cuantos} procesos): ${corrieron.archivos.size} de ${mirados.length} archivos corridos; ${fallan.length} pruebas fallan solo así`,
+    reds,
+    findings,
+    report: `Under load (${load.howMany} processes): ${ran.files.size} of ${covered.length} files run; ${failing.length} tests fail only like this`,
   };
 }
 
-function cerrar(rojos, declarados, avisos, informe, inicio) {
-  console.log("\n== Resumen de la compuerta de pruebas ==");
-  for (const linea of informe) console.log(`  ${linea}`);
-  for (const aviso of avisos) console.log(`  Aviso: ${aviso}`);
-  if (declarados.length > 0) {
+function close(reds, declared, notices, report, start) {
+  console.log("\n== Test gate summary ==");
+  for (const line of report) console.log(`  ${line}`);
+  for (const notice of notices) console.log(`  Notice: ${notice}`);
+  if (declared.length > 0) {
     console.log(
-      `  DECLARA ${declarados.length} cambio(s) a propósito (quien revisa debe leer sus razones):`,
+      `  DECLARES ${declared.length} change(s) on purpose (whoever reviews has to read their reasons):`,
     );
-    for (const { hallazgo, declaracion } of declarados) {
-      console.log(`    - ${declaracion.tipo}: ${hallazgo.clave} | ${declaracion.razon}`);
+    for (const { finding, declaration } of declared) {
+      console.log(`    - ${declaration.kind}: ${finding.key} | ${declaration.rationale}`);
     }
   }
-  console.log(`  Tiempo: ${Math.round((Date.now() - inicio) / 1000)} s`);
-  if (rojos.length === 0) {
-    console.log("RESULTADO DE LA COMPUERTA: VERDE");
+  console.log(`  Time: ${Math.round((Date.now() - start) / 1000)} s`);
+  if (reds.length === 0) {
+    console.log("GATE RESULT: GREEN");
     return 0;
   }
-  console.log(`\nMotivos del rojo (${rojos.length}):`);
-  for (const rojo of rojos) console.log(`  * ${rojo}`);
-  console.log("RESULTADO DE LA COMPUERTA: ROJO");
+  console.log(`\nReasons for the red (${reds.length}):`);
+  for (const red of reds) console.log(`  * ${red}`);
+  console.log("GATE RESULT: RED");
   return 1;
 }
 
-ejecutar().then(
-  (codigo) => process.exit(codigo),
+execute().then(
+  (code) => process.exit(code),
   (error) => {
-    console.error(`La compuerta no pudo correr: ${error instanceof Error ? error.stack : error}`);
+    console.error(`The gate could not run: ${error instanceof Error ? error.stack : error}`);
     process.exit(2);
   },
 );

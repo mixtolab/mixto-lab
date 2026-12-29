@@ -1,7 +1,7 @@
 /**
- * Las opciones con que nace un widget: solo las que su tipo exige sin valor por defecto (una
- * pestaña, un bloque de texto). Salen del esquema de opciones del tipo, sin nombrar ninguno; los
- * textos que hagan falta usan `text`, en el idioma de quien lo agrega.
+ * The options a widget is born with: only those its type requires without a default value (a tab, a
+ * text block). They come from the type's option schema, without naming any; the texts that are
+ * needed use `text`, in the language of whoever adds it.
  */
 import { isRecord } from "./document";
 
@@ -28,7 +28,7 @@ export function starterOptions(schema: unknown, text: string): Record<string, un
       return Array.from({ length: count }, (_, i) => sample(s.items, i, depth + 1));
     }
     if (s.type === "string") {
-      // Con forma fija es un identificador; sin ella, un texto que se ve.
+      // With a fixed shape it is an identifier; without it, a text that is seen.
       return s.pattern ? `item_${index + 1}` : text.slice(0, 200) || "—";
     }
     if (s.type === "number" || s.type === "integer") {

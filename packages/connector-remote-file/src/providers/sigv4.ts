@@ -1,44 +1,44 @@
 /**
- * La firma de una petición a un almacén de objetos con la interfaz S3: la versión 4 de la firma
- * (SigV4), tal como la describe su documentación pública, escrita con `node:crypto`. No se usa el
- * SDK del proveedor: abre sus propias conexiones y se saltaría la puerta a la red (ADR 0025).
+ * The signature of a request to an object store with the S3 interface: version 4 of the signature
+ * (SigV4), as its public documentation describes it, written with `node:crypto`. The provider's SDK
+ * is not used: it opens its own connections and would skip the network gateway (ADR 0025).
  *
- * Es código de seguridad: lo prueba `sigv4.test.ts` contra los ejemplos publicados (los de la
- * documentación del almacén y el juego de pruebas público de la firma), no solo contra la fuente
- * simulada. Lo que firma una petición sale de la llave secreta, que nunca viaja: viaja solo la
- * firma, que vale para esa petición y ese momento.
+ * It is security code: `sigv4.test.ts` tests it against the published examples (those of the store
+ * documentation and the public test set of the signature), not only against the fake source. What
+ * signs a request comes out of the secret key, which never travels: only the signature travels,
+ * which is good for that request and that moment.
  *
- * Reglas, como las pide un almacén de objetos:
- * - La ruta va codificada una sola vez (cada parte con `encodePart`) y sin normalizar: no se
- *   juntan `//` ni se resuelven `..`. Quien llama ya no deja pasar esas partes.
- * - Los parámetros se codifican igual y se ordenan por nombre y después por valor.
- * - Las cabeceras firmadas van en minúscula, ordenadas, con su valor sin espacios en los bordes y
- *   con los espacios seguidos dentro reducidos a uno.
+ * Rules, as an object store asks for them:
+ * - The path goes encoded only once (each part with `encodePart`) and without normalizing: `//` are
+ *   not joined and `..` are not resolved. The caller already does not let those parts through.
+ * - The parameters are encoded the same way and ordered by name and then by value.
+ * - The signed headers go in lowercase, ordered, with their value without spaces at the edges and
+ *   with the consecutive spaces inside reduced to one.
  */
 import { createHash, createHmac } from "node:crypto";
 import { encodePart } from "../paths";
 
 export const ALGORITHM = "AWS4-HMAC-SHA256";
-/** La huella de un cuerpo vacío: la de toda petición `GET` o `HEAD`. */
+/** The fingerprint of an empty body: that of every `GET` or `HEAD` request. */
 export const EMPTY_PAYLOAD_HASH =
   "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
 export interface SigningKey {
   readonly accessKeyId: string;
   readonly secretAccessKey: string;
-  /** La de una credencial temporal. Viaja como `x-amz-security-token` y se firma. */
+  /** That of a temporary credential. It travels as `x-amz-security-token` and is signed. */
   readonly sessionToken?: string;
 }
 
 export interface SigningRequest {
   readonly method: string;
-  /** La ruta, ya codificada (`/contenedor/carpeta/archivo.csv`). */
+  /** The path, already encoded (`/bucket/folder/file.csv`). */
   readonly canonicalUri: string;
-  /** Los parámetros, sin codificar. */
+  /** The parameters, unencoded. */
   readonly query: readonly (readonly [string, string])[];
-  /** Las cabeceras que se firman, con `host`. El nombre en cualquier caja. */
+  /** The headers that are signed, with `host`. The name in any case. */
   readonly headers: Readonly<Record<string, string>>;
-  /** La huella del cuerpo: `EMPTY_PAYLOAD_HASH` para un `GET`. */
+  /** The body fingerprint: `EMPTY_PAYLOAD_HASH` for a `GET`. */
   readonly payloadHash: string;
   readonly region: string;
   readonly service: string;
@@ -46,7 +46,9 @@ export interface SigningRequest {
 }
 
 export interface Signed {
-  /** Las cabeceras que hay que mandar además: la fecha, la firma y la credencial temporal. */
+  /**
+   * The headers that have to be sent besides: the date, the signature and the temporary credential.
+   */
   readonly headers: Readonly<Record<string, string>>;
   readonly canonicalRequest: string;
   readonly stringToSign: string;
@@ -57,7 +59,7 @@ const sha256Hex = (text: string): string => createHash("sha256").update(text, "u
 const hmac = (key: Buffer | string, text: string): Buffer =>
   createHmac("sha256", key).update(text, "utf8").digest();
 
-/** `AAAAMMDDTHHMMSSZ`, en UTC: la firma no depende de la zona de la máquina. */
+/** `AAAAMMDDTHHMMSSZ`, in UTC: the signature does not depend on the machine's zone. */
 export function amzDate(time: Date): string {
   return time
     .toISOString()
@@ -65,12 +67,12 @@ export function amzDate(time: Date): string {
     .replace(/\.\d{3}/, "");
 }
 
-/** Codifica una ruta parte por parte, sin tocar las `/`. */
+/** Encodes a path part by part, without touching the `/`. */
 export function encodePath(path: string): string {
   return path.split("/").map(encodePart).join("/");
 }
 
-/** Los parámetros codificados y ordenados, como los firma la versión 4. */
+/** The parameters encoded and ordered, as version 4 signs them. */
 export function canonicalQuery(query: readonly (readonly [string, string])[]): string {
   return query
     .map(([key, value]) => [encodePart(key), encodePart(value)] as const)
@@ -83,7 +85,7 @@ function canonicalHeaderValue(value: string): string {
   return value.trim().replace(/\s+/g, " ");
 }
 
-/** Firma una petición y devuelve las cabeceras que hay que sumarle. */
+/** Signs a request and returns the headers that have to be added to it. */
 export function signRequest(request: SigningRequest, key: SigningKey): Signed {
   const date = amzDate(request.time);
   const day = date.slice(0, 8);

@@ -1,6 +1,6 @@
 /**
- * Lo que comparten las rutas de ejecutar una consulta (`queries/run`) y de pedirla larga
- * (`queries/jobs`): la forma del pedido y la del resultado.
+ * What the routes of running a query (`queries/run`) and asking for a long one (`queries/jobs`)
+ * share: the shape of the request and that of the result.
  */
 import {
   DATASET_COLUMN_TYPES,
@@ -13,7 +13,7 @@ import type { QueryRunTarget } from "./query-run";
 
 const limit = z.number().int().min(1).optional();
 
-/** Lo que quien pide quiere bajar de los límites. Lo que pida de más queda en el techo. */
+/** What whoever asks wants to lower of the limits. What they ask beyond stays at the ceiling. */
 const limitsSchema = z
   .strictObject({
     maxRows: limit,
@@ -23,14 +23,14 @@ const limitsSchema = z
   })
   .optional();
 
-/** Los valores van tal cual: el motor los revisa contra lo declarado. */
+/** The values go as they are: the engine checks them against what is declared. */
 const common = { params: z.unknown().optional(), limits: limitsSchema };
 
 /**
- * Lo que quien pide aceptó leer, en una conexión con umbral de aviso (ADR 0090): los bytes que
- * le mostró el rechazo `read_confirmation_required`, o `null` si aceptó sin número (la fuente no
- * los informó, o no se le entregan). Cubre hasta ese número: si la estimación creció, el motor
- * vuelve a pedir la confirmación.
+ * What whoever asks accepted to read, on a connection with a warning threshold (ADR 0090): the
+ * bytes the `read_confirmation_required` rejection showed them, or `null` if they accepted without
+ * a number (the source did not report them, or they are not given to them). It covers up to that
+ * number: if the estimate grew, the engine asks for confirmation again.
  */
 const confirmRead = z.strictObject({ bytesRead: z.number().min(0).nullable() }).optional();
 
@@ -47,21 +47,21 @@ const datasetFields = {
   ...common,
 };
 
-/** Dos cuerpos: un dataset (su borrador o su versión publicada) o una consulta suelta. */
+/** Two bodies: a dataset (its draft or its published version) or a loose query. */
 export const runBodySchema = z.union([
   z.strictObject({ ...datasetFields, confirmRead }),
   z.strictObject({ ...adHocFields, confirmRead }),
 ]);
 export type RunBody = z.output<typeof runBodySchema>;
 
-/** Lo mismo, para estimar: una estimación no ejecuta nada, así que no hay nada que confirmar. */
+/** The same, to estimate: an estimate runs nothing, so there is nothing to confirm. */
 export const estimateBodySchema = z.union([
   z.strictObject(datasetFields),
   z.strictObject(adHocFields),
 ]);
 export type EstimateBody = z.output<typeof estimateBodySchema>;
 
-/** Qué se ejecuta, según el cuerpo. */
+/** What is run, according to the body. */
 export function targetOf(
   body: RunBody | EstimateBody,
 ): Exclude<QueryRunTarget, { kind: "stored" }> {
@@ -76,9 +76,9 @@ export function targetOf(
 }
 
 /**
- * Lo que sale: las filas por posición, cada valor ya en su forma común, y de dónde vinieron.
- * Nada más (ni el texto armado ni los valores de los parámetros). Una columna sensible que llega
- * vacía a quien pide lo dice con `masked` (ADR 0032).
+ * What comes out: the rows by position, each value already in its common form, and where they came
+ * from. Nothing else (neither the built text nor the parameter values). A sensitive column that
+ * arrives empty to whoever asks says so with `masked` (ADR 0032).
  */
 export const runResultSchema = z.strictObject({
   runId: z.string(),
@@ -94,17 +94,23 @@ export const runResultSchema = z.strictObject({
   truncatedBy: z.enum(["rows", "result_size"]).nullable(),
   origin: z.enum(["source", "cache"]),
   ageSeconds: z.number().nullable(),
-  /** Hasta cuándo vale lo guardado; vacío si salió de la fuente o la política no vence. */
+  /**
+   * Until when what was saved holds; empty if it came from the source or the policy does not
+   * expire.
+   */
   expiresAt: z
     .date()
     .nullable()
     .transform((date) => (date === null ? null : date.toISOString())),
   durationMs: z.number(),
-  /** Lo guardado había vencido y se entregó igual porque el dataset lo pidió (ADR 0111). */
+  /**
+   * What was saved had expired and was delivered all the same because the dataset asked for it (ADR
+   * 0111).
+   */
   stale: z.boolean(),
-  /** Qué pasó con su refresco; vacío si no se entregó vencido. */
+  /** What happened with its refresh; empty if it was not delivered expired. */
   refresh: z.enum(["started", "pending", "unavailable"]).nullable(),
-  /** Los datos son de la copia guardada del dataset (ADR 0269); vacío si se consultó en vivo. */
+  /** The data are from the saved copy of the dataset (ADR 0269); empty if it was queried live. */
   saved: z
     .strictObject({
       readAt: z.date().transform((date) => date.toISOString()),
@@ -114,7 +120,7 @@ export const runResultSchema = z.strictObject({
     .nullable(),
 });
 
-/** El estado de una consulta larga, con su resultado si terminó bien. */
+/** The state of a long query, with its result if it ended well. */
 export const jobViewSchema = z.strictObject({
   jobId: z.string(),
   status: z.enum(["queued", "running", "succeeded", "failed", "cancelled"]),

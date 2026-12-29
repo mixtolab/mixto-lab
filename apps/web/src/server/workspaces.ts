@@ -1,4 +1,4 @@
-/** Consultas de espacios de trabajo que usa el armazón. */
+/** Workspace queries the shell uses. */
 import { type Actor, AppError, assertCan } from "@mixto/core";
 import { type Database, member, recordAudit, workspace } from "@mixto/db";
 import { and, asc, eq, isNull } from "drizzle-orm";
@@ -26,7 +26,7 @@ const columns = {
   weekStart: workspace.weekStart,
 };
 
-/** Espacio vigente con ese slug, o nada si no existe o está borrado. */
+/** Current workspace with that slug, or nothing if it does not exist or is deleted. */
 export async function findWorkspaceBySlug(
   db: Database,
   slug: string,
@@ -39,7 +39,7 @@ export async function findWorkspaceBySlug(
   return rows[0] ?? null;
 }
 
-/** Espacios vigentes de los que la persona es miembro, por nombre. */
+/** Current workspaces the person is a member of, by name. */
 export async function workspacesOfUser(
   db: Database,
   userId: string,
@@ -52,7 +52,7 @@ export async function workspacesOfUser(
     .orderBy(asc(workspace.name), asc(workspace.slug));
 }
 
-/** Rol de la persona en el espacio, o nada si no es miembro. */
+/** Role of the person in the workspace, or nothing if they are not a member. */
 export async function roleIn(
   db: Database,
   workspaceId: string,
@@ -67,9 +67,9 @@ export async function roleIn(
 }
 
 /**
- * Cambia los ajustes de un espacio. Pide `workspace.configure` sobre ese espacio. Devuelve
- * cómo estaba y cómo quedó, y deja su fila de auditoría (tarea 10) en la misma transacción. Si
- * nada cambió, no deja fila.
+ * Changes the settings of a workspace. It asks for `workspace.configure` over that workspace.
+ * Returns how it was and how it ended up, and leaves its audit row (task 10) in the same
+ * transaction. If nothing changed, it leaves no row.
  */
 export async function updateWorkspaceSettings(
   db: Database,
@@ -103,7 +103,7 @@ export async function updateWorkspaceSettings(
       (key) => key !== "id" && before[key] !== after[key],
     );
     if (changed.length > 0) {
-      // Solo los campos que cambiaron: así se lee de un vistazo qué se tocó.
+      // Only the fields that changed: that way what was touched is read at a glance.
       const pick = (row: WorkspaceRow) => Object.fromEntries(changed.map((key) => [key, row[key]]));
       await recordAudit(tx, {
         workspaceId,

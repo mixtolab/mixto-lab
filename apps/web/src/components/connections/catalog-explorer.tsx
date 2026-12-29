@@ -28,7 +28,7 @@ import { useSourceErrorText } from "./test-result";
 type Item = CatalogPageView["resources"][number];
 type ErrorKey = "forbidden" | "notFound" | "unexpected" | "noCatalog" | "timeout";
 
-/** Qué clave de error muestra un problema de la API. Las fallas de la fuente van aparte. */
+/** Which error key a problem of the API shows. Source failures go apart. */
 function errorKeyOf(problem: ApiProblem): ErrorKey | null {
   switch (problem.kind) {
     case "forbidden":
@@ -44,7 +44,7 @@ function errorKeyOf(problem: ApiProblem): ErrorKey | null {
   }
 }
 
-/** Lo que no salió bien: un texto de la app, o qué hacer según el conector. */
+/** What did not go well: a text of the app, or what to do according to the connector. */
 type Failure = string | SourceHelp;
 
 type ColumnsState =
@@ -53,9 +53,9 @@ type ColumnsState =
   | { status: "ready"; resource: CatalogResourceView };
 
 /**
- * Explorador del catálogo de una conexión: lista con búsqueda de lo que la fuente tiene, por
- * páginas, y las columnas de cada recurso al abrirlo. Habla con la API como cualquier otro
- * cliente (`GET catalog`, `GET catalog/resource`, `POST catalog/refresh`) y nunca con la fuente.
+ * Catalog explorer of a connection: a list with search of what the source has, by pages, and the
+ * columns of each resource on opening it. It talks to the API like any other client (`GET catalog`,
+ * `GET catalog/resource`, `POST catalog/refresh`) and never to the source.
  */
 export function CatalogExplorer({ slug, connectionId }: { slug: string; connectionId: string }) {
   const t = useTranslations("connections.catalog");
@@ -69,7 +69,7 @@ export function CatalogExplorer({ slug, connectionId }: { slug: string; connecti
   const [group, setGroup] = useState<string | null>(null);
   const [page, setPage] = useState<CatalogPageView | null>(null);
   const [items, setItems] = useState<Item[]>([]);
-  // `null`: todavía no se sabe. `false`: la foto no se ha leído.
+  // `null`: not known yet. `false`: the snapshot has not been read.
   const [known, setKnown] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
   const [more, setMore] = useState(false);
@@ -87,17 +87,17 @@ export function CatalogExplorer({ slug, connectionId }: { slug: string; connecti
     if (key) return t(`errors.${key}`);
     return problem.kind === "source" ? sourceError(problem.errorClass) : t("errors.unexpected");
   };
-  // `load` no cambia entre pantallas pintadas: lo que necesita para escribir va por aquí.
+  // `load` does not change between painted screens: what it needs to write goes through here.
   const words = useRef({ explain, unexpected: t("errors.unexpected") });
   words.current = { explain, unexpected: t("errors.unexpected") };
 
-  // La búsqueda espera a que se deje de escribir.
+  // The search waits for typing to stop.
   useEffect(() => {
     const timer = setTimeout(() => setQuery(typed), SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [typed]);
 
-  /** Pide la primera página con la búsqueda y el grupo de ahora, y reemplaza lo mostrado. */
+  /** Asks for the first page with the current search and group, and replaces what is shown. */
   const load = useCallback(async (q: string, groupName: string | null) => {
     abort.current?.abort();
     const controller = new AbortController();
@@ -168,7 +168,7 @@ export function CatalogExplorer({ slug, connectionId }: { slug: string; connecti
     setItems((shown) => appendPage(shown, body.resources));
   }
 
-  /** Lee el catálogo de la fuente y vuelve a pedir la lista. */
+  /** Reads the catalog of the source and asks for the list again. */
   async function read() {
     setReading(true);
     setFailure(null);
@@ -182,7 +182,7 @@ export function CatalogExplorer({ slug, connectionId }: { slug: string; connecti
       setFailure(t("errors.unexpected"));
       return;
     }
-    // Lo abierto puede haber cambiado en la fuente.
+    // What is open may have changed in the source.
     setOpen(new Map());
     setGroup(null);
     await load(query, null);
@@ -202,7 +202,7 @@ export function CatalogExplorer({ slug, connectionId }: { slug: string; connecti
     const result = await callApi(catalogResourceUrl(slug, connectionId, path), { method: "GET" });
     const resource = result.ok ? readCatalogResource(result.body) : undefined;
     setOpen((current) => {
-      // Si la persona lo cerró mientras llegaba, no se vuelve a abrir.
+      // If the person closed it while it was arriving, it is not opened again.
       if (!current.has(key)) return current;
       return new Map(current).set(
         key,
@@ -395,7 +395,7 @@ export function CatalogExplorer({ slug, connectionId }: { slug: string; connecti
   );
 }
 
-/** Una columna con su clave: el nombre puede repetirse, así que se cuenta cuántas lo llevan ya. */
+/** A column with its key: the name may repeat, so how many already carry it is counted. */
 function keyedColumns(columns: CatalogResourceView["columns"]) {
   const seen = new Map<string, number>();
   return columns.map((column) => {

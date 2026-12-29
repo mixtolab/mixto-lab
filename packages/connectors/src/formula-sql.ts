@@ -1,13 +1,13 @@
 /**
- * Una fórmula escrita para la fuente (ADR 0228, puntos 3 y 9): las cuentas por fila y los resúmenes.
- * Lo que va entre totales lo calcula siempre el servidor.
+ * A formula written for the source (ADR 0228, points 3 and 9): the calculations per row and the
+ * summaries. What goes between totals is always calculated by the server.
  *
- * Vive aquí, y no en el motor de consultas, porque la conformidad de cada conector la corre contra
- * el cálculo del servidor. Con entrada propia (`@mixto/connectors/formula`): quien no usa fórmulas,
- * como cada hilo que arma un gráfico, no carga su catálogo.
+ * It lives here, and not in the query engine, because the conformance of each connector runs it
+ * against the server's calculation. With its own entry point (`@mixto/connectors/formula`): whoever
+ * does not use formulas, like each thread that builds a chart, does not load its catalog.
  *
- * Lo que entra al texto: las plantillas del conector, los nombres de columna que escribe quien
- * llama, y números enteros armados aquí. Todo valor de la fórmula viaja como parámetro.
+ * What goes into the text: the connector templates, the column names written by the caller, and
+ * integers built here. Every value of the formula travels as a parameter.
  */
 import { AppError } from "@mixto/core";
 import {
@@ -34,49 +34,51 @@ import {
 } from "./manifest";
 import type { CommonValue } from "./values";
 
-/** Un valor que viaja como parámetro. El mismo objeto es el mismo parámetro. */
+/** A value that travels as a parameter. The same object is the same parameter. */
 export interface FormulaParameter {
   readonly type: ParamType;
   readonly value: CommonValue;
 }
-/** Un trozo de consulta: el texto y sus valores, en el orden en que aparecen. */
+/** A piece of query: the text and its values, in the order they appear. */
 export type SqlFragment = readonly (string | FormulaParameter)[];
 
-/** Lo que dice de sí una columna `datetime`: si trae instantes u horas de reloj. */
+/** What a `datetime` column says of itself: whether it brings instants or clock times. */
 export type FormulaDatetime = "instant" | "clock";
 
 /**
- * Una columna, ya leída como la entregaría el conector: un nombre, no una cuenta. Va con el de su
- * tabla (`f."precio"`), que no puede ser `q1`, `q2`…: así nada de lo que se arma aquí la tapa.
+ * A column, already read as the connector would deliver it: a name, not a calculation. It goes with
+ * that of its table (`f."precio"`), which cannot be `q1`, `q2`…: that way nothing built here covers
+ * it.
  */
 export interface FormulaColumnSql {
   readonly sql: string;
-  /** Solo de una `datetime`. Sin saberlo, la fórmula no se puede calcular en la fuente. */
+  /** Only of a `datetime`. Without knowing it, the formula cannot be calculated at the source. */
   readonly datetime?: FormulaDatetime | undefined;
 }
 
 export interface FormulaSqlOptions {
   readonly dialect: SqlDialect;
-  /** Lo que entregó `checkFormula` sobre esta misma fórmula. */
+  /** What `checkFormula` delivered over this same formula. */
   readonly kinds: ReadonlyMap<FormulaNode, FormulaKind>;
   readonly column: (node: FormulaColumnNode) => FormulaColumnSql;
-  /** El valor de una variable de página, como lo entrega `readValue`. */
+  /** The value of a page variable, as `readValue` delivers it. */
   readonly variable?: (name: string) => FormulaValue;
   readonly settings: FormulaSettings;
-  /** El nombre de la zona de `settings.zone`: la fuente la calcula por su cuenta. */
+  /** The name of the zone of `settings.zone`: the source calculates it on its own. */
   readonly timezone: string;
 }
 
 /**
- * Qué no puede calcular la fuente: una operación que no declara, una fecha que no se sabe leer, un
- * número escrito que no cabe en ella, o una fórmula que escrita queda demasiado grande.
+ * What the source cannot calculate: an operation it does not declare, a date it does not know how
+ * to read, a written number that does not fit in it, or a formula that written out ends up too
+ * large.
  */
 export type FormulaNotInSource = FormulaOperation | "datetime" | "zone" | "digits" | "size";
 
 /**
- * Cuántas partes se escriben, como mucho. Una fórmula desplegada no pasa de 2.000 nodos; el aviso de
- * sus vacíos nombra una misma parte en varios lugares y, con condiciones dentro de condiciones, escrita
- * entera crecería sin fin. El servidor la calcula una sola vez por fila.
+ * How many parts are written, at most. An expanded formula does not go beyond 2,000 nodes; the warning
+ * about its empties names the same part in several places and, with conditions inside conditions,
+ * written whole it would grow without end. The server calculates it only once per row.
  */
 const MOST_PARTS = 5 * FORMULA_MAX_EXPANDED_NODES;
 
@@ -86,7 +88,7 @@ export function formulaNotInSource(what: FormulaNotInSource): AppError {
   });
 }
 
-/** El texto con sus marcas. `write` recibe cada valor en el orden en que va en el texto. */
+/** The text with its placeholders. `write` receives each value in the order it goes in the text. */
 export function writeFragment(
   fragment: SqlFragment,
   write: (parameter: FormulaParameter) => string,
@@ -94,17 +96,20 @@ export function writeFragment(
   return fragment.map((piece) => (typeof piece === "string" ? piece : write(piece))).join("");
 }
 
-// ── Las piezas ─────────────────────────────────────────────────────────────────────────
+// ── The pieces ─────────────────────────────────────────────────────────────────────────
 
 interface Sql {
   readonly pieces: SqlFragment;
-  /** Un nombre, un valor o un entero: se puede repetir sin que la consulta crezca. */
+  /** A name, a value or an integer: it can be repeated without the query growing. */
   readonly short: boolean;
-  /** Cuántos `SELECT` hay uno dentro de otro. Solo los traen las plantillas. */
+  /** How many `SELECT` there are one inside another. Only templates bring them. */
   readonly nested: number;
-  /** De una condición escrita como un número igual a 1, el número: así no hay que escribirla dos veces. */
+  /**
+   * Of a condition written as a number equal to 1, the number: that way it does not have to be written
+   * twice.
+   */
   readonly decided?: Sql;
-  /** De una condición que se escribió a partir de su valor, el valor. */
+  /** Of a condition written from its value, the value. */
   readonly value?: Sql;
 }
 const word = (text: string): Sql => ({ pieces: [text], short: true, nested: 0 });
@@ -118,7 +123,10 @@ const list = (parts: readonly Sql[], separator: string): Sql =>
 
 const isNumber = (type: FormulaType) =>
   type === "integer" || type === "decimal" || type === "float";
-/** Lo que se escribe como una condición. Lo demás que es lógico (`IF`, `IFEMPTY`) sale de sus ramas. */
+/**
+ * What is written as a condition. Anything else that is logical (`IF`, `IFEMPTY`) comes from its
+ * branches.
+ */
 const CONDITIONS: ReadonlySet<string> = new Set([
   ...["equal", "not_equal", "less", "less_or_equal", "greater", "greater_or_equal"],
   ...["in", "and", "or", "not", "isempty", "contains", "startswith"],
@@ -135,21 +143,23 @@ const SIGNS: Readonly<Record<string, string>> = {
   greater_or_equal: ">=",
 };
 
-/** De qué tipo es lo que llega a cada hueco: la fuente puede tener que decirlo para nombrarlo (`once`). */
+/**
+ * Of which type is what arrives in each slot: the source may have to say it in order to name it (`once`).
+ */
 const SLOT_TYPES: Readonly<Record<FormulaOperation, readonly FormulaValueType[]>> = {
   exact: ["decimal"],
   float: ["decimal"],
   fifteen: ["float"],
   text: ["text"],
   divide: ["float", "float"],
-  // Los suyos no se nombran: es la que nombra.
+  // Its own are not named: it is the one that names.
   once: [],
   barrier: [],
   fits: ["decimal"],
   multiply: ["decimal", "decimal"],
   short_float: ["float"],
   condition: ["boolean"],
-  // Una condición no se puede nombrar: su texto se repite (`flag`).
+  // A condition cannot be named: its text is repeated (`flag`).
   flag: [],
   round: ["decimal", "integer"],
   floor: ["decimal"],
@@ -190,17 +200,17 @@ const SLOT_TYPES: Readonly<Record<FormulaOperation, readonly FormulaValueType[]>
   diff_years: ["date", "date"],
 };
 
-/** Una parte que se puede escribir más de una vez, y de qué es. */
+/** A part that can be written more than once, and what it is of. */
 interface Part {
   readonly arg: Sql;
   readonly type: FormulaValueType;
   readonly repeats: boolean;
 }
 
-/** Dentro de cuántos `SELECT` queda cada hueco de una plantilla, y cuántos escribe ella. */
+/** Inside how many `SELECT` each slot of a template ends up, and how many it writes itself. */
 function selectsIn(template: string): { readonly own: number; readonly slots: readonly number[] } {
   const slots: number[] = [];
-  // Por cada paréntesis abierto, si adentro empezó un `SELECT`.
+  // For each open parenthesis, whether a `SELECT` started inside.
   const open: boolean[] = [];
   let own = 0;
   for (const [piece, slot] of template.matchAll(/'[^']*'|\{(\d)\}|[()]|\bSELECT\b/gi)) {
@@ -217,9 +227,9 @@ function selectsIn(template: string): { readonly own: number; readonly slots: re
   return { own, slots };
 }
 
-/** Lo más que puede medir un texto en una fuente: contar más letras que eso da lo mismo. */
+/** The most a text can measure in a source: counting more letters than that makes no difference. */
 const MOST_LETTERS = 1_000_000_000;
-/** Más que los días y los meses que hay entre los años 0001 y 9999. */
+/** More than the days and months there are between years 0001 and 9999. */
 const MOST_DAYS = 4_000_000;
 const MOST_MONTHS = 120_000;
 
@@ -229,7 +239,7 @@ class Emitter {
   private readonly selects = new Map<string, ReturnType<typeof selectsIn>>();
   constructor(private readonly options: FormulaSqlOptions) {}
 
-  // ── Plantillas ──
+  // ── Templates ──
 
   apply(operation: FormulaOperation, ...args: readonly Sql[]): Sql {
     const template = this.options.dialect.formulas?.[operation];
@@ -256,8 +266,9 @@ class Emitter {
   }
 
   /**
-   * Cuántos `SELECT` quedan uno dentro de otro al llenar la plantilla. Si solos ya pasan lo que la fuente
-   * admite, no se escribe. Los de la consulta que va alrededor los cuenta quien la arma, con el texto entero.
+   * How many `SELECT` end up one inside another on filling the template. If on their own they already pass
+   * what the source admits, it is not written. Those of the query that goes around are counted by whoever
+   * builds it, with the whole text.
    */
   private nestedIn(template: string, args: readonly Sql[]): number {
     let found = this.selects.get(template);
@@ -274,7 +285,7 @@ class Emitter {
     return nested;
   }
 
-  /** Lo que se escribe más de una vez y no es corto se calcula una vez y se nombra. */
+  /** What is written more than once and is not short is calculated once and named. */
   private once(args: readonly Part[], body: (ready: readonly Sql[]) => Sql): Sql {
     const { formulas, valueTypes } = this.options.dialect;
     if (formulas === undefined) throw formulaNotInSource("once");
@@ -283,8 +294,8 @@ class Emitter {
       if (arg.short || !repeats) return arg;
       this.aliases += 1;
       const alias = `q${this.aliases}`;
-      // Si hay que decir el tipo, el valor ya va siendo de ese tipo: una columna de precisión simple se
-      // guardaría con las cifras con que se muestra, y no con el número que es.
+      // If the type has to be said, the value is already of that type: a single precision column would
+      // be stored with the digits it is shown with, and not with the number it is.
       const value = type === "float" && valueTypes !== undefined ? this.apply("float", arg) : arg;
       named.push({ value, alias, type: valueTypes?.[type] ?? "" });
       return word(`${alias}.v`);
@@ -296,7 +307,7 @@ class Emitter {
     );
   }
 
-  // ── Nodos ──
+  // ── Nodes ──
 
   private typeOf(node: FormulaNode): FormulaType {
     const kind = this.options.kinds.get(node);
@@ -304,7 +315,7 @@ class Emitter {
     return kind.type;
   }
 
-  /** Lo que no depende de la fila lo calcula el servidor: es un valor más. */
+  /** What does not depend on the row is calculated by the server: it is one more value. */
   private constant(node: FormulaNode): FormulaValue | undefined {
     const { kinds, settings, variable } = this.options;
     if (kinds.get(node)?.level !== "value") return undefined;
@@ -320,13 +331,13 @@ class Emitter {
     })(null);
   }
 
-  /** ¿Una condición no es un valor en esta fuente? Entonces cada una se escribe donde puede ir. */
+  /** Is a condition not a value in this source? Then each one is written where it can go. */
   private get flags(): boolean {
     return this.options.dialect.formulas?.flag !== undefined;
   }
 
   /**
-   * Un valor. `summed`: es parte de una suma exacta más larga, que mira al final si cabe.
+   * A value. `summed`: it is part of a longer exact sum, which looks at the end at whether it fits.
    */
   emit(node: FormulaNode, summed = false): Sql {
     const written = this.write(node, summed);
@@ -339,12 +350,12 @@ class Emitter {
         : this.once([{ arg: decided, type: "decimal", repeats: true }], ([value = decided]) =>
             this.apply("flag", sql("(", value, " = 1)")),
           );
-    // Su texto va dos veces: una condición dentro de un valor dentro de otra condición crecería sin fin.
+    // Its text goes twice: a condition inside a value inside another condition would grow without end.
     if (flag.pieces.length > MOST_PARTS) throw formulaNotInSource("size");
     return flag;
   }
 
-  /** Una condición: lo que va en un `WHEN`, un `AND` o un `NOT`. */
+  /** A condition: what goes in a `WHEN`, an `AND` or a `NOT`. */
   private test(node: FormulaNode): Sql {
     const written = this.write(node);
     if (!this.flags || this.isCondition(node)) return written;
@@ -352,8 +363,8 @@ class Emitter {
   }
 
   /**
-   * Una condición que escribe la fuente. Nombrar sus partes pide un `SELECT`, y si una condición no es un valor
-   * no puede salir de ahí: sale su valor, y la condición se arma afuera.
+   * A condition the source writes. Naming its parts asks for a `SELECT`, and if a condition is not a value it
+   * cannot come out of there: its value comes out, and the condition is built outside.
    */
   private question(operation: "contains" | "starts_with", ...args: readonly Sql[]): Sql {
     if (!this.flags || args.every(({ short }) => short)) return this.apply(operation, ...args);
@@ -364,7 +375,7 @@ class Emitter {
     return { ...this.apply("condition", value), value };
   }
 
-  /** Si `write` da una condición y no un valor. */
+  /** Whether `write` gives a condition and not a value. */
   private isCondition(node: FormulaNode): boolean {
     return (
       node.kind === "call" &&
@@ -402,7 +413,8 @@ class Emitter {
     if (type === "boolean" && !this.flags) {
       return word(value === null ? "(1 = NULL)" : value ? "TRUE" : "FALSE");
     }
-    // Un entero viaja como decimal: si no, el que no cabe en el entero de la fuente fallaría.
+    // An integer travels as a decimal: if not, one that does not fit in the source's integer would
+    // fail.
     const parameter: FormulaParameter =
       type === "integer"
         ? { type: "decimal", value: value === null ? null : String(value) }
@@ -413,9 +425,9 @@ class Emitter {
     return marked;
   }
 
-  // ── Los límites de la fuente (`exactNumbers`) ──
+  // ── The limits of the source (`exactNumbers`) ──
 
-  /** Un número escrito que no cabe no se manda: la fuente lo cortaría. */
+  /** A written number that does not fit is not sent: the source would cut it. */
   private sourceHolds(written: string): void {
     const { exactNumbers } = this.options.dialect;
     if (exactNumbers === undefined) return;
@@ -424,7 +436,7 @@ class Emitter {
       throw formulaNotInSource("digits");
     }
   }
-  /** Un número exacto recién leído o calculado: si no cabe, la consulta falla. */
+  /** An exact number just read or calculated: if it does not fit, the query fails. */
   private fits(value: Sql): Sql {
     return this.options.dialect.formulas?.fits === undefined ? value : this.apply("fits", value);
   }
@@ -434,27 +446,27 @@ class Emitter {
     return this.fits(written ? this.apply("multiply", a, b) : sql("(", a, " * ", b, ")"));
   }
 
-  /** Un número, aproximado si `float` lo pide; si no, como es. */
+  /** A number, approximate if `float` asks for it; if not, as it is. */
   private number(node: FormulaNode, float: boolean): Sql {
     const value = this.emit(node);
     return float && this.typeOf(node) !== "float" ? this.apply("float", value) : value;
   }
-  /** Un número exacto: de uno aproximado, sus 15 cifras. */
+  /** An exact number: of an approximate one, its 15 digits. */
   private exact(node: FormulaNode): Sql {
     const value = this.emit(node);
     return this.typeOf(node) === "float" ? this.apply("fifteen", value) : value;
   }
-  /** Para comparar. */
+  /** For comparing. */
   private comparable(node: FormulaNode): Sql {
     if (isNumber(this.typeOf(node))) return this.exact(node);
     return this.compared(this.typeOf(node), this.emit(node));
   }
-  /** Un texto, como la fuente lo compara letra por letra (`distinctText`). */
+  /** A text, as the source compares it letter by letter (`distinctText`). */
   private compared(type: FormulaType, value: Sql): Sql {
     const written = comparedSql(this.options.dialect, type, "{0}");
     return written === "{0}" ? value : this.fill(written, [value], []);
   }
-  /** ¿Hay un aproximado, y la fuente no puede escribir siempre sus 15 cifras exactas? */
+  /** Is there an approximate, and the source cannot always write its 15 exact digits? */
   private comparesShort(nodes: readonly FormulaNode[]): boolean {
     const declared = this.options.dialect.formulas?.short_float !== undefined;
     return declared && nodes.some((node) => this.typeOf(node) === "float");
@@ -470,13 +482,14 @@ class Emitter {
     }
     const short = (node: FormulaNode, value: Sql) =>
       this.apply(this.typeOf(node) === "float" ? "short_float" : "float", value);
-    // Dos aproximados de 15 cifras son iguales solo si sus cifras lo son.
+    // Two approximates of 15 digits are equal only if their digits are.
     if (floats === 2) {
       return sql(
         ...["(", short(left, this.emit(left)), ` ${sign} `, short(right, this.emit(right)), ")"],
       );
     }
-    // Contra un exacto también, salvo si como aproximados son el mismo: ahí deciden sus cifras.
+    // Against an exact one too, except if as approximates they are the same: there their digits
+    // decide.
     const decided = this.once(
       [left, right].map((node) => ({
         arg: this.emit(node),
@@ -491,7 +504,8 @@ class Emitter {
               this.typeOf(node) === "float" ? this.apply("fifteen", value) : value;
             const exact = [digits(left, a), ` ${sign} `, digits(right, b)];
             if (this.flags) {
-              // Un `CASE` no puede dar una condición: da un número, y vacío si falta uno de los dos.
+              // A `CASE` cannot give a condition: it gives a number, and empty if one of the two is
+              // missing.
               return sql(
                 ...["CASE WHEN ", shortA, " = ", shortB, " THEN CASE WHEN ", ...exact],
                 ...[" THEN 1 ELSE 0 END WHEN ", shortA, ` ${sign} `, shortB, " THEN 1 WHEN "],
@@ -508,7 +522,7 @@ class Emitter {
     return this.flags ? { ...sql("(", decided, " = 1)"), decided } : decided;
   }
 
-  /** Una cantidad sin decimales, entre esos dos topes: más allá, el resultado es el mismo. */
+  /** A quantity without decimals, between those two caps: beyond, the result is the same. */
   private count(node: FormulaNode, minimum: number, maximum: number, times = 1): Sql {
     const constant = this.constant(node);
     if (constant !== undefined && constant !== null) {
@@ -530,11 +544,11 @@ class Emitter {
     );
   }
 
-  // ── Fechas ──
+  // ── Dates ──
 
   /**
-   * Si un `datetime` es un instante o una hora de reloj; `null`, si siempre está vacío. Uno que mezcla
-   * los dos no se escribe.
+   * Whether a `datetime` is an instant or a clock time; `null`, if it is always empty. One that mixes
+   * the two is not written.
    */
   private datetime(node: FormulaNode): FormulaDatetime | null {
     const constant = this.constant(node);
@@ -554,12 +568,12 @@ class Emitter {
     return first;
   }
 
-  /** La hora de reloj de un `datetime`: la de un instante, en la zona de la configuración. */
+  /** The clock time of a `datetime`: that of an instant, in the configuration's zone. */
   private clock(node: FormulaNode): Sql {
     const value = this.emit(node);
     if (this.datetime(node) !== "instant") return value;
     const { timezone } = this.options;
-    // Un desfase (`+05:30`) no es un nombre, y hay fuentes que lo leen al revés.
+    // An offset (`+05:30`) is not a name, and there are sources that read it backwards.
     if (/^[+-]/.test(timezone)) throw formulaNotInSource("zone");
     return this.apply("instant_clock", value, this.value(timezone, "text"));
   }
@@ -568,7 +582,7 @@ class Emitter {
       ? this.emit(node)
       : this.apply("clock_date", this.clock(node));
   }
-  /** Cuántos días se corre el lunes para llegar al primero de la semana configurada. */
+  /** By how many days Monday is shifted to reach the first of the configured week. */
   private get weekShift(): Sql {
     return word(String((8 - this.options.settings.weekStart) % 7));
   }
@@ -579,9 +593,12 @@ class Emitter {
     return node.value;
   }
 
-  // ── Texto ──
+  // ── Text ──
 
-  /** `text` si no pasa el tope; si lo pasa, la consulta falla. El largo se mira antes de armarlo. */
+  /**
+   * `text` if it does not pass the cap; if it does, the query fails. The length is looked at before
+   * building it.
+   */
   private bounded(letters: Sql, text: Sql): Sql {
     return sql(
       ...["CASE WHEN ", letters, ` > ${FORMULA_MAX_RESULT_TEXT} THEN `],
@@ -616,14 +633,15 @@ class Emitter {
       ([text = word("NULL"), from = word("NULL"), to = word("NULL")]) => {
         const length = (value: Sql) => this.apply("length", value);
         const without = this.apply("replace", text, from, this.value("", "text"));
-        // Cuántas veces está `from`, por las letras que faltan al sacarlo.
+        // How many times `from` is there, by the letters missing on taking it out.
         const times = sql("(", length(text), " - ", length(without), ") / ", length(from));
         const total = sql(
           ...[length(text), " + ", times, " * (", length(to), " - ", length(from), ")"],
         );
         const replaced = this.bounded(total, this.apply("replace", text, from, to));
         return sql(
-          // Buscar un texto sin letras no cambia nada, pero sigue vacío si `to` está vacío.
+          // Looking for a text without letters changes nothing, but it stays empty if `to` is
+          // empty.
           ...["CASE WHEN ", length(from), " = 0 AND ", to, " IS NOT NULL THEN ", text],
           ...[" WHEN ", length(from), " > 0 THEN ", replaced, " END"],
         );
@@ -631,7 +649,7 @@ class Emitter {
     );
   }
 
-  // ── Funciones ──
+  // ── Functions ──
 
   private call(node: FormulaCallNode, type: FormulaType, summed: boolean): Sql {
     const { args } = node;
@@ -650,7 +668,7 @@ class Emitter {
       case "add":
       case "subtract": {
         if (type === "float") return sql("(", branch(arg(0)), ` ${sign} `, branch(arg(1)), ")");
-        // Cada parte cabe, así que una suma larga se pasa por muy poco: se mira una vez, al final.
+        // Each part fits, so a long sum goes over by very little: it is looked at once, at the end.
         const total = sql("(", this.emit(arg(0), true), ` ${sign} `, this.emit(arg(1), true), ")");
         return summed ? total : this.fits(total);
       }
@@ -763,7 +781,7 @@ class Emitter {
     }
   }
 
-  /** `IF` y `CASE`: parejas de condición y valor, y al final, lo que vale si ninguna se cumple. */
+  /** `IF` and `CASE`: pairs of condition and value, and at the end, what counts if none is met. */
   private choose(args: readonly FormulaNode[], branch: (value: FormulaNode) => Sql): Sql {
     const parts: (string | Sql)[] = ["CASE"];
     let left = args;
@@ -772,7 +790,8 @@ class Emitter {
       if (condition === undefined || value === undefined) break;
       parts.push(" WHEN ", this.test(condition), " THEN ", branch(value));
       const [otherwise] = rest;
-      // Un `IF` en el «si no» de otro son más casos del mismo: hay fuentes que admiten pocos, uno dentro de otro.
+      // An `IF` in the "else" of another is more cases of the same one: there are sources that admit few, one
+      // inside another.
       const more = rest.length === 1 && otherwise !== undefined && this.isChoice(otherwise);
       left = more ? otherwise.args : rest;
     }
@@ -786,7 +805,7 @@ class Emitter {
     return node.fn === "if" || node.fn === "case";
   }
 
-  /** Un instante y una hora de reloj no se comparan (ADR 0225, punto 3.8). */
+  /** An instant and a clock time are not compared (ADR 0225, point 3.8). */
   private sameDatetimes(args: readonly FormulaNode[]): void {
     const kinds = new Set(
       args
@@ -838,9 +857,9 @@ class Emitter {
     }
   }
 
-  // ── Resúmenes ──
+  // ── Summaries ──
 
-  /** Lo que un resumen junta: en las filas que su condición deja fuera, vacío. */
+  /** What a summary gathers: in the rows its condition leaves out, empty. */
   summary(node: FormulaCallNode): FormulaSummarySql {
     const rules = FORMULA_FUNCTIONS.get(node.fn)?.args ?? [];
     const skip = rules[0] === "table" && node.args[0]?.kind !== "table" ? 1 : 0;
@@ -881,21 +900,23 @@ class Emitter {
   }
 }
 
-/** Un resumen, listo para agrupar. */
+/** A summary, ready to group. */
 export interface FormulaSummarySql {
   readonly aggregate: "count_rows" | "count" | "count_distinct" | "sum" | "avg" | "min" | "max";
-  /** El tipo de `value`. Un entero se resume como decimal: su suma puede no caber en un entero. */
+  /**
+   * The type of `value`. An integer is summarized as a decimal: its sum may not fit in an integer.
+   */
   readonly type: FormulaType;
-  /** Lo que se junta, por fila. `null` solo para contar filas. */
+  /** What is gathered, per row. `null` only to count rows. */
   readonly value: SqlFragment | null;
 }
 
-/** La cuenta por fila. */
+/** The calculation per row. */
 export function formulaSql(formula: FormulaNode, options: FormulaSqlOptions): SqlFragment {
   return new Emitter(options).emit(formula).pieces;
 }
 
-/** Lo que junta un resumen (`SUM`, `COUNTROWS`…). */
+/** What a summary gathers (`SUM`, `COUNTROWS`…). */
 export function formulaSummarySql(
   summary: FormulaCallNode,
   options: FormulaSqlOptions,

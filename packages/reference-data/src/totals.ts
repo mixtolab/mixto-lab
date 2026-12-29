@@ -1,8 +1,8 @@
 /**
- * Los totales que el generador anuncia. Se suman con enteros sobre las mismas filas que entrega,
- * "como quedan cargadas al corte": con las devoluciones y las notas de crédito en negativo y las
- * correcciones que ya llegaron. La venta no trae filas repetidas; el tráfico sí, y por eso
- * anuncia dos cifras.
+ * The totals the generator announces. They are added with integers over the same rows it delivers,
+ * "as they stay loaded at the cutoff": with returns and credit notes as negatives and the
+ * corrections that already arrived. Sales bring no repeated rows; traffic does, and that is why it
+ * announces two figures.
  */
 import type { InternationalTotals } from "./international-totals";
 import { formatMoney } from "./money";
@@ -23,7 +23,7 @@ interface Sums {
   ticketDiscount: number;
 }
 
-/** Una suma que se pasa de los enteros exactos no se anuncia: se detiene. */
+/** A sum that goes beyond exact integers is not announced: it stops. */
 export function exact(value: number): number {
   if (!Number.isSafeInteger(value)) {
     throw new Error("Un total se pasó de los enteros exactos: usa un tamaño menor");
@@ -38,7 +38,7 @@ export interface SalesAmounts {
   readonly ticketDiscount: number;
 }
 
-/** Totales por una llave (un mes, un canal). Las llaves salen del calendario y las dimensiones. */
+/** Totals by a key (a month, a channel). The keys come from the calendar and the dimensions. */
 export class SalesBreakdown {
   private readonly sums = new Map<string, Sums>();
 
@@ -58,7 +58,7 @@ export class SalesBreakdown {
     this.sums.set(key, sums);
   }
 
-  /** Por llave, en orden de texto. */
+  /** By key, in text order. */
   result(decimals: number): Record<string, SalesMeasures> {
     return Object.fromEntries(
       [...this.sums.keys()].sort().map((key) => {
@@ -87,7 +87,7 @@ export interface Totals {
     readonly byMonth: Record<string, SalesMeasures>;
     readonly byFiscalYear: Record<string, SalesMeasures>;
     readonly byBrand: Record<string, SalesMeasures>;
-    /** La cadena que la tienda tenía el día de la venta. Solo la venta con tienda. */
+    /** The chain the store had on the day of the sale. Only sales with a store. */
     readonly byChain: Record<string, SalesMeasures>;
   };
   readonly traffic: { readonly visitsAsLoaded: number; readonly visits: number };

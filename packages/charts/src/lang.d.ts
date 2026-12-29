@@ -7,7 +7,7 @@ declare module "echarts/lib/component/tooltip/TooltipRichContent.js" {
   interface RichContent {
     el?: {
       setStyle(key: "fontFamily" | "fontSize", value: unknown): void;
-      /** Si es verdadero, el elemento no recibe el cursor ni el toque. */
+      /** If true, the element does not receive the cursor or touch. */
       silent: boolean;
     };
     setContent(

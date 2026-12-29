@@ -1,19 +1,19 @@
 /**
- * La opción del gráfico de la dispersión, armada con lo que leyó el modelo. Solo dice datos y
- * disposición: los colores, la letra y cómo se escribe cada valor los pone la capa (ADR 0194).
- * Las líneas que parten los ejes son dos `markLine`, y cada cuadrante con nombre, un `markArea`
- * sin relleno (`filled: false`) que va de la esquina de las líneas al borde del dibujo: la
- * librería lleva al borde la esquina que no dice dónde está.
+ * The scatter chart option, built with what the model read. It only says data and layout: colors,
+ * font and how each value is written are set by the layer (ADR 0194). The lines that split the axes
+ * are two `markLine`, and each named quadrant, a `markArea` without fill (`filled: false`) that
+ * goes from the corner of the lines to the edge of the drawing: the library takes to the edge the
+ * corner that does not say where it is.
  */
 import type { ChartOption, MarkValueIs } from "@mixto/charts";
 import type { ValueFormat } from "@mixto/core/format";
 import type { ScatterModel } from "./model";
 import type { Quadrant } from "./options";
 
-/** Lo ya escrito: el nombre de cada grupo, el de cada punto y el de cada cuadrante. */
+/** What is already written: the name of each group, of each point and of each quadrant. */
 export interface ScatterNames {
   readonly groups: readonly string[];
-  /** Por grupo y por punto; `null`: el punto no tiene nombre. */
+  /** Per group and per point; `null`: the point has no name. */
   readonly points: readonly (readonly (string | null)[])[];
   readonly quadrants: Readonly<Record<Quadrant, string | null>>;
 }
@@ -24,9 +24,9 @@ export interface ScatterShapes {
 }
 
 /**
- * Un cuadrante como lo pide la librería: dos esquinas, la primera abajo a la izquierda. Lo que una
- * esquina no dice va al borde del dibujo (la primera, al de abajo o al de la izquierda; la
- * segunda, al de arriba o al de la derecha). El nombre va en la primera, en la esquina de fuera.
+ * A quadrant as the library asks for it: two corners, the first at the bottom left. What a corner
+ * does not say goes to the edge of the drawing (the first, to the bottom or the left one; the
+ * second, to the top or the right one). The name goes in the first, in the outer corner.
  */
 export function quadrantArea(quadrant: Quadrant, x: number, y: number, name: string) {
   const right = quadrant === "topRight" || quadrant === "bottomRight";
@@ -38,12 +38,12 @@ export function quadrantArea(quadrant: Quadrant, x: number, y: number, name: str
   ];
 }
 
-/** Cuántos tramos busca la librería en un eje de valores (su `splitNumber` de fábrica). */
+/** How many intervals the library looks for on a value axis (its factory `splitNumber`). */
 const TICKS = 5;
 
 /**
- * El paso redondo de un eje para un tramo aproximado, con la regla de la librería: 1, 2, 3, 5 o
- * 10 por una potencia de diez. Así el eje que se arma aquí tiene las marcas que tendría solo.
+ * The round step of an axis for an approximate interval, with the library's rule: 1, 2, 3, 5 or 10
+ * times a power of ten. That way the axis built here has the marks it would have by itself.
  */
 export function niceStep(rough: number): number {
   const power = 10 ** Math.floor(Math.log10(rough));
@@ -53,12 +53,12 @@ export function niceStep(rough: number): number {
 }
 
 /**
- * De dónde a dónde va un eje, y cada cuánto lleva una marca. El eje cubre los puntos y la línea
- * que lo parte, aunque la línea esté puesta a mano fuera de ellos: si no, quedaba fuera del
- * dibujo y la cuenta por cuadrante hablaba de una línea que no se veía (revisión del contrato,
- * menor 11). Y deja aire: entre el dato más bajo o más alto y el borde hay al menos medio paso,
- * para que ningún punto quede sobre las cifras del eje ni cortado por el borde. El paso es el de
- * la librería para esos datos, y el borde cae en una marca.
+ * From where to where an axis goes, and every how much it carries a mark. The axis covers the
+ * points and the line that splits it, even if the line is set by hand outside them: if not, it
+ * stayed outside the drawing and the count per quadrant spoke of a line that was not seen (contract
+ * review, minor 11). And it leaves air: between the lowest or highest data and the edge there is at
+ * least half a step, so that no point ends up over the axis figures or cut by the edge. The step is
+ * the library's for that data, and the edge falls on a mark.
  */
 export function axisScale(
   values: readonly number[],
@@ -70,10 +70,11 @@ export function axisScale(
   const high = Math.max(...reached);
   const span = high - low;
   const step = niceStep(span > 0 ? span / TICKS : Math.abs(low) || 1);
-  // Sin la cola del punto flotante (5,6000000000000005), que la escala escribiría: se redondea a
-  // los decimales del paso. No es escribir un valor: la cifra sigue siendo un número.
+  // Without the floating point tail (5.6000000000000005), which the scale would write: it is
+  // rounded to the step's decimals. It is not writing a value: the figure is still a number.
   const places = Math.max(0, -Math.floor(Math.log10(step)));
-  // Y sin menos cero (datos apenas bajo cero dan `-0` de máximo): `|| 0` lo deja en cero.
+  // And without minus zero (data barely below zero give a maximum of `-0`): `|| 0` leaves it at
+  // zero.
   const tidy = (value: number) => Math.round(value * 10 ** places) / 10 ** places || 0;
   return {
     min: tidy(Math.floor((low - step / 2) / step) * step),
@@ -87,7 +88,8 @@ export function scatterOption(
   names: ScatterNames,
   shapes: ScatterShapes,
 ): ChartOption {
-  // Cada línea dice si la puso la persona o salió de una cuenta: la capa la escribe por eso.
+  // Each line says whether the person set it or it came from a calculation: the layer writes it for
+  // that.
   const valueIs = (entered: boolean): MarkValueIs => (entered ? "entered" : "computed");
   const lines = [
     ...(model.xLine === null
@@ -132,11 +134,11 @@ export function scatterOption(
     series: model.groups.map((group, index) => ({
       type: "scatter",
       name: names.groups[index] ?? "",
-      // Las líneas y los cuadrantes son de todo el dibujo: van una vez, en la primera serie.
+      // The lines and quadrants belong to the whole drawing: they go once, in the first series.
       ...(index === 0 ? marks : {}),
       data: group.points.map((point, at) => {
         const name = names.points[index]?.[at] ?? null;
-        // Cada punto es una fila y la declara (ADR 0205), también los del grupo «Otros».
+        // Each point is a row and declares it (ADR 0205), also those of the «Otros» group.
         const value = [point.x, point.y];
         return name === null ? { value, row: point.row } : { name, value, row: point.row };
       }),

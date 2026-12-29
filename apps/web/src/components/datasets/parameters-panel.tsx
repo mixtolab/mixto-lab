@@ -54,15 +54,15 @@ const PROBLEM_KEYS: readonly string[] = [
   "range_column_not_date",
 ];
 
-/** La clave del texto de un problema de la definición; lo desconocido se dice como un valor que no sirve. */
+/** The key of the text of a definition problem; the unknown is said as a value that does not serve. */
 type ProblemKey = keyof Messages["datasets"]["parameters"]["problems"];
 function problemKey(problem: string): ProblemKey {
   return (PROBLEM_KEYS.includes(problem) ? problem : "invalid_value") as ProblemKey;
 }
 
 /**
- * Los problemas de un parámetro, por su lugar en la lista, sin repetir el mismo texto. Se compara
- * el lugar completo: `parameters[1]` no es el comienzo de `parameters[10]`.
+ * The problems of a parameter, by its place in the list, without repeating the same text. The whole
+ * place is compared: `parameters[1]` is not the start of `parameters[10]`.
  */
 export function problemsOfParameter(
   problems: readonly DatasetProblem[],
@@ -86,10 +86,10 @@ export function ParametersPanel({
   readOnly = false,
 }: {
   parameters: DatasetParameter[];
-  /** Las columnas del último resultado medido: de ellas se elige la fecha de un rango. */
+  /** The columns of the last measured result: the date of a range is chosen from them. */
   columns: readonly DatasetColumn[];
   onChange: (parameters: DatasetParameter[]) => void;
-  /** Nombres que la consulta usa con `{{...}}` y que aún no se declaran. */
+  /** Names the query uses with `{{...}}` that are not yet declared. */
   undeclared: string[];
   problems: DatasetProblem[];
   readOnly?: boolean;
@@ -134,7 +134,7 @@ export function ParametersPanel({
           const mine = problemsOfParameter(problems, index);
           return (
             <li
-              // biome-ignore lint/suspicious/noArrayIndexKey: el nombre se edita en el mismo campo
+              // biome-ignore lint/suspicious/noArrayIndexKey: the name is edited in the same field
               key={index}
               className="flex flex-col gap-3 rounded-theme border bg-surface p-4 text-surface-foreground"
             >
@@ -235,9 +235,9 @@ export function ParametersPanel({
 }
 
 /**
- * Las columnas que pueden traer la fecha de un rango: las fechas del resultado medido, sin
- * repetir. La que ya está elegida va siempre, aunque la consulta ya no la traiga: así se ve cuál
- * es, y su problema sale junto al parámetro.
+ * The columns that can carry the date of a range: the dates of the measured result, without
+ * repeating. The one already chosen always goes, even if the query no longer brings it: that way it
+ * is seen which it is, and its problem comes out next to the parameter.
  */
 export function rangeColumnChoices(
   columns: readonly DatasetColumn[],

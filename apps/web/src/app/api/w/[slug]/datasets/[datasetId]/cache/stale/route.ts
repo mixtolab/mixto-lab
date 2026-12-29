@@ -8,9 +8,9 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ slug: string; datasetId: string }> };
 
 /**
- * Enciende o apaga "servir y refrescar" del dataset (ADR 0111): con `{"seconds": n}`, lo guardado
- * ya vencido se entrega, marcado, hasta `n` segundos después de su vencimiento mientras la cola lo
- * recalcula; con `{"seconds": null}`, lo vencido nunca se entrega.
+ * Turns the dataset's "serve and refresh" on or off (ADR 0111): with `{"seconds": n}`, what was
+ * saved and already expired is delivered, marked, up to `n` seconds after its expiry while the
+ * queue recalculates it; with `{"seconds": null}`, the expired is never delivered.
  */
 export async function PUT(request: Request, { params }: Params) {
   const { slug, datasetId } = await params;

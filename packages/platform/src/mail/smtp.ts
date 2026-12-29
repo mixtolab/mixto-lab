@@ -1,11 +1,12 @@
 /**
- * Correo por SMTP, el protocolo que habla cualquier servidor de correo. La instalación dice a
- * qué servidor se le entrega; el producto no supone ninguno.
+ * Mail over SMTP, the protocol any mail server speaks. The installation says which server it is
+ * delivered to; the product assumes none.
  *
- * - `starttls` (por defecto) y `tls` exigen cifrado y un certificado válido. Si el servidor no
- *   ofrece cifrado, el mensaje no sale: nunca se baja a texto en claro por cuenta propia.
- * - `none` manda en claro. Es para un servidor de la propia red; la configuración no deja
- *   mandar usuario y contraseña así.
+ * - `starttls` (by default) and `tls` require encryption and a valid certificate. If the server
+ *   does not offer encryption, the message does not go out: it never drops to plain text on its
+ *   own.
+ * - `none` sends in the clear. It is for a server on one's own network; the configuration does not
+ *   allow sending a user and password this way.
  */
 import { AppError, type SmtpSecurity } from "@mixto/core";
 import nodemailer from "nodemailer";
@@ -15,22 +16,26 @@ export interface SmtpMailerOptions {
   host: string;
   port: number;
   security: SmtpSecurity;
-  /** Dirección que firma los correos. */
+  /** Address that signs the emails. */
   from: string;
   auth?: { user: string; password: string };
-  /** Tope de cada paso (conectar, saludar, esperar respuesta). Por defecto, 15 segundos. */
+  /** Cap for each step (connecting, greeting, waiting for an answer). By default, 15 seconds. */
   timeoutMs?: number;
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 
-/** Lo que se le pasa a la librería. Va aparte para poder probar la regla de cifrado sin red. */
+/**
+ * What is passed to the library. It goes separately so the encryption rule can be tested without a
+ * network.
+ */
 export function smtpTransportOptions(options: SmtpMailerOptions) {
   const timeout = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   return {
     host: options.host,
     port: options.port,
-    // `tls`: cifrado desde el primer byte. `starttls`: se pide al saludar y es obligatorio.
+    // `tls`: encrypted from the first byte. `starttls`: it is asked for on greeting and is
+    // mandatory.
     secure: options.security === "tls",
     requireTLS: options.security === "starttls",
     ignoreTLS: options.security === "none",
@@ -39,13 +44,13 @@ export function smtpTransportOptions(options: SmtpMailerOptions) {
     connectionTimeout: timeout,
     greetingTimeout: timeout,
     socketTimeout: timeout,
-    // Un mensaje nunca lee archivos del servidor ni baja direcciones para adjuntarlos.
+    // A message never reads files from the server or downloads addresses to attach them.
     disableFileAccess: true,
     disableUrlAccess: true,
   };
 }
 
-/** Saltos de línea y parecidos: en una cabecera permitirían colar otra. */
+/** Line breaks and the like: in a header they would let another one slip in. */
 function hasControlCharacter(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
     const code = value.charCodeAt(i);
@@ -54,7 +59,7 @@ function hasControlCharacter(value: string): boolean {
   return false;
 }
 
-/** Una sola dirección, sin nombre, sin lista y sin nada que parta una cabecera. */
+/** A single address, without a name, without a list and with nothing that splits a header. */
 function isSingleAddress(value: string): boolean {
   return /^[^\s@<>,;:"()[\]\\]+@[^\s@<>,;:"()[\]\\]+$/.test(value) && value.length <= 320;
 }
@@ -78,7 +83,7 @@ export function createSmtpMailer(options: SmtpMailerOptions): Mailer {
         subject: message.subject,
         text: message.text,
       });
-      // El servidor puede aceptar la conversación y rechazar al destinatario.
+      // The server may accept the conversation and reject the recipient.
       if (!result.accepted.includes(message.to)) {
         throw new AppError("internal", "The mail server did not accept the recipient");
       }

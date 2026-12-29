@@ -7,7 +7,7 @@
  * Por qué así: la puerta de producción no llega nunca a esta máquina ni a la red privada, y no
  * tiene ajuste para hacerlo. El recorrido necesita un origen ajeno que viva aquí, así que lo trae
  * este archivo, que no es parte de la app: no está en `src/`, ningún armado lo lleva y
- * `scripts/widgets-de-prueba-en-armado.mjs` falla si su marca aparece en uno. La app usa la red
+ * `scripts/test-widgets-in-build.mjs` falla si su marca aparece en uno. La app usa la red
  * que encuentra en el proceso (`getImageNetwork`) igual que el registro de conectores
  * (`conectores-de-prueba.ts`): el producto no cambia ni lleva código de prueba.
  *

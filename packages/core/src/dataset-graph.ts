@@ -1,14 +1,14 @@
 /**
- * El mapa de qué dataset lee a cuál (F4 tarea 4, ADR 0275): encontrar un ciclo, saber de qué
- * depende cada uno y en qué orden se refrescan. Son funciones puras: no leen la base ni cambian
- * nada, y sirven igual en el servidor y en la pantalla. Ningún recorrido usa recursión, para que
- * una cadena larga no tumbe la pila.
+ * The map of which dataset reads which (F4 task 4, ADR 0275): finding a cycle, knowing what each
+ * one depends on and in which order they are refreshed. They are pure functions: they do not read
+ * the database or change anything, and they work the same on the server and on the screen. No
+ * traversal uses recursion, so that a long chain does not blow the stack.
  */
 
-/** Por cada dataset, los datasets que lee. Uno que no está en el mapa no lee ninguno. */
+/** For each dataset, the datasets it reads. One that is not in the map reads none. */
 export type DependencyMap = ReadonlyMap<string, readonly string[]>;
 
-/** Qué se refresca junto con un dataset: solo él, lo que necesita, o además lo que depende de él. */
+/** What is refreshed along with a dataset: only it, what it needs, or also what depends on it. */
 export const REFRESH_SCOPES = ["self", "upstream", "all"] as const;
 export type RefreshScope = (typeof REFRESH_SCOPES)[number];
 
@@ -17,8 +17,8 @@ export type RefreshOutcome = "done" | "failed";
 const readsOf = (map: DependencyMap, id: string): readonly string[] => map.get(id) ?? [];
 
 /**
- * Recorre en profundidad desde `roots` y entrega cada dataset después de todo lo que lee. Con
- * ciclos también termina: cada uno se visita una vez.
+ * Traverses depth first from `roots` and delivers each dataset after everything it reads. With
+ * cycles it also ends: each one is visited once.
  */
 function sourcesFirst(map: DependencyMap, roots: Iterable<string>): string[] {
   const out: string[] = [];
@@ -43,8 +43,8 @@ function sourcesFirst(map: DependencyMap, roots: Iterable<string>): string[] {
 }
 
 /**
- * El primer ciclo que se alcanza desde `from`, como el camino que vuelve sobre sí mismo (el primero
- * y el último son el mismo), o `null` si no hay ninguno.
+ * The first cycle reached from `from`, as the path that comes back onto itself (the first and the
+ * last are the same), or `null` if there is none.
  */
 export function findCycle(map: DependencyMap, from: string): string[] | null {
   const done = new Set<string>();
@@ -68,12 +68,15 @@ export function findCycle(map: DependencyMap, from: string): string[] | null {
   return null;
 }
 
-/** Todo lo que `id` necesita, directa o indirectamente, con cada fuente antes de quien la lee. */
+/** Everything `id` needs, directly or indirectly, with each source before whoever reads it. */
 export function upstreamOf(map: DependencyMap, id: string): string[] {
   return sourcesFirst(map, [id]).filter((other) => other !== id);
 }
 
-/** Todo lo que depende de `id`, directa o indirectamente, con cada fuente antes de quien la lee. */
+/**
+ * Everything that depends on `id`, directly or indirectly, with each source before whoever reads
+ * it.
+ */
 export function downstreamOf(map: DependencyMap, id: string): string[] {
   const readers = new Map<string, string[]>();
   for (const [reader, sources] of map) {
@@ -87,7 +90,10 @@ export function downstreamOf(map: DependencyMap, id: string): string[] {
   return sourcesFirst(map, [...found].sort()).filter((other) => found.has(other));
 }
 
-/** Qué se refresca al pedir `target` con ese alcance, con cada fuente antes de quien la lee. */
+/**
+ * What is refreshed when `target` is asked for with that scope, with each source before whoever
+ * reads it.
+ */
 export function refreshOrder(map: DependencyMap, target: string, scope: RefreshScope): string[] {
   const wanted = new Set([target]);
   if (scope !== "self") for (const id of upstreamOf(map, target)) wanted.add(id);
@@ -96,16 +102,17 @@ export function refreshOrder(map: DependencyMap, target: string, scope: RefreshS
 }
 
 export interface RefreshStep {
-  /** El siguiente que se puede refrescar, o `null` si ya no queda ninguno. */
+  /** The next one that can be refreshed, or `null` if none are left. */
   next: string | null;
-  /** Los que no se van a refrescar porque algo que necesitan falló. */
+  /** Those that will not be refreshed because something they need failed. */
   skipped: string[];
 }
 
 /**
- * Qué sigue en un refresco a medias. Una falla detiene solo a quienes dependen del que falló; lo
- * demás sigue. `order` es lo que dio `refreshOrder` (se le puede haber quitado algo que no se
- * refresca: la dependencia se mira en el mapa, no en la lista).
+ * What comes next in a refresh halfway through. A failure only stops those that depend on the one
+ * that failed; the rest goes on. `order` is what `refreshOrder` gave (something that is not
+ * refreshed may have been removed from it: the dependency is looked up in the map, not in the
+ * list).
  */
 export function nextRefreshStep(
   map: DependencyMap,

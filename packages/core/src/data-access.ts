@@ -1,32 +1,32 @@
 /**
- * Contrato de acceso a datos (ADR 0032): qué filas y qué columnas de un dataset recibe cada
- * persona. Lo usan igual todas las superficies que leen datos, porque lo aplica el motor de
- * consultas y no cada una de ellas.
+ * Data access contract (ADR 0032): which rows and which columns of a dataset each person receives.
+ * Every surface that reads data uses it the same way, because the query engine applies it and not
+ * each one of them.
  *
- * Tres piezas:
- * - Atributo de usuario: un dato con nombre (una región, una lista de sucursales) que se le da a
- *   una persona o a un grupo. Lo que vale para una persona es lo suyo más lo de sus grupos.
- * - Política de fila: sobre un dataset, "esta columna del resultado debe estar entre los valores
- *   de este atributo". Varias se suman: la fila tiene que cumplirlas todas.
- * - Clase de columna: normal, sensible u oculta. La sensible llega vacía a quien no tiene el
- *   permiso de ver datos sensibles. La oculta no llega a nadie que lea el dataset.
+ * Three pieces:
+ * - User attribute: a named piece of data (a region, a list of branches) given to a person or to a
+ *   group. What applies to a person is their own plus that of their groups.
+ * - Row policy: on a dataset, "this column of the result must be among the values of this
+ *   attribute". Several add up: the row has to meet all of them.
+ * - Column class: normal, sensitive or hidden. The sensitive one arrives empty to whoever lacks the
+ *   permission to see sensitive data. The hidden one reaches nobody who reads the dataset.
  *
- * Reglas que no cambian:
- * - Cerrado por defecto: quien no tiene valor en un atributo que una política usa no recibe
- *   ninguna fila. Ver todo pide el comodín "todos", dado a propósito.
- * - Sin política, un dataset se comporta como antes de este contrato: `decideAccess` devuelve
- *   `null` y el motor no cambia nada.
- * - Un valor nulo, o de un tipo que la política no sabe comparar, no pasa nunca.
- * - La política nombra columnas del resultado. Si el resultado no trae una columna que la
- *   política nombra, el motor no entrega nada (ver `@mixto/query`): una columna renombrada no
- *   queda sin proteger en silencio.
+ * Rules that do not change:
+ * - Closed by default: whoever has no value in an attribute that a policy uses receives no rows.
+ *   Seeing everything requires the "all" wildcard, given on purpose.
+ * - Without a policy, a dataset behaves as before this contract: `decideAccess` returns `null` and
+ *   the engine changes nothing.
+ * - A null value, or one of a type the policy cannot compare, never passes.
+ * - The policy names columns of the result. If the result does not bring a column that the policy
+ *   names, the engine hands over nothing (see `@mixto/query`): a renamed column is not silently
+ *   left unprotected.
  *
- * Este archivo no lee la base ni conoce SQL: recibe los hechos y decide.
+ * This file does not read the database or know SQL: it receives the facts and decides.
  */
 
-// ── Atributos de usuario ───────────────────────────────────────────────────────────────
+// ── User attributes ────────────────────────────────────────────────────────────────────
 
-/** Tipos de un atributo. Con `text` se comparan textos; con `number`, números exactos. */
+/** Types of an attribute. With `text`, texts are compared; with `number`, exact numbers. */
 export const USER_ATTRIBUTE_TYPES = ["text", "number"] as const;
 export type UserAttributeType = (typeof USER_ATTRIBUTE_TYPES)[number];
 
@@ -36,24 +36,24 @@ export function isUserAttributeType(value: unknown): value is UserAttributeType 
 
 const USER_ATTRIBUTE_KEY = /^[a-z][a-z0-9_]{0,39}$/;
 
-/** La clave de un atributo: minúsculas, dígitos y guion bajo, como el nombre de un parámetro. */
+/** The key of an attribute: lowercase letters, digits and underscore, like a parameter name. */
 export function isUserAttributeKey(value: unknown): value is string {
   return typeof value === "string" && USER_ATTRIBUTE_KEY.test(value);
 }
 
 export const USER_ATTRIBUTE_VALUE_MAX_LENGTH = 200;
-/** Cuántos valores de un atributo puede tener una persona o un grupo. */
+/** How many values of an attribute a person or a group can have. */
 export const USER_ATTRIBUTE_MAX_VALUES = 500;
-/** Dígitos de un número de atributo. Más que eso no es un identificador ni una cantidad. */
+/** Digits of an attribute number. More than that is not an identifier or a quantity. */
 const NUMBER_MAX_DIGITS = 60;
 
 const PLAIN_NUMBER = /^(-?)(\d+)(?:\.(\d+))?$/;
 
 /**
- * Un número en su forma única: sin signo de más, sin ceros a la izquierda ni a la derecha del
- * punto, sin punto si no hay decimales y sin cero negativo. Así `12`, `12.0` y `012.00` son el
- * mismo valor. Devuelve `null` si el texto no es un número escrito con dígitos (no acepta
- * notación científica) o es demasiado largo.
+ * A number in its single form: no plus sign, no leading zeros nor trailing zeros after the point,
+ * no point if there are no decimals and no negative zero. So `12`, `12.0` and `012.00` are the same
+ * value. Returns `null` if the text is not a number written with digits (it does not accept
+ * scientific notation) or is too long.
  */
 export function canonicalNumber(text: string): string | null {
   const match = PLAIN_NUMBER.exec(text);
@@ -66,7 +66,7 @@ export function canonicalNumber(text: string): string | null {
   return sign === "-" && /[1-9]/.test(digits) ? `-${digits}` : digits;
 }
 
-/** Caracteres de control, el nulo incluido, y mitades sueltas de un par Unicode. */
+/** Control characters, the null included, and lone halves of a Unicode pair. */
 function isCleanText(text: string): boolean {
   for (let at = 0; at < text.length; at += 1) {
     const code = text.charCodeAt(at);
@@ -85,9 +85,9 @@ function isCleanText(text: string): boolean {
 }
 
 /**
- * Deja el valor de un atributo en la forma única de su tipo, o `null` si no vale. Un texto se
- * guarda tal cual (se compara exacto, con sus mayúsculas y espacios); un número, en su forma
- * única.
+ * Leaves an attribute value in the single form of its type, or `null` if it is not valid. A text is
+ * stored as is (it is compared exactly, with its capitals and spaces); a number, in its single
+ * form.
  */
 export function normalizeAttributeValue(type: UserAttributeType, raw: unknown): string | null {
   if (type === "number") {
@@ -102,8 +102,8 @@ export function normalizeAttributeValue(type: UserAttributeType, raw: unknown): 
 }
 
 /**
- * Lo que alguien tiene en un atributo: todo (el comodín), o una lista de valores ya en su forma
- * única. Una lista vacía es lo mismo que no tener nada.
+ * What someone has in an attribute: everything (the wildcard), or a list of values already in their
+ * single form. An empty list is the same as having nothing.
  */
 export type AttributeGrant =
   | { readonly all: true }
@@ -112,8 +112,9 @@ export type AttributeGrant =
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
- * Junta lo que una persona tiene por sí misma y por cada uno de sus grupos: la unión de los
- * valores, y el comodín si alguno lo trae. Los valores salen sin repetir y en orden.
+ * Puts together what a person has on their own and through each of their groups: the union of the
+ * values, and the wildcard if any of them brings it. The values come out without repeats and in
+ * order.
  */
 export function mergeGrants(grants: readonly AttributeGrant[]): AttributeGrant {
   const values = new Set<string>();
@@ -125,19 +126,19 @@ export function mergeGrants(grants: readonly AttributeGrant[]): AttributeGrant {
 }
 
 /**
- * Quien pide, visto por el contrato. Lo arma el servidor en cada consulta, nunca la petición:
- * - `grants`: por clave de atributo, lo que la persona tiene (ya junto con lo de sus grupos).
- *   Un atributo que no está es un atributo sin valor.
- * - `seesSensitive`: si tiene el permiso de ver datos sensibles.
+ * Whoever asks, as seen by the contract. The server builds it on each query, never the request:
+ * - `grants`: by attribute key, what the person has (already joined with that of their groups). An
+ *   attribute that is not there is an attribute without a value.
+ * - `seesSensitive`: whether they have the permission to see sensitive data.
  */
 export interface AccessSubject {
   readonly grants: ReadonlyMap<string, AttributeGrant>;
   readonly seesSensitive: boolean;
 }
 
-// ── Política de un dataset ─────────────────────────────────────────────────────────────
+// ── Policy of a dataset ────────────────────────────────────────────────────────────────
 
-/** Cómo se compara la columna con el atributo. Hoy una sola forma: estar entre sus valores. */
+/** How the column is compared with the attribute. Today only one way: being among its values. */
 export const ROW_POLICY_OPERATORS = ["in"] as const;
 export type RowPolicyOperator = (typeof ROW_POLICY_OPERATORS)[number];
 
@@ -147,7 +148,7 @@ export function isRowPolicyOperator(value: unknown): value is RowPolicyOperator 
 
 export const COLUMN_CLASSES = ["normal", "sensitive", "hidden"] as const;
 export type ColumnClass = (typeof COLUMN_CLASSES)[number];
-/** Las clases que se guardan. `normal` es no tener clase. */
+/** The classes that are stored. `normal` is having no class. */
 export const PROTECTED_COLUMN_CLASSES = ["sensitive", "hidden"] as const;
 export type ProtectedColumnClass = (typeof PROTECTED_COLUMN_CLASSES)[number];
 
@@ -157,41 +158,41 @@ export function isProtectedColumnClass(value: unknown): value is ProtectedColumn
   );
 }
 
-/** Largo máximo del nombre de una columna, el mismo que en el esquema de un dataset. */
+/** Maximum length of a column name, the same as in a dataset's schema. */
 export const ACCESS_COLUMN_NAME_MAX_LENGTH = 300;
 export const DATASET_MAX_ROW_POLICIES = 20;
 export const DATASET_MAX_COLUMN_CLASSES = 1000;
 
-/** Una política de fila: la columna del resultado y el atributo con que se compara. */
+/** A row policy: the result column and the attribute it is compared with. */
 export interface RowPolicy {
-  /** Nombre de la columna en el resultado, tal como lo da la fuente. */
+  /** Name of the column in the result, as the source gives it. */
   readonly column: string;
-  /** Clave del atributo de usuario. */
+  /** Key of the user attribute. */
   readonly attribute: string;
   readonly attributeType: UserAttributeType;
   readonly operator: RowPolicyOperator;
 }
 
-/** La clase de una columna del resultado que no es normal. */
+/** The class of a result column that is not normal. */
 export interface ColumnClassRule {
   readonly column: string;
   readonly class: ProtectedColumnClass;
 }
 
-/** Todo lo que un dataset declara sobre quién ve qué. */
+/** Everything a dataset declares about who sees what. */
 export interface DataAccessPolicy {
   readonly rows: readonly RowPolicy[];
   readonly columns: readonly ColumnClassRule[];
 }
 
 export interface DataAccessProblem {
-  /** Dónde: `rows[1].column`, `columns[0].class`, ... */
+  /** Where: `rows[1].column`, `columns[0].class`, ... */
   readonly path: string;
-  /** Qué pasa, en una clave corta. */
+  /** What is wrong, in a short key. */
   readonly problem: string;
 }
 
-/** Un nombre de columna que se puede guardar: con algo adentro y sin caracteres de control. */
+/** A column name that can be stored: with something in it and without control characters. */
 export function isAccessColumnName(value: unknown): value is string {
   return (
     typeof value === "string" &&
@@ -202,8 +203,8 @@ export function isAccessColumnName(value: unknown): value is string {
 }
 
 /**
- * Revisa una política antes de guardarla: nombres de columna válidos, sin repetir la misma
- * regla ni dar dos clases a una columna, y dentro de los topes. Devuelve todos los problemas.
+ * Checks a policy before saving it: valid column names, without repeating the same rule or giving
+ * two classes to a column, and within the caps. Returns all the problems.
  */
 export function checkDataAccessPolicy(policy: DataAccessPolicy): DataAccessProblem[] {
   const out: DataAccessProblem[] = [];
@@ -241,43 +242,43 @@ export function checkDataAccessPolicy(policy: DataAccessPolicy): DataAccessProbl
   return out;
 }
 
-// ── La decisión ────────────────────────────────────────────────────────────────────────
+// ── The decision ───────────────────────────────────────────────────────────────────────
 
-/** Un filtro ya resuelto para una persona: la columna y los valores que puede ver en ella. */
+/** A filter already resolved for a person: the column and the values they can see in it. */
 export interface RowFilter {
   readonly column: string;
   readonly type: UserAttributeType;
-  /** En su forma única, sin repetir y en orden. Nunca vacío. */
+  /** In their single form, without repeats and in order. Never empty. */
   readonly values: readonly string[];
 }
 
 /**
- * Qué filas recibe una persona:
- * - `all`: todas. Ninguna política de fila la limita (o tiene el comodín en cada una).
- * - `none`: ninguna. Le falta valor en algún atributo que una política usa.
- * - `filtered`: las que cumplen todos los filtros.
+ * Which rows a person receives:
+ * - `all`: all of them. No row policy limits them (or they have the wildcard in each one).
+ * - `none`: none. They lack a value in some attribute that a policy uses.
+ * - `filtered`: those that meet all the filters.
  */
 export type RowAccess =
   | { readonly kind: "all" }
   | { readonly kind: "none" }
   | { readonly kind: "filtered"; readonly filters: readonly RowFilter[] };
 
-/** Lo que el motor tiene que hacer con el resultado de un dataset para una persona. */
+/** What the engine has to do with a dataset's result for a person. */
 export interface AccessDecision {
   readonly rows: RowAccess;
-  /** Columnas que llegan con todos sus valores vacíos. En orden. */
+  /** Columns that arrive with all their values empty. In order. */
   readonly masked: readonly string[];
-  /** Columnas que no llegan. En orden. */
+  /** Columns that do not arrive. In order. */
   readonly hidden: readonly string[];
   /**
-   * Columnas que el resultado tiene que traer: todas las que la política nombra. Si falta una,
-   * el motor no entrega nada.
+   * Columns that the result has to bring: all those the policy names. If one is missing, the engine
+   * hands over nothing.
    */
   readonly required: readonly string[];
   /**
-   * Las columnas de todas las políticas de fila, con el tipo del atributo con que se comparan.
-   * No depende de quién pide: una política que no se puede comparar falla también para quien
-   * tiene el comodín.
+   * The columns of all the row policies, with the type of the attribute they are compared with. It
+   * does not depend on who asks: a policy that cannot be compared also fails for whoever has the
+   * wildcard.
    */
   readonly compared: readonly { readonly column: string; readonly type: UserAttributeType }[];
 }
@@ -288,11 +289,11 @@ const filterOrder = (a: RowFilter, b: RowFilter) =>
   byText(JSON.stringify(a.values), JSON.stringify(b.values));
 
 /**
- * Decide qué recibe una persona de un dataset con esta política. Devuelve `null` si la política
- * no dice nada: ese dataset se comporta como antes de este contrato.
+ * Decides what a person receives from a dataset with this policy. Returns `null` if the policy says
+ * nothing: that dataset behaves as before this contract.
  *
- * No hay excepciones por rol: una persona que administra el espacio también necesita el comodín
- * para ver todas las filas.
+ * There are no exceptions by role: a person who administers the workspace also needs the wildcard
+ * to see all the rows.
  */
 export function decideAccess(
   policy: DataAccessPolicy,
@@ -331,7 +332,7 @@ export function decideAccess(
     if (rule.class === "hidden") hidden.add(rule.column);
     else if (!subject.seesSensitive) masked.add(rule.column);
   }
-  // Una columna oculta no llega: no hace falta además vaciarla.
+  // A hidden column does not arrive: there is no need to empty it as well.
   for (const column of hidden) masked.delete(column);
 
   const required = new Set<string>();
@@ -365,7 +366,7 @@ function dedupe(sorted: readonly RowFilter[]): RowFilter[] {
   return out;
 }
 
-/** La forma estable de una decisión, lista para entrar a una huella. */
+/** The stable form of a decision, ready to go into a fingerprint. */
 export type AccessKey = {
   readonly rows:
     | "all"
@@ -377,28 +378,28 @@ export type AccessKey = {
       }[];
   readonly masked: readonly string[];
   readonly hidden: readonly string[];
-  /** Lo que la política le exige al resultado: sus columnas y los tipos con que se comparan. */
+  /** What the policy demands of the result: its columns and the types they are compared with. */
   readonly required: readonly string[];
   readonly compared: readonly { readonly column: string; readonly type: UserAttributeType }[];
 };
 
 /**
- * La parte de la llave de caché que depende de quién mira. Dos personas comparten un resultado
- * guardado solo si esta llave es igual para las dos, es decir, si el motor les entregaría
- * exactamente lo mismo. Es por alcance y no por persona: dos personas con los mismos valores
- * comparten; una con el comodín y otra con la lista completa, no.
+ * The part of the cache key that depends on who is looking. Two people share a stored result only
+ * if this key is the same for both, that is, if the engine would hand them exactly the same thing.
+ * It is by scope and not by person: two people with the same values share; one with the wildcard
+ * and another with the full list do not.
  *
- * Lleva la decisión entera, también lo que la política le exige al resultado (`required` y
- * `compared`), que es igual para todos los que leen el dataset. Sin eso, quien tiene el comodín
- * daría la misma llave antes y después de que la política pase a nombrar una columna que el
- * resultado no trae, y un resultado guardado seguiría sirviendo cuando la consulta de verdad ya
- * no entrega nada.
+ * It carries the whole decision, also what the policy demands of the result (`required` and
+ * `compared`), which is the same for everyone who reads the dataset. Without that, whoever has the
+ * wildcard would give the same key before and after the policy starts naming a column that the
+ * result does not bring, and a stored result would keep being served when the real query no longer
+ * hands over anything.
  *
- * `null` es "sin política", y es distinto de cualquier decisión: un resultado sin política no
- * se comparte nunca con uno que la tiene.
+ * `null` is "without a policy", and it is different from any decision: a result without a policy is
+ * never shared with one that has it.
  *
- * La caché (tarea 10 de F1) tiene que incluir esta llave siempre, y guardar solo resultados que
- * ya pasaron por el motor con esta misma decisión.
+ * The cache (F1 task 10) has to include this key always, and store only results that already went
+ * through the engine with this same decision.
  */
 export function accessKey(decision: AccessDecision | null): AccessKey | null {
   if (decision === null) return null;
@@ -430,8 +431,8 @@ export function accessKey(decision: AccessDecision | null): AccessKey | null {
 }
 
 /**
- * Arma la comprobación de un filtro sobre un valor del resultado, ya en su forma común. Un
- * nulo, o un valor que no es del tipo del filtro, no pasa.
+ * Builds the check of a filter over a result value, already in its common form. A null, or a value
+ * that is not of the filter's type, does not pass.
  */
 export function rowFilterTest(filter: RowFilter): (value: unknown) => boolean {
   const allowed = new Set(filter.values);
@@ -451,11 +452,11 @@ export function rowFilterTest(filter: RowFilter): (value: unknown) => boolean {
   };
 }
 
-// ── Acceso completo a una conexión ─────────────────────────────────────────────────────
+// ── Full access to a connection ────────────────────────────────────────────────────────
 
 /**
- * Lo que las políticas de los datasets de una conexión protegen, todo junto: los atributos que
- * usan sus políticas de fila y si alguno tiene columnas sensibles u ocultas.
+ * What the policies of a connection's datasets protect, all together: the attributes that their row
+ * policies use and whether any of them has sensitive or hidden columns.
  */
 export interface ConnectionGovernance {
   readonly attributes: readonly string[];
@@ -463,13 +464,13 @@ export interface ConnectionGovernance {
 }
 
 /**
- * ¿Ve esta persona todo lo que hay en la conexión? Escribir SQL contra una conexión es leer lo
- * que su credencial deja leer, y el motor no puede filtrar un texto que no conoce. Por eso el
- * SQL libre (una consulta suelta, un borrador) y publicar, mover o borrar un dataset piden
- * acceso completo: el comodín en cada atributo que usan las políticas de la conexión y, si
- * alguna columna está protegida, el permiso de ver datos sensibles.
+ * Does this person see everything there is in the connection? Writing SQL against a connection is
+ * reading whatever its credential lets one read, and the engine cannot filter a text it does not
+ * know. That is why free SQL (a one-off query, a draft) and publishing, moving or deleting a
+ * dataset require full access: the wildcard in each attribute that the connection's policies use
+ * and, if some column is protected, the permission to see sensitive data.
  *
- * Una conexión sin políticas no restringe a nadie: es el comportamiento de antes.
+ * A connection without policies restricts nobody: it is the behavior from before.
  */
 export function hasFullAccess(governance: ConnectionGovernance, subject: AccessSubject): boolean {
   if (governance.protectedColumns && !subject.seesSensitive) return false;

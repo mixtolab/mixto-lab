@@ -1,21 +1,21 @@
 /**
- * Las opciones del control segmentado, leídas en el navegador sin Zod. `options.test.ts` comprueba
- * que dan lo mismo que el esquema de `index.ts`.
+ * The options of the segmented control, read in the browser without Zod. `options.test.ts` checks
+ * that they give the same as the schema of `index.ts`.
  */
 import { flag, option } from "@mixto/widgets-kit/choices";
 
-/** Los tipos de variable que escribe: siempre una sola opción. */
+/** The variable types it writes: always a single option. */
 export const WRITES = ["choice", "text", "number", "field", "boolean"] as const;
 
 /**
- * Cuántas opciones dibuja en su fila. Un control segmentado es para pocas: con más, el selector
- * con búsqueda; las que pasan no se dibujan y el control lo dice.
+ * How many options it draws in its row. A segmented control is for a few: with more, the picker
+ * with search; those past it are not drawn and the control says so.
  */
 export const SEGMENTS_MAX = 12;
 
 export interface SegmentedOptions {
   readonly showLabel: boolean;
-  /** Ofrecer «Todas» (nada elegido) primero. Una variable de campo no lo admite. */
+  /** Offer «Todas» (nothing chosen) first. A field variable does not admit it. */
   readonly allowAll: boolean;
 }
 

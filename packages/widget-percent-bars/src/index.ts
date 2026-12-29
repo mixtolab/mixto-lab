@@ -1,4 +1,4 @@
-/** Las barras al 100 % (ADR 0193): cómo se compone cada categoría, todas a la misma altura. */
+/** The 100 % bars (ADR 0193): how each category is composed, all at the same height. */
 import type { LocalizedText, WidgetDefinition } from "@mixto/widgets";
 import { SELECT_EVENT, SELECT_EVENT_DECLARATION } from "@mixto/widgets-kit/control";
 import { z } from "zod";
@@ -47,8 +47,8 @@ export const widget: WidgetDefinition = {
             roles: ["dimension"],
             types: DIMENSION_TYPES,
           },
-          // Con esta ranura, las series son sus valores y se usa la primera medida; sin ella,
-          // cada medida es una serie.
+          // With this slot, the series are its values and the first measure is used; without it,
+          // each measure is a series.
           series: {
             label: t("Serie (los tramos de cada barra)", "Series (the segments of each bar)"),
             min: 0,
@@ -66,7 +66,8 @@ export const widget: WidgetDefinition = {
         },
         extra: {},
       },
-      // El clic en un tramo de una sola fila (ADR 0195 y 0205): su fila y el campo de su medida.
+      // The click on a segment of a single row (ADR 0195 and 0205): its row and the field of its
+      // measure.
       events: { [SELECT_EVENT]: SELECT_EVENT_DECLARATION },
       areas: null,
       options: z.strictObject({

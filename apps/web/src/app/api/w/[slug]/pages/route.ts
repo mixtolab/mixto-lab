@@ -4,12 +4,12 @@ import { handleApi, readBody, respond } from "@/server/api";
 import { getPageDeps, pageVersionDtoOf } from "@/server/page-api";
 import { createPage, listPages } from "@/server/pages";
 
-// Cada petición lee la base y la sesión: nunca se guarda una respuesta.
+// Each request reads the database and the session: a response is never saved.
 export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string }> };
 
-/** Las páginas del espacio. Quien no edita páginas ve solo las publicadas. */
+/** The pages of the workspace. Whoever does not edit pages sees only the published ones. */
 export async function GET(request: Request, { params }: Params) {
   const { slug } = await params;
   return handleApi(request, slug, async (ctx) =>
@@ -17,7 +17,7 @@ export async function GET(request: Request, { params }: Params) {
   );
 }
 
-/** Crea una página con su primera versión, sin publicar. */
+/** Creates a page with its first version, unpublished. */
 export async function POST(request: Request, { params }: Params) {
   const { slug } = await params;
   return handleApi(request, slug, async (ctx) => {

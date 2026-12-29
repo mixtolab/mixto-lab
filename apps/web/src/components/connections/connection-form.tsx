@@ -25,14 +25,14 @@ import {
 import { SecretArea } from "./secret-area";
 import { TestResult, useSourceErrorText } from "./test-result";
 
-/** Lo que hay guardado de una conexión que se edita. */
+/** What is saved of a connection being edited. */
 export interface SavedConnection {
   id: string;
   name: string;
   config: Readonly<Record<string, FormValue>>;
-  /** Los campos con un secreto guardado. Nunca su valor. */
+  /** The fields with a saved secret. Never its value. */
   storedSecrets: string[];
-  /** Por qué lo guardado no se pudo leer, si no se pudo. */
+  /** Why what was saved could not be read, if it could not. */
   problem: string | null;
 }
 
@@ -42,7 +42,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Lo guardado tal como lo devuelve la API al cambiar una conexión, si tiene esa forma. */
+/** What was saved as the API returns it on changing a connection, if it has that shape. */
 function savedFrom(body: unknown): Pick<SavedConnection, "config" | "storedSecrets"> | null {
   const connection = isRecord(body) && isRecord(body.connection) ? body.connection : null;
   if (!connection || !isRecord(connection.config) || !Array.isArray(connection.storedSecrets)) {
@@ -61,9 +61,9 @@ function savedFrom(body: unknown): Pick<SavedConnection, "config" | "storedSecre
 }
 
 /**
- * El formulario de una conexión, sin una línea sobre un conector: sus campos, cuáles son
- * secretos y cuándo aparece cada uno salen de la declaración (`definition`). Crea, o edita si
- * trae lo guardado. Incluye la prueba por pasos con los datos que hay escritos.
+ * The form of a connection, without one line about a connector: its fields, which are secrets and
+ * when each one appears come from the declaration (`definition`). It creates, or edits if it brings
+ * what is saved. It includes the step-by-step test with the data that is typed.
  */
 export function ConnectionForm({
   slug,
@@ -73,7 +73,7 @@ export function ConnectionForm({
 }: {
   slug: string;
   definition: FormDefinition;
-  /** El largo máximo del nombre, el mismo que exige el servidor. */
+  /** The maximum length of the name, the same the server demands. */
   nameMaxLength: number;
   saved?: SavedConnection;
 }) {
@@ -84,9 +84,9 @@ export function ConnectionForm({
   const { fields } = definition;
   const base = `/api/w/${encodeURIComponent(slug)}/connections`;
 
-  // Lo guardado contra lo que se compara lo escrito. Cambia cada vez que se guarda: si quedara
-  // en lo que había al abrir la pantalla, después de cambiar un dato legible el formulario
-  // seguiría pidiendo los secretos en cada guardado siguiente.
+  // What is saved against which what is typed is compared. It changes each time it is saved: if it
+  // stayed at what there was on opening the screen, after changing a readable piece of data the
+  // form would keep asking for the secrets on each following save.
   const [baseline, setBaseline] = useState(() => ({
     values: initialValues(fields, saved?.config),
     stored: saved?.storedSecrets ?? [],
@@ -102,9 +102,9 @@ export function ConnectionForm({
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
 
-  // Lo que lo guardó una versión más nueva solo deja cambiar el nombre (ADR 0022).
+  // What a newer version saved only lets the name be changed (ADR 0022).
   const nameOnly = saved?.problem === "newer_version";
-  // Lo guardado no se pudo leer entero: el servidor pide de nuevo cada secreto guardado.
+  // What was saved could not be read whole: the server asks again for each saved secret.
   const stale = saved?.problem && saved.problem !== "newer_version" ? saved.problem : null;
   const stored = baseline.stored;
   const rewrite = new Set(secretsToRewrite(fields, stored, original, values, stale !== null));
@@ -129,7 +129,9 @@ export function ConnectionForm({
     if (on) set(key, "");
   };
 
-  /** Lo que falta antes de enviar, para no gastar una vuelta al servidor en lo obvio. */
+  /**
+   * What is missing before sending, so as not to spend a round trip to the server on the obvious.
+   */
   const missing = (): Record<string, string> => {
     const found: Record<string, string> = {};
     if (name.trim() === "") found.name = "required";
@@ -137,8 +139,8 @@ export function ConnectionForm({
     for (const field of [...main, ...advanced]) {
       const empty = values[field.key] === "";
       if (field.kind === "secret") {
-        // Un secreto guardado se conserva, salvo que haya que escribirlo de nuevo. Uno optativo
-        // que ya estaba se escribe de nuevo o se quita.
+        // A saved secret is kept, unless it has to be typed again. An optional one that was already
+        // there is typed again or removed.
         const needed = stored.includes(field.key) ? rewrite.has(field.key) : field.required;
         if (empty && needed && !cleared.has(field.key)) found[field.key] = "required";
       } else if (field.required && field.kind !== "boolean" && empty) {
@@ -160,7 +162,7 @@ export function ConnectionForm({
   const run = async (kind: "save" | "test") => {
     setBanner(null);
     const early = missing();
-    // Probar no necesita el nombre.
+    // Testing does not need the name.
     if (kind === "test") delete early.name;
     if (Object.keys(early).length > 0) {
       setErrors(early);
@@ -180,7 +182,7 @@ export function ConnectionForm({
           body: {
             connectorId: definition.connectorId,
             config,
-            // Se prueba lo mismo que se guardaría: sin los secretos que se pidió quitar.
+            // The same that would be saved is tested: without the secrets asked to be removed.
             ...(saved
               ? {
                   connectionId: saved.id,
@@ -220,8 +222,8 @@ export function ConnectionForm({
         if (saved) {
           setBanner({ kind: "saved" });
           setCleared(new Set());
-          // Lo que quedó guardado es desde ahora el punto de partida, y los secretos que se
-          // escribieron ya no se guardan en la pantalla.
+          // What was saved is from now on the starting point, and the secrets that were typed are
+          // no longer kept on the screen.
           const fresh = nameOnly ? null : savedFrom(result.body);
           if (fresh) {
             const next = initialValues(fields, fresh.config);
@@ -268,8 +270,8 @@ export function ConnectionForm({
     const described = describedBy(id, error, hint);
     const common = {
       id,
-      // Un secreto no lleva nombre: si el navegador enviara el formulario por su cuenta, antes
-      // de que cargue el código de la página, lo pondría en la dirección.
+      // A secret carries no name: if the browser submitted the form on its own, before the page
+      // code loads, it would put it in the address.
       ...(field.kind === "secret" ? {} : { name: field.key }),
       disabled: busy !== null || nameOnly || dropped,
       ...described,
@@ -298,7 +300,7 @@ export function ConnectionForm({
             onChange={(e) => set(field.key, e.target.value)}
             className={inputClass}
           >
-            {/* Sin elegir solo se puede quedar un campo optativo que no trae valor por defecto. */}
+            {/* Only an optional field that brings no default value can be left unchosen. */}
             {values[field.key] === "" || (!field.required && field.default === undefined) ? (
               <option value="">{t("form.choose")}</option>
             ) : null}
@@ -314,7 +316,7 @@ export function ConnectionForm({
         const text = String(values[field.key] ?? "");
         const secret = field.kind === "secret";
         if (secret && field.multiline) {
-          // Un cuadro de texto no se tapa como una contraseña: el secreto queda oculto.
+          // A text box is not masked like a password: the secret stays hidden.
           control = (
             <SecretArea
               id={id}
@@ -356,7 +358,7 @@ export function ConnectionForm({
         <Field id={id} label={field.label} hint={hint} error={error}>
           {control}
         </Field>
-        {/* La zona existe siempre: así un lector de pantalla anuncia el aviso cuando aparece. */}
+        {/* The region always exists: that way a screen reader announces the notice when it appears. */}
         {field.options.some((option) => option.unencrypted) ? (
           <p id={`${id}-warning`} role="status" className="text-body text-warning empty:hidden">
             {unencrypted ? t("form.unencrypted") : null}
@@ -500,7 +502,7 @@ export function ConnectionForm({
   );
 }
 
-/** Un error de todo el formulario cuyo texto ya viene en el idioma de la pantalla. */
+/** An error of the whole form whose text already comes in the screen language. */
 function FormErrorText({ text }: { text: string }) {
   return (
     <p role="alert" className="rounded-theme border border-danger px-3 py-2 text-body text-danger">

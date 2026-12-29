@@ -1,12 +1,12 @@
-// Corre al instalar (`pnpm install`, `pnpm fetch`): su huella queda en `pnpm-lock.yaml`
-// (`pnpmfileChecksum`) y pnpm no instala con `--frozen-lockfile` si este archivo cambió sin el
-// lockfile. Es código que se ejecuta en la máquina de quien instala; por eso es corto, no lee
-// nada fuera del repo y no usa la red (ADR 0081, ADR 0049).
+// Runs on install (`pnpm install`, `pnpm fetch`): its checksum stays in `pnpm-lock.yaml`
+// (`pnpmfileChecksum`) and pnpm does not install with `--frozen-lockfile` if this file changed without
+// the lockfile. It is code that runs on the machine of whoever installs; that is why it is short, reads
+// nothing outside the repo and does not use the network (ADR 0081, ADR 0049).
 //
-// Hace una sola cosa: la app (`@mixto/web`) lleva todos los conectores de `packages/connector-*`
-// y todos los widgets de `packages/widget-*`, sin que sumar uno obligue a tocar
-// `apps/web/package.json`. Qué es un conector y qué es un widget lo dice
-// `scripts/connectors-installed.cjs` (ADR 0081 y 0166).
+// It does one thing only: the app (`@mixto/web`) carries every connector of `packages/connector-*`
+// and every widget of `packages/widget-*`, without adding one forcing anyone to touch
+// `apps/web/package.json`. What a connector is and what a widget is is said by
+// `scripts/connectors-installed.cjs` (ADR 0081 and 0166).
 const { installedNames } = require("./scripts/connectors-installed.cjs");
 
 function readPackage(pkg) {

@@ -1,59 +1,59 @@
 /**
- * Las partes de un gráfico de composición o de relación (ADR 0193): leer la columna de una ranura,
- * agrupar por el valor de una dimensión, quedarse con lo que se puede dibujar y juntar lo que pasa
- * de un tope. Aquí no se escribe ningún valor: eso es de `numbers.ts`.
+ * The parts of a composition or relationship chart (ADR 0193): reading the column of a slot,
+ * grouping by the value of a dimension, keeping what can be drawn and gathering what goes past a
+ * cap. No value is written here: that belongs to `numbers.ts`.
  */
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { slotIndex, toNumber } from "./numbers";
 
 export interface SlotColumn {
-  /** El lugar de la columna en cada fila, o -1 si la ranura no trae ese campo. */
+  /** The place of the column in each row, or -1 if the slot does not bring that field. */
   readonly index: number;
   readonly column: WidgetColumn | undefined;
 }
 
-/** La columna que ocupa un campo de una ranura. */
+/** The column a field of a slot takes. */
 export function slotColumn(result: WidgetResult, slot: string, position = 0): SlotColumn {
   const index = slotIndex(result, slot, position);
   return { index, column: result.columns[index] };
 }
 
-/** Cuántos campos trae una ranura. */
+/** How many fields a slot brings. */
 export function slotSize(result: WidgetResult, slot: string): number {
   return result.slots[slot]?.length ?? 0;
 }
 
-/** El valor de una fila en una columna; `undefined` si la ranura no está. */
+/** The value of a row in a column; `undefined` if the slot is not there. */
 export function cell(row: readonly unknown[], at: SlotColumn): unknown {
   return at.index < 0 ? undefined : row[at.index];
 }
 
-/** Un número mayor que cero, o `null`: lo único que tiene tamaño en una composición. */
+/** A number greater than zero, or `null`: the only thing that has size in a composition. */
 export function positive(value: unknown): number | null {
   const number = toNumber(value);
   return number !== null && number > 0 ? number : null;
 }
 
 /**
- * La llave de un valor de dimensión para agrupar: dos valores son la misma parte solo si son del
- * mismo tipo y se escriben igual (`1` y `"1"` no lo son; `null` es una parte propia).
+ * The key of a dimension value for grouping: two values are the same part only if they are of the
+ * same type and are written the same (`1` and `"1"` are not; `null` is a part of its own).
  */
 export function partKey(value: unknown): string {
   return value === null || value === undefined ? "null" : `${typeof value}:${String(value)}`;
 }
 
 export interface Capped<T> {
-  /** Lo que se dibuja tal cual, en el orden en que llegó. */
+  /** What is drawn as is, in the order it arrived. */
   readonly kept: readonly T[];
-  /** Lo que pasó del tope: quien dibuja lo junta en una sola parte («Otros») o lo cuenta. */
+  /** What went past the cap: whoever draws gathers it into a single part («Otros») or counts it. */
   readonly over: readonly T[];
 }
 
 /**
- * Deja a lo más `limit` partes a la vista. Si hay más, se quedan las primeras `limit - 1` y el
- * resto va en `over`, para juntarse en una: así nunca se dibujan más de `limit`. Con `limit`
- * menor que 1 no queda ninguna. `merged` dice que la parte que junta ya existe (el «resto» del
- * motor de forma) y ocupa su lugar aunque nada pase del tope.
+ * Leaves at most `limit` parts in sight. If there are more, the first `limit - 1` stay and the rest
+ * goes in `over`, to be gathered into one: that way more than `limit` are never drawn. With `limit`
+ * less than 1 none is left. `merged` says that the gathering part already exists (the «rest» of the
+ * shape engine) and takes its place even if nothing goes past the cap.
  */
 export function capParts<T>(parts: readonly T[], limit: number, merged = false): Capped<T> {
   const room = Math.max(0, Math.floor(limit));
@@ -62,7 +62,7 @@ export function capParts<T>(parts: readonly T[], limit: number, merged = false):
   return { kept: parts.slice(0, keep), over: parts.slice(keep) };
 }
 
-/** Un entero de una opción dentro de sus límites, o el de fábrica. */
+/** An integer of an option within its limits, or the factory one. */
 export function intOf(value: unknown, min: number, max: number, fallback: number): number {
   return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max
     ? value
@@ -70,19 +70,19 @@ export function intOf(value: unknown, min: number, max: number, fallback: number
 }
 
 /**
- * Un texto corto de una opción, como llegó, o `null`. Un texto vacío o de puro espacio es un texto:
- * quien lo dibuja pregunta con `written` si dice algo.
+ * A short text of an option, as it arrived, or `null`. An empty or all-space text is a text:
+ * whoever draws it asks with `written` whether it says something.
  */
 export function textOf(value: unknown, max: number): string | null {
   return typeof value === "string" && value.length <= max ? value : null;
 }
 
-/** El texto si dice algo, o `null`. */
+/** The text if it says something, or `null`. */
 export function written(text: string | null): string | null {
   return text !== null && text.trim().length > 0 ? text : null;
 }
 
-/** Un número finito de una opción, o `null`. */
+/** A finite number of an option, or `null`. */
 export function numberOf(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }

@@ -1,23 +1,23 @@
 /**
- * El adaptador de almacén de objetos: un contenedor (bucket) y una carpeta (prefijo) de un almacén
- * que habla la interfaz S3, que entienden varios almacenes además del que le dio el nombre. No hay
- * dirección por defecto: la persona escribe la de su almacén.
+ * The object store adapter: a bucket and a folder (prefix) of a store that speaks the S3 interface,
+ * which several stores understand besides the one that gave it its name. There is no default
+ * address: the person writes their store's.
  *
- * Cómo se identifica: con una llave de acceso y su secreto, guardados como secretos de la conexión.
- * Cada petición va firmada (`sigv4.ts`); el secreto no viaja.
+ * How it identifies itself: with an access key and its secret, stored as secrets of the connection.
+ * Each request goes signed (`sigv4.ts`); the secret does not travel.
  *
- * Solo lee lo que la persona eligió: el contenedor y la carpeta los fija la conexión, y el archivo
- * que nombra un recurso se revisa (`paths.ts`) y se busca siempre dentro de esa carpeta. Nunca pide
- * otra cosa que `GET`: ni lista, ni escribe. El permiso que necesita la llave es solo
- * `s3:GetObject` sobre `contenedor/carpeta/*` (la política va escrita en el ADR 0108). Con permiso
- * de listar esa carpeta, además, un archivo que no existe se informa como tal; sin él, el almacén
- * responde "acceso denegado" también para un archivo que no existe, y el error lo dice.
+ * It only reads what the person chose: the bucket and the folder are fixed by the connection, and
+ * the file a resource names is checked (`paths.ts`) and always looked for within that folder. It
+ * never asks for anything but `GET`: it neither lists nor writes. The permission the key needs is
+ * only `s3:GetObject` on `bucket/folder/*` (the policy is written in ADR 0108). With permission to
+ * list that folder, besides, a file that does not exist is reported as such; without it, the store
+ * answers "access denied" also for a file that does not exist, and the error says so.
  *
- * Si la llave puede escribir no se puede saber sin intentar escribir: la interfaz no tiene una
- * pregunta de solo lectura para eso. La prueba de conexión dice `unknown`.
+ * Whether the key can write cannot be known without trying to write: the interface has no read-only
+ * question for that. The connection test says `unknown`.
  *
- * Una redirección no se sigue (la firma es de un servidor), y ningún error repite una respuesta del
- * almacén: de ella se mira solo su código de error, contra una lista fija.
+ * A redirect is not followed (the signature is for one server), and no error repeats a store
+ * response: of it only its error code is looked at, against a fixed list.
  */
 import {
   type ConnectorField,
@@ -48,14 +48,14 @@ export const ADDRESSING = ["path", "virtual"] as const;
 export type Addressing = (typeof ADDRESSING)[number];
 
 const USER_AGENT = "mixto-connector-remote-file/1.0";
-/** El servicio con que se firma. */
+/** The service signed with. */
 const SERVICE = "s3";
-/** Lo más que se lee de la respuesta de un error, que solo se mira para clasificarlo. */
+/** The most read from the response of an error, which is only looked at to classify it. */
 const ERROR_BODY_BYTES = 64 * 1024;
 /**
- * El nombre que se pide para identificarse cuando no hay archivo de prueba. Da lo mismo si existe:
- * se lee a lo más su primer byte, y cualquier respuesta que no sea un rechazo de la llave dice que
- * la llave sirve.
+ * The name requested to identify itself when there is no test file. It does not matter whether it
+ * exists: at most its first byte is read, and any response that is not a rejection of the key says
+ * the key works.
  */
 export const PROBE_NAME = ".mixto-connection-check";
 
@@ -159,10 +159,11 @@ function invalid(message: string): SourceError {
 const BUCKET = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
 const IP_LIKE = /^\d+\.\d+\.\d+\.\d+$/;
 const REGION = /^[A-Za-z0-9_-]{1,64}$/;
-// La llave va dentro de la cabecera de la firma, entre `Credential=` y `/`: sin `/`, `,` ni espacios.
+// The key goes inside the signature header, between `Credential=` and `/`: without `/`, `,` or
+// spaces.
 const ACCESS_KEY = /^[A-Za-z0-9._@+=-]{3,128}$/;
 
-/** Los códigos de error del almacén que se reconocen. Cualquier otro se clasifica por su estado. */
+/** The store error codes that are recognized. Any other is classified by its status. */
 const AUTHENTICATION_CODES = new Set([
   "InvalidAccessKeyId",
   "SignatureDoesNotMatch",
@@ -171,8 +172,8 @@ const AUTHENTICATION_CODES = new Set([
 ]);
 
 /**
- * El código de error de una respuesta del almacén, si lo trae. Es lo único que se mira de ella: el
- * resto (el mensaje, la clave pedida) no sale en ningún error.
+ * The error code of a store response, if it brings one. It is the only thing looked at of it: the
+ * rest (the message, the requested key) does not come out in any error.
  */
 async function errorCodeOf(response: Response, signal: AbortSignal): Promise<string | null> {
   try {
@@ -185,7 +186,7 @@ async function errorCodeOf(response: Response, signal: AbortSignal): Promise<str
   }
 }
 
-/** El error de una respuesta que no es de éxito, por su código de error y su estado. */
+/** The error of a response that is not a success, by its error code and its status. */
 function errorFor(status: number, headers: Headers, code: string | null): SourceError {
   const sourceMessage = `HTTP ${status}${code === null ? "" : ` ${code}`} on a file of the store`;
   if (code !== null && AUTHENTICATION_CODES.has(code)) {
@@ -219,8 +220,8 @@ function errorFor(status: number, headers: Headers, code: string | null): Source
 }
 
 /**
- * Lo que es de este adaptador en cada `FileTarget` que armó: la clave del archivo. Va aparte para
- * que el objeto que se devuelve lleve solo el nombre.
+ * What belongs to this adapter in each `FileTarget` it built: the file key. It goes apart so that
+ * the object returned carries only the name.
  */
 const KEYS = new WeakMap<FileTarget, string>();
 
@@ -234,7 +235,7 @@ interface S3Settings {
   readonly endpoint: URL;
   readonly region: string;
   readonly bucket: string;
-  /** La carpeta, vacía o terminada en `/`. */
+  /** The folder, empty or ending in `/`. */
   readonly prefix: string;
   readonly addressing: Addressing;
   readonly key: SigningKey;
@@ -305,7 +306,7 @@ class S3Session implements ProviderSession {
     return target;
   }
 
-  /** Pide un archivo por su clave, firmado. `range` pide solo una parte. */
+  /** Requests a file by its key, signed. `range` requests only a part. */
   private async get(key: string, range: string | null, signal: AbortSignal): Promise<Response> {
     const path = `${this.base.pathname}${key.split("/").map(encodePart).join("/")}`;
     const url = new URL(path, this.base);
@@ -327,7 +328,7 @@ class S3Session implements ProviderSession {
       },
       this.settings.key,
     );
-    // `host` lo pone la puerta a la red con el mismo valor (`url.host`); no se manda aparte.
+    // `host` is put by the network gateway with the same value (`url.host`); it is not sent apart.
     const { host: _host, ...sent } = headers;
     const response = await request(
       this.network,
@@ -342,7 +343,7 @@ class S3Session implements ProviderSession {
     return response;
   }
 
-  /** Lee el primer byte de un archivo. `true` si se pudo; lanza el error del almacén si no. */
+  /** Reads the first byte of a file. `true` if it could; throws the store error if not. */
   private async firstByte(key: string, signal: AbortSignal): Promise<Response> {
     return this.get(key, "bytes=0-0", signal);
   }
@@ -354,7 +355,8 @@ class S3Session implements ProviderSession {
       return true;
     }
     const code = await errorCodeOf(response, signal);
-    // Que no exista, o que la llave no pueda leerlo, dice que la llave sirve: el almacén la aceptó.
+    // That it does not exist, or that the key cannot read it, says the key works: the store
+    // accepted it.
     if (code === "NoSuchKey" || code === "AccessDenied") return true;
     throw errorFor(response.status, response.headers, code);
   }
@@ -363,7 +365,7 @@ class S3Session implements ProviderSession {
     const { testFile } = this.settings;
     if (testFile === undefined) return false;
     const response = await this.firstByte(keyOf(this.targetOf(testFile)), signal);
-    // 416: un archivo vacío no tiene primer byte, pero se leyó.
+    // 416: an empty file has no first byte, but it was read.
     if (response.ok || response.status === 416) {
       await discardBody(response);
       return true;
@@ -400,7 +402,7 @@ class S3Session implements ProviderSession {
   }
 }
 
-/** El adaptador. `now` es el reloj de la firma: las pruebas ponen el suyo. */
+/** The adapter. `now` is the signature clock: tests put their own. */
 export function s3Provider(now: () => Date = () => new Date()): FileProvider {
   return {
     id: S3_ID,

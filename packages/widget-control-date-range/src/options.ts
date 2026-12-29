@@ -1,12 +1,12 @@
 /**
- * Las opciones del rango de fechas, leídas en el navegador sin Zod. `options.test.ts` comprueba
- * que dan lo mismo que el esquema de `index.ts`.
+ * The date range options, read in the browser without Zod. `options.test.ts` checks that they give
+ * the same as the schema of `index.ts`.
  */
 import { zoneClock } from "@mixto/core";
 import { flag, option } from "@mixto/widgets-kit/choices";
 import { RANGE_SHORTCUTS, type RangeShortcut } from "@mixto/widgets-kit/control-text";
 
-/** Los atajos de fábrica: los que más se piden en un tablero de ventas o de uso. */
+/** The factory shortcuts: those most asked for in a sales or usage board. */
 export const DEFAULT_SHORTCUTS: readonly RangeShortcut[] = [
   "today",
   "last7",
@@ -17,9 +17,9 @@ export const DEFAULT_SHORTCUTS: readonly RangeShortcut[] = [
 ];
 
 export interface DateRangeOptions {
-  /** Cuáles ofrece. Se muestran en el orden de `RANGE_SHORTCUTS`, cada uno una vez. */
+  /** Which ones it offers. They are shown in the order of `RANGE_SHORTCUTS`, each once. */
   readonly shortcuts: readonly RangeShortcut[];
-  /** Ofrecer «Otras fechas»: dos fechas a elección. */
+  /** Offer «Otras fechas»: two dates of choice. */
   readonly custom: boolean;
   readonly showLabel: boolean;
 }
@@ -49,8 +49,8 @@ export function readOptions(options: unknown): DateRangeOptions {
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * El rango fijo que arman dos fechas del navegador (`aaaa-mm-dd`), o `null` si falta una o la
- * primera va después de la segunda. Las fechas no tienen hora: no hay zona que aplicar.
+ * The fixed range two browser dates make (`yyyy-mm-dd`), or `null` if one is missing or the first
+ * goes after the second. The dates have no time: there is no zone to apply.
  */
 export function fixedRange(from: string, to: string) {
   if (!DAY.test(from) || !DAY.test(to) || from > to) return null;
@@ -58,9 +58,9 @@ export function fixedRange(from: string, to: string) {
 }
 
 /**
- * Hoy en la zona del espacio (ADR 0187), como `aaaa-mm-dd`, para marcarlo en la hoja del mes. Si
- * la zona no es una que el navegador conozca, no se marca ningún día: mejor eso que marcar el de
- * otra zona.
+ * Today in the workspace zone (ADR 0187), as `yyyy-mm-dd`, to mark it on the month sheet. If the
+ * zone is not one the browser knows, no day is marked: better that than marking that of another
+ * zone.
  */
 export function todayIn(timeZone: string | undefined, now: Date = new Date()): string | undefined {
   if (timeZone === undefined || Number.isNaN(now.getTime())) return undefined;

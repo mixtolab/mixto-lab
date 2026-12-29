@@ -1,12 +1,12 @@
 /**
- * La dirección de Redis (`REDIS_URL`), leída en una sola parte. La configuración la usa para
- * decidir si arranca y el adaptador de la caché para conectarse: así lo que la configuración da
- * por bueno es lo mismo que el adaptador sabe abrir.
+ * The Redis address (`REDIS_URL`), read in a single place. The configuration uses it to decide
+ * whether to start and the cache adapter to connect: that way what the configuration accepts is the
+ * same as what the adapter knows how to open.
  *
- * La forma es `redis://[usuario:clave@]servidor[:puerto][/base]`, o `rediss://` si la conexión va
- * cifrada. No se aceptan parámetros ni fragmento: un ajuste se pide con su variable, no escondido
- * en la dirección. La clave viaja aquí y en ningún otro lugar; **nada de lo que sale de este
- * archivo repite la dirección** (ni un error ni un mensaje).
+ * The form is `redis://[user:password@]server[:port][/db]`, or `rediss://` if the connection is
+ * encrypted. Neither parameters nor a fragment are accepted: a setting is asked for with its
+ * variable, not hidden in the address. The password travels here and nowhere else; **nothing that
+ * comes out of this file repeats the address** (neither an error nor a message).
  */
 
 export const DEFAULT_REDIS_PORT = 6379;
@@ -14,12 +14,12 @@ export const DEFAULT_REDIS_PORT = 6379;
 export interface RedisTarget {
   readonly host: string;
   readonly port: number;
-  /** Vacío si la dirección no trae usuario (se entra solo con clave, o sin ella). */
+  /** Empty if the address brings no user (one gets in only with a password, or without it). */
   readonly username: string | undefined;
   readonly password: string | undefined;
-  /** El número de base, 0 si la dirección no dice cuál. */
+  /** The database number, 0 if the address does not say which. */
   readonly db: number;
-  /** `rediss://`: la conexión va cifrada y se comprueba el certificado del servidor. */
+  /** `rediss://`: the connection is encrypted and the server's certificate is checked. */
   readonly tls: boolean;
 }
 
@@ -31,7 +31,10 @@ function decode(part: string): string | undefined {
   }
 }
 
-/** Lee la dirección. Devuelve `undefined` si no tiene la forma de arriba, sin decir qué parte. */
+/**
+ * Reads the address. Returns `undefined` if it does not have the form above, without saying which
+ * part.
+ */
 export function readRedisUrl(text: string): RedisTarget | undefined {
   let url: URL;
   try {
@@ -41,7 +44,7 @@ export function readRedisUrl(text: string): RedisTarget | undefined {
   }
   if (url.protocol !== "redis:" && url.protocol !== "rediss:") return undefined;
   if (url.search !== "" || url.hash !== "") return undefined;
-  // Un IPv6 viene entre corchetes en la dirección y sin ellos para conectarse.
+  // An IPv6 comes in brackets in the address and without them to connect.
   const host = url.hostname.replace(/^\[(.*)\]$/, "$1");
   if (host === "") return undefined;
   const port = url.port === "" ? DEFAULT_REDIS_PORT : Number(url.port);

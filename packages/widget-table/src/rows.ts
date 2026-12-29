@@ -1,14 +1,14 @@
 /**
- * Lo que la tabla hace con sus filas sin dibujar nada: ordenarlas, agruparlas, partirlas en
- * páginas y decidir cuáles se ven (ADR 0191). Todo trabaja con índices sobre las filas como
- * llegaron: con 100.000 filas no se copia ninguna ni se arma un objeto por fila.
+ * What the table does with its rows without drawing anything: sorting them, grouping them,
+ * splitting them into pages and deciding which are seen (ADR 0191). Everything works with indexes
+ * over the rows as they arrived: with 100,000 rows none is copied and no object is built per row.
  */
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
 import type { ColumnOptions, MarkIcon, MarkTone, Rule, RuleTone } from "./options";
 
 export type SortDirection = "ascending" | "descending";
 export interface Sort {
-  /** El lugar de la columna en el resultado. */
+  /** The place of the column in the result. */
   readonly column: number;
   readonly direction: SortDirection;
 }
@@ -18,8 +18,8 @@ export const isNumeric = (column: WidgetColumn | undefined): boolean =>
   column !== undefined && NUMERIC_TYPES.has(column.type);
 
 /**
- * El número de una celda, solo para comparar y medir (nunca para escribirlo: eso lo hace la
- * función de formato con el valor como llegó). Lo que no es número da `NaN`.
+ * The number of a cell, only to compare and measure (never to write it: that is done by the format
+ * function with the value as it arrived). What is not a number gives `NaN`.
  */
 export function numeric(value: unknown): number {
   if (typeof value === "number") return Number.isFinite(value) ? value : Number.NaN;
@@ -31,9 +31,9 @@ export function numeric(value: unknown): number {
 const DECIMAL = /^([+-]?)(\d*)\.?(\d*)$/;
 
 /**
- * Compara dos números escritos como texto decimal sin pasar por `Number`: dos cifras de más de 15
- * dígitos que `Number` deja iguales siguen teniendo orden. Lo que no es un decimal llano (una
- * notación con exponente) se compara como texto.
+ * Compares two numbers written as decimal text without going through `Number`: two figures of more
+ * than 15 digits that `Number` leaves equal still have an order. What is not a plain decimal (a
+ * notation with exponent) is compared as text.
  */
 export function compareDecimalText(a: string, b: string): number {
   const x = DECIMAL.exec(a.trim());
@@ -65,7 +65,10 @@ export function compareDecimalText(a: string, b: string): number {
 
 export const isMissing = (value: unknown) => value === null || value === undefined || value === "";
 
-/** En qué idioma se ordena el texto: el del espacio, no según cómo se escriben los números. */
+/**
+ * In which language text is sorted: that of the workspace, not according to how numbers are
+ * written.
+ */
 export function sortLocaleOf(environment: {
   readonly locale: string;
   readonly language?: string | undefined;
@@ -74,10 +77,10 @@ export function sortLocaleOf(environment: {
 }
 
 /**
- * El orden de las filas `among` por una columna, como índices. Lo que falta va siempre al final,
- * suba o baje el orden; dos filas iguales quedan como llegaron. Los números se ordenan por su
- * valor (y, si `Number` no los distingue, por su texto decimal); las fechas llegan en ISO y se
- * ordenan como texto; el texto, con las reglas del idioma del espacio.
+ * The order of the rows `among` by a column, as indexes. What is missing always goes at the end,
+ * whether the order goes up or down; two equal rows stay as they arrived. Numbers are sorted by
+ * their value (and, if `Number` does not tell them apart, by their decimal text); dates arrive in
+ * ISO and are sorted as text; text, with the rules of the workspace language.
  */
 export function sortRows(
   rows: readonly (readonly unknown[])[],
@@ -127,16 +130,19 @@ export function sortRows(
   });
 }
 
-/** Lo que se sabe de una columna mirando todas sus filas una vez. */
+/** What is known of a column after looking at all its rows once. */
 export interface ColumnStats {
-  /** La fila con el número de mayor tamaño, y ese tamaño. -1 y 0 si la columna no tiene números. */
+  /**
+   * The row with the number of the largest size, and that size. -1 and 0 if the column has no
+   * numbers.
+   */
   readonly widestNumber: number;
   readonly maxAbs: number;
-  /** La fila con el texto más largo, o -1. */
+  /** The row with the longest text, or -1. */
   readonly longestText: number;
 }
 
-/** Una pasada por la columna: la base de las barras y las filas que fijan el ancho de la columna. */
+/** One pass over the column: the base of the bars and the rows that fix the column width. */
 export function columnStats(
   rows: readonly (readonly unknown[])[],
   at: number,
@@ -164,7 +170,7 @@ export function columnStats(
   return { widestNumber, maxAbs, longestText };
 }
 
-/** El tono de la primera regla que el valor cumple, o `null`. */
+/** The tone of the first rule the value meets, or `null`. */
 export function ruleTone(rules: readonly Rule[], value: unknown): RuleTone | null {
   if (rules.length === 0) return null;
   const number = numeric(value);
@@ -184,8 +190,8 @@ export function ruleTone(rules: readonly Rule[], value: unknown): RuleTone | nul
 }
 
 /**
- * Cómo se ve un valor de una columna de estados: lo que la página dice para ese valor exacto y, si
- * no lo nombra, el tono de sus reglas. Nada sale del nombre de la columna ni de lo que diga el texto.
+ * How a value of a status column looks: what the page says for that exact value and, if it does not
+ * name it, the tone of its rules. Nothing comes from the column name or from what the text says.
  */
 export function markOf(
   column: Pick<ColumnOptions, "marks" | "rules">,
@@ -197,7 +203,7 @@ export function markOf(
   return { tone: ruleTone(column.rules, value) ?? "neutral", icon: "dot" };
 }
 
-/** La dirección de un enlace si es segura de abrir (http o https), o `null`. */
+/** The address of a link if it is safe to open (http or https), or `null`. */
 export function safeLink(value: unknown): string | null {
   if (typeof value !== "string" || !/^https?:\/\//i.test(value.trim())) return null;
   try {
@@ -208,15 +214,15 @@ export function safeLink(value: unknown): string | null {
   }
 }
 
-// ── El total de unas filas ────────────────────────────────────────────────────────────
+// ── The total of some rows ────────────────────────────────────────────────────────────
 
-/** Cómo se juntan algunas filas de una columna para que digan lo mismo que el total del servidor. */
+/** How some rows of a column are gathered so that they say the same as the server total. */
 export type Combine = "sum" | "min" | "max";
 
 /**
- * Cómo calcular aquí el total de algunas filas (ADR 0243), según cómo sale el total del servidor y
- * cómo sale la columna. `null`: no se puede (un promedio, un conteo de distintos, o una columna
- * que no dice de dónde sale), y la tabla no inventa un número.
+ * How to calculate here the total of some rows (ADR 0243), according to how the server total comes
+ * out and how the column comes out. `null`: it cannot be done (an average, a distinct count, or a
+ * column that does not say where it comes from), and the table does not invent a number.
  */
 export function combineOf(total: WidgetColumn["agg"], column: WidgetColumn["agg"]): Combine | null {
   if (total === "sum") return column === "value" || column === "sum" ? "sum" : null;
@@ -230,8 +236,8 @@ export function combineOf(total: WidgetColumn["agg"], column: WidgetColumn["agg"
 }
 
 /**
- * El total de las filas marcadas en `mask` (todas las que `among` nombra, sin ella): `null` si
- * ninguna tiene valor, y `undefined` si algo que no es un número impide calcularlo.
+ * The total of the rows marked in `mask` (all those `among` names, without it): `null` if none has
+ * a value, and `undefined` if something that is not a number keeps it from being calculated.
  */
 export function combineRows(
   rows: readonly (readonly unknown[])[],
@@ -256,25 +262,25 @@ export function combineRows(
   return total;
 }
 
-// ── Grupos ───────────────────────────────────────────────────────────────────────────
+// ── Groups ───────────────────────────────────────────────────────────────────────────
 
 export interface Group {
-  /** La llave como texto: lo que junta las filas. */
+  /** The key as text: what gathers the rows. */
   readonly key: string;
-  /** El valor de la llave como llegó, para escribirlo. */
+  /** The value of the key as it arrived, to write it. */
   readonly value: unknown;
-  /** Su fila en la forma `groups` (los subtotales), o -1 si esa forma no la trae. */
+  /** Its row in the `groups` shape (the subtotals), or -1 if that shape does not bring it. */
   readonly summary: number;
-  /** Sus filas en la forma principal, en el orden en que llegaron. */
+  /** Its rows in the main shape, in the order they arrived. */
   readonly rows: Uint32Array;
 }
 
 const keyOf = (value: unknown) => (isMissing(value) ? "" : String(value));
 
 /**
- * Las filas de la forma principal, juntas por el valor de su columna llave. Los grupos van en el
- * orden de la forma `groups`; una llave que esa forma no trae queda al final, con sus filas y sin
- * subtotales: ninguna fila se pierde.
+ * The rows of the main shape, gathered by the value of their key column. The groups go in the order
+ * of the `groups` shape; a key that shape does not bring stays at the end, with its rows and
+ * without subtotals: no row is lost.
  */
 export function groupRows(
   rows: readonly (readonly unknown[])[],
@@ -315,8 +321,8 @@ export function groupRows(
 }
 
 /**
- * Lo que se dibuja, en orden: un número de 0 en adelante es una fila de la forma principal; uno
- * negativo, el encabezado del grupo `-(n + 1)`.
+ * What is drawn, in order: a number from 0 up is a row of the main shape; a negative one, the
+ * header of the group `-(n + 1)`.
  */
 export function groupEntries(
   groups: readonly Group[],
@@ -324,7 +330,7 @@ export function groupEntries(
   open: ReadonlySet<string>,
   sorted: (rows: Uint32Array) => Uint32Array,
 ): Int32Array {
-  // Se cuenta lo que `order` nombra: un orden que deja un grupo fuera no deja entradas vacías.
+  // What `order` names is counted: an order that leaves a group out leaves no empty entries.
   let size = 0;
   for (const g of order) {
     const group = groups[g];
@@ -344,23 +350,22 @@ export function groupEntries(
   return entries;
 }
 
-// ── Páginas y ventana ────────────────────────────────────────────────────────────────
+// ── Pages and window ────────────────────────────────────────────────────────────────
 
 /**
- * Las filas que caben en un tramo con desplazamiento. Una caja no puede medir cualquier alto: el
- * navegador tiene un tope, y pasado ese tope las últimas filas no se alcanzan. Con este tope de
- * filas el recorrido `tabla-100k` llega a la última (ADR 0191). Con más filas, la tabla sigue en
- * el tramo siguiente.
+ * The rows that fit in a scrolling stretch. A box cannot measure just any height: the browser has a
+ * cap, and past that cap the last rows are not reached. With this cap of rows the `tabla-100k` run
+ * reaches the last one (ADR 0191). With more rows, the table goes on in the next stretch.
  */
 export const MAX_WINDOW_ROWS = 100_000;
-/** Filas de margen que se dibujan arriba y abajo de lo que se ve. */
+/** Margin rows drawn above and below what is seen. */
 export const OVERSCAN = 12;
-/** Cada cuántas filas de desplazamiento se vuelve a dibujar: la mitad del margen. */
+/** Every how many rows of scrolling it is drawn again: half the margin. */
 export const WINDOW_STEP = 6;
-/** Las filas que se dibujan antes de saber cuánto mide la zona visible. */
+/** The rows drawn before knowing how much the visible area measures. */
 export const FIRST_PAINT_ROWS = 40;
 
-/** El tramo `page` (desde 1) de `total` filas: de qué fila a qué fila va. */
+/** The stretch `page` (from 1) of `total` rows: from which row to which row it goes. */
 export function pageSlice(total: number, pageSize: number, page: number) {
   const size = Math.max(1, Math.trunc(pageSize));
   const pageCount = Math.max(1, Math.ceil(total / size));
@@ -370,9 +375,9 @@ export function pageSlice(total: number, pageSize: number, page: number) {
 }
 
 /**
- * Qué filas de un tramo se dibujan según cuánto se desplazó. Todo va en filas: `first` es la
- * primera que se ve y `visible`, cuántas caben. El inicio se mueve de a `WINDOW_STEP` filas, así
- * un desplazamiento corto no vuelve a dibujar.
+ * Which rows of a stretch are drawn according to how much was scrolled. Everything goes in rows:
+ * `first` is the first one seen and `visible`, how many fit. The start moves `WINDOW_STEP` rows at
+ * a time, so a short scroll does not draw again.
  */
 export function rowWindow(total: number, first: number, visible: number) {
   const top = Math.min(Math.max(0, Math.trunc(first) || 0), Math.max(0, total - 1));

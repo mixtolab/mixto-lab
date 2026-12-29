@@ -1,14 +1,13 @@
 "use client";
 
 /**
- * Ayuda corta de un control. Se abre al pasar el cursor y al recibir el foco, y se cierra con
- * Escape. En pantalla táctil no hay cursor: nada que haga falta puede estar solo aquí.
+ * Short help of a control. It opens on hovering and on receiving focus, and closes with Escape. On
+ * a touch screen there is no cursor: nothing that is needed can be only here.
  *
- * **Abre en el cuadro siguiente.** Al llegar con el Tab a un control que está fuera de la vista,
- * el navegador desplaza la página, y la librería cierra la ayuda con cualquier desplazamiento: si
- * ya estuviera abierta, quien usa teclado no la vería nunca. El navegador despacha los eventos de
- * desplazamiento antes de los cuadros de animación (HTML, "update the rendering"), así que no es
- * una espera por tiempo (ADR 0161).
+ * **It opens on the next frame.** On reaching with Tab a control that is out of view, the browser
+ * scrolls the page, and the library closes the help with any scroll: if it were already open,
+ * whoever uses the keyboard would never see it. The browser dispatches scroll events before
+ * animation frames (HTML, "update the rendering"), so it is not a wait by time (ADR 0161).
  */
 import * as Radix from "@radix-ui/react-tooltip";
 import { type ReactElement, useCallback, useEffect, useRef, useState } from "react";
@@ -31,13 +30,13 @@ export function Tooltip({ content, children }: { content: string; children: Reac
           else setOpen(false);
         }}
       >
-        {/* Mientras no abrió, la librería no avisa un cierre: la apertura pendiente se anula
-            aquí si el foco se va, se aprieta una tecla de salida o se toca el control. */}
+        {/* While it has not opened, the library does not report a close: the pending opening is
+            cancelled here if focus leaves, an exit key is pressed or the control is touched. */}
         <Radix.Trigger
           asChild
           onBlur={cancel}
           onPointerDown={cancel}
-          // Con el foco puesto no: al desplazarse la página, el cursor quieto «sale» solo.
+          // With focus on it, no: when the page scrolls, the still cursor «leaves» by itself.
           onPointerLeave={(event) => {
             if (event.currentTarget !== event.currentTarget.ownerDocument.activeElement) cancel();
           }}

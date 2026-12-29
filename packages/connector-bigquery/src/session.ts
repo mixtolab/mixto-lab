@@ -1,19 +1,19 @@
 /**
- * La sesión de la bodega. Cada consulta es un trabajo de la fuente con un nombre que elegimos
- * nosotros antes de lanzarlo: así se puede cortar en cualquier momento, también si el pedido
- * que lo creó todavía no volvió.
+ * The warehouse session. Each query is a job of the source with a name we choose before launching
+ * it: that way it can be cut at any moment, also if the request that created it has not come back
+ * yet.
  *
- * - Antes de ejecutar o lanzar, un ensayo (`dryRun`) dice qué tipo de sentencia es y cuántos
- *   bytes leería. Solo pasa un `SELECT`, y nada que el ensayo diga que se pasa del tope de bytes:
- *   ni `execute` ni `start` lanzan un trabajo así. La fuente no abre sesiones de solo lectura,
- *   pero es ella la que clasifica cada sentencia: por eso el conector declara
- *   `read_only_session` (ADR 0066). Lo que el ensayo no clasifica se rechaza igual. La credencial
- *   sigue siendo la garantía real.
- * - El tope de bytes viaja también a la fuente (`maximumBytesBilled`): ella misma rechaza lo que
- *   lo pasaría, si el ensayo se quedó corto.
- * - Cancelar manda el corte con una señal propia y un plazo propio, y espera la respuesta. Un
- *   corte que la fuente no acepta queda en el registro.
- * - Un llamado cuya señal ya está cancelada no llega a la fuente.
+ * - Before running or launching, a dry run (`dryRun`) says what kind of statement it is and how
+ *   many bytes it would read. Only a `SELECT` gets through, and nothing the dry run says goes over
+ *   the byte cap: neither `execute` nor `start` launch such a job. The source does not open
+ *   read-only sessions, but it is the one that classifies each statement: that is why the connector
+ *   declares `read_only_session` (ADR 0066). What the dry run does not classify is rejected all the
+ *   same. The credential is still the real guarantee.
+ * - The byte cap also travels to the source (`maximumBytesBilled`): it rejects itself what would go
+ *   over it, if the dry run fell short.
+ * - Cancelling sends the cut with its own signal and its own deadline, and waits for the response.
+ *   A cut the source does not accept is left in the log.
+ * - A call whose signal is already cancelled does not reach the source.
  */
 import { randomUUID } from "node:crypto";
 import {
@@ -42,20 +42,20 @@ import { columnOf, queryParameterOf, rowsOf, type SchemaField, schemaFieldsOf } 
 
 const enc = encodeURIComponent;
 
-/** Lo más que se pide por página a la fuente. */
+/** The most requested per page from the source. */
 const MAX_PAGE_ROWS = 10_000;
-/** Cuánto espera la fuente, por pedido, a que un trabajo termine. */
+/** How long the source waits, per request, for a job to finish. */
 const POLL_WAIT_MS = 10_000;
-/** Cuánto se espera, como mínimo, entre dos preguntas por un trabajo que sigue corriendo. */
+/** How long is waited, at least, between two questions about a job that keeps running. */
 const MIN_POLL_GAP_MS = 100;
-/** Cuánto se espera a que la fuente confirme un corte. */
+/** How long is waited for the source to confirm a cut. */
 export const CANCEL_TIMEOUT_MS = 5000;
-/** Cuántas fichas de tablas se piden a la vez al armar el catálogo. */
+/** How many table records are requested at once when building the catalog. */
 const CATALOG_CONCURRENCY = 8;
-/** Las tablas se piden de a tantas por página. */
+/** Tables are requested this many at a time per page. */
 const CATALOG_PAGE = 1000;
 
-// ── Ayudas ─────────────────────────────────────────────────────────────────────────────
+// ── Helpers ────────────────────────────────────────────────────────────────────────────
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   signal.throwIfAborted();
@@ -78,7 +78,7 @@ function numberOf(value: unknown): number | undefined {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
 }
 
-/** `maximumBytesBilled` es un entero de 64 bits escrito como texto. */
+/** `maximumBytesBilled` is a 64-bit integer written as text. */
 function bytesCap(limits: ExecutionLimits): string | undefined {
   const cap = limits.maxBytesRead;
   if (cap === undefined || !Number.isFinite(cap) || cap < 0 || cap > 9e15) return undefined;
@@ -89,18 +89,20 @@ function closedSession(): AppError {
   return new AppError("internal", "The session is closed", { details: { reason: "closed" } });
 }
 
-// ── Trabajos ───────────────────────────────────────────────────────────────────────────
+// ── Jobs ───────────────────────────────────────────────────────────────────────────────
 
-/** A qué trabajo se refiere un comprobante. No lleva secretos. */
+/** Which job a receipt refers to. It carries no secrets. */
 interface JobRef {
   readonly jobId: string;
   readonly location: string | undefined;
 }
 
-/** Los trabajos que lanza el producto se llaman así; un comprobante con otro nombre es ajeno. */
+/**
+ * The jobs the product launches are named like this; a receipt with another name is someone else's.
+ */
 const JOB_PREFIX = "mixto_";
 const JOB_ID = /^mixto_[A-Za-z0-9_]{1,100}$/;
-/** Una ubicación de la fuente: `US`, `EU`, `europe-west1`... */
+/** A location of the source: `US`, `EU`, `europe-west1`... */
 const LOCATION = /^[A-Za-z0-9-]{1,64}$/;
 
 function ticketOf(ref: JobRef): JobTicket {
@@ -122,11 +124,11 @@ function refOf(ticket: JobTicket): JobRef {
   return { jobId, location };
 }
 
-/** Lo que dice un ensayo de la consulta. */
+/** What a dry run of the query says. */
 export interface DryRun {
   readonly bytesRead: number | undefined;
   readonly statementType: string | undefined;
-  /** Dónde correría el trabajo, si la fuente lo dice. */
+  /** Where the job would run, if the source says. */
   readonly location: string | undefined;
 }
 
@@ -166,7 +168,10 @@ export function createBigQuerySession(api: Api, log: ConnectorLog): BigQuerySess
     };
   }
 
-  /** El ensayo: valida la consulta y dice qué tipo es y cuánto leería, sin ejecutar nada. */
+  /**
+   * The dry run: validates the query and says what kind it is and how much it would read, without
+   * running anything.
+   */
   async function dryRun(
     request: { readonly sql: string; readonly params: ExecuteRequest["params"] },
     signal: AbortSignal,
@@ -194,7 +199,9 @@ export function createBigQuerySession(api: Api, log: ConnectorLog): BigQuerySess
     };
   }
 
-  /** Solo pasa un `SELECT`. Lo que no dice qué es, o es otra cosa, se rechaza. */
+  /**
+   * Only a `SELECT` gets through. What does not say what it is, or is something else, is rejected.
+   */
   function assertSelect(statementType: string | undefined): void {
     if (statementType === "SELECT") return;
     const told = statementType === undefined ? "unknown" : statementType.slice(0, 64);
@@ -204,9 +211,10 @@ export function createBigQuerySession(api: Api, log: ConnectorLog): BigQuerySess
   }
 
   /**
-   * Lo que pasa antes de lanzar un trabajo: el ensayo dice qué es y cuánto leería. Solo sigue un
-   * `SELECT` que no se pasa del tope de bytes, así que ni `execute` ni `start` lanzan un trabajo
-   * que se pasa, pase o no la consulta antes por la estimación del motor.
+   * What happens before launching a job: the dry run says what it is and how much it would read.
+   * Only a `SELECT` that does not go over the byte cap goes on, so neither `execute` nor `start`
+   * launch a job that goes over, whether or not the query went through the engine's estimate
+   * before.
    */
   async function admit(request: ExecuteRequest, signal: AbortSignal): Promise<DryRun> {
     const dry = await dryRun(request, signal);
@@ -220,7 +228,7 @@ export function createBigQuerySession(api: Api, log: ConnectorLog): BigQuerySess
     return dry;
   }
 
-  /** Corta el trabajo con una señal y un plazo propios: la de quien llama ya está cancelada. */
+  /** Cuts the job with its own signal and deadline: the caller's is already cancelled. */
   async function cancelJob(ref: JobRef): Promise<void> {
     try {
       await api.call({
@@ -232,9 +240,10 @@ export function createBigQuerySession(api: Api, log: ConnectorLog): BigQuerySess
         timeoutMs: CANCEL_TIMEOUT_MS,
       });
     } catch (error) {
-      // Un trabajo que no existe (el pedido se cortó antes de crearlo) no es un problema. Otra
-      // falla no cambia lo que ya se está cancelando, pero el trabajo puede seguir corriendo
-      // hasta su plazo (`jobTimeoutMs`): queda en el registro, con la clase y sin el mensaje.
+      // A job that does not exist (the request was cut before creating it) is not a problem.
+      // Another failure does not change what is already being cancelled, but the job may keep
+      // running until its deadline (`jobTimeoutMs`): it is left in the log, with the class and
+      // without the message.
       if (error instanceof SourceError && error.errorClass === "syntax") return;
       log.warn("A job could not be stopped at the source", {
         jobId: ref.jobId,
@@ -244,8 +253,8 @@ export function createBigQuerySession(api: Api, log: ConnectorLog): BigQuerySess
   }
 
   /**
-   * Lanza el trabajo con el nombre elegido. Cancelar durante el pedido corta el trabajo, y para
-   * eso hace falta saber dónde corre: la conexión lo dice o, si no, el ensayo.
+   * Launches the job with the chosen name. Cancelling during the request cuts the job, and for that
+   * it is necessary to know where it runs: the connection says so or, if not, the dry run.
    */
   async function insertJob(
     request: ExecuteRequest,
@@ -324,7 +333,7 @@ export function createBigQuerySession(api: Api, log: ConnectorLog): BigQuerySess
     };
   }
 
-  /** Espera a que el trabajo termine y entrega su primera página. Cancelar corta el trabajo. */
+  /** Waits for the job to finish and delivers its first page. Cancelling cuts the job. */
   async function firstPage(ref: JobRef, limits: ExecutionLimits, signal: AbortSignal) {
     const pageSize = Math.max(1, Math.min(limits.maxBatchRows, MAX_PAGE_ROWS));
     try {
@@ -408,7 +417,7 @@ export function createBigQuerySession(api: Api, log: ConnectorLog): BigQuerySess
     };
   }
 
-  // ── Catálogo ───────────────────────────────────────────────────────────────────────
+  // ── Catalog ────────────────────────────────────────────────────────────────────────
 
   interface TableRef {
     readonly datasetId: string;
@@ -507,7 +516,7 @@ export function createBigQuerySession(api: Api, log: ConnectorLog): BigQuerySess
         ...(rows === undefined ? {} : { rowCount: rows }),
       };
     } catch (error) {
-      // Una tabla que la credencial no puede leer no se lista, como en toda fuente.
+      // A table the credential cannot read is not listed, as in every source.
       if (error instanceof SourceError && error.errorClass === "permission") return null;
       throw error;
     }
@@ -609,7 +618,7 @@ export function createBigQuerySession(api: Api, log: ConnectorLog): BigQuerySess
           signal: call.signal,
         });
       } catch (error) {
-        // Detener un trabajo que ya no existe no es un error.
+        // Stopping a job that no longer exists is not an error.
         if (error instanceof SourceError && error.errorClass === "syntax") return;
         throw error;
       }

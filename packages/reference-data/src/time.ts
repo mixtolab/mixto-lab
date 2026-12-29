@@ -1,15 +1,15 @@
 /**
- * Fechas e instantes con enteros. Una fecha civil es el número de días desde 1970-01-01 y un
- * instante, los minutos desde ese mismo comienzo en UTC.
+ * Dates and instants with integers. A civil date is the number of days since 1970-01-01 and an
+ * instant, the minutes since that same start in UTC.
  *
- * La hora local y sus cambios salen de una regla que se entrega como configuración
- * (`ClockRule`), no de la base de zonas horarias del equipo: esa base cambia con la versión de
- * Node, y con ella cambiarían los datos de una misma semilla. El producto no fija ninguna zona.
+ * The local time and its changes come from a rule delivered as configuration (`ClockRule`), not
+ * from the machine's time zone database: that database changes with the Node version, and with it
+ * the data of the same seed would change. The product fixes no zone.
  */
 
 export const MINUTES_PER_DAY = 1440;
 
-/** El día número de una fecha civil (calendario gregoriano). */
+/** The day number of a civil date (Gregorian calendar). */
 export function dayNumber(year: number, month: number, day: number): number {
   return Math.round(Date.UTC(year, month - 1, day) / 86_400_000);
 }
@@ -32,7 +32,7 @@ export function formatDate(day: number): string {
   return `${year}-${two(month)}-${two(dayOfMonth)}`;
 }
 
-/** Lee `AAAA-MM-DD`. Rechaza una fecha que no existe, como el 30 de febrero. */
+/** Reads `YYYY-MM-DD`. It rejects a date that does not exist, like 30 February. */
 export function parseDate(text: string): number {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
   if (match) {
@@ -48,7 +48,7 @@ export function formatInstant(minutes: number): string {
   return `${formatDate(day)}T${two(Math.floor(rest / 60))}:${two(rest % 60)}:00Z`;
 }
 
-/** Lee un instante `AAAA-MM-DDTHH:MM:00Z`, con precisión de minuto. */
+/** Reads an instant `YYYY-MM-DDTHH:MM:00Z`, with minute precision. */
 export function parseInstant(text: string): number {
   const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):00Z$/.exec(text);
   if (match) {
@@ -61,7 +61,7 @@ export function parseInstant(text: string): number {
   throw new Error(`Instante no válido: "${text}" (se espera AAAA-MM-DDTHH:MM:00Z)`);
 }
 
-/** 0 es lunes y 6, domingo. El 1970-01-01 fue jueves. */
+/** 0 is Monday and 6, Sunday. 1970-01-01 was a Thursday. */
 export function weekday(day: number): number {
   return (((day + 3) % 7) + 7) % 7;
 }
@@ -70,7 +70,7 @@ export function lastDayOfMonth(year: number, month: number): number {
   return dayNumber(month === 12 ? year + 1 : year, month === 12 ? 1 : month + 1, 1) - 1;
 }
 
-/** El día número del `n`-ésimo `dayOfWeek` del mes. Con `n` = -1, el último. */
+/** The day number of the `n`-th `dayOfWeek` of the month. With `n` = -1, the last. */
 export function nthWeekday(year: number, month: number, dayOfWeek: number, n: number): number {
   if (n === -1) {
     const last = lastDayOfMonth(year, month);
@@ -80,19 +80,22 @@ export function nthWeekday(year: number, month: number, dayOfWeek: number, n: nu
   return first + ((dayOfWeek - weekday(first) + 7) % 7) + (n - 1) * 7;
 }
 
-/** El momento del año en que se cambia la hora, escrito en la hora local de antes del cambio. */
+/**
+ * The moment of the year in which the clock changes, written in the local time from before the
+ * change.
+ */
 export interface ClockChange {
   readonly month: number;
-  /** El primero (1) a cuarto (4) de ese día de la semana en el mes, o el último (-1). */
+  /** The first (1) to fourth (4) of that day of the week in the month, or the last (-1). */
   readonly week: 1 | 2 | 3 | 4 | -1;
-  /** 0 es lunes y 6, domingo. */
+  /** 0 is Monday and 6, Sunday. */
   readonly weekday: number;
-  /** De 1 a 4: así la fecha local nunca retrocede ni se salta un día entero. */
+  /** From 1 to 4: that way the local date never goes back or skips a whole day. */
   readonly hour: number;
 }
 
 export interface ClockRule {
-  /** Minutos que se suman a UTC para tener la hora local, fuera del horario de verano. */
+  /** Minutes added to UTC to get the local time, outside summer time. */
   readonly offsetMinutes: number;
   readonly daylight?: {
     readonly offsetMinutes: number;
@@ -102,11 +105,11 @@ export interface ClockRule {
 }
 
 export interface Clock {
-  /** El desfase que rige en un instante, en minutos. */
+  /** The offset in force at an instant, in minutes. */
   offsetAt(instant: number): number;
-  /** El instante en que empieza una fecha local. */
+  /** The instant at which a local date starts. */
   dayStart(day: number): number;
-  /** La fecha y la hora locales de un instante. */
+  /** The local date and hour of an instant. */
   local(instant: number): { readonly day: number; readonly hour: number };
 }
 
@@ -134,7 +137,7 @@ export function createClock(rule: ClockRule): Clock {
   };
 
   const dayStart = (day: number): number => {
-    // Los cambios van entre la 1 y las 4: a medianoche local rige un solo desfase.
+    // Changes go between 1 and 4: at local midnight a single offset rules.
     const candidate = day * MINUTES_PER_DAY - rule.offsetMinutes;
     return day * MINUTES_PER_DAY - offsetAt(candidate - 60);
   };

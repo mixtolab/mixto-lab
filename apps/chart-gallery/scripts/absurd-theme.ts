@@ -1,6 +1,6 @@
 /**
- * Un tema de colores absurdos: cada token tiene un color distinto y ninguno coincide con uno de
- * fábrica ni con los de las librerías. Lo que no cambie con él no sale del tema.
+ * A theme of absurd colors: each token has a different color and none matches a factory one or
+ * those of the libraries. What does not change with it does not come from the theme.
  */
 import {
   customTheme,

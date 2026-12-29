@@ -1,10 +1,10 @@
 /**
- * Qué texto puede llegar a ejecutarse. Es una de las capas de la solo lectura (ADR 0233): las otras
- * son preparar la sentencia (una que no entrega columnas no se ejecuta) y la transacción de solo
- * lectura del servidor.
+ * Which text may get to run. It is one of the layers of read-only (ADR 0233): the others are
+ * preparing the statement (one that delivers no columns is not run) and the server's read-only
+ * transaction.
  */
 
-/** Las palabras con que empieza una lectura. Un paréntesis abre una lectura entre paréntesis. */
+/** The words a read starts with. A parenthesis opens a read in parentheses. */
 const READ_STARTS = new Set([
   "select",
   "with",
@@ -16,13 +16,13 @@ const READ_STARTS = new Set([
   "table",
 ]);
 
-/** Un espacio en blanco, o un carácter de control, como los separa el servidor. */
+/** A blank space, or a control character, as the server separates them. */
 const isBlank = (char: string): boolean => char !== "" && (char <= " " || /\s/.test(char));
 
 /**
- * La primera palabra de la consulta, en minúsculas, saltando espacios y comentarios. `"("` si
- * empieza con un paréntesis. `undefined` si no se puede decir: empieza con un comentario que el
- * servidor ejecuta (`/*!` o `/*M!`), un comentario sin cerrar o algo que no es una palabra.
+ * The first word of the query, in lowercase, skipping spaces and comments. `"("` if it starts with
+ * a parenthesis. `undefined` if it cannot be said: it starts with a comment the server runs (`/*!`
+ * or `/*M!`), an unclosed comment or something that is not a word.
  */
 export function firstWordOf(sql: string): string | undefined {
   let at = 0;
@@ -47,31 +47,31 @@ export function firstWordOf(sql: string): string | undefined {
   return undefined;
 }
 
-/** MySQL lee `--` como comentario solo si lo sigue un blanco o el final del texto. */
+/** MySQL reads `--` as a comment only if a blank or the end of the text follows it. */
 function isDashComment(sql: string, at: number): boolean {
   const next = sql.charAt(at + 2);
   return next === "" || isBlank(next);
 }
 
-/** ¿Empieza como una lectura? Lo que no (un `analyze`, un `set statement … for`) no se ejecuta. */
+/** Does it start like a read? What does not (an `analyze`, a `set statement … for`) is not run. */
 export function startsAsRead(sql: string): boolean {
   const word = firstWordOf(sql);
   return word !== undefined && (word === "(" || READ_STARTS.has(word));
 }
 
 /**
- * `SET_VAR` en una indicación del optimizador (`/*+ … *\/`) cambia un ajuste de la sesión solo
- * mientras corre esa consulta, y lo repone al terminar. Con la zona horaria, el servidor escribiría
- * los instantes en otra zona y no quedaría rastro para notarlo, así que la consulta se rechaza.
+ * `SET_VAR` in an optimizer hint (`/*+ … *\/`) changes a session setting only while that query
+ * runs, and restores it on finishing. With the time zone, the server would write instants in
+ * another zone and no trace would be left to notice it, so the query is rejected.
  */
 export function changesSettingsByHint(sql: string): boolean {
-  // Un solo recorrido: el texto lo escribe una persona y no puede costar más que su largo.
+  // A single pass: a person writes the text and it cannot cost more than its length.
   const text = sql.toUpperCase();
   let at = text.indexOf("/*+");
   while (at >= 0) {
     const end = text.indexOf("*/", at + 3);
     if (text.slice(at + 3, end < 0 ? text.length : end).includes("SET_VAR")) return true;
-    // Sin cierre, lo que sigue ya se miró entero.
+    // Without a closing, what follows was already looked at whole.
     if (end < 0) return false;
     at = text.indexOf("/*+", end + 2);
   }
@@ -79,10 +79,10 @@ export function changesSettingsByHint(sql: string): boolean {
 }
 
 /**
- * `LOAD_FILE` entrega el contenido de un archivo del servidor a una cuenta con el privilegio
- * `FILE`, y para el servidor eso es leer: ni la transacción de solo lectura ni el preparado lo
- * frenan. Se rechaza todo texto que lo nombre, también dentro de un texto o un comentario: los
- * comentarios no parten el nombre de una función, así que no hay otra forma de escribirlo.
+ * `LOAD_FILE` delivers the content of a server file to an account with the `FILE` privilege, and
+ * for the server that is reading: neither the read-only transaction nor the prepared statement stop
+ * it. Every text that names it is rejected, also inside a text or a comment: comments do not split
+ * a function name, so there is no other way to write it.
  */
 export function readsServerFiles(sql: string): boolean {
   return /load_file/i.test(sql);

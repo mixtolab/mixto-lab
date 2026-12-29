@@ -18,7 +18,7 @@ corría en ningún control: ni el CI ni el local.
 - **El caso viaja con el conector**: `packages/connector-<id>/imagen/caso.mjs` (obligatorio) y
   `imagen/fuente-simulada.mjs` (opcional). Van fuera de `src/` porque no son código del producto: no
   se transpilan, no los ve la regla de rutas sensibles de `connector-*/src/` ni los tipos.
-- **Se descubren como el registro**: `scripts/imagen-casos.mjs` usa `scripts/connectors-installed.cjs`,
+- **Se descubren como el registro**: `scripts/image-cases.mjs` usa `scripts/connectors-installed.cjs`,
   la misma regla de qué es un conector (ADR 0081). No hay lista en `deploy/`. Un conector instalado
   sin caso, un caso sin `connectorId` o `run`, o dos con el mismo `connectorId` hacen fallar la
   prueba con un mensaje que nombra al conector, antes de construir la imagen. Además se compara con
@@ -34,7 +34,7 @@ corría en ningún control: ni el CI ni el local.
 - **La plantilla trae el caso** y `pnpm connector:new` lo copia con el `id` cambiado. Trae el piso
   (la imagen lleva el conector y lo anuncia) y un `TODO` para llegar a abrir una conexión y leer. La
   prueba de creación de la plantilla comprueba que el conector nuevo trae su caso y que se descubre.
-- **Cuándo corre la prueba lo decide un guion**: `scripts/imagen-afectada.mjs <base> <punta>` escribe
+- **Cuándo corre la prueba lo decide un guion**: `scripts/image-affected.mjs <base> <punta>` escribe
   `si` o `no`. Lo usan `ci.yml` (job `imagen`) y el control local. _Corregido (ADR 0093):_ la
   lista que traía este ADR (lo que fija dependencias, el registro de conectores y `packages/connector-*`)
   no era completa y dejó pasar un cambio que rompía la migración de la imagen. Hoy la lista va al
@@ -48,7 +48,7 @@ corría en ningún control: ni el CI ni el local.
 ## Para las tareas que siguen
 
 - **El control local** (`~/.mixto/ci-local.sh`, fuera del repo) corre la prueba solo si
-  `[ "$(node scripts/imagen-afectada.mjs "$base" "$punta" 2>/dev/null)" = "no" ] || node --test
+  `[ "$(node scripts/image-affected.mjs "$base" "$punta" 2>/dev/null)" = "no" ] || node --test
   deploy/server/image-connectors.test.mjs`, con Docker, `base` el main de ese momento y `punta` la
   rama juntada.
 - **La imagen se arma con `COPY . .`**: todo el repo la afecta. _Corregido (ADR 0093):_ ya no se

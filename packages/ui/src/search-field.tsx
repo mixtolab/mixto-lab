@@ -1,11 +1,11 @@
 "use client";
 
 /**
- * El buscador liviano de una barra: la lupa dentro del campo y sin rótulo a la vista (el nombre lo
- * oye quien no la ve). Filtra mientras se escribe; no lleva botón de «Buscar».
+ * The light search of a bar: the magnifying glass inside the field and no visible label (whoever
+ * does not see it hears the name). It filters as you type; it has no «Buscar» button.
  *
- * El ancho que toma dentro de una fila lo pone cada barra con `className`: la pieza no lo sabe,
- * porque en una columna la misma regla mandaría sobre el alto.
+ * The width it takes within a row is set by each bar with `className`: the piece does not know it,
+ * because in a column the same rule would govern the height.
  */
 import type { ComponentProps } from "react";
 import { inputClass } from "./classes";
@@ -19,7 +19,7 @@ export function SearchField({
 }: Omit<ComponentProps<"input">, "type" | "aria-label"> & { label: string }) {
   return (
     <div className={cn("min-w-0 max-w-80", className)}>
-      {/* La lupa se ubica en una caja del alto del campo, mida lo que mida la pieza. */}
+      {/* The magnifying glass is placed in a box as tall as the field, however tall the piece is. */}
       <div className="relative flex">
         <Icon
           name="search"

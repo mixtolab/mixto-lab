@@ -1,26 +1,26 @@
 /**
- * Cómo se escriben los números y las fechas de un gráfico (ADR 0164). La librería los escribe a su
- * manera, así que la capa le pone sus propias funciones en **todos** los lugares donde dibuja uno,
- * con la función única de `@mixto/core`. La opción sigue siendo solo datos: cada eje, serie o
- * escala dice con `valueFormat` qué forma usa, y lo que no dice nada se escribe como número (o
- * como fecha y hora en un eje de tiempo). Este es el único lugar que le da formateadores a la
- * librería: `option.ts` rechaza los que traiga una opción y `scripts/check-format.mjs`, los que
- * se escriban en otro archivo.
+ * How the numbers and dates of a chart are written (ADR 0164). The library writes them its own way,
+ * so the layer puts its own functions on it in **all** the places where it draws one, with the
+ * single function of `@mixto/core`. The option is still only data: each axis, series or scale says
+ * with `valueFormat` which shape it uses, and what says nothing is written as a number (or as date
+ * and time on a time axis). This is the only place that gives formatters to the library:
+ * `option.ts` rejects those an option brings and `scripts/check-format.mjs`, those written in
+ * another file.
  */
 import type { FormatReason, Formatter, ValueFormat } from "@mixto/core";
 import type { ChartOption, LabelShows } from "./option";
 import { SHARE_SHAPE, shownShare } from "./share";
 import { calendarOption } from "./time-scale";
 
-/** Lo que la capa necesita para escribir valores. */
+/** What the layer needs to write values. */
 export interface ChartValues {
-  /** `createFormatter` con el idioma, la zona horaria y la moneda del espacio. */
+  /** `createFormatter` with the language, time zone and currency of the workspace. */
   readonly format: Formatter;
-  /** El texto de cada razón por la que no hay texto, de las claves `format.reasons`. */
+  /** The text of each reason why there is no text, from the `format.reasons` keys. */
   readonly reasonText: (reason: FormatReason) => string;
   /**
-   * Primer día de la semana del espacio: 1 lunes ... 7 domingo. Con él y la zona del formateador se
-   * calculan las marcas de un eje de tiempo (ADR 0169).
+   * First day of the week of the workspace: 1 Monday ... 7 Sunday. With it and the formatter's zone
+   * the marks of a time axis are calculated (ADR 0169).
    */
   readonly weekStart: number;
 }
@@ -31,10 +31,10 @@ type AxisDim = "x" | "y";
 
 const NUMBER: ValueFormat = { kind: "number", decimals: null, compact: false };
 const INSTANT: ValueFormat = { kind: "datetime", dateStyle: "short", timeStyle: "short" };
-/** Cifras de un valor continuo cuando no hay marcas de las que sacar los decimales. */
+/** Digits of a continuous value when there are no marks to take the decimals from. */
 const LOOSE_DIGITS = 4;
 const MAX_ROUNDING = 20;
-/** Entre los pasos de una escala continua, cuántos se distinguen. */
+/** Between the steps of a continuous scale, how many are told apart. */
 const SCALE_STEPS = 1_000;
 
 function isDict(value: unknown): value is Dict {
@@ -43,13 +43,13 @@ function isDict(value: unknown): value is Dict {
 
 const dict = (value: unknown): Dict => (isDict(value) ? value : {});
 
-/** Un componente que la opción puede dar suelto o en lista. */
+/** A component the option may give loose or in a list. */
 function listOf(value: unknown): Dict[] {
   if (Array.isArray(value)) return value.map(dict);
   return isDict(value) ? [value] : [];
 }
 
-/** Aplica `change` a cada componente y devuelve la misma forma, suelto o lista. */
+/** Applies `change` to each component and returns the same shape, loose or list. */
 function mapComponent(value: unknown, change: (item: Dict, index: number) => Dict): unknown {
   if (Array.isArray(value)) return value.map((item, index) => change(dict(item), index));
   return isDict(value) ? change(value, 0) : value;
@@ -63,10 +63,10 @@ function without(item: Dict): Dict {
 const declared = (item: Dict | undefined): ValueFormat | undefined =>
   item?.valueFormat as ValueFormat | undefined;
 
-/** `-`, el vacío y lo ausente son, para la librería, un dato que falta. */
+/** `-`, the empty and the absent are, for the library, a missing piece of data. */
 const missing = (value: unknown): unknown => (value === "-" || value === "" ? null : value);
 
-/** Cuántos decimales trae un número ya redondeado, como las marcas de un eje. */
+/** How many decimals an already rounded number brings, like the marks of an axis. */
 function decimalsOf(value: number): number {
   for (let digits = 0; digits < MAX_ROUNDING; digits += 1) {
     const scale = 10 ** digits;
@@ -83,8 +83,8 @@ function roundTo(value: number, digits: number): number {
 }
 
 /**
- * Un valor continuo (donde está el cursor, la manija de una escala) llega sin redondear. Solo
- * hace falta redondearlo cuando la forma escribe «los decimales que traiga».
+ * A continuous value (where the cursor is, the handle of a scale) arrives unrounded. It only needs
+ * rounding when the shape writes "the decimals it brings".
  */
 function takesDigitsAsTheyCome(shape: ValueFormat): boolean {
   return (
@@ -94,8 +94,8 @@ function takesDigitsAsTheyCome(shape: ValueFormat): boolean {
 }
 
 /**
- * La forma sin acortar (ADR 0261), para lo que se lee sobre una escala: ahí las cifras que hacen
- * falta las dice la escala. Cortas, dos marcas de 1,075 y 1,08 dirían las dos «1,08».
+ * The shape without shortening (ADR 0261), for what is read on a scale: there the scale says how
+ * many digits are needed. Short, two marks of 1.075 and 1.08 would both say "1,08".
  */
 function unshortened(shape: ValueFormat): ValueFormat {
   if ((shape.kind !== "number" && shape.kind !== "percent") || !shape.short) return shape;
@@ -105,18 +105,21 @@ function unshortened(shape: ValueFormat): ValueFormat {
 
 interface Axis {
   readonly category: boolean;
-  /** La forma declarada o la de su tipo. `null`: una categoría sin forma se escribe como viene. */
+  /**
+   * The declared shape or that of its type. `null`: a category without a shape is written as it
+   * comes.
+   */
   readonly shape: ValueFormat | null;
   readonly names: readonly unknown[];
-  /** Un dato con la forma del eje: un punto, o el nombre de una categoría. */
+  /** A data item with the axis shape: a point, or the name of a category. */
   readonly write: Write;
-  /** Lo que se lee sobre el eje (marcas, puntero y líneas). En uno de categorías, como `write`. */
+  /** What is read on the axis (marks, pointer and lines). On a category one, like `write`. */
   readonly ruler: { readonly shape: ValueFormat | null; readonly write: Write };
-  /** Los decimales de las marcas dibujadas, para redondear lo que señala el puntero. */
+  /** The decimals of the drawn marks, to round what the pointer points at. */
   tickDecimals: number | null;
 }
 
-/** El tipo de un eje, con las mismas reglas por defecto de la librería. */
+/** The type of an axis, with the same default rules as the library. */
 function axisType(axis: Dict): string {
   if (typeof axis.type === "string") return axis.type;
   return axis.data === undefined ? "value" : "category";
@@ -126,12 +129,15 @@ interface Writers {
   of(shape: ValueFormat): Write;
 }
 
-/** Una función preparada por forma: armarla es lo caro. A lo más una por eje, serie y escala. */
+/**
+ * A prepared function per shape: building it is the expensive part. At most one per axis, series
+ * and scale.
+ */
 function writers({ format, reasonText }: ChartValues): Writers {
   return {
     of(shape) {
       const prepared = format.of(shape);
-      // La librería cuenta un instante en milisegundos, y la función lo recibe como fecha.
+      // The library counts an instant in milliseconds, and the function receives it as a date.
       const instant = shape.kind === "date" || shape.kind === "datetime";
       return (value) => {
         const read = missing(value);
@@ -158,7 +164,7 @@ function readAxis(raw: Dict, write: Writers): Axis {
   };
 }
 
-/** Lo que se escribe con una forma y se lee sobre un eje: con los decimales que el eje deja leer. */
+/** What is written with a shape and read on an axis: with the decimals the axis lets one read. */
 interface Reading {
   readonly shape: ValueFormat;
   readonly write: Write;
@@ -167,7 +173,8 @@ interface Reading {
 
 function roundedText({ shape, write, axis }: Reading, value: number): string {
   if (!takesDigitsAsTheyCome(shape) || value === 0 || !Number.isFinite(value)) return write(value);
-  // Como la librería: dos decimales más que las marcas. Sin marcas a la vista, cifras que se lean.
+  // Like the library: two decimals more than the marks. Without marks in view, digits that can be
+  // read.
   const digits =
     axis.tickDecimals === null
       ? Math.max(0, LOOSE_DIGITS - 1 - Math.floor(Math.log10(Math.abs(value))))
@@ -182,10 +189,11 @@ function pointerText(axis: Axis, value: unknown): string {
 }
 
 /**
- * El valor de una línea de referencia o de una anotación, según de dónde sale (`valueIs`, que
- * declara la opción y revisa `option.ts`). Lo que puso una persona se escribe como lo puso, con la
- * forma de su columna; lo que sale de una cuenta (un promedio), redondeado como el puntero. La
- * librería ubica la línea en su valor exacto (`precision` en `bindSeries`): el texto no la mueve.
+ * The value of a reference line or an annotation, according to where it comes from (`valueIs`,
+ * which the option declares and `option.ts` checks). What a person put is written as they put it,
+ * with the shape of its column; what comes from a calculation (an average), rounded like the
+ * pointer. The library places the line at its exact value (`precision` in `bindSeries`): the text
+ * does not move it.
  */
 function markValueText(reading: Reading, value: unknown, entered: boolean): string {
   if (typeof value !== "number" || entered) return reading.write(value);
@@ -193,8 +201,8 @@ function markValueText(reading: Reading, value: unknown, entered: boolean): stri
 }
 
 /**
- * El dato que corresponde a una dimensión: un valor suelto, la posición de una fila en lista o la
- * columna de una fila de un conjunto de datos.
+ * The data item that corresponds to a dimension: a loose value, the position of a row in a list or
+ * the column of a row of a dataset.
  */
 function pick(params: Dict, dim: string, fallback: number): unknown {
   const value = params.value;
@@ -206,20 +214,21 @@ function pick(params: Dict, dim: string, fallback: number): unknown {
   return Array.isArray(names) ? (value as Dict)[String(names[index])] : undefined;
 }
 
-/** Las columnas de una caja que son valores: la primera es su categoría. */
+/** The columns of a box that are values: the first is its category. */
 const BOX_VALUES = [1, 2, 3, 4, 5];
 const CARTESIAN = new Set(["line", "bar", "scatter", "heatmap"]);
 
-/** El número de un dato suelto o de `{ value }`; lo demás no cuenta. */
+/** The number of a loose data item or of `{ value }`; the rest does not count. */
 function plainNumber(item: unknown): number | null {
   const value = isDict(item) ? item.value : item;
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 /**
- * El todo de cada pila de barras, por categoría: la suma de lo que sus tramos ponen. Es de lo que
- * un tramo es parte (ADR 0204). Una base que sostiene a otra (`spacer`) no es un tramo y no
- * compone. En una pila que dice partes `option.ts` deja solo números que no son negativos.
+ * The whole of each stack of bars, by category: the sum of what its segments put. It is what a
+ * segment is a part of (ADR 0204). A base that holds up another (`spacer`) is not a segment and
+ * does not make it up. In a stack that says shares `option.ts` leaves only numbers that are not
+ * negative.
  */
 function stackTotals(series: ChartOption["series"]): Map<string, number[]> {
   const totals = new Map<string, number[]>();
@@ -239,8 +248,8 @@ function stackTotals(series: ChartOption["series"]): Map<string, number[]> {
 }
 
 /**
- * La opción con las funciones puestas y sin las declaraciones. Se arma de nuevo con cada opción:
- * nada se guarda entre una y otra.
+ * The option with the functions put and without the declarations. It is built again with each
+ * option: nothing is kept between one and another.
  */
 export function bindValues(option: ChartOption, values: ChartValues): Dict {
   const write = writers(values);
@@ -249,7 +258,7 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
     y: listOf(option.yAxis).map((axis) => readAxis(axis, write)),
   };
 
-  /** Lo que señala un puntero, también el encabezado de un aviso por eje. */
+  /** What a pointer points at, also the header of an axis tooltip. */
   const pointer = (params: Dict) => {
     const axis = axes[params.axisDimension as AxisDim]?.[params.axisIndex as number];
     return axis ? pointerText(axis, params.value) : String(params.value);
@@ -259,7 +268,8 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
     if (!axis) return raw;
     const bound = without(raw);
     if (!axis.shape) return bound;
-    // Un eje de fechas no repite en cada rótulo lo que ya se sabe: el año, o el día del mes.
+    // A date axis does not repeat in each label what is already known: the year, or the day of the
+    // month.
     const dates =
       axis.category && axis.shape.kind === "date" && axis.shape.dateStyle === "medium"
         ? values.format.dateAxis(axis.names)
@@ -275,7 +285,10 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
 
   const stacks = stackTotals(option.series);
   const shareWriter = write.of(SHARE_SHAPE);
-  /** La parte escrita, o `undefined` si no hay parte que decir: un todo vacío o un dato sin número. */
+  /**
+   * The written share, or `undefined` if there is no share to say: an empty whole or a data item
+   * without a number.
+   */
   const shareOf = (value: unknown, whole: unknown): string | undefined =>
     typeof value === "number" &&
     typeof whole === "number" &&
@@ -294,13 +307,17 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
     const x = axes.x[(raw.xAxisIndex as number | undefined) ?? 0];
     const y = axes.y[(raw.yAxisIndex as number | undefined) ?? 0];
     const cartesian = CARTESIAN.has(series.type) && x !== undefined && y !== undefined;
-    // El eje que lleva el valor: el que no reparte categorías. Con ninguno de categoría, el vertical.
+    // The axis that carries the value: the one that does not hand out categories. With neither of
+    // category, the vertical one.
     const valueDim: AxisDim = cartesian && !x.category ? (y.category ? "x" : "y") : "y";
     const valueAxis = cartesian ? (valueDim === "x" ? x : y) : undefined;
-    /** En una pila dibujada en partes, el dato dibujado es la parte: el valor es el de la opción. */
+    /**
+     * In a stack drawn in shares, the drawn data item is the share: the value is that of the option.
+     */
     const realValues =
       raw.shareStack === true && Array.isArray(raw.data) ? raw.data.map(plainNumber) : null;
-    // En una pila en partes el eje va en partes y el dato en unidades: su forma no es la del eje.
+    // In a stack in shares the axis goes in shares and the data in units: its shape is not that of
+    // the axis.
     const axisShape = valueAxis && !valueAxis.category && !realValues ? valueAxis.shape : null;
     const shape =
       series.type === "heatmap"
@@ -312,19 +329,19 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
     const whole = stacks.get(stack);
     const real = (params: Dict, drawn: unknown): unknown =>
       realValues ? realValues[params.dataIndex as number] : drawn;
-    /** Dos ejes numéricos o de tiempo: el dato es un par y cada parte va con su eje. */
+    /** Two numeric or time axes: the data item is a pair and each part goes with its axis. */
     const pair = cartesian && series.type !== "heatmap" && !x.category && !y.category;
 
     const label = (params: Dict) => {
       if (series.type === "heatmap") return own(pick(params, "value", 2));
       const value = real(params, pick(params, valueDim, valueDim === "x" ? 0 : 1));
-      // Un tramo de una pila es parte del todo de su pila en esa categoría. Sin todo que repartir
-      // (en cero) no hay parte, y la etiqueta no dice otra cosa en su lugar.
+      // A segment of a stack is part of the whole of its stack in that category. Without a whole to
+      // share out (at zero) there is no share, and the label says nothing else in its place.
       if (says === "share") return shareOf(value, whole?.[params.dataIndex as number]) ?? "";
       return own(value);
     };
 
-    /** Las partes de un valor que llega entero, sin saber de qué dimensión es cada una. */
+    /** The parts of a value that arrives whole, without knowing which dimension each one is of. */
     const parts = (value: unknown): string[] => {
       if (!Array.isArray(value)) return [own(value)];
       if (value.length === 1) return [own(value[0])];
@@ -332,7 +349,7 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
       return value.map((part) => own(part));
     };
 
-    /** Lo que dice de cada dato el resumen para lector de pantalla. */
+    /** What the screen reader summary says of each data item. */
     const spoken = (value: unknown, index: number): string[] => {
       if (realValues) return [own(realValues[index])];
       if (!Array.isArray(value)) return [own(value)];
@@ -350,20 +367,20 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
     };
 
     /**
-     * La etiqueta de una línea de referencia o de una anotación: su nombre y, si la marca sale de
-     * un valor, ese valor escrito con la forma del eje que cruza o con la de la serie.
+     * The label of a reference line or an annotation: its name and, if the mark comes out of a
+     * value, that value written with the shape of the axis it crosses or with that of the series.
      */
     const markText = (kind: "markLine" | "markPoint") => {
       const items = dict(raw[kind]).data;
       return (params: Dict) => {
         const item = Array.isArray(items) ? items[params.dataIndex as number] : undefined;
-        // El nombre que la opción le dio: sin uno, la librería pone de nombre el valor como viene.
+        // The name the option gave it: without one, the library puts as name the value as it comes.
         const name = isDict(item) && typeof item.name === "string" ? item.name : "";
         let value = "";
         if (isDict(item)) {
-          // Un valor fijo dice si lo puso una persona o sale de una cuenta (un promedio); el que
-          // calcula la librería es siempre una cuenta. Sobre un eje de categorías, la categoría
-          // como la escribe su eje.
+          // A fixed value says whether a person put it or it comes from a calculation (an average);
+          // the one the library calculates is always a calculation. On a category axis, the
+          // category as its axis writes it.
           const entered = item.valueIs === "entered";
           const onAxis = (axis: Axis, at: unknown) =>
             axis.ruler.shape && !axis.category
@@ -376,11 +393,11 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
           if (item.xAxis !== undefined && x) value = onAxis(x, item.xAxis);
           else if (item.yAxis !== undefined && y) value = onAxis(y, item.yAxis);
           else if (item.type !== undefined) {
-            // Un cálculo sobre el eje horizontal de una dispersión va con la forma de ese eje.
+            // A calculation on the horizontal axis of a scatter goes with the shape of that axis.
             const onX = item.valueDim === "x" || item.valueIndex === 0;
             if (pair && onX && x) value = onAxis(x, params.value);
-            // Lo calculado va escrito como el eje que cruza, igual que el puntero: con el eje
-            // abreviado, la etiqueta no lleva las diez cifras de la serie.
+            // What is calculated is written like the axis it crosses, the same as the pointer: with
+            // the axis abbreviated, the label does not carry the ten digits of the series.
             else if (valueAxis && !valueAxis.category) value = onAxis(valueAxis, params.value);
             else value = own(params.value);
           }
@@ -393,24 +410,26 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
         ? {
             [kind]: {
               ...raw[kind],
-              // La librería ubica una línea en su valor redondeado a dos decimales: con una tasa
-              // (1,533 %) quedaba en otra marca o fuera del eje. Se ubica en su valor exacto.
+              // The library places a line at its value rounded to two decimals: with a rate
+              // (1.533%) it ended up at another mark or off the axis. It is placed at its exact
+              // value.
               ...(kind === "markLine" ? { precision: MAX_ROUNDING } : {}),
               label: { ...dict(raw[kind].label), formatter },
             },
           }
         : {};
     const named = (params: Dict) => (typeof params.name === "string" ? params.name : "");
-    /** El nombre de un nodo y, si lo tiene, su valor. */
+    /** The name of a node and, if it has one, its value. */
     const nameAndValue = (separator: string) => (params: Dict) => {
       const value = Array.isArray(params.value) ? params.value[0] : params.value;
       const has = typeof value === "number" && Number.isFinite(value);
       return has ? `${named(params)}${separator}${own(value)}` : named(params);
     };
     /**
-     * La etiqueta de un rectángulo, con lo que la opción declara (ADR 0204): el nombre y el valor
-     * (de fábrica), el nombre y su parte del todo, o solo el nombre. El aviso no cambia: siempre
-     * dice el valor. El todo de un rectángulo es la raíz del árbol, el primer paso de su camino.
+     * The label of a rectangle, with what the option declares (ADR 0204): the name and the value
+     * (the default), the name and its share of the whole, or only the name. The tooltip does not
+     * change: it always says the value. The whole of a rectangle is the root of the tree, the first
+     * step of its path.
      */
     const tileText = () => {
       if (says === "name") return named;
@@ -421,7 +440,8 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
         const path = params.treePathInfo;
         const root: unknown = Array.isArray(path) ? dict(path[0]).value : undefined;
         const part = shareOf(value, Array.isArray(root) ? root[0] : root);
-        // Sin todo que repartir no hay parte, y no se dice el valor en su lugar: solo el nombre.
+        // Without a whole to share out there is no share, and the value is not said in its place:
+        // only the name.
         return part === undefined ? named(params) : `${named(params)}\n${part}`;
       };
     };
@@ -429,7 +449,7 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
     return {
       ...without(raw),
       ...mark("markLine", markText("markLine")),
-      // Una banda solo dice su nombre, que va en su primera esquina.
+      // A band only says its name, which goes in its first corner.
       ...mark("markArea", (params: Dict) => {
         const items = dict(raw.markArea).data;
         const item: unknown = Array.isArray(items) ? items[params.dataIndex as number] : undefined;
@@ -439,7 +459,8 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
       ...mark("markPoint", markText("markPoint")),
       ...(realValues && whole
         ? {
-            // Se cambia el valor por su parte y se deja lo demás del dato: su fila (ADR 0205).
+            // The value is changed for its share and the rest of the data item is left: its row
+            // (ADR 0205).
             data: realValues.map((value, index) => {
               const all = whole[index] ?? 0;
               const part = value === null ? null : all > 0 ? value / all : 0;
@@ -448,7 +469,7 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
             }),
           }
         : {}),
-      // Con nombres propios, la librería deja de saber cuáles son los valores del aviso de una caja.
+      // With its own names, the library no longer knows which are the values of a box tooltip.
       ...(series.type === "boxplot"
         ? { encode: { ...dict(raw.encode), tooltip: BOX_VALUES } }
         : {}),
@@ -461,16 +482,17 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
       ...(series.type === "tree"
         ? { label: { ...dict(raw.label), formatter: nameAndValue("  ") } }
         : {}),
-      // Cada figura de un radar, como objeto propio: la capa le escribe su color de resaltado.
+      // Each figure of a radar, as an object of its own: the layer writes its highlight color on
+      // it.
       ...(series.type === "radar" && Array.isArray(raw.data)
         ? { data: raw.data.map((item) => (isDict(item) ? { ...item } : { value: item })) }
         : {}),
-      // La etiqueta de cada valor de un radar, que va sobre su símbolo: la librería le pasa el
-      // valor de ese eje.
+      // The label of each value of a radar, which goes over its symbol: the library passes it the
+      // value of that axis.
       ...(series.type === "radar"
         ? { label: { ...dict(raw.label), formatter: (params: Dict) => own(params.value) } }
         : {}),
-      // En una torta y un embudo la etiqueta de fábrica es el nombre: ahí no hay número.
+      // In a pie and a funnel the default label is the name: there is no number there.
       ...(CARTESIAN.has(series.type) ? { label: { ...dict(raw.label), formatter: label } } : {}),
       ...(series.type === "line"
         ? {
@@ -503,24 +525,24 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
       Number.isFinite(span) && span !== 0
         ? Math.max(0, Math.ceil(-Math.log10(Math.abs(span) / SCALE_STEPS)))
         : null;
-    // Con un tramo que repartir, las cifras las dice la escala, como en un eje.
+    // With a stretch to share out, the scale says the digits, as on an axis.
     const shape = digits === null ? column : unshortened(column);
     const own = write.of(shape);
     const one = (value: unknown) =>
       typeof value === "number" && digits !== null && takesDigitsAsTheyCome(shape)
         ? own(roundTo(value, digits))
         : own(value);
-    // Una escala continua sin tiradores no dice ninguna cifra: sin sus dos puntas no se puede leer
-    // qué valor es cada tono. Las puntas van escritas como los valores del dibujo, con la forma de
-    // la columna y sin redondear (la primera es la de arriba o la de la derecha, como la pide la
-    // librería). Con tiradores (`calculable`) las cifras las dicen ellos, con `formatter`.
+    // A continuous scale without handles says no figure: without its two ends one cannot read which
+    // value each shade is. The ends are written like the values of the drawing, with the column's
+    // shape and unrounded (the first is the top one or the right one, as the library asks). With
+    // handles (`calculable`) they say the figures, with `formatter`.
     const ends =
       raw.type !== "piecewise" &&
       raw.calculable !== true &&
       raw.text === undefined &&
       typeof raw.min === "number" &&
       typeof raw.max === "number"
-        ? // Las puntas de una forma corta van redondeadas como los tiradores: enteras serían largas.
+        ? // The ends of a short shape are rounded like the handles: whole they would be long.
           { text: [raw.max, raw.min].map(shape === column ? own : one) }
         : {};
     return {
@@ -531,7 +553,7 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
     };
   };
 
-  // La misma zona con que se escriben las horas es la que dice dónde van las marcas.
+  // The same zone the times are written with is the one that says where the marks go.
   const { timeZone } = values.format;
 
   return {
@@ -544,7 +566,8 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
     ...(option.visualMap === undefined
       ? {}
       : { visualMap: mapComponent(option.visualMap, bindScale) }),
-    // El puntero de cada eje, y el que arma el aviso aparte, toman el formateador de este.
+    // The pointer of each axis, and the one that builds the tooltip apart, take this one's
+    // formatter.
     axisPointer: {
       ...dict(option.axisPointer),
       label: { ...dict(dict(option.axisPointer).label), formatter: pointer },
@@ -553,11 +576,11 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
   };
 }
 
-/** La clave con que cada serie lleva a la etapa del resumen sus funciones (`spoken-values.ts`). */
+/** The key with which each series takes its functions to the summary stage (`spoken-values.ts`). */
 export const SPOKEN = "mxSpoken";
 
 export interface Spoken {
-  /** Lo que se dice de un dato: su valor como viene y su lugar en la serie. */
+  /** What is said of a data item: its value as it comes and its place in the series. */
   values(value: unknown, index: number): string[];
   name(name: string): string;
 }

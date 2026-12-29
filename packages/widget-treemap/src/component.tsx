@@ -11,11 +11,11 @@ import { readTreemap } from "./model";
 import { readOptions } from "./options";
 
 /**
- * El árbol de rectángulos (ADR 0193): las partes de un total, en uno o dos niveles, con el área de
- * cada una según su valor. Cada rectángulo dice su valor, su parte del total o solo su nombre
- * (ADR 0204); el aviso dice siempre el valor. Lo que no es mayor que cero no se dibuja y se dice.
- * Los estados los dibuja el visor; todo texto sale de las claves de idioma, todo número de la
- * función de formato y todo color del tema (ADR 0173 y 0194).
+ * The treemap (ADR 0193): the parts of a total, in one or two levels, with the area of each
+ * according to its value. Each rectangle says its value, its share of the total or only its name
+ * (ADR 0204); the tooltip always says the value. What is not greater than zero is not drawn and it
+ * is said. States are drawn by the viewer; every text comes from the language keys, every number
+ * from the format function and every color from the theme (ADR 0173 and 0194).
  */
 export default function Treemap({
   data,
@@ -37,7 +37,7 @@ export default function Treemap({
     if (!model) return null;
     const writeGroup = write.of(model.groupColumn);
     const writeItem = write.of(model.itemColumn);
-    // Lo mayor que el gráfico escribe: un grupo en su aviso o, con un nivel, un rectángulo.
+    // The largest thing the chart writes: a group in its tooltip or, with one level, a rectangle.
     const written =
       model.levels === 2
         ? model.groups.map((group) => group.value)
@@ -56,12 +56,12 @@ export default function Treemap({
       chartShape(model.valueColumn, chosen, largest),
     );
   }, [model, write, others, shared, chosen]);
-  // Con interacciones en `select`, un rectángulo se elige con un clic (ADR 0195 y 0205): emite su
-  // fila y, como valor, el campo del valor. Un grupo y «Otros» no tienen fila y no se eligen.
+  // With interactions in `select`, a rectangle is chosen with a click (ADR 0195 and 0205): it emits
+  // its row and, as value, the value field. A group and «Otros» have no row and are not chosen.
   const field = data?.main.slots.value?.[0];
   const selection = pointSelection(interactions);
-  // El gráfico dice en su nombre accesible que se elige con un clic o un toque, no con el
-  // teclado (ADR 0205): el lector de pantalla lo lee al llegar.
+  // The chart says in its accessible name that it is chosen with a click or a tap, not with the
+  // keyboard (ADR 0205): the screen reader reads it on arriving.
   const chartLabel = (chart: string) => (selection ? shared("pickByPointer", { chart }) : chart);
   const onPick = chartPicks(selection, () => field);
   if (!model || !option) return null;

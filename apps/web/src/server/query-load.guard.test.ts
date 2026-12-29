@@ -50,7 +50,9 @@ describe("la prueba de carga no puede dejar de correr", () => {
 
   it("ci.yml corre todas las pruebas del repo, la de carga entre ellas", () => {
     const ci = read(join(root, ".github", "workflows", "ci.yml"));
-    expect(ci).toMatch(/- run: pnpm test\s*$/m);
+    // The suite runs in several jobs (ADR 0301): one of them is the app, whole and with no filter.
+    expect(ci).toMatch(/^ {12}command: pnpm exec turbo run test --filter=@mixto\/web$/m);
+    expect(ci).toMatch(/^ {6}- run: \$\{\{ matrix\.command \}\}$/m);
     const web = JSON.parse(read(join(here, "..", "..", "package.json"))) as {
       scripts: Record<string, string>;
     };

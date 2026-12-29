@@ -1,7 +1,7 @@
 /**
- * Combinado de dos ejes (ADR 0192): barras sobre el eje de la izquierda y líneas sobre el de la
- * derecha, cada uno con su forma. La proyección de las líneas, las líneas de referencia, las bandas
- * y las anotaciones son capacidades de este tipo.
+ * Two-axis combo (ADR 0192): bars on the left axis and lines on the right one, each with its shape.
+ * The projection of the lines, reference lines, bands and annotations are capabilities of this
+ * type.
  */
 import type { LocalizedText, WidgetDefinition } from "@mixto/widgets";
 import { SELECT_EVENT, SELECT_EVENT_DECLARATION } from "@mixto/widgets-kit/control";
@@ -45,7 +45,7 @@ export const widget: WidgetDefinition = {
       size: SERIES_SIZE,
       data: {
         required: true,
-        // La comparación de período llega con otro cambio (ADR 0192, «La comparación»).
+        // Period comparison arrives with another change (ADR 0192, «La comparación»).
         compare: false,
         slots: {
           axis: AXIS_SLOT,
@@ -55,7 +55,7 @@ export const widget: WidgetDefinition = {
         },
         extra: {},
       },
-      // Un clic en un punto o en una categoría (ADR 0205), desde la versión 1.
+      // A click on a point or a category (ADR 0205), since version 1.
       events: { [SELECT_EVENT]: SELECT_EVENT_DECLARATION },
       areas: null,
       options: z.strictObject({

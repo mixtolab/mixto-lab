@@ -34,14 +34,15 @@ const LEADING_COLUMNS: Readonly<Record<number, string>> = {
 };
 
 /**
- * La fila de indicadores, como la franja de Tinta (ADR 0149): cada columna de la ranura `values`
- * es un indicador con su nombre, su cifra y su variación, y entre uno y otro va una línea. Si no
- * caben lado a lado se parten en renglones, y la línea queda solo entre los que comparten renglón.
- * La medida de comparación de cada uno es la que ocupa el mismo lugar en `against`, y sus ajustes
- * (nombre, qué es bueno, forma), los del mismo lugar en la opción `indicators`. Los estados los
- * dibuja el visor; todo texto sale de las claves de idioma, todo número de la función de formato
- * y todo color del tema (ADR 0173). Desde la versión 2, si la página le da interacciones al evento
- * `select`, cada indicador es un botón: emite la fila 0 y el nombre de su campo (ADR 0195).
+ * The indicator row, like Tinta's strip (ADR 0149): each column of the `values` slot is an
+ * indicator with its name, its figure and its change, and between one and another goes a line. If
+ * they do not fit side by side they break into lines, and the line stays only between those that
+ * share a line. The comparison measure of each one is the one in the same place in `against`, and
+ * its settings (name, what is good, shape), those of the same place in the `indicators` option.
+ * States are drawn by the viewer; every text comes from the language keys, every number from the
+ * format function and every color from the theme (ADR 0173). Since version 2, if the page gives
+ * interactions to the `select` event, each indicator is a button: it emits row 0 and the name of
+ * its field (ADR 0195).
  */
 export default function KpiRow({
   data,
@@ -53,7 +54,7 @@ export default function KpiRow({
   const shared = useTranslations("widgets.shared");
   const chosen = readOptions(options);
   const write = useMemo(() => makeWriters(format), [format]);
-  // Con interacciones en `select`, cada indicador se elige con un toque (versión 2, ADR 0195).
+  // With interactions in `select`, each indicator is chosen with a tap (version 2, ADR 0195).
   const selection = pointSelection(interactions);
   if (!data) return null;
   const main = data.main;
@@ -62,7 +63,7 @@ export default function KpiRow({
     return <p className="m-0 text-body text-muted-foreground">{t("empty")}</p>;
   }
   const row = main.rows[0];
-  // Un mismo campo puede estar dos veces en la ranura: cada indicador tiene su propia llave.
+  // The same field may be twice in the slot: each indicator has its own key.
   const seen = new Map<string, number>();
   const items = fields.map((name, position) => {
     const times = (seen.get(name) ?? 0) + 1;
@@ -79,8 +80,8 @@ export default function KpiRow({
 
   const leads = chosen.highlightFirst && items.length > 1;
   return (
-    // La caja recorta la línea de los que abren renglón: cada indicador la lleva a su izquierda
-    // y la lista entera está corrida ese mismo espacio.
+    // The box clips the line of those that open a line: each indicator carries it on its left and
+    // the whole list is shifted by that same space.
     <div className="@container min-w-0 overflow-hidden">
       <dl
         className={`m-0 -ml-4 grid gap-y-4 ${
@@ -94,11 +95,11 @@ export default function KpiRow({
           const form = { ...own, abbreviate: chosen.abbreviate };
           const valueAt = slotIndex(main, "values", position);
           const againstAt = chosen.showChange ? slotIndex(main, "against", position) : -1;
-          // Sin otra medida puesta, contra el período anterior si la forma se comparó.
+          // Without another measure set, against the previous period if the shape was compared.
           const previous =
             chosen.showChange && againstAt < 0 ? comparedValue(main, 0, name) : undefined;
           const againstColumn = main.columns[previous === undefined ? againstAt : valueAt];
-          // Sin nombre puesto en el widget, el que la persona dio a la columna o a la métrica.
+          // Without a name set in the widget, the one the person gave the column or the metric.
           const title = own.label || columnLabel(main.columns[valueAt], name);
           const value = row?.[valueAt];
           const against = previous === undefined ? row?.[againstAt] : previous;

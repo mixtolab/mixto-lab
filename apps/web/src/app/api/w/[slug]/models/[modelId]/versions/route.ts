@@ -8,7 +8,7 @@ import { handleApi, readOptionalBody, respond } from "@/server/api";
 import { dataModelVersionDtoOf, getDataModelDeps } from "@/server/data-model-api";
 import { listDataModelVersions, saveDataModelVersion } from "@/server/data-models";
 
-// Cada petición lee la base y la sesión: nunca se guarda una respuesta.
+// Each request reads the database and the session: a response is never saved.
 export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; modelId: string }> };
@@ -22,7 +22,7 @@ export async function GET(request: Request, { params }: Params) {
   });
 }
 
-/** Guarda el borrador como versión nueva, y con `publish` la publica. */
+/** Saves the draft as a new version, and with `publish` publishes it. */
 export async function POST(request: Request, { params }: Params) {
   const { slug, modelId } = await params;
   return handleApi(request, slug, async (ctx) => {

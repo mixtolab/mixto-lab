@@ -19,30 +19,30 @@ export interface AppShellProps {
   workspaces: WorkspaceSummary[];
   viewer: Viewer;
   nav: NavItem[];
-  /** Las páginas publicadas que la persona puede abrir. */
+  /** The published pages the person can open. */
   pages?: readonly ShellPage[];
-  /** Lo que la persona puede crear desde «Nuevo». */
+  /** What the person can create from «Nuevo». */
   createActions?: readonly CreateAction[];
   mode: Mode;
-  /** Barra lateral plegada, según la dejó la persona en este navegador. */
+  /** Sidebar collapsed, as the person left it in this browser. */
   initiallyCollapsed: boolean;
-  /** La app va por https: la cookie de la barra lleva `Secure` y `__Host-` (ADR 0058). */
+  /** The app goes over https: the bar cookie carries `Secure` and `__Host-` (ADR 0058). */
   secureCookies: boolean;
-  /** A dónde lleva «Cuenta» en el menú de la cuenta, con de dónde se viene. */
+  /** Where «Cuenta» leads in the account menu, with where one comes from. */
   accountHref: string;
   children: ReactNode;
 }
 
 /**
- * Armazón de la app dentro de un espacio de trabajo.
+ * App shell inside a workspace.
  *
- * - Escritorio (1024 px o más): barra lateral con texto, que se puede plegar a íconos, y un
- *   encabezado con la ruta, el buscador y «Nuevo».
- * - Tableta (768 a 1023 px): lo mismo con la barra lateral de íconos.
- * - Teléfono (menos de 768 px): barra superior con el espacio, el buscador y la cuenta, y barra
- *   inferior con las secciones al alcance del pulgar.
+ * - Desktop (1024 px or more): sidebar with text, which can be collapsed to icons, and a header
+ *   with the path, the search box and «Nuevo».
+ * - Tablet (768 to 1023 px): the same with the icon sidebar.
+ * - Phone (less than 768 px): top bar with the workspace, the search box and the account, and
+ *   bottom bar with the sections within thumb reach.
  *
- * Las secciones llegan ya filtradas por permiso desde el servidor.
+ * Sections arrive already filtered by permission from the server.
  */
 export function AppShell({
   workspace,
@@ -70,7 +70,7 @@ export function AppShell({
   function toggle() {
     const next = !collapsed;
     setCollapsed(next);
-    // biome-ignore lint/suspicious/noDocumentCookie: preferencia de interfaz, sin datos sensibles
+    // biome-ignore lint/suspicious/noDocumentCookie: interface preference, without sensitive data
     document.cookie = sidebarCookie(next ? "collapsed" : "expanded", secureCookies);
   }
 
@@ -155,7 +155,7 @@ export function AppShell({
         </div>
       </header>
 
-      {/* El encabezado va fuera de <main>: «Saltar al contenido» lo salta. */}
+      {/* The header goes outside <main>: «Saltar al contenido» skips it. */}
       <div className={`md:pl-16 ${collapsed ? "" : "lg:pl-63"}`}>
         <Topbar
           workspaceSlug={workspace.slug}
@@ -165,7 +165,7 @@ export function AppShell({
           onSearch={search.show}
           mac={search.mac}
         />
-        {/* `--mx-sticky-top`: cuánto tapa el encabezado fijo a lo que también se queda arriba. */}
+        {/* `--mx-sticky-top`: how much the fixed header covers of what also stays at the top. */}
         <main
           id="content"
           tabIndex={-1}

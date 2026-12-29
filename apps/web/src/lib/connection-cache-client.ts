@@ -1,15 +1,15 @@
 /**
- * La política de caché por defecto de una conexión, vista desde el navegador (ADR 0041, tarea 31
- * de F1): leerla y elegirla por las rutas de `connections/[id]/cache`, las mismas que usa cualquier
- * otro cliente. Todo fallo vuelve como un valor (código estable y motivo), nunca como excepción.
+ * The default cache policy of a connection, seen from the browser (ADR 0041, F1 task 31): read it
+ * and choose it through the `connections/[id]/cache` routes, the same any other client uses. Every
+ * failure comes back as a value (stable code and reason), never as an exception.
  */
 import { type CachePolicyDto, type CacheSettingsDto, cacheSettingsDto } from "./cache-api";
 import { type ApiResult, callJson } from "./dataset-client";
 
 export interface ConnectionCacheClient {
-  /** La política por defecto de la conexión y cuál rige hoy. */
+  /** The default policy of the connection and which rules today. */
   settings(): Promise<ApiResult<CacheSettingsDto>>;
-  /** La elige. `null` la quita: la conexión vuelve a usar la de la instalación. */
+  /** Chooses it. `null` removes it: the connection goes back to using that of the installation. */
   setPolicy(policy: CachePolicyDto | null): Promise<ApiResult<CacheSettingsDto>>;
 }
 

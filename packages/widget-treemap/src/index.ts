@@ -1,4 +1,4 @@
-/** El árbol de rectángulos (ADR 0193): las partes de un total por su área, en uno o dos niveles. */
+/** The treemap (ADR 0193): the parts of a total by their area, in one or two levels. */
 import type { LocalizedText, WidgetDefinition } from "@mixto/widgets";
 import { ABBREVIATE, FORMATS, MAX_DECIMALS } from "@mixto/widgets-kit/choices";
 import { SELECT_EVENT, SELECT_EVENT_DECLARATION } from "@mixto/widgets-kit/control";
@@ -25,7 +25,7 @@ export const widget: WidgetDefinition = {
   versions: {
     1: {
       size: {
-        // Una fila de la grilla mide 100 px: el dibujo gana con el alto.
+        // A grid row measures 100 px: the drawing gains with height.
         phone: { min: { w: 12, h: 3 }, recommended: { w: 12, h: 4 } },
         tablet: { min: { w: 4, h: 3 }, recommended: { w: 6, h: 4 } },
         desktop: { min: { w: 4, h: 3 }, recommended: { w: 6, h: 4 } },
@@ -34,7 +34,7 @@ export const widget: WidgetDefinition = {
         required: true,
         compare: false,
         slots: {
-          // Con dos campos, el primero es el grupo y el segundo, la parte dentro de él.
+          // With two fields, the first is the group and the second, the part inside it.
           category: {
             label: t("Parte (o grupo y parte)", "Part (or group and part)"),
             min: 1,
@@ -52,7 +52,7 @@ export const widget: WidgetDefinition = {
         },
         extra: {},
       },
-      // El clic en un rectángulo (ADR 0195 y 0205): su fila y, como valor, el campo del valor.
+      // The click on a rectangle (ADR 0195 and 0205): its row and, as value, the value field.
       events: { [SELECT_EVENT]: SELECT_EVENT_DECLARATION },
       areas: null,
       options: z.strictObject({

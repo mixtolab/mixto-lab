@@ -1,8 +1,8 @@
-/** Piezas compartidas de los menús del armazón. Solo clases que salen del tema. */
+/** Shared pieces of the shell menus. Only classes that come from the theme. */
 
 /**
- * Cuándo se ve el texto junto al ícono: siempre (barra superior del teléfono), solo en pantalla
- * ancha (barra lateral desplegada: en tableta queda como riel de íconos) o nunca (plegada).
+ * When the text is seen next to the icon: always (the phone's top bar), only on a wide screen
+ * (expanded sidebar: on tablet it stays as an icon rail) or never (collapsed).
  */
 export type LabelMode = "always" | "wide" | "never";
 
@@ -19,7 +19,7 @@ export {
   menuSeparatorClass as menuSeparator,
 } from "@mixto/ui";
 
-/** Inicial de un nombre sobre el color principal del tema: un espacio, cuadrado; una persona, redonda. */
+/** Initial of a name over the main theme color: a workspace, square; a person, round. */
 export function Initial({
   text,
   small = false,

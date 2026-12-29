@@ -1,33 +1,35 @@
 /**
- * La pasada que vuelve a sellar los secretos guardados cuando la llave maestra rota. Al poner
- * una llave nueva en `MASTER_KEY` y la anterior en `MASTER_KEY_READ_ONLY`, lo guardado sigue
- * abriendo con la anterior; esta pasada lo vuelve a sellar con la nueva, de a un lote por
- * llamada al punto de entrada de tareas, hasta que no queda nada con la anterior y se puede
- * retirar.
+ * The pass that seals the stored secrets again when the master key rotates. On setting a new key in
+ * `MASTER_KEY` and the previous one in `MASTER_KEY_READ_ONLY`, what is stored still opens with the
+ * previous one; this pass seals it again with the new one, one batch per call to the tasks entry
+ * point, until nothing is left with the previous one and it can be retired.
  *
- * Toma solo lo que la caja sabe abrir: un secreto sellado con una llave que la instalación ya no
- * tiene no se puede rotar, y queda donde está (lo cuenta `remaining`, para la pantalla de
- * salud de una fase siguiente). Un secreto que alguien cambió mientras tanto no se pisa.
+ * It takes only what the box knows how to open: a secret sealed with a key the installation no
+ * longer has cannot be rotated, and stays where it is (`remaining` counts it, for the health screen
+ * of a later phase). A secret that someone changed meanwhile is not overwritten.
  *
- * Cada lote deja constancia en la auditoría (`secrets.resealed`, ADR 0113), una fila por espacio al
- * que se le volvió a sellar algo. La fila se escribe en la misma transacción que los cambios del
- * lote: si el lote no se completa, no queda ni la fila ni el cambio, y si queda, la fila dice lo
- * que de verdad pasó. La fila lleva cuántos, desde qué llaves y hacia cuál (por su identificador,
- * nunca la llave ni nada derivado de ella), y si en ese espacio no quedó nada por rotar.
+ * Each batch leaves a record in the audit (`secrets.resealed`, ADR 0113), one row per workspace
+ * that had something sealed again. The row is written in the same transaction as the changes of the
+ * batch: if the batch does not complete, neither the row nor the change remains, and if it does,
+ * the row says what really happened. The row carries how many, from which keys and to which one (by
+ * its identifier, never the key or anything derived from it), and whether nothing was left to
+ * rotate in that workspace.
  *
- * Dos instancias no hacen un lote a la vez: cada lote toma el turno de la instalación (una fila de
- * `app_setting`, con `for update skip locked`). Quien no lo consigue no espera ni cuelga: lo dice
- * (`busy`) y lo hace la siguiente llamada. Así lo que dice cada fila, "lo que queda", es lo que
- * había al cerrarse un lote que nadie más estaba cambiando. La fila del turno guarda además la hora
- * de base del último lote que dejó filas, y un lote que empezó antes que ese no escribe: así la
- * fila más reciente de un espacio, por su hora, es también la que tiene los datos más nuevos.
+ * Two instances do not do a batch at once: each batch takes the installation's turn (a row of
+ * `app_setting`, with `for update skip locked`). Whoever does not get it neither waits nor hangs:
+ * it says so (`busy`) and the next call does it. That way what each row says, "what is left", is
+ * what there was when closing a batch that no one else was changing. The turn row also stores the
+ * database time of the last batch that left rows, and a batch that started before that one does not
+ * write: that way the most recent row of a workspace, by its time, is also the one with the newest
+ * data.
  *
- * El lote es una transacción que tiene tomados el turno y los secretos que ya cambió. Si la
- * instancia que lo corre se queda detenida a la mitad sin morir (un proceso pausado, una red que
- * se cae sin avisar), la base no se entera y nadie más podría rotar ni guardar esos secretos. Por
- * eso la transacción lleva su propio plazo de sesión ociosa (`RESEAL_IDLE_TIMEOUT_MS`): pasado
- * ese rato sin que la instancia pida nada, la base cierra la sesión, deshace el lote entero y
- * suelta el turno y las filas. No se pierde nada: lo hace la siguiente llamada.
+ * The batch is a transaction that holds the turn and the secrets it already changed. If the
+ * instance running it stays stopped halfway without dying (a paused process, a network that drops
+ * without warning), the database does not find out and no one else could rotate or save those
+ * secrets. That is why the transaction carries its own idle session deadline
+ * (`RESEAL_IDLE_TIMEOUT_MS`): past that while without the instance asking anything, the database
+ * closes the session, undoes the whole batch and releases the turn and the rows. Nothing is lost:
+ * the next call does it.
  */
 import { type SecretBox, secretErrorReason } from "@mixto/core";
 import {
@@ -39,42 +41,44 @@ import {
 } from "@mixto/db";
 import { and, asc, count, eq, inArray, ne, sql } from "drizzle-orm";
 
-/** Cuántos secretos se vuelven a sellar en cada llamada. */
+/** How many secrets are sealed again on each call. */
 export const RESEAL_BATCH = 200;
 
-/** La fila de `app_setting` que da el turno de la pasada. Guarda la hora del último lote. */
+/** The `app_setting` row that gives the turn of the pass. It stores the time of the last batch. */
 export const RESEAL_TURN_SETTING = "secrets.reseal_turn";
 
 /**
- * Cuánto puede quedar la transacción del lote sin pedir nada antes de que la base la cierre
- * (`idle_in_transaction_session_timeout`, solo en esta transacción). Entre dos sentencias del lote
- * la instancia solo vuelve a sellar un secreto, que toma milisegundos. Una instancia que tarda más
- * que esto entre dos sentencias pierde el lote, que se deshace entero y se reintenta en la
- * siguiente llamada; nunca queda un lote a medias.
+ * How long the batch transaction may go without asking anything before the database closes it
+ * (`idle_in_transaction_session_timeout`, only in this transaction). Between two statements of the
+ * batch the instance only seals a secret again, which takes milliseconds. An instance that takes
+ * longer than this between two statements loses the batch, which is undone whole and retried on the
+ * next call; a half batch is never left.
  */
 export const RESEAL_IDLE_TIMEOUT_MS = 30_000;
 
 /**
- * Quién corrió la pasada, como queda en la auditoría: `tick` es la llamada al punto de entrada
- * de tareas (la que autoriza `TICK_SECRET`); `direct` es quien la llama sin decir de dónde.
+ * Who ran the pass, as it is left in the audit: `tick` is the call to the tasks entry point (the
+ * one `TICK_SECRET` authorizes); `direct` is whoever calls it without saying from where.
  */
 export type ResealOrigin = "tick" | "direct";
 
 export interface ResealResult {
-  /** Los que quedaron con la llave de hoy. */
+  /** Those left with today's key. */
   resealed: number;
-  /** Los que no abrieron con la llave que dicen: alterados o con otro contexto. */
+  /** Those that did not open with the key they say: altered or with another context. */
   failed: number;
-  /** Los que siguen con otra llave después de esta pasada, incluidos los de llaves que ya no están. */
+  /**
+   * Those still with another key after this pass, including those of keys that are no longer there.
+   */
   remaining: number;
-  /** Solo si es verdadero: otra instancia tenía el turno y esta pasada no hizo nada. */
+  /** Only if true: another instance had the turn and this pass did nothing. */
   busy?: true;
 }
 
 export interface ResealOptions {
   limit?: number;
   origin?: ResealOrigin;
-  /** El plazo de sesión ociosa de la transacción del lote. Sin él, `RESEAL_IDLE_TIMEOUT_MS`. */
+  /** The idle session deadline of the batch transaction. Without it, `RESEAL_IDLE_TIMEOUT_MS`. */
   idleTimeoutMs?: number;
 }
 
@@ -104,24 +108,25 @@ export async function resealConnectionSecrets(
   const limit = options.limit ?? RESEAL_BATCH;
   const origin = options.origin ?? "direct";
   const idleTimeoutMs = Math.max(1, Math.floor(options.idleTimeoutMs ?? RESEAL_IDLE_TIMEOUT_MS));
-  // La fila del turno existe antes de pedirla, fuera de la transacción del lote: dos instancias
-  // que la crean a la vez no se esperan más que una sentencia.
+  // The turn row exists before asking for it, outside the batch transaction: two instances that
+  // create it at once wait for each other no more than one statement.
   await db
     .insert(appSetting)
     .values({ key: RESEAL_TURN_SETTING, value: {} })
     .onConflictDoNothing({ target: appSetting.key });
 
   return db.transaction(async (tx): Promise<ResealResult> => {
-    // Antes que nada, el plazo: vale desde aquí hasta el fin de la transacción y solo en ella.
+    // Before anything else, the deadline: it holds from here to the end of the transaction and only
+    // in it.
     await tx.execute(
       sql`select set_config('idle_in_transaction_session_timeout', ${`${idleTimeoutMs}ms`}, true)`,
     );
-    // El turno, y que su último lote haya empezado antes que este. La hora de una fila de auditoría
-    // es la del inicio de su transacción (`now()`), y la lista las ordena por ella (ADR 0077): una
-    // transacción que empezó antes pero tomó el turno después que otra dejaría una fila más
-    // vieja con datos más nuevos, y "la fila más reciente" diría una cosa falsa. Esa se salta.
-    // La condición de la hora va entera entre paréntesis: `and` no los pone, y sin ellos el `or`
-    // valdría para cualquier fila de `app_setting` que tuviera una hora, no solo la del turno.
+    // The turn, and that its last batch started before this one. The time of an audit row is that
+    // of the start of its transaction (`now()`), and the list orders them by it (ADR 0077): a
+    // transaction that started earlier but took the turn after another would leave an older row
+    // with newer data, and "the most recent row" would say something false. That one is skipped.
+    // The time condition goes whole inside parentheses: `and` does not put them, and without them
+    // the `or` would hold for any `app_setting` row that had a time, not only the turn one.
     const turn = await tx
       .select({ key: appSetting.key })
       .from(appSetting)
@@ -183,7 +188,7 @@ export async function resealConnectionSecrets(
           and(
             eq(connectionSecret.connectionId, row.connectionId),
             eq(connectionSecret.field, row.field),
-            // Solo si nadie lo cambió entretanto.
+            // Only if no one changed it meanwhile.
             eq(connectionSecret.value, row.value),
           ),
         )
@@ -196,8 +201,8 @@ export async function resealConnectionSecrets(
       }
     }
 
-    // Lo que queda por espacio, contado dentro de la misma transacción y con el turno tomado: es
-    // lo que la fila de auditoría de ese espacio afirma.
+    // What is left per workspace, counted inside the same transaction and with the turn taken: it
+    // is what that workspace's audit row asserts.
     const leftByWorkspace = await tx
       .select({ workspaceId: connectionSecret.workspaceId, n: count() })
       .from(connectionSecret)

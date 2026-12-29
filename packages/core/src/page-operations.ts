@@ -1,19 +1,19 @@
 /**
- * Los cambios de una página (ADR 0257).
+ * The changes of a page (ADR 0257).
  *
- * Un cambio es una lista de operaciones que entra completa o no entra. Se aplican en orden sobre
- * una copia, y al final la página entera pasa por `validatePage`, la misma revisión de guardar: no
- * hay una segunda revisión escrita para las operaciones. Los pasos intermedios pueden no ser una
- * página válida (intercambiar dos widgets pasa por un momento en que se cruzan).
+ * A change is a list of operations that goes in whole or not at all. They are applied in order on a
+ * copy, and at the end the whole page goes through `validatePage`, the same check as saving: there
+ * is no second check written for the operations. The intermediate steps may not be a valid page
+ * (swapping two widgets goes through a moment in which they cross).
  *
- * Cada cambio aceptado devuelve su inversa, que es otro cambio: aplicada sobre la página que dejó,
- * devuelve la original. Todo se nombra por su identidad (el `id` de un widget, el nombre de una
- * variable o de un dataset) y nada se inventa al aplicar, así que el mismo cambio sobre la misma
- * página da siempre lo mismo.
+ * Each accepted change returns its inverse, which is another change: applied on the page it left,
+ * it returns the original. Everything is named by its identity (the `id` of a widget, the name of a
+ * variable or a dataset) and nothing is made up when applying, so the same change on the same page
+ * always gives the same.
  *
- * Aquí no hay registro de widgets, base ni permisos: `core` no importa a nadie. Lo que
- * `validatePage` no ve (un tipo que no está instalado, una columna que no existe) lo sigue
- * revisando quien guarda (ADR 0159).
+ * Here there is no widget registry, database or permissions: `core` imports nobody. What
+ * `validatePage` does not see (a type that is not installed, a column that does not exist) is still
+ * checked by whoever saves (ADR 0159).
  */
 import { z } from "zod";
 import { SCHEMA_VERSION_KEY } from "./documents";
@@ -36,32 +36,35 @@ import {
   validatePage,
 } from "./page-document";
 
-// ── Topes ──────────────────────────────────────────────────────────────────────────────
+// ── Caps ───────────────────────────────────────────────────────────────────────────────
 
-/** Lo más que pesa un cambio como JSON, y también su inversa: cuatro veces una página. */
+/** The most a change weighs as JSON, and its inverse too: four times a page. */
 export const PAGE_CHANGE_MAX_BYTES = 4 * PAGE_MAX_BYTES;
-/** Largo máximo de una ruta. Además no pasa de `PAGE_MAX_LEVELS` tramos: una página no anida más. */
+/**
+ * Maximum length of a path. It also does not go over `PAGE_MAX_LEVELS` segments: a page does not
+ * nest more.
+ */
 export const PAGE_OPERATION_PATH_MAX = 4000;
 /**
- * Widgets que puede haber en un paso intermedio de un cambio: el doble de los de una página, para
- * poder reemplazarlos todos agregando primero y quitando después. Sin este tope, el costo de un
- * cambio crecería con el cuadrado de sus operaciones.
+ * Widgets there can be in an intermediate step of a change: twice those of a page, so that all of
+ * them can be replaced by adding first and removing afterwards. Without this cap, the cost of a
+ * change would grow with the square of its operations.
  */
 export const PAGE_CHANGE_MAX_WIDGETS = 2 * PAGE_MAX_WIDGETS;
 /**
- * Niveles que se leen de un cambio. Una página no pasa de `PAGE_MAX_LEVELS`, y el cambio envuelve
- * cada valor en tres más (el cambio, la lista y la operación): lo que anida más que esto no puede
- * terminar en una página válida.
+ * Levels that are read of a change. A page does not go over `PAGE_MAX_LEVELS`, and the change wraps
+ * each value in three more (the change, the list and the operation): what nests more than this
+ * cannot end up in a valid page.
  */
 const CHANGE_MAX_DEPTH = PAGE_MAX_LEVELS + 8;
-/** Con más operaciones que estas, `diffPages` reemplaza el widget entero. */
+/** With more operations than these, `diffPages` replaces the whole widget. */
 export const PAGE_DIFF_WIDGET_MAX_OPERATIONS = 20;
 
-// ── Las operaciones ────────────────────────────────────────────────────────────────────
+// ── The operations ─────────────────────────────────────────────────────────────────────
 
 /**
- * Los mapas con nombre de la raíz del documento. Cada uno tiene sus tres operaciones (`add`, `set`
- * y `remove`), y un mapa nuevo recibe las suyas con la misma regla.
+ * The named maps of the document root. Each one has its three operations (`add`, `set` and
+ * `remove`), and a new map receives its own with the same rule.
  */
 export const PAGE_NAMED_MAPS = {
   dataset: "datasets",
@@ -69,9 +72,9 @@ export const PAGE_NAMED_MAPS = {
   variable: "variables",
 } as const;
 /**
- * La cabecera: lo único que tocan `page.set` y `page.unset`. Es una lista cerrada. Una clave nueva
- * en la raíz del documento no se puede cambiar hasta que se decida aquí con qué operación, y una
- * prueba compara estas listas con el esquema vigente.
+ * The header: the only thing `page.set` and `page.unset` touch. It is a closed list. A new key at
+ * the document root cannot be changed until it is decided here with which operation, and a test
+ * compares these lists with the current schema.
  */
 export const PAGE_HEADER_KEYS = ["title", "description", "icon", "settings"] as const;
 export type PageNamedKind = keyof typeof PAGE_NAMED_MAPS;
@@ -98,7 +101,7 @@ export const PAGE_OPERATION_KINDS = [
 ] as const;
 export type PageOperationKind = (typeof PAGE_OPERATION_KINDS)[number];
 
-/** Una entrada con nombre de la raíz: una operación por cada mapa de `PAGE_NAMED_MAPS`. */
+/** A named entry of the root: one operation for each map of `PAGE_NAMED_MAPS`. */
 type NamedAdd<K extends PageNamedKind> = K extends PageNamedKind
   ? { readonly op: `${K}.add`; readonly name: string; readonly value: unknown }
   : never;
@@ -110,33 +113,33 @@ type NamedRemove<K extends PageNamedKind> = K extends PageNamedKind
   : never;
 
 export type PageOperation =
-  /** Pone un valor de la cabecera: lo crea o lo reemplaza. */
+  /** Puts a value of the header: it creates it or replaces it. */
   | { readonly op: "page.set"; readonly path: string; readonly value: unknown }
-  /** Saca un valor de la cabecera, que tiene que existir. */
+  /** Removes a value from the header, which has to exist. */
   | { readonly op: "page.unset"; readonly path: string }
-  /** Agrega una entrada con un nombre que no existe. */
+  /** Adds an entry with a name that does not exist. */
   | NamedAdd<PageNamedKind>
-  /** Cambia entera una entrada que existe. */
+  /** Changes an existing entry whole. */
   | NamedSet<PageNamedKind>
-  /** Quita una entrada que existe. */
+  /** Removes an existing entry. */
   | NamedRemove<PageNamedKind>
-  /** Agrega un widget entero antes de `before`, o al final si es `null`. */
+  /** Adds a whole widget before `before`, or at the end if it is `null`. */
   | {
       readonly op: "widget.add";
       readonly widget: Readonly<Record<string, unknown>>;
       readonly before: string | null;
     }
   | { readonly op: "widget.remove"; readonly id: string }
-  /** Cambia el lugar de un widget en la lista. */
+  /** Changes the place of a widget in the list. */
   | { readonly op: "widget.reorder"; readonly id: string; readonly before: string | null }
-  /** Pone un valor en una parte de un widget: lo crea o lo reemplaza. */
+  /** Puts a value in a part of a widget: it creates it or replaces it. */
   | {
       readonly op: "widget.set";
       readonly id: string;
       readonly path: string;
       readonly value: unknown;
     }
-  /** Saca una parte opcional de un widget, que tiene que existir. */
+  /** Removes an optional part of a widget, which has to exist. */
   | { readonly op: "widget.unset"; readonly id: string; readonly path: string };
 
 export interface PageChange {
@@ -146,7 +149,7 @@ export interface PageChange {
 const nameField = z.string().regex(PAGE_NAME_PATTERN);
 const pathField = z.string().max(PAGE_OPERATION_PATH_MAX);
 const beforeField = z.union([nameField, z.null()]);
-/** El valor de una operación es JSON cualquiera: lo revisa `validatePage` al final. */
+/** The value of an operation is any JSON: `validatePage` checks it at the end. */
 const valueField = z.unknown();
 
 const namedAdd = <K extends PageNamedKind>(kind: K) =>
@@ -170,7 +173,8 @@ const operationSchemas = {
   "variable.remove": namedRemove("variable"),
   "widget.add": z.strictObject({
     op: z.literal("widget.add"),
-    // Del widget solo se mira aquí el `id`, que hace falta para ubicarlo: lo demás, al final.
+    // Of the widget only the `id` is looked at here, which is needed to locate it: the rest, at the
+    // end.
     widget: z.looseObject({ id: nameField }),
     before: beforeField,
   }),
@@ -189,12 +193,14 @@ const operationSchemas = {
   "widget.unset": z.strictObject({ op: z.literal("widget.unset"), id: nameField, path: pathField }),
 } as const;
 
-/** El esquema de cada operación, con su tipo: una operación nueva sin esquema no compila. */
+/**
+ * The schema of each operation, with its type: a new operation without a schema does not compile.
+ */
 const OPERATION_SCHEMAS: {
   readonly [K in PageOperationKind]: z.ZodType<Extract<PageOperation, { op: K }>>;
 } = operationSchemas;
 
-/** Un cambio entero. Es lo que describe la entrada de una herramienta de agente (F2b). */
+/** A whole change. It is what the input of an agent tool describes (F2b). */
 export const pageChangeSchema = z.strictObject({
   operations: z.array(
     z.discriminatedUnion("op", [
@@ -218,7 +224,7 @@ export const pageChangeSchema = z.strictObject({
   ),
 });
 
-/** El cambio como JSON Schema. Su copia congelada vive en `operations/page-change.json`. */
+/** The change as JSON Schema. Its frozen copy lives in `operations/page-change.json`. */
 export const pageChangeJsonSchema = (): unknown => z.toJSONSchema(pageChangeSchema);
 
 const NAMED_OPERATIONS: Readonly<
@@ -238,60 +244,65 @@ const NAMED_OPERATIONS: Readonly<
   "variable.remove": { kind: "variable", verb: "remove" },
 };
 
-// ── Los rechazos ───────────────────────────────────────────────────────────────────────
+// ── The rejections ─────────────────────────────────────────────────────────────────────
 
-/** Las razones propias de un cambio. Las demás son las del documento (ADR 0151). */
+/** The reasons specific to a change. The others are those of the document (ADR 0151). */
 export const PAGE_OPERATION_PROBLEM_REASONS = [
-  /** `op` no está en la lista. `params.op`. */
+  /** `op` is not in the list. `params.op`. */
   "unknown_operation",
-  /** No existe lo que se nombra. `params.kind` y `params.name`. */
+  /** What is named does not exist. `params.kind` and `params.name`. */
   "not_found",
-  /** Ya existe lo que se quiere agregar. `params.kind` y `params.name`. */
+  /** What is to be added already exists. `params.kind` and `params.name`. */
   "already_exists",
-  /** Un tramo de la ruta no existe. `params.missing`: la ruta hasta ese tramo. */
+  /** A segment of the path does not exist. `params.missing`: the path up to that segment. */
   "path_not_found",
-  /** La ruta nombra algo que no se cambia así. `params.cause` y, si la hay, `params.use`. */
+  /**
+   * The path names something that is not changed like that. `params.cause` and, if there is one,
+   * `params.use`.
+   */
   "path_not_allowed",
-  /** El cambio o su inversa pasan el tope. `params.maximum` y `params.what`. */
+  /** The change or its inverse goes over the cap. `params.maximum` and `params.what`. */
   "change_too_large",
 ] as const;
 export type PageOperationProblemReason = (typeof PAGE_OPERATION_PROBLEM_REASONS)[number];
 
-/** Por qué una ruta no se puede usar: lo que va en `params.cause` de `path_not_allowed`. */
+/** Why a path cannot be used: what goes in `params.cause` of `path_not_allowed`. */
 export const PAGE_PATH_NOT_ALLOWED_CAUSES = [
-  /** La ruta vacía: la página o el widget entero no se reemplazan así. */
+  /** The empty path: the page or the whole widget are not replaced like that. */
   "root",
-  /** El `id` de un widget no cambia. */
+  /** A widget's `id` does not change. */
   "identity",
-  /** Una clave que nadie cambia: `schemaVersion` o `__proto__`. */
+  /** A key that nobody changes: `schemaVersion` or `__proto__`. */
   "reserved",
-  /** Esa parte tiene su propia operación: `params.use` dice cuál. */
+  /** That part has its own operation: `params.use` says which. */
   "other_operation",
-  /** Un elemento de una lista no se saca: se pone la lista entera. */
+  /** An element of a list is not removed: the whole list is put. */
   "list_item",
-  /** No es una clave de la cabecera. `params.allowed`: las que sí. */
+  /** It is not a header key. `params.allowed`: the ones that are. */
   "not_header",
 ] as const;
 export type PagePathNotAllowedCause = (typeof PAGE_PATH_NOT_ALLOWED_CAUSES)[number];
 
-/** De qué es un problema: del cambio como llegó, de una operación o de la página que resultaría. */
+/**
+ * What a problem belongs to: the change as it arrived, an operation or the page that would result.
+ */
 export const PAGE_CHANGE_PROBLEM_SCOPES = ["change", "operation", "page"] as const;
 export type PageChangeProblemScope = (typeof PAGE_CHANGE_PROBLEM_SCOPES)[number];
 
 export interface PageChangeProblem {
   /**
-   * Dónde mirar `path`: `change`, dentro del cambio entero; `operation`, dentro de la operación
-   * que dice `operation`; `page`, dentro de la página que resultaría (o de la que llegó, si no se
-   * pudo leer). Sin esto, una clave que sobra en el cambio y una que sobra en la página se verían
-   * igual.
+   * Where to look up `path`: `change`, inside the whole change; `operation`, inside the operation
+   * that `operation` says; `page`, inside the page that would result (or the one that arrived, if
+   * it could not be read). Without this, a spare key in the change and a spare one in the page
+   * would look the same.
    */
   readonly scope: PageChangeProblemScope;
-  /** El lugar de la operación en la lista, o `null` si el problema no es de una operación. */
+  /** The place of the operation in the list, or `null` if the problem is not of an operation. */
   readonly operation: number | null;
   readonly path: string;
   readonly reason: PageProblemReason | PageOperationProblemReason;
   readonly params: Readonly<Record<string, ProblemParam>>;
-  /** El `id` del widget, cuando el problema de la página cae dentro de uno. */
+  /** The widget's `id`, when the page problem falls inside one. */
   readonly widget?: string;
 }
 
@@ -300,7 +311,7 @@ export type PageChangeResult =
       readonly ok: true;
       readonly page: Page;
       readonly inverse: PageChange;
-      /** Los avisos de `validatePage` (textos con forma de código). No rechazan. */
+      /** The warnings of `validatePage` (texts shaped like code). They do not reject. */
       readonly warnings: readonly PageProblem[];
     }
   | { readonly ok: false; readonly problems: readonly PageChangeProblem[] };
@@ -320,13 +331,13 @@ const changeProblem = (
   params,
 });
 
-/** Un problema de la página: de la que resultaría, o de la que llegó. */
+/** A page problem: of the one that would result, or of the one that arrived. */
 const pageScope = (problem: PageChangeProblem): PageChangeProblem => ({
   ...problem,
   scope: "page",
 });
 
-// ── JSON: copiar, comparar y medir ─────────────────────────────────────────────────────
+// ── JSON: copying, comparing and measuring ─────────────────────────────────────────────
 
 type JsonRecord = Record<string, unknown>;
 
@@ -336,7 +347,7 @@ function isPlainRecord(value: unknown): value is JsonRecord {
   return prototype === Object.prototype || prototype === null;
 }
 
-/** Escribe una clave propia sin pasar por un `__proto__` heredado ni por un accesor. */
+/** Writes an own key without going through an inherited `__proto__` or an accessor. */
 function setOwn(record: JsonRecord, key: string, value: unknown): void {
   Object.defineProperty(record, key, {
     value,
@@ -346,7 +357,7 @@ function setOwn(record: JsonRecord, key: string, value: unknown): void {
   });
 }
 
-/** Por qué no se pudo leer un valor, y en qué lugar. */
+/** Why a value could not be read, and at which place. */
 class Unreadable extends Error {
   readonly reason: "too_deep" | "not_json" | "too_large";
   readonly path: readonly string[];
@@ -358,9 +369,9 @@ class Unreadable extends Error {
 }
 
 /**
- * Cuánto queda por leer. Cada valor gasta uno, y cada texto y cada clave, además, su largo: nunca
- * más que los bytes de su JSON. Así, lo que pasa del tope se corta sin terminar de leerlo, tenga la
- * forma que tenga.
+ * How much is left to read. Each value spends one, and each text and each key, also, its length:
+ * never more than the bytes of its JSON. So what goes over the cap is cut without finishing reading
+ * it, whatever shape it has.
  */
 interface Budget {
   left: number;
@@ -374,13 +385,13 @@ function spend(budget: Budget, amount: number, trail: readonly string[]): void {
 }
 
 /**
- * Una copia de un valor JSON, y de nada más: textos, números finitos, `true`, `false`, `null`,
- * listas y objetos llanos. Lo demás (`undefined`, `NaN`, una fecha, una función) no existe en JSON:
- * escrito y vuelto a leer sería otra cosa o desaparecería, y la pantalla y el servidor verían
- * cambios distintos. Se rechaza diciendo dónde está.
+ * A copy of a JSON value, and of nothing else: texts, finite numbers, `true`, `false`, `null`,
+ * plain lists and objects. The rest (`undefined`, `NaN`, a date, a function) does not exist in
+ * JSON: written and read back it would be something else or would disappear, and the screen and the
+ * server would see different changes. It is rejected saying where it is.
  *
- * Nada de lo que se aplica comparte partes con lo que llegó: quien llama puede seguir usando su
- * página y su cambio.
+ * Nothing that gets applied shares parts with what arrived: the caller can keep using their page
+ * and their change.
  */
 function cloneJson(value: unknown, budget: Budget, trail: string[] = []): unknown {
   spend(budget, typeof value === "string" ? value.length + 1 : 1, trail);
@@ -392,7 +403,7 @@ function cloneJson(value: unknown, budget: Budget, trail: string[] = []): unknow
   if (Array.isArray(value)) {
     if (trail.length >= CHANGE_MAX_DEPTH) throw new Unreadable("too_deep", trail);
     const out: unknown[] = [];
-    // Por índice y no con `map`: un hueco de la lista es `undefined`, y tampoco es JSON.
+    // By index and not with `map`: a hole in the list is `undefined`, and it is not JSON either.
     for (let i = 0; i < value.length; i += 1) {
       trail.push(String(i));
       out.push(cloneJson(value[i], budget, trail));
@@ -413,8 +424,8 @@ function cloneJson(value: unknown, budget: Budget, trail: string[] = []): unknow
 }
 
 /**
- * Si dos valores son el mismo JSON. El orden de una lista cuenta; el de las claves no, porque la
- * base tampoco lo guarda (`jsonb`).
+ * Whether two values are the same JSON. The order of a list counts; that of the keys does not,
+ * because the database does not keep it either (`jsonb`).
  */
 export function sameJson(a: unknown, b: unknown): boolean {
   if (a === b) return true;
@@ -428,12 +439,15 @@ export function sameJson(a: unknown, b: unknown): boolean {
   return keys.every((key) => Object.hasOwn(b, key) && sameJson(a[key], b[key]));
 }
 
-/** Bytes del JSON de un valor ya copiado con `cloneJson`: es JSON y no anida de más. */
+/**
+ * Bytes of the JSON of a value already copied with `cloneJson`: it is JSON and does not nest too
+ * deep.
+ */
 const byteSize = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length;
 
-// ── Rutas ──────────────────────────────────────────────────────────────────────────────
+// ── Paths ──────────────────────────────────────────────────────────────────────────────
 
-/** Los tramos de un JSON Pointer (RFC 6901), o `null` si no lo es. */
+/** The segments of a JSON Pointer (RFC 6901), or `null` if it is not one. */
 function parsePointer(path: string): string[] | null {
   if (path === "") return [];
   if (!path.startsWith("/")) return null;
@@ -447,7 +461,7 @@ function parsePointer(path: string): string[] | null {
 
 const INDEX_PATTERN = /^(0|[1-9][0-9]*)$/;
 
-/** El lugar de una lista que nombra un tramo, si existe. */
+/** The place in a list that a segment names, if it exists. */
 function listIndex(list: readonly unknown[], segment: string): number | null {
   if (!INDEX_PATTERN.test(segment)) return null;
   const index = Number(segment);
@@ -458,7 +472,7 @@ type Located =
   | { readonly ok: true; readonly parent: JsonRecord | unknown[]; readonly key: string }
   | { readonly ok: false; readonly missing: string };
 
-/** El contenedor del último tramo. Todos los tramos anteriores tienen que existir. */
+/** The container of the last segment. All earlier segments have to exist. */
 function locate(root: unknown, segments: readonly string[]): Located {
   let node: unknown = root;
   for (let i = 0; i < segments.length - 1; i += 1) {
@@ -490,7 +504,7 @@ type Replaced =
   | { readonly ok: true; readonly had: boolean; readonly old: unknown }
   | ({ readonly ok: false } & PathFailure);
 
-/** Pone `value` en la ruta: crea o reemplaza una clave, o reemplaza un lugar que ya existe. */
+/** Puts `value` at the path: creates or replaces a key, or replaces a place that already exists. */
 function setAt(root: unknown, segments: readonly string[], value: unknown): Replaced {
   const at = locate(root, segments);
   if (!at.ok) return { ok: false, reason: "path_not_found", missing: at.missing };
@@ -509,7 +523,7 @@ function setAt(root: unknown, segments: readonly string[], value: unknown): Repl
   return { ok: true, had, old };
 }
 
-/** Saca la clave de la ruta, que tiene que existir. Un lugar de una lista no se saca. */
+/** Removes the key of the path, which has to exist. A place in a list is not removed. */
 function unsetAt(root: unknown, segments: readonly string[]): Replaced {
   const at = locate(root, segments);
   if (!at.ok) return { ok: false, reason: "path_not_found", missing: at.missing };
@@ -532,7 +546,7 @@ interface PathRefusal {
 
 const isHeaderKey = (key: string): boolean => PAGE_HEADER_KEYS.some((known) => known === key);
 
-/** Por qué `page.set` no toca una clave de la raíz que no es de la cabecera. */
+/** Why `page.set` does not touch a root key that is not of the header. */
 function pageRootRefusal(first: string): PathRefusal {
   if (first === SCHEMA_VERSION_KEY) return { cause: "reserved" };
   if (first === "widgets") return { cause: "other_operation", use: "widget.set" };
@@ -542,7 +556,7 @@ function pageRootRefusal(first: string): PathRefusal {
   return { cause: "not_header", allowed: PAGE_HEADER_KEYS };
 }
 
-/** Por qué una ruta no se puede usar en esa operación, o `null` si se puede. */
+/** Why a path cannot be used in that operation, or `null` if it can. */
 function pathRefusal(scope: "page" | "widget", segments: readonly string[]): PathRefusal | null {
   const first = segments[0];
   if (first === undefined) return { cause: "root" };
@@ -551,7 +565,7 @@ function pathRefusal(scope: "page" | "widget", segments: readonly string[]): Pat
   return isHeaderKey(first) ? null : pageRootRefusal(first);
 }
 
-// ── Aplicar una operación ──────────────────────────────────────────────────────────────
+// ── Applying an operation ──────────────────────────────────────────────────────────────
 
 type Step =
   | { readonly ok: true; readonly inverse: PageOperation }
@@ -567,7 +581,7 @@ function pathFailure(index: number, failure: PathFailure): Step {
   return failed(changeProblem(index, "/path", "path_not_allowed", { cause: failure.cause }));
 }
 
-/** Los tramos de la ruta de una operación, ya revisados, o el rechazo. */
+/** The segments of an operation's path, already checked, or the rejection. */
 function readPath(
   index: number,
   scope: "page" | "widget",
@@ -580,7 +594,8 @@ function readPath(
     const problem = changeProblem(index, "/path", "bad_format", { format: "json_pointer" });
     return { ok: false, step: failed(problem) };
   }
-  // Una página no anida más que esto, y sin el tope los pasos intermedios podrían anidar sin fin.
+  // A page does not nest more than this, and without the cap the intermediate steps could nest
+  // without end.
   if (segments.length > PAGE_MAX_LEVELS) {
     const problem = changeProblem(index, "/path", "too_deep", { maximum: PAGE_MAX_LEVELS });
     return { ok: false, step: failed(problem) };
@@ -604,19 +619,19 @@ function idOf(widget: unknown): string | null {
   return isPlainRecord(widget) && typeof widget.id === "string" ? widget.id : null;
 }
 
-/** La página mientras se le aplica un cambio. */
+/** The page while a change is being applied to it. */
 interface Draft {
   readonly doc: JsonRecord;
-  /** La lista de widgets del documento, o `null` si la página que llegó no la trae. */
+  /** The document's widget list, or `null` if the page that arrived does not bring it. */
   readonly list: unknown[] | null;
   /**
-   * Cada widget por su `id`. Con esto una operación no recorre la lista para saber si un widget
-   * existe: el costo de un cambio sigue a su peso, no al cuadrado de sus operaciones.
+   * Each widget by its `id`. With this an operation does not walk the list to know whether a widget
+   * exists: the cost of a change follows its weight, not the square of its operations.
    */
   readonly byId: Map<string, JsonRecord>;
 }
 
-/** El borrador de una página, o el `id` que la página que llegó repite y dónde. */
+/** The draft of a page, or the `id` that the page that arrived repeats and where. */
 function draftOf(
   doc: JsonRecord,
 ): { readonly ok: true; readonly draft: Draft } | { readonly ok: false; id: string; at: number } {
@@ -625,7 +640,7 @@ function draftOf(
   for (const [at, widget] of (list ?? []).entries()) {
     const id = idOf(widget);
     if (id === null || !isPlainRecord(widget)) continue;
-    // Con un `id` repetido no hay cómo nombrar un widget: ningún cambio parte de ahí.
+    // With a repeated `id` there is no way to name a widget: no change starts from there.
     if (byId.has(id)) return { ok: false, id, at };
     byId.set(id, widget);
   }
@@ -638,7 +653,7 @@ const widgetMissing = (index: number, path: string, name: string): Step =>
 const noWidgetList = (index: number): Step =>
   failed(changeProblem(index, "", "path_not_found", { missing: "/widgets" }));
 
-/** Dónde va un widget: antes de `before`, o al final. `null` si `before` no existe. */
+/** Where a widget goes: before `before`, or at the end. `null` if `before` does not exist. */
 function placeBefore(draft: Draft, list: readonly unknown[], before: string | null): number | null {
   if (before === null) return list.length;
   const next = draft.byId.get(before);
@@ -750,7 +765,7 @@ function applyWidgetReorder(
     return widgetMissing(index, "/before", op.before);
   }
   const inverse: PageOperation = { op: "widget.reorder", id: op.id, before: idOf(list[from + 1]) };
-  // Antes de sí mismo es donde ya está.
+  // Before itself is where it already is.
   if (op.before === op.id) return done(inverse);
   list.splice(from, 1);
   list.splice(placeBefore(draft, list, op.before) ?? list.length, 0, widget);
@@ -781,7 +796,7 @@ function applyWidgetPath(
   );
 }
 
-/** Aplica una operación sobre el borrador, que cambia, y entrega su inversa. */
+/** Applies an operation on the draft, which changes, and delivers its inverse. */
 function applyOperation(draft: Draft, op: PageOperation, index: number): Step {
   switch (op.op) {
     case "page.set":
@@ -801,12 +816,12 @@ function applyOperation(draft: Draft, op: PageOperation, index: number): Step {
   }
 }
 
-// ── Leer el cambio ─────────────────────────────────────────────────────────────────────
+// ── Reading the change ─────────────────────────────────────────────────────────────────
 
 const isOperationKind = (value: unknown): value is PageOperationKind =>
   typeof value === "string" && PAGE_OPERATION_KINDS.some((kind) => kind === value);
 
-/** La lista de operaciones del cambio, o lo que le falta para serlo. */
+/** The list of operations of the change, or what it lacks to be one. */
 function readEnvelope(
   change: unknown,
 ): { readonly ok: true; readonly operations: readonly unknown[] } | PageChangeProblem[] {
@@ -826,7 +841,7 @@ function readEnvelope(
   return { ok: true, operations };
 }
 
-/** Una operación con su forma revisada, o sus problemas, con la ruta dentro de la operación. */
+/** An operation with its shape checked, or its problems, with the path inside the operation. */
 function readOperation(
   raw: unknown,
   index: number,
@@ -841,8 +856,8 @@ function readOperation(
   const parsed = OPERATION_SCHEMAS[kind].safeParse(raw);
   if (parsed.success) {
     const op = parsed.data;
-    // Zod descarta sin avisar una clave `__proto__` propia del widget. Se aplica el widget como
-    // llegó, y esa clave la rechaza la revisión de la página: nada se ignora en silencio.
+    // Zod discards a `__proto__` own key of the widget without warning. The widget is applied as it
+    // arrived, and the page check rejects that key: nothing is silently ignored.
     if (op.op === "widget.add" && isPlainRecord(raw.widget)) {
       return { ok: true, op: { ...op, widget: raw.widget } };
     }
@@ -857,7 +872,9 @@ type ReadOperations =
   | { readonly ok: true; readonly operations: readonly PageOperation[] }
   | { readonly ok: false; readonly problems: PageChangeProblem[] };
 
-/** Todas las operaciones con su forma revisada, o los problemas de forma de todas, hasta el tope. */
+/**
+ * All the operations with their shape checked, or the shape problems of all of them, up to the cap.
+ */
 function readOperations(raw: readonly unknown[]): ReadOperations {
   const operations: PageOperation[] = [];
   const problems: PageChangeProblem[] = [];
@@ -876,11 +893,11 @@ function readOperations(raw: readonly unknown[]): ReadOperations {
   return { ok: false, problems: shown };
 }
 
-// ── Aplicar un cambio ──────────────────────────────────────────────────────────────────
+// ── Applying a change ──────────────────────────────────────────────────────────────────
 
 const WIDGET_PATH = /^\/widgets\/(0|[1-9][0-9]*)(?:\/|$)/;
 
-/** El problema de la página que resultaría, con el `id` del widget si cae dentro de uno. */
+/** The problem of the page that would result, with the widget's `id` if it falls inside one. */
 function pageProblem(found: PageProblem, doc: JsonRecord): PageChangeProblem {
   const base = pageScope(changeProblem(null, found.path, found.reason, { ...found.params }));
   const match = WIDGET_PATH.exec(found.path);
@@ -888,7 +905,7 @@ function pageProblem(found: PageProblem, doc: JsonRecord): PageChangeProblem {
   return id === null ? base : { ...base, widget: id };
 }
 
-/** El cambio como llegó no se pudo leer: por qué y dónde. */
+/** The change as it arrived could not be read: why and where. */
 function unreadableChange(error: Unreadable): PageChangeProblem {
   if (error.reason === "too_large") {
     const params = { maximum: PAGE_CHANGE_MAX_BYTES, what: "change" };
@@ -901,7 +918,7 @@ function unreadableChange(error: Unreadable): PageChangeProblem {
   return changeProblem(null, path, "not_json");
 }
 
-/** La página que llegó no se pudo leer: por qué y dónde. */
+/** The page that arrived could not be read: why and where. */
 function unreadablePage(error: Unreadable): PageChangeProblem {
   if (error.reason === "too_large") {
     return pageScope(changeProblem(null, "", "document_too_large", { maximum: PAGE_MAX_BYTES }));
@@ -917,7 +934,7 @@ type Read =
   | { readonly ok: true; readonly value: unknown }
   | { readonly ok: false; error: Unreadable };
 
-/** Una copia de lo que llegó, leída hasta `maximum` y no más. */
+/** A copy of what arrived, read up to `maximum` and no more. */
 function readJson(value: unknown, maximum: number): Read {
   try {
     return { ok: true, value: cloneJson(value, { left: maximum }) };
@@ -928,11 +945,11 @@ function readJson(value: unknown, maximum: number): Read {
 }
 
 /**
- * Aplica un cambio a una página. `page` es la página ya leída (la que entregan `validatePage` o
- * `pageDocument.parse`), y no se toca. `change` puede ser cualquier cosa: una entrada mala se
- * rechaza con sus problemas, nunca con un error.
+ * Applies a change to a page. `page` is the already read page (the one `validatePage` or
+ * `pageDocument.parse` deliver), and it is not touched. `change` can be anything: a bad input is
+ * rejected with its problems, never with an error.
  *
- * Si la página de partida no valida con las reglas de hoy, solo entra un cambio que la arregle.
+ * If the starting page does not validate with today's rules, only a change that fixes it goes in.
  */
 export function applyPageChange(page: Page, change: unknown): PageChangeResult {
   const input = readJson(change, PAGE_CHANGE_MAX_BYTES);
@@ -950,8 +967,8 @@ export function applyPageChange(page: Page, change: unknown): PageChangeResult {
   if (!start.ok) return reject(unreadablePage(start.error));
   const doc = start.value;
   if (!isPlainRecord(doc)) return reject(pageScope(changeProblem(null, "", "not_an_object")));
-  // La página llega ya leída, en la versión de hoy y sin su número: con otro número encima no se
-  // sabría en qué versión está escrita.
+  // The page arrives already read, in today's version and without its number: with another number
+  // on it, it would not be known in which version it is written.
   if (Object.hasOwn(doc, SCHEMA_VERSION_KEY)) {
     const path = jsonPointer([SCHEMA_VERSION_KEY]);
     return reject(pageScope(changeProblem(null, path, "unknown_key")));
@@ -968,15 +985,16 @@ export function applyPageChange(page: Page, change: unknown): PageChangeResult {
     if (!step.ok) return reject(step.problem);
     inverse.push(step.inverse);
   }
-  // La inversa deshace en el orden contrario.
+  // The inverse undoes in the opposite order.
   inverse.reverse();
 
   const validation = validatePage({ ...doc, [SCHEMA_VERSION_KEY]: pageDocument.currentVersion });
   if (!validation.ok) return reject(...validation.problems.map((found) => pageProblem(found, doc)));
 
-  // La inversa entra por la misma puerta que un cambio que llega, con el mismo lector: si no se
-  // puede leer o no cabe, el cambio no se podría deshacer, y no entra. Medir su peso no alcanza: un
-  // paso intermedio puede anidar más de lo que se lee, y la inversa guarda lo que había ahí.
+  // The inverse goes in through the same door as an incoming change, with the same reader: if it
+  // cannot be read or does not fit, the change could not be undone, and it does not go in.
+  // Measuring its weight is not enough: an intermediate step can nest more than is read, and the
+  // inverse stores what was there.
   const inverseChange: PageChange = { operations: inverse };
   const readable = readJson(inverseChange, PAGE_CHANGE_MAX_BYTES);
   if (!readable.ok && readable.error.reason === "too_deep") {
@@ -993,12 +1011,12 @@ export function applyPageChange(page: Page, change: unknown): PageChangeResult {
   return { ok: true, page: validation.page, inverse: inverseChange, warnings: validation.warnings };
 }
 
-// ── Comparar dos páginas ───────────────────────────────────────────────────────────────
+// ── Comparing two pages ────────────────────────────────────────────────────────────────
 
 /**
- * Las diferencias entre dos objetos: baja por los objetos clave por clave y trata cada lista y cada
- * valor suelto como una sola cosa. Las claves van en orden, para que el resultado no dependa de
- * cómo venía escrito el documento.
+ * The differences between two objects: it goes down the objects key by key and treats each list and
+ * each loose value as a single thing. The keys go in order, so that the result does not depend on
+ * how the document came written.
  */
 function diffRecords(
   from: JsonRecord,
@@ -1027,7 +1045,7 @@ function diffRecords(
 
 const recordOf = (value: unknown): JsonRecord => (isPlainRecord(value) ? value : {});
 
-/** Los widgets de una página por su `id`, en su orden. */
+/** The widgets of a page by their `id`, in their order. */
 function widgetsById(page: JsonRecord): Map<string, JsonRecord> {
   const out = new Map<string, JsonRecord>();
   for (const widget of widgetsOf(page) ?? []) {
@@ -1038,8 +1056,8 @@ function widgetsById(page: JsonRecord): Map<string, JsonRecord> {
 }
 
 /**
- * Los elementos de la subsecuencia creciente más larga. Son los widgets que ya están en el orden
- * que piden: los demás son los únicos que hay que mover.
+ * The elements of the longest increasing subsequence. They are the widgets that are already in the
+ * order they ask for: the others are the only ones that need moving.
  */
 function longestIncreasing(values: readonly number[]): Set<number> {
   const length: number[] = [];
@@ -1096,7 +1114,7 @@ function diffWidgets(from: JsonRecord, to: JsonRecord, out: PageOperation[]): vo
   const after = widgetsById(to);
   const target = [...after.keys()];
 
-  // Lo que cambia dentro de cada widget que sigue. Si son demasiadas operaciones, va entero.
+  // What changes inside each widget that remains. If there are too many operations, it goes whole.
   const inside = new Map<string, PageOperation[]>();
   const kept: string[] = [];
   for (const [id, widget] of before) {
@@ -1117,8 +1135,8 @@ function diffWidgets(from: JsonRecord, to: JsonRecord, out: PageOperation[]): vo
     }
   }
 
-  // El orden. Se recorre el orden final desde el último: cada widget que falta o que no está en
-  // su lugar va justo antes del que le sigue, que ya quedó puesto.
+  // The order. The final order is walked from the last one: each widget that is missing or not in
+  // its place goes right before the one that follows it, which was already placed.
   const position = new Map(target.map((id, index) => [id, index]));
   const settled = longestIncreasing(kept.map((id) => position.get(id) ?? -1));
   const current = [...kept];
@@ -1141,11 +1159,11 @@ function diffWidgets(from: JsonRecord, to: JsonRecord, out: PageOperation[]): vo
 }
 
 /**
- * Las operaciones que llevan de una página a otra: aplicadas sobre `from`, dan `to`. Dos páginas
- * iguales dan una lista vacía, y el resultado es siempre el mismo para las mismas dos páginas.
+ * The operations that lead from one page to another: applied on `from`, they give `to`. Two equal
+ * pages give an empty list, and the result is always the same for the same two pages.
  *
- * Con esto, comparar versiones y revisar lo que hizo un agente hablan el mismo lenguaje que
- * editar. Vale para páginas válidas: lo que entrega cabe siempre en el tope de un cambio.
+ * With this, comparing versions and reviewing what an agent did speak the same language as editing.
+ * It works for valid pages: what it delivers always fits within the cap of a change.
  */
 export function diffPages(from: Page, to: Page): PageOperation[] {
   const out: PageOperation[] = [];
@@ -1154,7 +1172,8 @@ export function diffPages(from: Page, to: Page): PageOperation[] {
     diffNamed(from, to, out);
     diffWidgets(from, to, out);
   } catch (error) {
-    // Solo pasa con algo que no salió de `validatePage`: es un error de quien llama.
+    // It only happens with something that did not come out of `validatePage`: it is an error of the
+    // caller.
     if (error instanceof Unreadable) {
       throw new TypeError(`diffPages: ${error.reason} at ${jsonPointer(error.path)}`);
     }

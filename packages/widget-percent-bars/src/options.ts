@@ -1,15 +1,15 @@
 /**
- * Las opciones de las barras al 100 %, leídas en el navegador sin Zod. Las listas y los límites
- * son los mismos que usa el esquema de `index.ts`; `options.test.ts` comprueba que dan lo mismo.
+ * The options of the 100 % bars, read in the browser without Zod. The lists and limits are the same
+ * ones the schema of `index.ts` uses; `options.test.ts` checks that they give the same.
  */
 import { choice, flag, option } from "@mixto/widgets-kit/choices";
 import { intOf } from "@mixto/widgets-kit/parts";
 
-/** Hacia dónde crecen las barras. Acostadas, el nombre de cada categoría se lee entero. */
+/** Which way the bars grow. Lying down, the name of each category is read whole. */
 export const ORIENTATIONS = ["horizontal", "vertical"] as const;
 export type Orientation = (typeof ORIENTATIONS)[number];
 
-/** Cuántas barras y cuántas series se dibujan a lo más; lo que pasa se junta en «Otros». */
+/** How many bars and how many series are drawn at most; what goes past is gathered into «Otros». */
 export const MIN_CATEGORIES = 2;
 export const MAX_CATEGORIES = 50;
 export const MIN_SERIES = 2;
@@ -18,7 +18,7 @@ export const MAX_SERIES = 12;
 export interface PercentBarsOptions {
   readonly orientation: Orientation;
   readonly showLegend: boolean;
-  /** El porcentaje escrito dentro de cada tramo. */
+  /** The percentage written inside each segment. */
   readonly showLabels: boolean;
   readonly maxCategories: number;
   readonly maxSeries: number;
@@ -29,11 +29,14 @@ export const DEFAULT_OPTIONS: PercentBarsOptions = {
   showLegend: true,
   showLabels: false,
   maxCategories: 12,
-  // La paleta del tema tiene seis colores: con más series se repiten.
+  // The theme palette has six colors: with more series they repeat.
   maxSeries: 6,
 };
 
-/** Las opciones que el visor entrega ya validadas, con su valor de fábrica si algo faltara. */
+/**
+ * The options the viewer delivers already validated, with their factory value if something were
+ * missing.
+ */
 export function readOptions(options: unknown): PercentBarsOptions {
   return {
     orientation: choice(ORIENTATIONS, option(options, "orientation"), DEFAULT_OPTIONS.orientation),

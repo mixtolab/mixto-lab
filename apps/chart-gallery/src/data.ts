@@ -1,10 +1,10 @@
 /**
- * Datos inventados de los doce gráficos. Salen de un generador con semilla: cada corrida dibuja
- * exactamente lo mismo en cada candidata. No hay textos aquí: los nombres de series y categorías
- * son índices que la interfaz traduce.
+ * Made-up data of the twelve charts. It comes from a seeded generator: each run draws exactly the
+ * same in each candidate. There are no texts here: the names of series and categories are indexes
+ * the interface translates.
  */
 
-/** Generador pseudoaleatorio mulberry32: pequeño y con la misma salida en cualquier motor. */
+/** Mulberry32 pseudorandom generator: small and with the same output on any engine. */
 export function seeded(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
@@ -46,14 +46,14 @@ export interface CellRow {
 }
 
 export interface SampleRow {
-  /** Milisegundos desde la época. El eje se rotula en UTC. */
+  /** Milliseconds since the epoch. The axis is labeled in UTC. */
   time: number;
   value: number;
 }
 
 const round = (value: number, decimals = 1) => Number(value.toFixed(decimals));
 
-/** `series` caminatas de `periods` pasos, una fila por serie y periodo. */
+/** `series` walks of `periods` steps, one row per series and period. */
 function walks(seed: number, series: number, periods: number, base: number): SeriesRow[] {
   const random = seeded(seed);
   const rows: SeriesRow[] = [];
@@ -105,7 +105,7 @@ function donut(seed: number, slices: number): ItemRow[] {
 
 function scatter(seed: number, points: number): PointRow[] {
   const random = seeded(seed);
-  /** Normal estándar (Box-Muller). */
+  /** Standard normal (Box-Muller). */
   const normal = () => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
   const centers = [
     { x: 30, y: 40 },
@@ -141,7 +141,7 @@ function funnel(seed: number, stages: number): ItemRow[] {
   });
 }
 
-/** Un valor por minuto a partir de un instante fijo. */
+/** One value per minute from a fixed instant. */
 export function longSeries(seed: number, points: number): SampleRow[] {
   const random = seeded(seed);
   const start = Date.UTC(2025, 0, 1);

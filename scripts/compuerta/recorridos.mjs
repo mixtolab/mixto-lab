@@ -1,67 +1,68 @@
-// Los recorridos de Playwright: la compuerta no los corre (piden compilar la app, puertos fijos y
-// el turno), pero sí los lista y compara con los de main: ninguno puede desaparecer en silencio
-// (ADR 0119). Lo que se salta lo frenan las reglas de texto y los servicios exigidos.
+// The Playwright end-to-end tests: the gate does not run them (they need the app built, fixed ports
+// and a turn), but it does list them and compare them with main's: none can disappear silently
+// (ADR 0119). What gets skipped is stopped by the text rules and the required services.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { listar } from "./arboles.mjs";
-import { ajuste, correr, pasosPrevios } from "./ejecutar.mjs";
-import { esRecorrido } from "./lado-de-pruebas.mjs";
+import { list } from "./arboles.mjs";
+import { previousSteps, runCommand, setting } from "./ejecutar.mjs";
+import { isWalk } from "./lado-de-pruebas.mjs";
 
-export const CARPETA_WEB = "apps/web";
+export const WEB_FOLDER = "apps/web";
 
-/** Los identificadores de los recorridos de un árbol, o null si no tiene Playwright. */
-export async function listarRecorridos(arbol, env) {
-  const carpeta = join(arbol, CARPETA_WEB);
-  if (!existsSync(join(carpeta, "playwright.config.ts"))) {
-    const sueltos = listar(arbol).filter(esRecorrido);
-    if (sueltos.length === 0) return { ids: null, problema: null };
+/** The identifiers of a tree's end-to-end tests, or null if it has no Playwright. */
+export async function listWalks(tree, env) {
+  const folder = join(tree, WEB_FOLDER);
+  if (!existsSync(join(folder, "playwright.config.ts"))) {
+    const looseOnes = list(tree).filter(isWalk);
+    if (looseOnes.length === 0) return { ids: null, problem: null };
     return {
       ids: new Set(),
-      problema: `Hay recorridos (${sueltos[0]}${sueltos.length > 1 ? ` y ${sueltos.length - 1} más` : ""}) y falta ${CARPETA_WEB}/playwright.config.ts, que es con lo que se listan`,
+      problem: `There are end-to-end tests (${looseOnes[0]}${looseOnes.length > 1 ? ` and ${looseOnes.length - 1} more` : ""}) and ${WEB_FOLDER}/playwright.config.ts is missing, which is what lists them`,
     };
   }
-  const previo = await pasosPrevios(arbol, CARPETA_WEB, env);
-  if (previo !== null) return { ids: new Set(), problema: previo };
-  const binario = ajuste(
+  const previous = await previousSteps(tree, WEB_FOLDER, env);
+  if (previous !== null) return { ids: new Set(), problem: previous };
+  const binaryPath = setting(
     "COMPUERTA_PLAYWRIGHT",
-    join(carpeta, "node_modules", ".bin", "playwright"),
+    join(folder, "node_modules", ".bin", "playwright"),
   );
-  const r = await correr(binario, ["test", "--list", "--reporter=json"], {
-    cwd: carpeta,
+  const r = await runCommand(binaryPath, ["test", "--list", "--reporter=json"], {
+    cwd: folder,
     env: { ...env, PLAYWRIGHT_JSON_OUTPUT_NAME: "" },
-    limiteMs: 5 * 60 * 1000,
+    limitMs: 5 * 60 * 1000,
   });
-  let informe;
+  let report;
   try {
-    informe = JSON.parse(r.salida.slice(r.salida.indexOf("{")));
+    report = JSON.parse(r.output.slice(r.output.indexOf("{")));
   } catch {
     return {
       ids: new Set(),
-      problema: `No se pudo listar los recorridos:\n${r.salida.slice(-1000)}`,
+      problem: `Could not list the end-to-end tests:\n${r.output.slice(-1000)}`,
     };
   }
-  const errores = (informe.errors ?? []).map((e) => e.message ?? String(e)).join("\n");
+  const errors = (report.errors ?? []).map((e) => e.message ?? String(e)).join("\n");
   const ids = new Set();
-  const recorrer = (suite, titulos) => {
-    for (const prueba of suite.specs ?? []) {
-      ids.add(`${CARPETA_WEB}/e2e/${prueba.file} :: ${[...titulos, prueba.title].join(" > ")}`);
+  const traverse = (suite, titles) => {
+    for (const testItem of suite.specs ?? []) {
+      ids.add(`${WEB_FOLDER}/e2e/${testItem.file} :: ${[...titles, testItem.title].join(" > ")}`);
     }
-    for (const hija of suite.suites ?? []) recorrer(hija, [...titulos, hija.title]);
+    for (const childSuite of suite.suites ?? [])
+      traverse(childSuite, [...titles, childSuite.title]);
   };
-  for (const suite of informe.suites ?? []) recorrer(suite, []);
-  // Un árbol con configuración de Playwright y ninguna prueba listada es un error, no una lista vacía.
+  for (const suite of report.suites ?? []) traverse(suite, []);
+  // A tree with a Playwright configuration and no test listed is an error, not an empty list.
   if (ids.size === 0) {
     return {
       ids,
-      problema: `La lista de recorridos salió vacía en ${arbol}:\n${errores || r.salida.slice(-800)}`,
+      problem: `The list of end-to-end tests came out empty in ${tree}:\n${errors || r.output.slice(-800)}`,
     };
   }
-  // Con un error de carga (o una salida mala sin decir cuál), a la lista le pueden faltar recorridos.
-  if (errores !== "" || r.codigo !== 0) {
+  // With a load error (or a bad exit without saying which), the list may be missing tests.
+  if (errors !== "" || r.code !== 0) {
     return {
       ids,
-      problema: `La lista de recorridos no se puede dar por entera en ${arbol} (salió con ${r.codigo}):\n${errores || r.salida.slice(-800)}`,
+      problem: `The list of end-to-end tests cannot be taken as complete in ${tree} (exited with ${r.code}):\n${errors || r.output.slice(-800)}`,
     };
   }
-  return { ids, problema: null };
+  return { ids, problem: null };
 }

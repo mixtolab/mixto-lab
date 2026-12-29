@@ -1,116 +1,117 @@
-// Lo que espera la base cuando un paquete no termina (ADR 0129). Lo lanza la compuerta
-// como un proceso aparte, con un plazo duro que ella misma hace valer: si la base no contesta, este
-// proceso se queda esperando y la compuerta lo mata; no hay nada aquí que cuente con terminar.
+// What the database is waiting for when a package does not finish (ADR 0129). The gate launches it
+// as a separate process, with a hard deadline it enforces itself: if the database does not answer,
+// this process keeps waiting and the gate kills it; nothing here counts on finishing.
 //
-//   node rastro-base.mjs <árbol del paquete>
+//   node rastro-base.mjs <package's tree>
 //
-// Se conecta con `TEST_DATABASE_URL`, que la compuerta ya exige y que le llega por el entorno: no
-// lee ningún archivo `.env`. Carga `pg` desde el árbol del paquete (la compuerta sale de una copia
-// de main que no trae dependencias), y por eso corre fuera del proceso que da el veredicto: el
-// código del árbol del PR nunca corre dentro de él. Escribe una sola línea de JSON con prefijo.
+// It connects with `TEST_DATABASE_URL`, which the gate already requires and which reaches it through
+// the environment: it reads no `.env` file. It loads `pg` from the package's tree (the gate comes
+// out of a copy of main that carries no dependencies), and that is why it runs outside the process
+// that gives the verdict: the code of the PR's tree never runs inside it. It writes a single line of
+// JSON with a prefix.
 //
-// Las consultas salen ya sin valores (`limpieza.mjs`): lo crudo no sale de este proceso. No se
-// escribe la URL de conexión, ni ninguna variable de entorno.
-import { limpiarConsulta, limpiarLinea, PREFIJO_DE_LA_BASE } from "./limpieza.mjs";
-import { cargarPg } from "./pg-del-arbol.mjs";
+// The queries come out already without values (`limpieza.mjs`): the raw data does not leave this
+// process. Neither the connection URL nor any environment variable is written.
+import { cleanLine, cleanQuery, DATABASE_PREFIX } from "./limpieza.mjs";
+import { loadPg } from "./pg-del-arbol.mjs";
 
-const TOPE_DE_FILAS = 100;
+const ROW_LIMIT = 100;
 
-function responder(dato) {
-  process.stdout.write(`\n${PREFIJO_DE_LA_BASE}${JSON.stringify(dato)}\n`);
+function reply(datum) {
+  process.stdout.write(`\n${DATABASE_PREFIX}${JSON.stringify(datum)}\n`);
 }
 
-const SESIONES = `
+const SESSIONS_SQL = `
   select pid, datname, application_name, state, wait_event_type, wait_event,
-         extract(epoch from (now() - state_change))::bigint as segundos_en_estado,
-         extract(epoch from (now() - xact_start))::bigint as segundos_en_transaccion,
-         pg_blocking_pids(pid) as bloqueada_por, query
+         extract(epoch from (now() - state_change))::bigint as seconds_in_state,
+         extract(epoch from (now() - xact_start))::bigint as seconds_in_transaction,
+         pg_blocking_pids(pid) as blocked_by, query
     from pg_stat_activity
    where pid <> pg_backend_pid()
      and backend_type = 'client backend'
      and (state is distinct from 'idle' or cardinality(pg_blocking_pids(pid)) > 0)
    order by xact_start nulls last, pid
-   limit ${TOPE_DE_FILAS}`;
+   limit ${ROW_LIMIT}`;
 
-const SIN_CONCEDER = `
+const UNGRANTED_SQL = `
   select l.pid, l.locktype, l.mode, l.database, l.classid, l.objid, l.objsubid,
-         extract(epoch from (now() - a.state_change))::bigint as segundos_en_estado
+         extract(epoch from (now() - a.state_change))::bigint as seconds_in_state
     from pg_locks l left join pg_stat_activity a on a.pid = l.pid
    where not l.granted
    order by l.pid
-   limit ${TOPE_DE_FILAS}`;
+   limit ${ROW_LIMIT}`;
 
-const RESERVAS = `
-  select l.pid, a.datname, a.application_name, a.state, count(*)::int as candados
+const RESERVATIONS_SQL = `
+  select l.pid, a.datname, a.application_name, a.state, count(*)::int as locks
     from pg_locks l left join pg_stat_activity a on a.pid = l.pid
    where l.locktype = 'advisory' and l.granted and l.pid <> pg_backend_pid()
    group by l.pid, a.datname, a.application_name, a.state
-   order by candados desc, l.pid
-   limit ${TOPE_DE_FILAS}`;
+   order by locks desc, l.pid
+   limit ${ROW_LIMIT}`;
 
-async function recoger(arbol) {
+async function collect(tree) {
   const url = process.env.TEST_DATABASE_URL ?? "";
-  if (url.trim() === "") return { estado: "sin-url", motivo: "no hay TEST_DATABASE_URL" };
-  const pg = cargarPg(arbol);
+  if (url.trim() === "") return { status: "no-url", reason: "there is no TEST_DATABASE_URL" };
+  const pg = loadPg(tree);
   if (pg === null) {
-    return { estado: "sin-cliente", motivo: "no se encontró `pg` en el árbol del paquete" };
+    return { status: "no-client", reason: "`pg` was not found in the package's tree" };
   }
-  const cliente = new pg.Client({
+  const client = new pg.Client({
     connectionString: url,
     application_name: "compuerta-rastro",
   });
-  // Una conexión que la base cierra no tumba este proceso: se cuenta como error de la recolección.
-  cliente.on("error", () => {});
-  await cliente.connect();
+  // A connection the database closes does not bring this process down: it counts as a collection error.
+  client.on("error", () => {});
+  await client.connect();
   try {
-    const [sesiones, sinConceder, reservas] = await Promise.all(
-      [SESIONES, SIN_CONCEDER, RESERVAS].map((sql) => cliente.query(sql)),
+    const [sessions, ungranted, reservations] = await Promise.all(
+      [SESSIONS_SQL, UNGRANTED_SQL, RESERVATIONS_SQL].map((sql) => client.query(sql)),
     );
     return {
-      estado: "ok",
-      sesiones: sesiones.rows.map((fila) => ({
-        pid: fila.pid,
-        base: limpiarLinea(fila.datname),
-        aplicacion: limpiarLinea(fila.application_name),
-        estado: fila.state,
-        esperaTipo: fila.wait_event_type,
-        espera: fila.wait_event,
-        segundosEnEstado: fila.segundos_en_estado === null ? null : Number(fila.segundos_en_estado),
-        segundosEnTransaccion:
-          fila.segundos_en_transaccion === null ? null : Number(fila.segundos_en_transaccion),
-        bloqueadaPor: fila.bloqueada_por,
-        consulta: limpiarConsulta(fila.query),
+      status: "ok",
+      sessions: sessions.rows.map((row) => ({
+        pid: row.pid,
+        base: cleanLine(row.datname),
+        application: cleanLine(row.application_name),
+        status: row.state,
+        waitType: row.wait_event_type,
+        waiting: row.wait_event,
+        secondsInState: row.seconds_in_state === null ? null : Number(row.seconds_in_state),
+        secondsInTransaction:
+          row.seconds_in_transaction === null ? null : Number(row.seconds_in_transaction),
+        blockedBy: row.blocked_by,
+        queryText: cleanQuery(row.query),
       })),
-      sinConceder: sinConceder.rows.map((fila) => ({
-        pid: fila.pid,
-        tipo: fila.locktype,
-        modo: fila.mode,
-        base: fila.database,
-        clase: fila.classid,
-        objeto: fila.objid,
-        subobjeto: fila.objsubid,
-        segundosEnEstado: fila.segundos_en_estado === null ? null : Number(fila.segundos_en_estado),
+      ungranted: ungranted.rows.map((row) => ({
+        pid: row.pid,
+        kind: row.locktype,
+        mode: row.mode,
+        base: row.database,
+        lockClass: row.classid,
+        object: row.objid,
+        subobject: row.objsubid,
+        secondsInState: row.seconds_in_state === null ? null : Number(row.seconds_in_state),
       })),
-      reservas: reservas.rows.map((fila) => ({
-        pid: fila.pid,
-        base: limpiarLinea(fila.datname),
-        aplicacion: limpiarLinea(fila.application_name),
-        estado: fila.state,
-        candados: fila.candados,
+      reservations: reservations.rows.map((row) => ({
+        pid: row.pid,
+        base: cleanLine(row.datname),
+        application: cleanLine(row.application_name),
+        status: row.state,
+        locks: row.locks,
       })),
     };
   } finally {
-    await cliente.end().catch(() => {});
+    await client.end().catch(() => {});
   }
 }
 
 try {
-  responder(await recoger(process.argv[2] ?? process.cwd()));
+  reply(await collect(process.argv[2] ?? process.cwd()));
   process.exit(0);
 } catch (error) {
-  responder({
-    estado: "error",
-    motivo: limpiarLinea(error instanceof Error ? error.message : String(error)),
+  reply({
+    status: "error",
+    reason: cleanLine(error instanceof Error ? error.message : String(error)),
   });
   process.exit(0);
 }

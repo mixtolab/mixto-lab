@@ -1,13 +1,14 @@
 /**
- * El minigráfico a la vista: la línea, el punto del último valor y, para quien no la ve, el resumen
- * y la tabla de sus puntos. Los textos llegan ya escritos y en el idioma de la persona.
+ * The sparkline in sight: the line, the point of the last value and, for whoever does not see it,
+ * the summary and the table of its points. The texts arrive already written and in the person's
+ * language.
  */
 import type { ReactNode } from "react";
 import { SPARK_HEIGHT, SPARK_WIDTH, sparkDot, sparkPath, sparkTail, type Trend } from "./spark";
 
 export interface SparklineProps {
   readonly trend: Trend;
-  /** Los nombres de las columnas del resultado de la tendencia, para la tabla. */
+  /** The names of the columns of the trend result, for the table. */
   readonly columns: readonly { readonly name: string }[];
   readonly summary: string;
   readonly caption: string;
@@ -15,7 +16,7 @@ export interface SparklineProps {
   readonly writeValue: (value: unknown) => ReactNode;
   /** The color class of the last step and its point; the rest of the line is muted. */
   readonly accent: string;
-  /** El tamaño de la caja: el dibujo la llena. */
+  /** The size of the box: the drawing fills it. */
   readonly className: string;
 }
 
@@ -32,7 +33,7 @@ export function Sparkline({
   const levels = trend.points.map((point) => point.value);
   return (
     <figure className={`relative m-0 ${className}`}>
-      {/* El dibujo llena la caja sin darle alto: si no, el SVG pediría ser cuadrado. */}
+      {/* The drawing fills the box without giving it height, or the SVG would ask to be square. */}
       <div className="absolute inset-0.5">
         <svg
           role="img"
@@ -64,8 +65,8 @@ export function Sparkline({
           />
         </svg>
       </div>
-      {/* La tabla va dentro de una caja oculta: una tabla no obedece el ancho de `sr-only`, se
-          queda del ancho de su contenido y hacía desplazar la página de lado en teléfono. */}
+      {/* The table goes inside a hidden box: a table does not obey the width of `sr-only`, it stays
+          at the width of its content and made the page scroll sideways on a phone. */}
       <div className="sr-only">
         <table>
           <caption>{caption}</caption>

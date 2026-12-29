@@ -1,6 +1,6 @@
 /**
- * El contrato de herramienta de los agentes (ADR 0258): lo que declara cada una, el registro, cómo
- * se ejecuta una llamada y la suite que toda herramienta pasa.
+ * The agents' tool contract (ADR 0258): what each one declares, the registry, how a call is run and
+ * the suite every tool passes.
  */
 export * from "./manifest";
 export * from "./names";

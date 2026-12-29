@@ -1,16 +1,16 @@
 import { getLocale, getTimeZone, getTranslations } from "next-intl/server";
 import { type AppFormat, appFormat, screenLocale } from "./format";
 
-/** Lo que de un espacio cambia cómo se escribe en sus pantallas. */
+/** What of a workspace changes how things are written on its screens. */
 export interface SpaceFormat {
   readonly timezone: string;
   readonly formatLocale: string | null;
 }
 
 /**
- * El formato en una pantalla del servidor. Dentro de un espacio se le pasa el espacio; `null` es
- * para una pantalla que no es de un espacio, y entonces vale la zona del servidor, que es la que
- * fija `i18n/request.ts`. El argumento es obligatorio para que no se olvide.
+ * The format on a server screen. Inside a workspace the workspace is passed to it; `null` is for a
+ * screen that does not belong to a workspace, and then the server zone applies, which is the one
+ * `i18n/request.ts` sets. The argument is mandatory so it is not forgotten.
  */
 export async function getAppFormat(space: SpaceFormat | null): Promise<AppFormat> {
   const [uiLocale, fallback, reasons] = await Promise.all([

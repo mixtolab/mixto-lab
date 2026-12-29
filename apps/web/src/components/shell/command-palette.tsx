@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * El buscador de «Buscar o ir a…» (Ctrl K): secciones, páginas publicadas y acciones que el rol
- * permite, y una salida para buscar el texto entre los datasets. Solo se carga al abrirlo.
+ * The «Buscar o ir a…» search box (Ctrl K): sections, published pages and actions the role allows,
+ * and a way out to search the text among datasets. It is only loaded on opening it.
  */
 import { Dialog } from "@mixto/ui";
 import { Plus, Search } from "lucide-react";
@@ -23,7 +23,7 @@ export interface PaletteProps {
   items: NavItem[];
   pages: readonly ShellPage[];
   actions: readonly CreateAction[];
-  /** La lista de datasets, si la persona puede verla. */
+  /** The dataset list, if the person can see it. */
   datasetsHref?: string | undefined;
 }
 
@@ -35,7 +35,7 @@ interface Entry {
   icon: ReactNode;
 }
 
-/** En este orden salen los grupos. */
+/** The groups come out in this order. */
 const GROUPS = ["sections", "pages", "actions"] as const;
 
 const fold = (text: string) =>
@@ -76,7 +76,7 @@ function Results({
         };
       })
       .filter((entry) => matches(entry.label)),
-    // Todas: en el teléfono esta lista es la única que las tiene todas, y se desplaza.
+    // All of them: on the phone this list is the only one that has them all, and it scrolls.
     ...pages
       .filter((page) => matches(page.name))
       .map((page) => ({
@@ -156,7 +156,7 @@ function Results({
           if (members.length === 0) return null;
           const labelId = `${listId}-${group}`;
           return (
-            // biome-ignore lint/a11y/useSemanticElements: dentro de una lista de opciones el grupo es `role="group"`, no un `fieldset`.
+            // biome-ignore lint/a11y/useSemanticElements: inside a list of options the group is `role="group"`, not a `fieldset`.
             <div key={group} role="group" aria-labelledby={labelId}>
               <p
                 id={labelId}

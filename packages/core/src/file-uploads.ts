@@ -1,38 +1,38 @@
 /**
- * Archivos que sube una persona para consultarlos con SQL (ADR 0040): los topes y el documento
- * que guarda cómo se leyó el archivo la última vez que se cargó.
+ * Files that a person uploads to query them with SQL (ADR 0040): the caps and the document that
+ * stores how the file was read the last time it was loaded.
  *
- * El archivo se sube por trozos y se guarda en el almacén de archivos de la instalación; de ahí
- * se lee las veces que haga falta (la vista previa, la carga, una carga nueva con otras opciones)
- * sin que la persona lo suba de nuevo. Es un documento guardado, con su versión de esquema
- * (ADR 0005). Los esquemas son llanos: lo que un esquema llano no puede decir (que las opciones
- * calcen con los campos del conector) lo revisa el conector al leer.
+ * The file is uploaded in parts and saved in the installation's file store; from there it is read
+ * as many times as needed (the preview, the load, a new load with other options) without the person
+ * uploading it again. It is a saved document, with its schema version (ADR 0005). The schemas are
+ * plain: what a plain schema cannot say (that the options fit the connector's fields) is checked by
+ * the connector when reading.
  */
 import { z } from "zod";
 import { DATASET_COLUMN_TYPES } from "./datasets";
 import { defineDocument } from "./documents";
 import { MATERIALIZATION_NAME_MAX_BYTES } from "./materializations";
 
-/** Largo máximo del nombre con que se subió un archivo. */
+/** Maximum length of the name a file was uploaded with. */
 export const FILE_UPLOAD_NAME_MAX_LENGTH = 255;
 
-/** Cuánto pesa cada trozo con que se sube un archivo, como máximo y por defecto. */
+/** How much each part a file is uploaded in weighs, at most and by default. */
 export const FILE_UPLOAD_PART_MAX_BYTES = 8 * 1024 * 1024;
 
-/** Trozos que puede tener un archivo, como máximo. */
+/** Parts a file can have, at most. */
 export const FILE_UPLOAD_MAX_PARTS = 10_000;
 
-/** Un valor de un campo de las opciones de un recurso. */
+/** A value of a field of a resource's options. */
 const optionValueSchema = z.union([z.string().max(1000), z.number(), z.boolean()]);
 
 export const fileLoadV1Schema = z.strictObject({
-  /** La tabla que quedó cargada con este archivo. */
+  /** The table that was left loaded with this file. */
   table: z.string().min(1).max(MATERIALIZATION_NAME_MAX_BYTES),
-  /** La versión de lo guardado del conector con la que se escribieron las opciones. */
+  /** The version of the connector's saved data with which the options were written. */
   settingsVersion: z.number().int().min(1),
-  /** Las opciones del recurso (separador, encabezado…), como las validó el conector. */
+  /** The resource options (separator, header…), as the connector validated them. */
   options: z.record(z.string().min(1).max(40), optionValueSchema),
-  /** El tipo que la persona confirmó para cada columna, por nombre. */
+  /** The type the person confirmed for each column, by name. */
   typeOverrides: z.record(
     z.string().min(1).max(MATERIALIZATION_NAME_MAX_BYTES),
     z.enum(DATASET_COLUMN_TYPES),
@@ -40,7 +40,7 @@ export const fileLoadV1Schema = z.strictObject({
 });
 export type FileLoad = z.output<typeof fileLoadV1Schema>;
 
-/** Cómo se leyó un archivo la última vez que se cargó. */
+/** How a file was read the last time it was loaded. */
 export const fileLoadDocument = defineDocument({
   kind: "file-load",
   versions: { 1: fileLoadV1Schema },

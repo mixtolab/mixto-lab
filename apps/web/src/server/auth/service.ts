@@ -1,10 +1,11 @@
 /**
- * Entrar, salir y leer la sesión, sin depender del marco web: cada función recibe las cabeceras
- * de la petición y devuelve las de la respuesta (las cookies). `./index` las conecta con la app.
+ * Signing in, signing out and reading the session, without depending on the web framework: each
+ * function receives the request headers and returns those of the response (the cookies). `./index`
+ * connects them with the app.
  *
- * Al entrar con una contraseña guardada en un formato o con un costo que ya no son los de hoy, se
- * vuelve a transformar con el de hoy, sin que la persona haga nada (ADR 0096). Quien no entra
- * conserva la suya y entra igual.
+ * On signing in with a password stored in a format or with a cost that are no longer today's, it is
+ * transformed again with today's, without the person doing anything (ADR 0096). Whoever does not
+ * get in keeps theirs and gets in all the same.
  */
 import { createLogger, type Logger } from "@mixto/core";
 import { account, type Database, type DatabaseExecutor, session, user } from "@mixto/db";
@@ -35,13 +36,13 @@ export interface CurrentSession {
 }
 
 /**
- * La sesión de una petición junto con el token que trajo su cookie. El token no va dentro de
- * `CurrentSession`, que recorre toda la app y puede terminar en una pantalla: lo recibe solo quien
- * tiene que comprobar que la sesión sigue teniendo ese mismo token (`./account`, ADR 0117).
+ * The session of a request together with the token its cookie brought. The token does not go inside
+ * `CurrentSession`, which runs through the whole app and may end up on a screen: only whoever has
+ * to check that the session still has that same token receives it (`./account`, ADR 0117).
  */
 export interface PresentedSession {
   current: CurrentSession;
-  /** El token de la cookie de esta petición. No se anota ni se devuelve a nadie. */
+  /** The token of the cookie of this request. It is neither noted nor returned to anyone. */
   token: string;
 }
 
@@ -50,17 +51,19 @@ export type SignInResult =
   | { ok: false; reason: "invalid_credentials" }
   | { ok: false; reason: "too_many_attempts"; retryAfterSeconds: number }
   /**
-   * La fila de contraseñas del proceso estaba llena (ADR 0133): no se probó nada y no cuenta como
-   * intento. Se puede volver a intentar en unos segundos.
+   * The password queue of the process was full (ADR 0133): nothing was tried and it does not count
+   * as an attempt. It can be tried again in a few seconds.
    */
   | { ok: false; reason: "rate_limited" };
 
-/** Lo que se le dice a quien falla: lo mismo si el correo no existe o la contraseña no es. */
+/**
+ * What whoever fails is told: the same whether the email does not exist or the password is not it.
+ */
 const INVALID: SignInResult = { ok: false, reason: "invalid_credentials" };
 
 export interface WithHeaders<T> {
   result: T;
-  /** Cabeceras para la respuesta. Traen las cookies que hay que poner o quitar. */
+  /** Headers for the response. They bring the cookies to be set or removed. */
   responseHeaders: Headers;
 }
 
@@ -69,16 +72,16 @@ const withHeaders = <T>(result: T, headers?: Headers | null): WithHeaders<T> => 
   responseHeaders: headers ?? new Headers(),
 });
 
-/** El código que trae un error de la librería en su cuerpo, si trae uno. */
+/** The code a library error brings in its body, if it brings one. */
 function errorCode(error: { body?: unknown }): unknown {
   const body = error.body as { code?: unknown } | undefined;
   return body?.code;
 }
 
 /**
- * La contraseña guardada (transformada) de la cuenta con ese correo, o nulo si no tiene. Sirve
- * para saber si cambió entre dos momentos. Con `wait`, si otra petición la está cambiando en
- * este instante, espera a que termine y lee lo que dejó.
+ * The stored (transformed) password of the account with that email, or null if it has none. It
+ * serves to know whether it changed between two moments. With `wait`, if another request is
+ * changing it at this instant, it waits for it to finish and reads what it left.
  */
 async function storedPassword(
   db: DatabaseExecutor,
@@ -95,10 +98,10 @@ async function storedPassword(
 }
 
 /**
- * Vuelve a transformar la contraseña de alguien con el costo de hoy. Escribe solo si lo guardado
- * sigue siendo `verified`, lo que se acaba de comprobar: si entretanto cambió (un enlace, la
- * pantalla de cuenta u otra entrada que ya la rehízo), no pisa nada. Si falla, la entrada sigue:
- * lo guardado entra igual y se vuelve a intentar la próxima vez.
+ * Transforms again someone's password with today's cost. It writes only if what is stored is still
+ * `verified`, what was just checked: if meanwhile it changed (a link, the account screen or another
+ * sign-in that already redid it), it overwrites nothing. If it fails, the sign-in goes on: what is
+ * stored gets in all the same and it is tried again next time.
  */
 async function rehashPassword(
   db: DatabaseExecutor,
@@ -106,7 +109,7 @@ async function rehashPassword(
   input: { userId: string; verified: string; password: string },
 ): Promise<void> {
   try {
-    // Después de una entrada buena: con la fila llena espera su turno (ADR 0133).
+    // After a good sign-in: with the queue full it waits its turn (ADR 0133).
     const upgraded = await hashPassword(input.password, { whenFull: "wait" });
     const changed = await db
       .update(account)
@@ -126,15 +129,15 @@ async function rehashPassword(
 }
 
 /**
- * Tras una entrada, la contraseña guardada no es la que había antes. Si la que se escribió entra
- * también con la de ahora y la sesión sigue viva, no cambió la contraseña: otra entrada la volvió
- * a transformar a la vez. Si no, la sesión no vale.
+ * After a sign-in, the stored password is not the one there was before. If the typed one also gets
+ * in with the current one and the session is still alive, the password did not change: another
+ * sign-in transformed it again at the same time. If not, the session does not hold.
  */
 async function stillValid(
   db: DatabaseExecutor,
   input: { stored: string | null; password: string; token: string },
 ): Promise<boolean> {
-  // Después de una entrada buena: con la fila llena espera su turno (ADR 0133).
+  // After a good sign-in: with the queue full it waits its turn (ADR 0133).
   if (
     input.stored === null ||
     !(await verifyPassword(input.stored, input.password, { whenFull: "wait" }))
@@ -149,9 +152,9 @@ async function stillValid(
 }
 
 export interface AuthServiceOptions {
-  /** Donde se anotan entradas, salidas y fallos (ADR 0122). Por defecto, uno propio. */
+  /** Where sign-ins, sign-outs and failures are noted (ADR 0122). By default, one of its own. */
   securityLog?: SecurityLog;
-  /** Cómo se saca la dirección de quien pide, para el registro. Sin esto no se anota ninguna. */
+  /** How the address of whoever asks is taken, for the log. Without this none is noted. */
   addressOf?: AddressOf;
 }
 
@@ -165,8 +168,8 @@ export function createAuthService(
   const requestInfo = (headers: Headers) => requestInfoFrom(headers, options.addressOf);
 
   /**
-   * La cuenta de ese correo, solo para anotar un fallo. Se busca igual exista o no, y un error al
-   * buscarla no cambia lo que se le responde a quien intenta.
+   * The account of that email, only to note a failure. It is looked up the same whether it exists
+   * or not, and an error on looking it up does not change what is answered to whoever tries.
    */
   async function accountOf(email: string): Promise<string | null> {
     if (email === "") return null;
@@ -182,7 +185,7 @@ export function createAuthService(
     }
   }
 
-  /** Anota un intento que no entró y devuelve lo que se le dice a quien lo hizo. */
+  /** Notes an attempt that did not get in and returns what whoever made it is told. */
   async function failed(
     reason: "invalid_credentials" | "session_superseded",
     email: string,
@@ -197,8 +200,9 @@ export function createAuthService(
   }
 
   /**
-   * La sesión de esta petición, leída de la base, con el token que trajo su cookie. Nulo si no hay
-   * o ya no vale. Solo lee: no la renueva, porque desde una página no se puede reescribir la cookie.
+   * The session of this request, read from the database, with the token its cookie brought. Null if
+   * there is none or it no longer holds. It only reads: it does not renew it, because from a page
+   * the cookie cannot be rewritten.
    */
   async function readSession(requestHeaders: Headers): Promise<PresentedSession | null> {
     const found = await auth.api.getSession({
@@ -231,8 +235,8 @@ export function createAuthService(
       if (email === "" || input.password === "") {
         return failed("invalid_credentials", email, requestHeaders);
       }
-      // Una contraseña más larga que el máximo no puede ser la de nadie; igual cuenta como
-      // intento, para que no sirva de atajo.
+      // A password longer than the maximum cannot be anyone's; it counts as an attempt all the
+      // same, so that it does not serve as a shortcut.
       const password = input.password.slice(0, PASSWORD_MAX_LENGTH + 1);
       try {
         const before = await storedPassword(db, email);
@@ -241,16 +245,15 @@ export function createAuthService(
           headers: requestHeaders,
           returnHeaders: true,
         });
-        // Comprobar una contraseña tarda. Si en ese rato la contraseña cambió (alguien usó un
-        // enlace de recuperación), esta entrada se hizo con la de antes y su sesión nació
-        // después de que el cambio cerrara todas las demás: no vale. Quien cambia la contraseña
-        // toca primero la fila de la cuenta y después borra las sesiones, así que aquí o la
-        // sesión ya fue borrada, o esta lectura espera al cambio y ve la contraseña nueva.
-        // Lo guardado también cambia cuando otra entrada lo rehízo con el costo de hoy: ahí la
-        // contraseña es la misma y la sesión vale (`stillValid`).
-        // Para entonces la sesión ya quedó vigente (`./session-lifecycle`): la librería la activa
-        // antes de responder. Si un cambio de contraseña la cerró antes, la librería responde 401
-        // y aquí es una entrada que no vale.
+        // Checking a password takes time. If in that while the password changed (someone used a
+        // recovery link), this sign-in was made with the earlier one and its session was born after
+        // the change closed all the others: it does not hold. Whoever changes the password touches
+        // the account row first and then deletes the sessions, so here either the session was
+        // already deleted, or this read waits for the change and sees the new password. What is
+        // stored also changes when another sign-in redid it with today's cost: there the password
+        // is the same and the session holds (`stillValid`). By then the session was already current
+        // (`./session-lifecycle`): the library activates it before answering. If a password change
+        // closed it earlier, the library answers 401 and here it is a sign-in that does not hold.
         const after = await storedPassword(db, email, { wait: true });
         if (
           after !== before &&
@@ -293,35 +296,41 @@ export function createAuthService(
     },
 
     /**
-     * Cierra la sesión de esta petición: borra su fila y quita la cookie. Si la fila no se pudo
-     * borrar, lanza y no devuelve ninguna cookie vencida (ADR 0245).
+     * Closes the session of this request: deletes its row and removes the cookie. If the row could
+     * not be deleted, it throws and returns no expired cookie (ADR 0245).
      */
     async signOut(requestHeaders: Headers): Promise<WithHeaders<void>> {
-      // Quién sale se lee antes de borrar la sesión. Si no se puede leer, igual se sale.
+      // Who is signing out is read before deleting the session. If it cannot be read, they sign out
+      // anyway.
       const current = await readSession(requestHeaders).catch(() => null);
       const { headers } = await auth.api.signOut({ headers: requestHeaders, returnHeaders: true });
-      // Sin sesión no hay nada que cerrar: no es una salida. Llegar aquí es que la fila se borró.
+      // Without a session there is nothing to close: it is not a sign-out. Getting here means the
+      // row was deleted.
       if (current) {
         securityLog.signedOut({ userId: current.current.user.id }, requestInfo(requestHeaders));
       }
       return withHeaders(undefined, headers);
     },
 
-    /** La sesión de esta petición (`readSession`), sin el token. Nulo si no hay o ya no vale. */
+    /**
+     * The session of this request (`readSession`), without the token. Null if there is none or it
+     * no longer holds.
+     */
     async getSession(requestHeaders: Headers): Promise<CurrentSession | null> {
       return (await readSession(requestHeaders))?.current ?? null;
     },
 
     /**
-     * La sesión de esta petición con el token de su cookie. Es para lo que pide haber vuelto a
-     * identificarse (ADR 0117): ver y cerrar sesiones y la propia marca comprueban que la sesión
-     * siga teniendo ese token, y no solo ese número.
+     * The session of this request with the token of its cookie. It is for what asks for having
+     * identified again (ADR 0117): seeing and closing sessions and the mark itself check that the
+     * session still has that token, and not only that number.
      */
     readSession,
 
     /**
-     * Renueva la sesión si ya pasó un día desde la última vez: corre su vencimiento en la base
-     * y devuelve la cookie nueva. Si no toca renovar, o no hay sesión, no devuelve cookies.
+     * Renews the session if a day has already passed since the last time: it moves its expiry in
+     * the database and returns the new cookie. If it is not time to renew, or there is no session,
+     * it returns no cookies.
      */
     async refreshSession(requestHeaders: Headers): Promise<WithHeaders<void>> {
       const { headers } = await auth.api.getSession({
@@ -332,13 +341,13 @@ export function createAuthService(
     },
 
     /**
-     * Abre la sesión de una persona sin pedirle la contraseña: recién creada, o de vuelta del
-     * proveedor de identidad. Como toda entrada, la sesión que traía la cookie deja de valer.
+     * Opens a person's session without asking for their password: newly created, or back from the
+     * identity provider. Like every sign-in, the session the cookie brought stops holding.
      *
-     * Si otra cosa cierra las sesiones de la persona justo mientras esta nace (un cambio de
-     * contraseña, quien administra sus sesiones), la nueva no llega a quedar vigente: no devuelve
-     * cookies, como si se hubiera abierto y cerrado en el acto. Quien llama sigue igual y la persona
-     * llega a la pantalla de entrada.
+     * If something else closes the person's sessions just while this one is born (a password change,
+     * whoever administers their sessions), the new one does not get to be current: it returns no
+     * cookies, as if it had been opened and closed right away. The caller goes on the same and the
+     * person reaches the sign-in screen.
      */
     async startSession(userId: string, requestHeaders: Headers): Promise<WithHeaders<void>> {
       try {
@@ -358,9 +367,9 @@ export function createAuthService(
     },
 
     /**
-     * Devuelve la cookie de una sesión que ya existe, por su token, firmada por la librería. La
-     * usa el cambio de contraseña después de darle a su sesión un token nuevo (ADR 0112). Lanza si
-     * la sesión ya no existe.
+     * Returns the cookie of a session that already exists, by its token, signed by the library. The
+     * password change uses it after giving its session a new token (ADR 0112). Throws if the
+     * session no longer exists.
      */
     async issueSessionCookie(token: string, requestHeaders: Headers): Promise<WithHeaders<void>> {
       const { headers } = await auth.api.sessionCookie({

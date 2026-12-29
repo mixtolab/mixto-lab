@@ -29,7 +29,7 @@ import {
   titlesOf,
 } from "./shared";
 
-/** «Cortes»: las columnas por las que se separa o filtra una métrica. */
+/** «Cortes»: the columns a metric is separated or filtered by. */
 export function CutsPanel({ model, datasets, onChange }: PartProps) {
   const t = useTranslations("models.cuts");
   const data = useTranslations("models.data");
@@ -40,7 +40,7 @@ export function CutsPanel({ model, datasets, onChange }: PartProps) {
   const tables = Object.keys(model.tables);
   const columns = datasetOf(datasets, model, table)?.columns ?? [];
   const chosen = columns.find((one) => one.name === column);
-  // Lo ya dicho de esa columna (en Datos o en otro corte) vale también aquí.
+  // What was already said of that column (in Datos or in another cut) holds here too.
   const declared = chosen ? dataModelDateKinds(model)(table, chosen.name) : undefined;
   const asksKind = chosen?.type === "datetime" && declared === undefined;
 

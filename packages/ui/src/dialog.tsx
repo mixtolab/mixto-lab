@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * Diálogo y panel lateral, sobre el diálogo de Radix: encierra el foco, cierra con Escape y
- * devuelve el foco a quien lo abrió. Al abrirse traba el desplazamiento con una etiqueta `<style>`
- * que lleva el nonce del documento (ADR 0058).
+ * Dialog and side panel, on top of the Radix dialog: it traps focus, closes with Escape and returns
+ * focus to whoever opened it. On opening it locks scrolling with a `<style>` tag that carries the
+ * document nonce (ADR 0058).
  */
 import * as Radix from "@radix-ui/react-dialog";
 import { type ReactElement, type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
@@ -13,7 +13,7 @@ import { cn } from "./cn";
 import { Icon } from "./icons";
 
 interface OverlayProps {
-  /** El elemento que lo abre: un solo botón. Sin él, se abre con `open`. */
+  /** The element that opens it: a single button. Without it, it is opened with `open`. */
   trigger?: ReactElement;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -21,11 +21,11 @@ interface OverlayProps {
   description?: string | undefined;
   closeLabel: string;
   children?: ReactNode;
-  /** Los botones de abajo. `DialogClose` envuelve al que solo cierra. */
+  /** The bottom buttons. `DialogClose` wraps the one that only closes. */
   footer?: ReactNode;
-  /** Qué control toma el foco al abrir, en vez del primero. */
+  /** Which control takes focus on opening, instead of the first one. */
   initialFocus?: RefObject<HTMLElement | null>;
-  /** A dónde vuelve el foco al cerrar cuando lo que abrió ya no existe (una opción de menú). */
+  /** Where focus returns on closing when what opened it no longer exists (a menu option). */
   returnFocus?: RefObject<HTMLElement | null>;
 }
 
@@ -45,8 +45,8 @@ function Overlay({
   panelClass,
   role,
 }: OverlayProps & { panelClass: string; role?: "alertdialog" }) {
-  // Sin `trigger`, Radix no sabe a quién devolver el foco y lo deja en el documento. Se anota quién
-  // lo tenía al abrir: en el efecto de maquetación, antes de que lo de adentro lo pida.
+  // Without `trigger`, Radix does not know whom to return focus to and leaves it on the document.
+  // Who had it on opening is noted: in the layout effect, before what is inside asks for it.
   const opener = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     if (open && !trigger && document.activeElement instanceof HTMLElement) {
@@ -66,7 +66,7 @@ function Overlay({
         />
         <Radix.Content
           {...(role ? { role } : {})}
-          // Sin descripción, Radix pide decirlo así.
+          // Without a description, Radix asks to say it this way.
           {...(description ? {} : { "aria-describedby": undefined })}
           onOpenAutoFocus={(event) => {
             if (!initialFocus?.current) return;
@@ -105,7 +105,7 @@ function Overlay({
   );
 }
 
-/** `danger` es la confirmación de algo que no se deshace: se anuncia como alerta. */
+/** `danger` is the confirmation of something that cannot be undone: it is announced as an alert. */
 export function Dialog({
   variant = "default",
   ...props
@@ -127,7 +127,7 @@ const sides: Record<SheetSide, string> = {
   bottom: "inset-x-0 bottom-0 max-h-[85dvh] rounded-t-panel",
 };
 
-/** Panel lateral (`right`) u hoja desde abajo (`bottom`), la de los filtros en teléfono. */
+/** Side panel (`right`) or bottom sheet (`bottom`), that of filters on a phone. */
 export function Sheet({ side = "right", ...props }: OverlayProps & { side?: SheetSide }) {
   return <Overlay {...props} panelClass={sides[side]} />;
 }

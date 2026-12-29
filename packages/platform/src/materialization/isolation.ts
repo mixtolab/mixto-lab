@@ -1,26 +1,23 @@
 /**
- * Comprueba en la propia base que el rol de lectura de una conexión de archivos está aislado
- * (ADR 0064). El almacén lo mira cada vez que prepara el lugar de una conexión, y si algo no calza no abre ninguna sesión
- * (falla cerrado): el rol pudo cambiar por fuera de la app, o la base traer permisos que
- * alcanzan a todos.
+ * Checks in the database itself that the read role of a file connection is isolated (ADR 0064). The store
+ * looks at it every time it prepares a connection's place, and if something does not match it opens no
+ * session (it fails closed): the role may have changed outside the app, or the database may bring permissions
+ * that reach everyone.
  *
- * Se pregunta a la base por los permisos efectivos del rol (`has_*_privilege`), que cuentan
- * también lo que se le dio a todos (PUBLIC), lo dado columna por columna y lo heredado. Lo que el
- * rol puede hacer:
- * - leer (y solo leer) las tablas de su esquema;
- * - lo que la base le da a todos y no toca datos: conectarse, usar el esquema `public` sin
- *   ninguna tabla, crear tablas temporales (que la transacción de solo lectura impide) y leer el
- *   catálogo del sistema.
- * Todo lo demás es un problema.
+ * The database is asked about the role's effective permissions (`has_*_privilege`), which also count what was
+ * given to everyone (PUBLIC), what was given column by column and what is inherited. What the role may do:
+ * - read (and only read) the tables of its schema;
+ * - what the database gives everyone and does not touch data: connecting, using the `public` schema without
+ *   any table, creating temporary tables (which the read-only transaction prevents) and reading the system
+ *   catalog. Everything else is a problem.
  *
- * No cuentan los objetos de una extensión instalada (por ejemplo, una vista de estadísticas que
- * la extensión abre a todos y que filtra ella misma lo que muestra), ni las funciones que solo
- * corren como disparadores.
+ * The objects of an installed extension do not count (for example, a statistics view that the extension opens
+ * to everyone and that filters what it shows itself), nor do the functions that only run as triggers.
  */
 
 import type { Pool, PoolClient } from "pg";
 
-/** Con qué se pregunta: el pool de la app o una conexión tomada de él. */
+/** What it is asked with: the app's pool or a connection taken from it. */
 export type Queryable = Pool | PoolClient;
 
 export type IsolationProblemKind =
@@ -39,35 +36,39 @@ export type IsolationProblemKind =
 
 export interface IsolationProblem {
   readonly kind: IsolationProblemKind;
-  /** El objeto o el atributo del problema, para quien opera la instalación. Nunca un dato. */
+  /**
+   * The object or attribute of the problem, for whoever operates the installation. Never a piece of
+   * data.
+   */
   readonly object?: string;
 }
 
 export interface IsolationTarget {
-  /** El rol de lectura de la conexión. */
+  /** The connection's read role. */
   readonly role: string;
-  /** El esquema de la conexión, el único que el rol puede leer. */
+  /** The connection's schema, the only one the role can read. */
   readonly schema: string;
   /**
-   * Cierto para los esquemas del almacén que no son de esta conexión: los de las demás, aunque
-   * sean del mismo espacio, los del formato anterior (uno por espacio) y el de las cargas.
+   * True for the store schemas that are not of this connection: those of the others, even if they
+   * are of the same workspace, those of the previous format (one per workspace) and that of the
+   * loads.
    */
   readonly isOtherStoreSchema: (schema: string) => boolean;
   /**
-   * Para un rol que solo lee columnas sueltas: las que puede leer en su esquema. Con esto, leer
-   * una tabla entera u otra columna es un problema.
+   * For a role that only reads standalone columns: those it can read in its schema. With this,
+   * reading a whole table or another column is a problem.
    */
   readonly columnsInside?: readonly string[];
 }
 
-/** Cuántos objetos se nombran como máximo por clase de problema. */
+/** How many objects are named at most per kind of problem. */
 const MAX_NAMED = 20;
 
-/** Los esquemas del sistema: su contenido es el catálogo, que la base abre a todos. */
+/** The system schemas: their content is the catalog, which the database opens to everyone. */
 const NOT_SYSTEM = (alias: string) =>
   `${alias}.nspname not in ('pg_catalog', 'information_schema') and ${alias}.nspname !~ '^pg_'`;
 
-/** Cierto si el objeto es parte de una extensión instalada. */
+/** True if the object is part of an installed extension. */
 const IN_EXTENSION = (catalog: string, alias: string) =>
   `exists (select 1 from pg_depend d where d.classid = '${catalog}'::regclass and d.objid = ${alias}.oid and d.deptype = 'e')`;
 
@@ -164,7 +165,7 @@ const ATTRIBUTE_NAMES = [
   "rolbypassrls",
 ] as const;
 
-/** Lo que no calza con un rol aislado. Vacío si el rol está aislado. */
+/** What does not match an isolated role. Empty if the role is isolated. */
 export async function isolationProblems(
   db: Queryable,
   target: IsolationTarget,

@@ -7,12 +7,13 @@ import createNextIntlPlugin from "next-intl/plugin";
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
 /**
- * Los paquetes del repo que la app lleva se compilan con ella: los que declara en su `package.json`
- * y los conectores que le suma `.pnpmfile.cjs` al instalar. Todos quedan enlazados en su
- * `node_modules/@mixto`, y de ahí sale la lista: no se repite aquí, y sumar un conector no obliga
- * a tocar este archivo (ADR 0044, ADR 0081). Los widgets de prueba están enlazados siempre (se
- * enlazan al instalar), pero solo entran en un armado con `MIXTO_BUILD_TEST_WIDGETS=1`: sin ella no
- * se nombran aquí, ni siquiera en la configuración que guarda el armado (ADR 0166).
+ * The repo packages the app carries are compiled with it: those it declares in its `package.json`
+ * and the connectors `.pnpmfile.cjs` adds to it on install. All are linked in its
+ * `node_modules/@mixto`, and the list comes from there: it is not repeated here, and adding a
+ * connector does not require touching this file (ADR 0044, ADR 0081). The test widgets are always
+ * linked (they are linked on install), but they only get into a build with
+ * `MIXTO_BUILD_TEST_WIDGETS=1`: without it they are not named here, not even in the configuration
+ * the build saves (ADR 0166).
  */
 function repoPackages(): string[] {
   const root = resolve(process.cwd(), "..", "..");
@@ -29,15 +30,16 @@ function repoPackages(): string[] {
 
 const config: NextConfig = {
   output: "standalone",
-  // Las migraciones viajan con la app: en modo serverless compara la base con ellas al arrancar
-  // (ADR 0065). Solo lo que lee la comparación: los `.sql` y el diario, no las fotos del esquema.
+  // The migrations travel with the app: in serverless mode it compares the database with them on
+  // startup (ADR 0065). Only what the comparison reads: the `.sql` files and the journal, not the
+  // schema snapshots.
   outputFileTracingIncludes: {
     "/**": ["../../packages/db/drizzle/*.sql", "../../packages/db/drizzle/meta/_journal.json"],
   },
   transpilePackages: repoPackages(),
   poweredByHeader: false,
-  // La imagen del servidor no repite la revisión de tipos: CI ya la corre, y repetirla lleva el
-  // armado de 2,2 a 3,5 GB de memoria (ADR 0260). Solo el Dockerfile pone la variable.
+  // The server image does not repeat type checking: CI already runs it, and repeating it takes the
+  // build from 2.2 to 3.5 GB of memory (ADR 0260). Only the Dockerfile sets the variable.
   typescript: { ignoreBuildErrors: process.env.MIXTO_BUILD_SKIP_TYPECHECK === "1" },
 };
 

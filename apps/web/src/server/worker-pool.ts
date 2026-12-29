@@ -1,52 +1,56 @@
 /**
- * Un grupo fijo de hilos (`worker_threads`) para trabajo que gasta mucho procesador (ADR 0175).
+ * A fixed group of threads (`worker_threads`) for work that spends a lot of processor (ADR 0175).
  *
- * El reparto (el de la ADR 0114 para las consultas, aquí dentro del grupo):
- * - Cada trabajo tiene un dueño (la persona que pide). El hilo que se libera va al trabajo que
- *   espera cuyo dueño tiene menos hilos ocupados; si empatan, al dueño que hace más que no recibe
- *   un hilo (el que nunca recibió, primero) y, entre los trabajos de un mismo dueño, al que llegó
- *   primero (un trabajo que sigue conserva su lugar de llegada). No desempata el orden de llegada
- *   entre dueños: con un solo hilo, todos tienen cero ocupados cada vez que se libera, y los
- *   trabajos que una persona ya tenía en la cola pasarían antes que el de otra, uno por tramo.
- * - Un trabajo no se queda con el hilo hasta terminar si espera alguien de otro dueño con menos
- *   hilos: el grupo le pide el turno y el hilo lo devuelve en cuanto acaba la parte que está
- *   haciendo, si ya lleva `sliceMs` en ese tramo (`serveJobs`, `worker-serve.ts`). Quien pidió sigue
- *   con lo que falta en otra vuelta, en la cola. Lo que se devuelve es el turno, no el resultado: lo
- *   que el hilo ya entregó queda entregado y lo que falta se calcula igual en la vuelta siguiente.
- *   Entre los trabajos de un mismo dueño no hay turnos: el que tiene el hilo sigue hasta terminar
- *   (turnarse solo volvería a copiar la petición y retrasaría a todos).
- * - Un dueño tiene a lo más `queuePerOwnerMax` trabajos esperando: no deja la cola sin lugar a los
- *   demás.
- * - Cada trabajo pesa lo que ocupa su petición en la memoria del proceso (`open`), y la pesa desde
- *   que entra hasta que quien pide lo cierra (`release`), espere o corra: la petición vive en el
- *   proceso todo ese tiempo, y al hilo se copia recién cuando le toca (`#execute`), no al esperar.
- *   Los trabajos abiertos pesan a lo más `bytesMax`, sumados, y un dueño no abre uno nuevo si ya
- *   tiene la mitad: una persona no deja la memoria sin lugar a las demás.
+ * The sharing (that of ADR 0114 for queries, here inside the group):
+ * - Each job has an owner (the person who asks). The thread that is freed goes to the waiting job
+ *   whose owner has fewer busy threads; if they tie, to the owner who has gone longest without
+ *   receiving a thread (the one who never received, first) and, among the jobs of one same owner, to
+ *   the one that arrived first (a job that continues keeps its arrival place). Arrival order does
+ *   not break ties between owners: with a single thread, all have zero busy each time it is freed,
+ *   and the jobs one person already had in the queue would pass before that of another, one per
+ *   slice.
+ * - A job does not keep the thread until finishing if someone of another owner with fewer threads is
+ *   waiting: the group asks it for the turn and the thread gives it back as soon as it finishes the
+ *   part it is doing, if it has already taken `sliceMs` in that slice (`serveJobs`,
+ *   `worker-serve.ts`). Whoever asked goes on with what is left on another turn, in the queue. What
+ *   is given back is the turn, not the result: what the thread already delivered stays delivered and
+ *   what is left is calculated the same on the following turn. Between the jobs of one same owner
+ *   there are no turns: the one that has the thread goes on until it finishes (taking turns would
+ *   only copy the request again and delay everyone).
+ * - An owner has at most `queuePerOwnerMax` jobs waiting: it does not leave the queue without room
+ *   for the others.
+ * - Each job weighs what its request takes up in the process memory (`open`), and it weighs it from
+ *   when it gets in until whoever asks closes it (`release`), whether waiting or running: the
+ *   request lives in the process all that time, and is copied to the thread only when it is its turn
+ *   (`#execute`), not on waiting. The open jobs weigh at most `bytesMax`, added up, and an owner
+ *   does not open a new one if they already have the half: a person does not leave the memory
+ *   without room for others.
  *
- * Quién corta cada espera, y en cuánto:
- * - Un trabajo nuevo que espera su turno: quien pidió (su señal) o, a lo más, `waitMs`.
- * - Un trabajo que sigue (uno abierto con `open` que ya tuvo hilo): su señal, que es obligatoria.
- *   Quien sigue un trabajo le pone su plazo total (`shape-runner.ts`).
- * - Un trabajo que corre: quien pidió (su señal, y el hilo se termina) o, si el hilo no entrega nada
- *   en `stepMs`, el grupo (el hilo se termina y el trabajo falla). Cada parte que el hilo entrega
- *   reinicia ese plazo; la suma la acota el plazo total de quien pide.
- * - La memoria de cada hilo la acota `memoryMb` (`resourceLimits`): al pasarse, V8 termina el hilo y
- *   el proceso no se entera más que por un error. Para que valga aunque el proceso haya arrancado
- *   con su propio máximo, ver `worker-heap.ts`.
+ * Who cuts each wait, and in how long:
+ * - A new job waiting for its turn: whoever asked (their signal) or, at most, `waitMs`.
+ * - A job that continues (one opened with `open` that already had a thread): its signal, which is
+ *   mandatory. Whoever continues a job puts its total deadline on it (`shape-runner.ts`).
+ * - A job that runs: whoever asked (their signal, and the thread is terminated) or, if the thread
+ *   delivers nothing in `stepMs`, the group (the thread is terminated and the job fails). Each part
+ *   the thread delivers restarts that deadline; the sum is bounded by the total deadline of whoever
+ *   asks.
+ * - The memory of each thread is bounded by `memoryMb` (`resourceLimits`): on going past it, V8
+ *   terminates the thread and the process finds out only through an error. So that it holds even if
+ *   the process started with its own maximum, see `worker-heap.ts`.
  *
- * Topes: a lo más `size` hilos vivos, contando los que se están terminando (no se arranca uno nuevo
- * hasta que el viejo salió). Con `queueMax` trabajos nuevos esperando, el siguiente falla de
- * inmediato con `rate_limited`, y lo mismo con `queuePerOwnerMax` del mismo dueño: no se pierde
- * nada, quien pide puede reintentar. Un trabajo que sigue no pasa por esos topes (ya tenía lugar);
- * lo que acota cuántos hay son los bytes: los trabajos abiertos, nuevos o que siguen, pesan a lo más
- * `bytesMax`. El que no cabe falla al abrirse con `rate_limited` (`shape_rows_full`, o
- * `shape_person_rows_full` si es su dueño el que tiene la mitad), y el que pesa más que `bytesMax`
- * solo, con `validation_failed` (`shape_rows_too_big`): no cabría nunca. Un hilo que termina (por
- * plazo, memoria, cancelación o falla) no se reutiliza: el lugar queda libre y el siguiente trabajo
- * arranca uno limpio.
+ * Caps: at most `size` live threads, counting those being terminated (a new one is not started until
+ * the old one left). With `queueMax` new jobs waiting, the next one fails at once with
+ * `rate_limited`, and the same with `queuePerOwnerMax` of the same owner: nothing is lost, whoever
+ * asks can retry. A job that continues does not go through those caps (it already had a place); what
+ * bounds how many there are is the bytes: the open jobs, new or continuing, weigh at most
+ * `bytesMax`. The one that does not fit fails on opening with `rate_limited` (`shape_rows_full`, or
+ * `shape_person_rows_full` if it is its owner who has the half), and the one that weighs more than
+ * `bytesMax` alone, with `validation_failed` (`shape_rows_too_big`): it would never fit. A thread
+ * that ends (because of deadline, memory, cancellation or failure) is not reused: the place is left
+ * free and the next job starts a clean one.
  *
- * El grupo no sabe qué trabajo hace: cada archivo de hilo habla con `serveJobs`
- * (`worker-serve.ts`). Este archivo no importa el motor.
+ * The group does not know what job it does: each thread file talks to `serveJobs`
+ * (`worker-serve.ts`). This file does not import the engine.
  */
 import type { ResourceLimits, Worker } from "node:worker_threads";
 import { AppError } from "@mixto/core";
@@ -54,31 +58,32 @@ import { honorThreadMemoryLimits } from "./worker-heap";
 
 export interface WorkerPoolOptions {
   /**
-   * Arranca un hilo con esos límites. Quien lo pasa escribe `new Worker(new URL("./hilo", import.meta.url), …)`
-   * tal cual: así el empaquetador de la app arma el archivo del hilo con lo que importa.
+   * Starts a thread with those limits. Whoever passes it writes
+   * `new Worker(new URL("./hilo", import.meta.url), …)` as is: that way the app bundler builds the thread
+   * file with what it imports.
    */
   readonly spawn: (limits: ResourceLimits) => Worker;
-  /** Cuántos hilos vivos a lo más, contando los que se están terminando. */
+  /** How many live threads at most, counting those being terminated. */
   readonly size: number;
-  /** Tope de memoria de cada hilo, en MiB (el viejo de V8). */
+  /** Memory cap of each thread, in MiB (V8's old one). */
   readonly memoryMb: number;
-  /** Cuántos trabajos nuevos esperan a lo más su turno, sumando todos los dueños. */
+  /** How many new jobs wait for their turn at most, adding up all the owners. */
   readonly queueMax: number;
-  /** Cuántos trabajos de un mismo dueño esperan a lo más su turno. */
+  /** How many jobs of one same owner wait for their turn at most. */
   readonly queuePerOwnerMax: number;
-  /** Lo más que un trabajo nuevo espera su turno, en ms. */
+  /** The most a new job waits for its turn, in ms. */
   readonly waitMs: number;
-  /** Lo más que pasa sin que el hilo entregue algo, en ms. */
+  /** The most that passes without the thread delivering something, in ms. */
   readonly stepMs: number;
-  /** Lo menos que un hilo trabaja en un tramo antes de devolver el turno a quien espera, en ms. */
+  /** The least a thread works in a slice before giving back the turn to whoever waits, in ms. */
   readonly sliceMs: number;
-  /** Lo más que pesan, sumados, los trabajos abiertos (`open`), en bytes. */
+  /** The most the open jobs (`open`) weigh, added up, in bytes. */
   readonly bytesMax: number;
 }
 
 /**
- * Un trabajo abierto (`WorkerPool.open`): su dueño, su peso y su lugar de llegada. Vale para todas
- * las vueltas del trabajo, y quien lo abrió lo cierra (`WorkerPool.release`) cuando termina.
+ * An open job (`WorkerPool.open`): its owner, its weight and its arrival place. It holds for all
+ * the turns of the job, and whoever opened it closes it (`WorkerPool.release`) when it finishes.
  */
 export interface WorkerJob {
   readonly owner: string;
@@ -88,24 +93,26 @@ export interface WorkerJob {
 export type WorkerRunOptions =
   | {
       /**
-       * De quién es el trabajo: el reparto mira cuántos hilos tiene cada dueño. Un trabajo de una
-       * sola vuelta y sin peso: el grupo lo abre y lo cierra solo.
+       * Whose the job is: the sharing looks at how many threads each owner has. A job of a single
+       * turn and without weight: the group opens and closes it on its own.
        */
       readonly owner: string;
       readonly signal?: AbortSignal | undefined;
     }
   | {
       /**
-       * Un trabajo abierto con `open`. La primera vuelta es nueva; las siguientes siguen lo que el
-       * hilo dejó al devolver el turno: no pasan por los topes de la cola ni por `waitMs`, y
-       * conservan su lugar de llegada entre los trabajos de su dueño.
+       * A job opened with `open`. The first turn is new; the following ones continue what the
+       * thread left on giving back the turn: they do not go through the queue caps or `waitMs`, and
+       * they keep their arrival place among the jobs of their owner.
        */
       readonly job: WorkerJob;
-      /** Quien sigue un trabajo no pasa por `waitMs`: su señal es lo que corta la espera. */
+      /**
+       * Whoever continues a job does not go through `waitMs`: their signal is what cuts the wait.
+       */
       readonly signal: AbortSignal;
     };
 
-/** Por qué terminó un hilo sin terminar su trabajo. */
+/** Why a thread ended without finishing its job. */
 export type WorkerFailure =
   | { readonly kind: "memory" }
   | { readonly kind: "time" }
@@ -113,7 +120,7 @@ export type WorkerFailure =
 
 export class WorkerFailed extends Error {
   readonly failure: WorkerFailure;
-  /** Cuántas partes alcanzó a entregar antes de caer. */
+  /** How many parts it managed to deliver before falling. */
   readonly delivered: number;
   constructor(failure: WorkerFailure, delivered: number) {
     super(`The worker ended: ${failure.kind}`);
@@ -123,14 +130,14 @@ export class WorkerFailed extends Error {
   }
 }
 
-/** Lo que el grupo le manda al hilo: el trabajo y la bandera con que le pide el turno. */
+/** What the group sends the thread: the job and the flag with which it asks it for the turn. */
 /**
- * Un pedido que se arma recién cuando le toca un hilo, en cada tramo (`#execute`): lo que devuelve
- * `build` viaja con sus `transfer` en la lista de transferencia, sin copiarse, y el hilo los
- * desprende al terminar el tramo (`serveJobs`), así su memoria se suelta en el acto (ADR 0189,
- * segunda ronda). Si el hilo cae, mueren con él. Quien pide guarda lo suyo para el tramo siguiente:
- * `build` arma lo de un tramo, no se lo quita a quien pide. Si no se llega a mandar, el grupo
- * desprende lo armado.
+ * A request that is built only when it is its turn on a thread, on each slice (`#execute`): what
+ * `build` returns travels with its `transfer` in the transfer list, without being copied, and the
+ * thread detaches them on finishing the slice (`serveJobs`), so its memory is released at once (ADR
+ * 0189, second round). If the thread falls, they die with it. Whoever asks keeps their own for the
+ * next slice: `build` builds that of one slice, it does not take it from whoever asks. If it does
+ * not get to be sent, the group detaches what was built.
  */
 export class TurnRequest {
   readonly build: () => { readonly request: unknown; readonly transfer: readonly ArrayBuffer[] };
@@ -139,28 +146,28 @@ export class TurnRequest {
   }
 }
 
-/** Suelta en el acto la memoria de un búfer que no se llegó a transferir. */
+/** Releases at once the memory of a buffer that did not get to be transferred. */
 const detach = (buffer: ArrayBuffer): void => {
   if (!buffer.detached) buffer.transfer(0);
 };
 
 export interface WorkerEnvelope {
   readonly request: unknown;
-  /** Lo que se transfirió con la petición: el hilo lo desprende al terminar el tramo. */
+  /** What was transferred with the request: the thread detaches it on finishing the slice. */
   readonly transferred: readonly ArrayBuffer[];
-  /** Un `Int32Array` sobre esto: 1 quiere decir «alguien espera, devuelve el turno». */
+  /** An `Int32Array` over this: 1 means «someone is waiting, give back the turn». */
   readonly turn: SharedArrayBuffer;
   readonly sliceMs: number;
 }
 
-/** Lo que el hilo le manda al grupo. */
+/** What the thread sends the group. */
 export type WorkerMessage =
   | { readonly t: "part"; readonly value: unknown }
   | { readonly t: "done" }
   | { readonly t: "fail"; readonly message: string };
 
 export interface WorkerPoolStats {
-  /** Hilos vivos, también los que se están terminando. Nunca más que `size`. */
+  /** Live threads, also those being terminated. Never more than `size`. */
   readonly live: number;
   readonly busy: number;
   readonly queued: number;
@@ -170,25 +177,28 @@ interface Slot {
   readonly worker: Worker;
   readonly turnBuffer: SharedArrayBuffer;
   readonly turn: Int32Array;
-  /** De quién es el trabajo que corre; `undefined` si está libre. */
+  /** Whose the running job is; `undefined` if it is free. */
   owner: string | undefined;
-  /** Cuándo empezó el tramo que corre (para pedir primero el turno al que lleva más). */
+  /**
+   * When the running slice started (to ask first for the turn from the one that has had it
+   * longest).
+   */
   since: number;
   exited: boolean;
 }
 
 class OpenJob implements WorkerJob {
   readonly owner: string;
-  /** Lo que pesa; solo sube (`grow`). */
+  /** What it weighs; it only goes up (`grow`). */
   bytes: number;
-  /** Lo que tiene de sobra (`spare`), y a quién se avisa cuando se le quita. */
+  /** What it has in surplus (`spare`), and who is told when it is taken away. */
   spare = 0;
   evict: (() => void) | undefined;
-  /** Su lugar de llegada: lo conserva en todas sus vueltas. */
+  /** Its arrival place: it keeps it on all its turns. */
   readonly seq: number;
-  /** Ya tuvo hilo: lo que sigue no pasa por los topes de la cola. */
+  /** It already had a thread: what follows does not go through the queue caps. */
   started = false;
-  /** Tiene una vuelta en curso: un trabajo no pide dos a la vez. */
+  /** It has a turn in progress: a job does not ask for two at once. */
   turning = false;
   closed = false;
   constructor(owner: string, bytes: number, seq: number) {
@@ -223,21 +233,28 @@ const startFailed = (error: unknown): WorkerFailed =>
 export class WorkerPool {
   readonly #options: WorkerPoolOptions;
   readonly #slots = new Set<Slot>();
-  /** Hilos que ya salieron del grupo y todavía no terminaron: cuentan como vivos hasta que salen. */
+  /**
+   * Threads that already left the group and have not ended yet: they count as live until they leave.
+   */
   readonly #retiring = new Set<Worker>();
   readonly #queue: Waiter[] = [];
   #seq = 0;
   /**
-   * Cuándo recibió un hilo cada dueño, en orden (`#grants` crece en cada entrega): el desempate de
-   * `#next`. Solo guarda a quien sirve para desempatar (`#forget`): no crece con cada persona que
-   * alguna vez pidió.
+   * When each owner received a thread, in order (`#grants` grows on each delivery): the tie-break
+   * of `#next`. It only keeps whoever serves to break ties (`#forget`): it does not grow with each
+   * person who once asked.
    */
   readonly #served = new Map<string, number>();
   #grants = 0;
-  /** Los trabajos abiertos, y cuánto pesan entre todos y por dueño (sin los dueños en cero). */
+  /**
+   * The open jobs, and how much they weigh all together and per owner (without the owners at zero).
+   */
   readonly #open = new Set<OpenJob>();
   #reserved = 0;
-  /** Lo de sobra de todos (`spare`): cabe junto a `#reserved` y es lo primero que se quita. */
+  /**
+   * Everyone's surplus (`spare`): it fits together with `#reserved` and is the first thing taken
+   * away.
+   */
   #spared = 0;
   readonly #reservedBy = new Map<string, number>();
 
@@ -251,17 +268,17 @@ export class WorkerPool {
     return { live: this.#live(), busy, queued: this.#queue.length };
   }
 
-  /** Lo que pesan, sumados, los trabajos abiertos, en bytes. Nunca más que `bytesMax`. */
+  /** What the open jobs weigh, added up, in bytes. Never more than `bytesMax`. */
   reservedBytes(): number {
     return this.#reserved + this.#spared;
   }
 
   /**
-   * Abre un trabajo de `bytes`: desde ahora y hasta `release`, ese peso cuenta para `bytesMax`. Lanza
-   * `rate_limited` si no cabe ahora (`shape_rows_full`), o si su dueño ya tiene abierta la mitad
-   * (`shape_person_rows_full`): lo que pide ya está en la memoria del proceso, y esperar no la
-   * libera; rechazarlo, sí. Lanza `validation_failed` (`shape_rows_too_big`) si pesa más que
-   * `bytesMax` solo. No espera nada: decide en el acto.
+   * Opens a job of `bytes`: from now and until `release`, that weight counts for `bytesMax`. Throws
+   * `rate_limited` if it does not fit now (`shape_rows_full`), or if its owner already has the half
+   * open (`shape_person_rows_full`): what it asks is already in the process memory, and waiting does
+   * not free it; rejecting it does. Throws `validation_failed` (`shape_rows_too_big`) if it weighs
+   * more than `bytesMax` alone. It waits for nothing: it decides at once.
    */
   open(owner: string, bytes: number): WorkerJob {
     return this.#admit(owner, bytes);
@@ -281,8 +298,9 @@ export class WorkerPool {
         details: { reason: "shape_rows_full", max: maxMb },
       });
     }
-    // La mitad se mira antes de sumar el nuevo: el primer trabajo de un dueño entra aunque pese más
-    // que la mitad (si no, uno grande no entraría nunca), y un dueño no suma otro si ya la tiene.
+    // The half is looked at before adding the new one: the first job of an owner gets in even if it
+    // weighs more than the half (if not, a big one would never get in), and an owner does not add
+    // another if they already have it.
     if ((this.#reservedBy.get(owner) ?? 0) * 2 >= max && bytes > 0) {
       throw new AppError("rate_limited", "This person has too many shape jobs in progress", {
         details: { reason: "shape_person_rows_full", max: maxMb },
@@ -297,11 +315,12 @@ export class WorkerPool {
   }
 
   /**
-   * Sube el peso de un trabajo abierto a `bytes`: lo que guarda resultó pesar más de lo que se contó
-   * al abrirlo (la tabla de un pedido de formas, ADR 0189). Si ya pesa eso o más, no hace nada. Decide
-   * en el acto, como `open`: lanza `shape_rows_too_big` si pasaría `bytesMax` solo y
-   * `shape_rows_full` si no cabe ahora, y en los dos casos el trabajo sigue abierto con su peso de
-   * antes. La regla de la mitad por dueño no se mira: no es un trabajo más, es el mismo.
+   * Raises the weight of an open job to `bytes`: what it keeps turned out to weigh more than what was
+   * counted on opening it (the table of a shape request, ADR 0189). If it already weighs that or more,
+   * it does nothing. It decides at once, like `open`: throws `shape_rows_too_big` if it would go past
+   * `bytesMax` alone and `shape_rows_full` if it does not fit now, and in both cases the job stays
+   * open with its previous weight. The per-owner half rule is not looked at: it is not one more job,
+   * it is the same one.
    */
   grow(job: WorkerJob, bytes: number): void {
     if (!(job instanceof OpenJob) || job.closed || !this.#open.has(job)) {
@@ -329,11 +348,11 @@ export class WorkerPool {
   }
 
   /**
-   * Deja que un trabajo abierto guarde además `bytes` de sobra: lo que ayuda pero no hace falta para
-   * responder (los otros períodos de una comparación, ADR 0264). Solo si caben ahora; si no, devuelve
-   * `false` y no cambia nada. Lo de sobra no rechaza a nadie: `open` y `grow` deciden sin contarlo, y
-   * cuando necesitan ese lugar lo quitan y avisan con `evict`, que suelta esos datos en el acto.
-   * Volver a llamar cambia cuánto es; con 0 ya no hay nada de sobra.
+   * Lets an open job also keep `bytes` of surplus: what helps but is not needed to answer (the other
+   * periods of a comparison, ADR 0264). Only if they fit now; if not, returns `false` and changes
+   * nothing. The surplus rejects nobody: `open` and `grow` decide without counting it, and when they
+   * need that room they take it away and warn with `evict`, which releases that data at once. Calling
+   * again changes how much it is; with 0 there is no longer any surplus.
    */
   spare(job: WorkerJob, bytes: number, evict: () => void): boolean {
     if (!(job instanceof OpenJob) || job.closed || !this.#open.has(job)) {
@@ -348,7 +367,7 @@ export class WorkerPool {
     return true;
   }
 
-  /** Quita lo de sobra, lo más nuevo primero, hasta que todo vuelva a caber en `bytesMax`. */
+  /** Takes away the surplus, the newest first, until everything fits again in `bytesMax`. */
   #makeRoom(): void {
     const max = this.#options.bytesMax;
     if (this.#reserved + this.#spared <= max) return;
@@ -363,7 +382,7 @@ export class WorkerPool {
     }
   }
 
-  /** Cierra un trabajo abierto: su peso deja de contar. Cerrarlo dos veces no hace nada. */
+  /** Closes an open job: its weight stops counting. Closing it twice does nothing. */
   release(job: WorkerJob): void {
     if (!(job instanceof OpenJob) || job.closed || !this.#open.has(job)) return;
     job.closed = true;
@@ -378,11 +397,11 @@ export class WorkerPool {
   }
 
   /**
-   * Corre un trabajo: manda `request` a un hilo y entrega cada parte a `onPart` en el orden en
-   * que el hilo las produce. Termina cuando el hilo dice que acabó, que puede ser antes de entregar
-   * todo si devolvió el turno: quien pide sabe cuánto le falta y lo pide otra vez con el mismo `job`.
-   * Lanza `WorkerFailed` si el hilo cae, y un `AppError` si el trabajo no llegó a empezar (cola
-   * llena, espera larga) o se canceló.
+   * Runs a job: sends `request` to a thread and delivers each part to `onPart` in the order the
+   * thread produces them. It ends when the thread says it finished, which may be before delivering
+   * everything if it gave back the turn: whoever asks knows how much is left and asks for it again
+   * with the same `job`. Throws `WorkerFailed` if the thread falls, and an `AppError` if the job did
+   * not get to start (queue full, long wait) or was cancelled.
    */
   async run(
     request: unknown,
@@ -418,11 +437,13 @@ export class WorkerPool {
       const slot = await this.#take(job, signal);
       job.started = true;
       try {
-        // La señal pudo cortarse entre que se dio el hilo y ahora: no se le manda nada.
+        // The signal may have been cut between the thread being given and now: nothing is sent to
+        // it.
         if (signal?.aborted) throw cancelled();
         await this.#execute(slot, request, onPart, signal);
       } finally {
-        // Un hilo que ya no sirve (terminó, cayó o lo cortamos) deja su lugar cuando sale.
+        // A thread that no longer serves (it ended, fell or we cut it) leaves its place when it
+        // exits.
         if (this.#slots.has(slot)) slot.owner = undefined;
         this.#dispatch();
       }
@@ -431,7 +452,7 @@ export class WorkerPool {
     }
   }
 
-  /** Termina todos los hilos y rechaza lo que espera. Las pruebas y el cierre del proceso. */
+  /** Terminates all the threads and rejects what waits. Tests and process shutdown. */
   async close(): Promise<void> {
     this.#served.clear();
     this.#open.clear();
@@ -459,7 +480,7 @@ export class WorkerPool {
     honorThreadMemoryLimits();
     const worker = this.#options.spawn({ maxOldGenerationSizeMb: this.#options.memoryMb });
     this.#served.set(owner, ++this.#grants);
-    // Libre, no retiene al proceso; ocupado, sí (ver `#execute`).
+    // Free, it does not hold the process; busy, it does (see `#execute`).
     worker.unref();
     const turnBuffer = new SharedArrayBuffer(4);
     const slot: Slot = {
@@ -471,7 +492,8 @@ export class WorkerPool {
       exited: false,
     };
     this.#slots.add(slot);
-    // Un hilo libre que cae sale del grupo; sin un oyente de `error`, la falla tumbaría al proceso.
+    // A free thread that falls leaves the group; without an `error` listener, the failure would
+    // bring down the process.
     worker.on("error", () => undefined);
     worker.on("exit", () => {
       slot.exited = true;
@@ -481,7 +503,7 @@ export class WorkerPool {
     return slot;
   }
 
-  /** Le da el hilo a un trabajo. Lo que corría ahí ya terminó: la bandera vuelve a cero. */
+  /** Gives the thread to a job. What ran there already ended: the flag goes back to zero. */
   #assign(slot: Slot, owner: string): Slot {
     this.#served.set(owner, ++this.#grants);
     slot.owner = owner;
@@ -490,12 +512,12 @@ export class WorkerPool {
     return slot;
   }
 
-  /** Un hilo libre, uno nuevo si cabe, o un lugar en la cola. */
+  /** A free thread, a new one if there is room, or a place in the queue. */
   #take(job: OpenJob, signal: AbortSignal | undefined): Promise<Slot> {
     const { owner } = job;
     const resumed = job.started;
-    // Con alguien esperando no hay hilo libre ni lugar (`#dispatch` los reparte en el acto), así
-    // que esto no se adelanta a nadie.
+    // With someone waiting there is no free thread or place (`#dispatch` shares them out at once),
+    // so this does not get ahead of anyone.
     if (this.#queue.length === 0) {
       for (const slot of this.#slots) {
         if (slot.owner === undefined) return Promise.resolve(this.#assign(slot, owner));
@@ -567,8 +589,9 @@ export class WorkerPool {
   }
 
   /**
-   * El que espera y le toca: el de menos hilos de su dueño; si empatan, el del dueño que hace más que
-   * no recibe un hilo (nunca, primero); y entre los de un mismo dueño, el que llegó primero.
+   * The waiting one whose turn it is: the one of fewest threads of its owner; if they tie, that of
+   * the owner who has gone longest without receiving a thread (never, first); and among those of one
+   * same owner, the one that arrived first.
    */
   #next(): Waiter | undefined {
     let best: Waiter | undefined;
@@ -592,13 +615,14 @@ export class WorkerPool {
   }
 
   /**
-   * Olvida cuándo recibió un hilo un dueño que ya no está (sin hilo ni trabajo esperando), si lo
-   * recibió antes que todos los que están. Si vuelve, cuenta como quien nunca recibió, y eso lo
-   * ordena igual que su número viejo frente a los que están: antes de los que recibieron después que
-   * él, y detrás de los que esperan sin haber recibido nunca (llegaron antes). Al que recibió después
-   * que alguno de los que están no se lo olvida todavía: volver como «nunca» lo adelantaría.
-   * Un trabajo que devuelve el turno deja a su dueño un momento sin hilo ni lugar en la cola, hasta
-   * que pide lo que falta: por eso no basta con olvidar a todo el que no está.
+   * Forgets when an owner who is no longer there (without a thread or a waiting job) received a
+   * thread, if they received it before all those who are there. If they come back, they count as one
+   * who never received, and that orders them the same as their old number against those who are
+   * there: before those who received after them, and behind those who wait without ever having
+   * received (they arrived before). The one who received after some of those who are there is not
+   * forgotten yet: coming back as «never» would move them ahead. A job that gives back the turn
+   * leaves its owner a moment without a thread or a place in the queue, until it asks for what is
+   * left: that is why it is not enough to forget everyone who is not there.
    */
   #forget(): void {
     const present = new Set<string>();
@@ -611,7 +635,7 @@ export class WorkerPool {
     }
   }
 
-  /** Reparte los hilos libres y los lugares que quedaron entre los que esperan. */
+  /** Shares out the free threads and places that are left among those waiting. */
   #dispatch(): void {
     for (;;) {
       const waiter = this.#next();
@@ -640,11 +664,12 @@ export class WorkerPool {
   }
 
   /**
-   * Pide el turno a tantos hilos ocupados como trabajos esperan y merecen uno: el que espera merece
-   * el hilo de un dueño que tiene más hilos que el suyo. Primero a los dueños con más hilos y, entre
-   * ellos, al tramo que lleva más. A los demás se les retira el pedido. Un trabajo no le pide el
-   * turno a otro de su mismo dueño: el que tiene el hilo sigue hasta terminar, y el que espera entra
-   * cuando se libera (ADR 0175, «Cuarta ronda»).
+   * Asks for the turn from as many busy threads as there are jobs waiting that deserve one: the one
+   * that waits deserves the thread of an owner who has more threads than theirs. First from the
+   * owners with more threads and, among them, from the slice that has taken longest. From the others
+   * the request is withdrawn. A job does not ask for the turn from another of its same owner: the
+   * one that has the thread goes on until it finishes, and the one that waits gets in when it is
+   * freed (ADR 0175, «Cuarta ronda»).
    */
   #askTurns(): void {
     const running = [...this.#slots].filter((slot) => slot.owner !== undefined);
@@ -681,7 +706,7 @@ export class WorkerPool {
       const retire = () => {
         this.#slots.delete(slot);
         if (slot.exited) return;
-        // Sigue vivo hasta que sale: cuenta para el tope y su salida reparte el lugar.
+        // It stays alive until it exits: it counts for the cap and its exit shares out the place.
         this.#retiring.add(worker);
         worker.once("exit", () => {
           this.#retiring.delete(worker);
@@ -758,8 +783,8 @@ export class WorkerPool {
         };
         worker.postMessage(envelope, [...transfer]);
       } catch (error) {
-        // Lo que no se puede copiar al hilo (una función, por ejemplo) es un error de quien llama.
-        // Lo que se armó para transferir y no se transfirió se suelta aquí.
+        // What cannot be copied to the thread (a function, for example) is an error of the caller.
+        // What was built to transfer and was not transferred is released here.
         for (const buffer of transfer) detach(buffer);
         finish(error);
       }

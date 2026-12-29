@@ -1,11 +1,11 @@
 /**
- * Lo que la credencial puede hacer, según el servidor (`connectionStatus` con sus permisos). No se
- * prueba escribiendo: se lee la lista que el servidor usa para decidir.
+ * What the credential can do, according to the server (`connectionStatus` with its permissions). It
+ * is not tested by writing: the list the server uses to decide is read.
  */
 import type { WriteAccess } from "@mixto/connectors";
 import type { Document } from "mongodb";
 
-/** Las acciones que no tocan los datos de nadie más. Otra es de escritura o desconocida. */
+/** The actions that do not touch anyone else's data. Another one is a write one or unknown. */
 const READ_ACTIONS = new Set([
   "changeOwnCustomData",
   "changeOwnPassword",
@@ -52,7 +52,7 @@ const READ_ACTIONS = new Set([
   "viewUser",
 ]);
 
-/** Las que cambian los datos o quién puede cambiarlos. */
+/** The ones that change the data or who can change it. */
 const WRITE_ACTIONS = new Set([
   "anyAction",
   "applyOps",
@@ -95,7 +95,7 @@ export interface Privilege {
   readonly actions: readonly string[];
 }
 
-/** Los permisos de la respuesta, o `null` si el servidor no los dijo. */
+/** The permissions of the response, or `null` if the server did not say them. */
 export function privilegesOf(status: Document): Privilege[] | null {
   const info: unknown = status.authInfo;
   if (info === null || typeof info !== "object") return null;
@@ -116,14 +116,14 @@ export function privilegesOf(status: Document): Privilege[] | null {
 function covers(resource: Document, database: string): boolean {
   if (resource.anyResource === true) return true;
   if (typeof resource.db !== "string") return false;
-  // Las colecciones internas (`system.js`) no son las de quien pregunta.
+  // The internal collections (`system.js`) are not those of whoever asks.
   if (typeof resource.collection === "string" && resource.collection.startsWith("system.")) {
     return false;
   }
   return resource.db === "" || resource.db === database;
 }
 
-/** Si puede leer al menos una colección de la base. */
+/** Whether it can read at least one collection of the database. */
 export function canRead(privileges: readonly Privilege[], database: string): boolean {
   return privileges.some(
     ({ resource, actions }) =>
@@ -132,8 +132,8 @@ export function canRead(privileges: readonly Privilege[], database: string): boo
 }
 
 /**
- * Si puede escribir en algún lugar del servidor. Se miran todos los permisos; una acción que este
- * conector no conoce (de una versión nueva) deja la respuesta en «no se sabe».
+ * Whether it can write somewhere on the server. All permissions are looked at; an action this
+ * connector does not know (of a new version) leaves the answer at "not known".
  */
 export function writeAccessOf(privileges: readonly Privilege[]): WriteAccess {
   const actions = new Set(privileges.flatMap((privilege) => [...privilege.actions]));

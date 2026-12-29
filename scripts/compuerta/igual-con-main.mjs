@@ -1,40 +1,41 @@
-// K1 del ADR 0139: una prueba nueva o cambiada que también pasa con el código de main no
-// demuestra que sin el cambio falla, y pide su razón. Aquí se decide cuáles son; correrlas contra
-// main lo hace la compuerta.
+// K1 of ADR 0139: a new or changed test that also passes with main's code does not show that it
+// fails without the change, and asks for its reason. Which ones they are is decided here; running
+// them against main is the gate's job.
 
-import { tramoDePrueba } from "./codigo.mjs";
-import { sinComentarios } from "./estatica.mjs";
-import { lineasAgregadas, mostrar } from "./git.mjs";
+import { testSpan } from "./codigo.mjs";
+import { withoutComments } from "./estatica.mjs";
+import { addedLines, show } from "./git.mjs";
 
 /**
- * Para un archivo de prueba del PR, dice si la prueba de una línea tiene dentro de su tramo alguna
- * línea que el PR agregó (sin contar líneas vacías ni comentarios).
+ * For a test file of the PR, says whether the test of a line has inside its span any line the PR
+ * added (not counting empty lines or comments).
  */
-export function lineasTocadas({ cwd, main, punta, ruta, anterior }) {
-  const tocadas = lineasAgregadas(cwd, main, punta, ruta, anterior)
-    .filter((l) => sinComentarios(l.texto).trim() !== "")
-    .map((l) => l.numero);
-  if (tocadas.length === 0) return () => false;
-  const lineas = mostrar(cwd, punta, ruta).split("\n");
-  return (linea) => {
-    if (linea === null) return true;
-    const { desde, hasta } = tramoDePrueba(lineas, linea);
-    return tocadas.some((n) => n >= desde && n <= hasta);
+export function touchedLines({ cwd, main, tip, filePath, previousPath }) {
+  const touched = addedLines(cwd, main, tip, filePath, previousPath)
+    .filter((l) => withoutComments(l.text).trim() !== "")
+    .map((l) => l.number);
+  if (touched.length === 0) return () => false;
+  const lines = show(cwd, tip, filePath).split("\n");
+  return (line) => {
+    if (line === null) return true;
+    const { from, until } = testSpan(lines, line);
+    return touched.some((n) => n >= from && n <= until);
   };
 }
 
 /**
- * De lo que corrió contra el código de main, las pruebas que hay que declarar: las que pasaron y
- * son nuevas (su nombre no estaba en main) o cambiadas. `enMain(prueba)` dice si estaba;
- * `tocada(linea)`, si el PR cambió su tramo (con `null`, si cambió algo del archivo: de una prueba
- * sin línea no se puede decir que quedó igual, así que ante la duda se marca).
+ * Of what ran against main's code, the tests that have to be declared: those that passed and are
+ * new (their name was not on main) or changed. `onMain(test)` says whether it was there;
+ * `isTouched(line)`, whether the PR changed its span (with `null`, whether it changed anything in the
+ * file: nobody can say a test without a line stayed the same, so when in doubt it is flagged).
  */
-export function pasanConMain({ pruebas, enMain, tocada }) {
-  const marcadas = [];
-  for (const prueba of pruebas) {
-    if (prueba.estado !== "passed") continue;
-    if (!enMain(prueba)) marcadas.push({ ...prueba, motivo: "es nueva" });
-    else if (tocada(prueba.linea)) marcadas.push({ ...prueba, motivo: "el PR la cambia" });
+export function passWithMain({ tests, onMain, isTouched }) {
+  const flaggedOnes = [];
+  for (const testItem of tests) {
+    if (testItem.status !== "passed") continue;
+    if (!onMain(testItem)) flaggedOnes.push({ ...testItem, reason: "it is new" });
+    else if (isTouched(testItem.line))
+      flaggedOnes.push({ ...testItem, reason: "the PR changes it" });
   }
-  return marcadas;
+  return flaggedOnes;
 }

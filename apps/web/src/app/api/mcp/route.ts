@@ -1,6 +1,6 @@
 /**
- * La dirección de la puerta de los agentes externos: `POST /api/mcp` (ADR 0262). No usa la sesión
- * del navegador; la llave dice quién es y en qué espacio.
+ * The address of the external agents' door: `POST /api/mcp` (ADR 0262). It does not use the browser
+ * session; the key says who it is and in which workspace.
  */
 import { createLogger } from "@mixto/core";
 import { handleAgentDoor } from "@/server/agent-door/door";

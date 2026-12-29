@@ -3,7 +3,7 @@ import { Forbidden } from "@/components/forbidden";
 import { settingsTabs } from "@/lib/nav";
 import { getWorkspaceContext } from "@/server/access";
 
-/** Ajustes abre la primera sección que el rol permite. */
+/** Settings opens the first section the role allows. */
 export default async function SettingsIndex({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await getWorkspaceContext(slug);

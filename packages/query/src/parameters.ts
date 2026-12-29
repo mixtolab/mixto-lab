@@ -1,23 +1,22 @@
 /**
- * Parámetros declarados y sus valores. Quien escribe la consulta declara cada parámetro con su
- * tipo, si es obligatorio, su valor por defecto y su validación; quien la usa (una página, el
- * editor, el agente) manda los valores. Aquí se revisan esos valores y se dejan en la forma
- * única de su tipo común, listos para viajar aparte del texto de la consulta.
+ * Declared parameters and their values. Whoever writes the query declares each parameter with its
+ * type, whether it is required, its default value and its validation; whoever uses it (a page, the
+ * editor, the agent) sends the values. Here those values are checked and left in the single shape
+ * of their common type, ready to travel apart from the query text.
  *
- * La declaración es la que guarda un conjunto de datos, como la lee el motor: `QueryParameter`,
- * del documento `dataset-definition` de `@mixto/core` (tarea 12 de F1), sin lo que solo dice la
- * definición (la columna de un rango, ADR 0176). Este paquete no lleva una copia. Lo
- * que un esquema llano no revisa de la declaración (nombres repetidos, un mínimo sobre el
- * máximo) se revisa al guardarla.
+ * The declaration is the one a dataset keeps, as the engine reads it: `QueryParameter`, from the
+ * `dataset-definition` document of `@mixto/core` (F1 task 12), without what only the definition
+ * says (the column of a range, ADR 0176). This package keeps no copy. What a plain schema does not
+ * check of the declaration (repeated names, a minimum above the maximum) is checked on saving it.
  *
- * Reglas de los valores:
- * - Un parámetro que no viene toma su valor por defecto. Uno que viene en `null` queda sin
- *   valor aunque tenga uno por defecto: así una página puede quitar un filtro.
- * - Un parámetro obligatorio sin valor, un valor de otro tipo o fuera de su validación cortan
- *   la consulta con un error que nombra el parámetro y el problema, nunca el valor.
- * - Un valor que no se declaró también corta: nadie le agrega a una consulta lo que no pidió.
- * - Una lista vacía es lo mismo que sin valor.
- * - Las fechas relativas se resuelven con el día de hoy en la zona horaria del espacio.
+ * Rules of the values:
+ * - A parameter that does not come takes its default value. One that comes as `null` is left
+ *   without a value even if it has a default one: that way a page can remove a filter.
+ * - A required parameter without a value, a value of another type or outside its validation cut the
+ *   query with an error that names the parameter and the problem, never the value.
+ * - A value that was not declared also cuts: nobody adds to a query what it did not ask for.
+ * - An empty list is the same as no value.
+ * - Relative dates are resolved with today in the workspace's time zone.
  */
 import { type CommonValue, isCommonValue, type JsonValue, toCommonValue } from "@mixto/connectors";
 import { AppError, isAppError, type QueryParameter, RANGE_PRESETS } from "@mixto/core";
@@ -37,45 +36,47 @@ import {
   resolveRangePreset,
 } from "./dates";
 
-// ── Topes ──────────────────────────────────────────────────────────────────────────────
+// ── Caps ──────────────────────────────────────────────────────────────────────────────
 
-/** Tope de elementos de una lista, cuando su declaración no fija otro menor. */
+/** Cap of elements of a list, when its declaration sets no smaller one. */
 export const LIST_MAX_ITEMS = 100;
-/** Tope de largo de un texto, cuando su declaración no fija otro menor. */
+/** Cap of length of a text, when its declaration sets no smaller one. */
 export const TEXT_MAX_LENGTH = 100_000;
-/** Cuántos problemas nombra el error de unos valores que no sirven. */
+/** How many problems the error of some values that do not serve names. */
 export const PARAMETER_MAX_PROBLEMS = 20;
 
-// ── Los valores ya revisados ───────────────────────────────────────────────────────────
+// ── The values already checked ───────────────────────────────────────────────────────────
 
 /**
- * El valor de un parámetro, revisado y en la forma de su tipo común:
- * - `scalar`: un valor (texto, número, sí o no, fecha, opción).
- * - `list`: uno o más valores del mismo tipo. En la consulta van separados por comas.
- * - `range`: dos fechas, las dos incluidas. En la consulta, `{{nombre.from}}` y `{{nombre.to}}`.
+ * The value of a parameter, checked and in the shape of its common type:
+ * - `scalar`: one value (text, number, yes or no, date, option).
+ * - `list`: one or more values of the same type. In the query they go separated by commas.
+ * - `range`: two dates, both included. In the query, `{{name.from}}` and `{{name.to}}`.
  */
 export type ResolvedParameter =
   | { readonly kind: "scalar"; readonly value: TypedValue }
   | { readonly kind: "list"; readonly values: readonly TypedValue[] }
   | { readonly kind: "range"; readonly from: string; readonly to: string };
 
-/** Todos los parámetros declarados, cada uno con su valor o `null` si no tiene. */
+/** All the declared parameters, each with its value or `null` if it has none. */
 export type ResolvedParameters = ReadonlyMap<string, ResolvedParameter | null>;
 
 /**
- * Por qué un valor no sirve. Va en `details.problems` del error, junto al nombre del parámetro:
- * - `required`: es obligatorio y no tiene valor.
- * - `unknown_parameter`: no está declarado.
- * - `wrong_type`: no es del tipo declarado, o no tiene su forma (una fecha que no existe).
- * - `invalid_text`: trae un carácter nulo o un texto Unicode roto.
- * - `too_short`, `too_long`: el largo del texto.
- * - `below_min`, `above_max`: el número o la fecha.
- * - `not_integer`: lleva decimales y se declaró entero.
- * - `invalid_range`: el rango termina antes de empezar.
- * - `range_too_long`: el rango tiene más días de los permitidos.
- * - `too_many_items`: la lista se pasa de su tope.
- * - `not_an_option`: no es una de las opciones.
- * - `out_of_calendar`: una fecha relativa cae fuera de los años 0001 a 9999.
+ * Why a value does not serve. It goes in the error's `details.problems`, next to the parameter
+ * name:
+ * - `required`: it is required and has no value.
+ * - `unknown_parameter`: it is not declared.
+ * - `wrong_type`: it is not of the declared type, or does not have its shape (a date that does not
+ *   exist).
+ * - `invalid_text`: it brings a null character or broken Unicode text.
+ * - `too_short`, `too_long`: the length of the text.
+ * - `below_min`, `above_max`: the number or the date.
+ * - `not_integer`: it has decimals and was declared integer.
+ * - `invalid_range`: the range ends before starting.
+ * - `range_too_long`: the range has more days than allowed.
+ * - `too_many_items`: the list goes past its cap.
+ * - `not_an_option`: it is not one of the options.
+ * - `out_of_calendar`: a relative date falls outside years 0001 to 9999.
  */
 export type ParameterProblemCode =
   | "required"
@@ -115,11 +116,11 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 const own = (object: Record<string, unknown>, key: string): unknown =>
   Object.hasOwn(object, key) ? object[key] : undefined;
 
-// ── Números ────────────────────────────────────────────────────────────────────────────
+// ── Numbers ────────────────────────────────────────────────────────────────────────────
 
 /**
- * Un número en la forma de `decimal`, sin ceros de más a la derecha, o null si no es un
- * número. Así `12.5` y `12.50` son el mismo valor y la misma llave de caché. Nunca lanza.
+ * A number in the shape of `decimal`, without extra zeros on the right, or null if it is not a
+ * number. That way `12.5` and `12.50` are the same value and the same cache key. It never throws.
  */
 function decimalOf(raw: unknown): string | null {
   if (typeof raw !== "number" && typeof raw !== "string") return null;
@@ -135,7 +136,7 @@ function decimalOf(raw: unknown): string | null {
   }
 }
 
-/** Compara dos números en la forma de `decimal`. */
+/** Compares two numbers in the shape of `decimal`. */
 export function compareDecimals(a: string, b: string): number {
   const negativeA = a.startsWith("-");
   const negativeB = b.startsWith("-");
@@ -170,12 +171,12 @@ function numberValue(
   return { type: "integer", value: toCommonValue("integer", whole) };
 }
 
-// ── Texto ──────────────────────────────────────────────────────────────────────────────
+// ── Text ──────────────────────────────────────────────────────────────────────────────
 
 function textValue(raw: unknown, minLength: number | null, maxLength: number | null): string {
   if (typeof raw !== "string") return fail("wrong_type");
-  // Un carácter nulo corta el texto en algunas fuentes, y un texto Unicode roto no se puede
-  // mandar tal cual: los dos se rechazan antes de llegar a la fuente.
+  // A null character cuts the text in some sources, and broken Unicode text cannot be sent as is:
+  // both are rejected before reaching the source.
   if (brokenTextAt(raw) !== -1) fail("invalid_text");
   const max = Math.min(maxLength ?? TEXT_MAX_LENGTH, TEXT_MAX_LENGTH);
   if (raw.length > max) fail("too_long");
@@ -183,13 +184,13 @@ function textValue(raw: unknown, minLength: number | null, maxLength: number | n
   return raw;
 }
 
-// ── Fechas ─────────────────────────────────────────────────────────────────────────────
+// ── Dates ─────────────────────────────────────────────────────────────────────────────
 
 function calendarOf(context: QueryContext): CalendarContext {
   return { today: todayOf(context), weekStart: context.workspace.weekStart };
 }
 
-/** Corre una resolución de fecha; una fecha que se sale del calendario es un problema. */
+/** Runs a date resolution; a date that goes outside the calendar is a problem. */
 function onCalendar<T>(resolve: () => T): T {
   try {
     return resolve();
@@ -222,7 +223,7 @@ function isRangePreset(value: unknown): value is RangePreset {
   return (RANGE_PRESETS as readonly unknown[]).includes(value);
 }
 
-/** Tope de días de "los últimos N días": cien años. */
+/** Cap of days of "the last N days": a hundred years. */
 const MAX_LAST_DAYS = 36_600;
 
 function rangeValue(raw: unknown, calendar: () => CalendarContext): { from: string; to: string } {
@@ -254,7 +255,7 @@ function rangeValue(raw: unknown, calendar: () => CalendarContext): { from: stri
   return fail("wrong_type");
 }
 
-// ── Un parámetro ───────────────────────────────────────────────────────────────────────
+// ── One parameter ───────────────────────────────────────────────────────────────────────
 
 function resolveOne(
   declaration: QueryParameter,
@@ -308,19 +309,19 @@ function resolveOne(
   }
 }
 
-/** El valor por defecto escrito como lo mandaría quien pregunta. */
+/** The default value written as whoever asks would send it. */
 function defaultInput(declaration: QueryParameter): unknown {
   return declaration.default;
 }
 
-// ── Todos ──────────────────────────────────────────────────────────────────────────────
+// ── All ──────────────────────────────────────────────────────────────────────────────
 
 /**
- * Revisa los valores que llegan para una consulta y los deja listos. `input` es lo que mandó
- * quien pregunta: un objeto con un valor por nombre, o nada.
+ * Checks the values that arrive for a query and leaves them ready. `input` is what whoever asks
+ * sent: an object with one value per name, or nothing.
  *
- * Lanza `validation_failed` (motivo `invalid_parameters`) con todos los problemas juntos, cada
- * uno con el nombre del parámetro. El error nunca trae un valor.
+ * It throws `validation_failed` (reason `invalid_parameters`) with all the problems together, each
+ * with the parameter name. The error never brings a value.
  */
 export function resolveParameters(
   declarations: readonly QueryParameter[],
@@ -367,8 +368,8 @@ export function resolveParameters(
     }
   }
   if (problems.length > 0) {
-    // Los nombres de lo no declarado vienen de quien pregunta: se nombran recortados, y solo
-    // los primeros, para que el error no crezca con lo que mande.
+    // The names of what is undeclared come from whoever asks: they are named cut short, and only
+    // the first ones, so that the error does not grow with what they send.
     const shown = problems
       .slice(0, PARAMETER_MAX_PROBLEMS)
       .map((p) => ({ ...p, parameter: p.parameter.slice(0, 64) }));
@@ -380,7 +381,7 @@ export function resolveParameters(
   return values;
 }
 
-/** Comprueba que un valor ya revisado siga en la forma única de su tipo. */
+/** Checks that an already checked value is still in the single shape of its type. */
 export function assertTypedValue(value: TypedValue): void {
   if (!isCommonValue(value.type, value.value)) {
     throw new AppError("internal", `A ${value.type} parameter is not in its common form`, {
@@ -390,9 +391,9 @@ export function assertTypedValue(value: TypedValue): void {
 }
 
 /**
- * Los valores de los parámetros en una forma estable, para la llave de caché y para la huella
- * que guarda el historial. Los nombres van en orden; dos peticiones con los mismos valores dan
- * lo mismo aunque los manden en otro orden.
+ * The parameter values in a stable shape, for the cache key and for the fingerprint the history
+ * keeps. The names go in order; two requests with the same values give the same even if they send
+ * them in another order.
  */
 export function normalizedParameters(values: ResolvedParameters): JsonValue {
   const out: Record<string, JsonValue> = {};

@@ -1,7 +1,7 @@
 /**
- * Lo que hacen las rutas de datasets, sin la parte de HTTP: toman a quien pide y el cuerpo ya
- * validado, llaman al servicio y devuelven la forma que dice `lib/dataset-api`. Así se prueban
- * con la base, y las rutas quedan en unas pocas líneas.
+ * What the dataset routes do, without the HTTP part: they take whoever asks and the already
+ * validated body, call the service and return the shape `lib/dataset-api` says. That way they are
+ * tested with the database, and the routes stay in a few lines.
  */
 
 import { AppError, type DatasetComparison } from "@mixto/core";
@@ -46,7 +46,7 @@ import {
 import { getDb } from "./db";
 import { pageDatasetUsages } from "./pages";
 
-/** Quién usa un dataset: páginas, reglas, modelos de datos y otros datasets. */
+/** Who uses a dataset: pages, rules, data models and other datasets. */
 const usageProviders: NonNullable<DatasetDeps["usageProviders"]> = [
   pageDatasetUsages,
   comparisonRuleDatasetUsages,
@@ -58,7 +58,7 @@ export function getDatasetDeps(): DatasetDeps {
   return { db: getDb(), registry: getConnectorRegistry(), usageProviders };
 }
 
-// ── De servicio a forma de ruta ────────────────────────────────────────────────────────
+// ── From service to route shape ────────────────────────────────────────────────────────
 
 const iso = (date: Date): string => date.toISOString();
 
@@ -80,8 +80,9 @@ export function versionDto(v: VersionSummary): VersionSummaryDto {
 }
 
 /**
- * La comparación sale campo por campo, no como el objeto del servicio: si el servicio suma un
- * dato, aquí no compila hasta decidir si la ruta lo entrega (el esquema de salida es estricto).
+ * The comparison comes out field by field, not like the service object: if the service adds a piece
+ * of data, this does not compile until it is decided whether the route delivers it (the output
+ * schema is strict).
  */
 const comparisonDtoOf = (c: DatasetComparison): ComparisonDto => ({
   identical: c.identical,
@@ -103,7 +104,7 @@ const comparisonDtoOf = (c: DatasetComparison): ComparisonDto => ({
 
 const choiceDto = (c: ConnectionChoice): ConnectionChoiceDto => c;
 
-// ── Referencias de comparación: `published`, `draft` o `v:<id>` ────────────────────────
+// ── Comparison references: `published`, `draft` or `v:<id>` ────────────────────────
 
 export function parseCompareRef(text: string | null): CompareRef {
   if (text === "published") return { kind: "published" };
@@ -119,7 +120,7 @@ export function parseCompareRef(text: string | null): CompareRef {
   });
 }
 
-// ── Operaciones ────────────────────────────────────────────────────────────────────────
+// ── Operations ────────────────────────────────────────────────────────────────────────
 
 export async function datasetList(
   deps: DatasetDeps,
@@ -153,7 +154,9 @@ export async function datasetCreate(
   return summaryDto(created);
 }
 
-/** Todo lo que necesita el editor para abrirse, y a la vez crea el borrador de quien entra. */
+/**
+ * Everything the editor needs to open, and at the same time it creates the draft of whoever enters.
+ */
 export async function datasetEditor(
   deps: DatasetDeps,
   ctx: ApiContext,

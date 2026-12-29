@@ -7,20 +7,20 @@ import * as schema from "./schema";
 
 export type Database = NodePgDatabase<typeof schema> & { $client: Pool };
 
-/** La base o una transacción abierta: lo que recibe una función que solo consulta y escribe. */
+/** The database or an open transaction: what a function that only queries and writes receives. */
 export type DatabaseExecutor = PgDatabase<NodePgQueryResultHKT, typeof schema>;
 
 export interface DatabaseOptions extends TimedPoolOptions {
   poolMax?: number;
-  /** Qué hacer cuando una conexión en reposo se cae. Por defecto se anota en el registro. */
+  /** What to do when an idle connection drops. By default it is noted in the log. */
   onPoolError?: (error: Error) => void;
 }
 
 /**
- * Lo que el pool le entrega al conductor para conectar. Es un solo lugar: `createDatabase` abre el
- * pool con esto, y la regla de TLS de `transport.ts` arma un cliente con esto mismo para leer lo
- * que el conductor va a usar (ADR 0120). Si algún día el pool suma algo que cambie cómo se
- * conecta (un `ssl`, un `host`), la regla lo ve sin tocarla.
+ * What the pool hands the driver to connect. It is a single place: `createDatabase` opens the pool
+ * with this, and the TLS rule of `transport.ts` builds a client with this same thing to read what
+ * the driver is going to use (ADR 0120). If one day the pool adds something that changes how it
+ * connects (an `ssl`, a `host`), the rule sees it without touching it.
  */
 export function poolConfig(
   url: string,
@@ -30,27 +30,30 @@ export function poolConfig(
 }
 
 /**
- * Abre la base de configuración con un pool acotado, para que escalar la app no la agote.
+ * Opens the configuration database with a bounded pool, so that scaling the app does not exhaust
+ * it.
  *
- * Los plazos (ADR 0088) los decide quien abre la base: la app los saca de su configuración
- * (`databaseTimeoutsFromConfig`). Sin ellos, pedir una conexión y cada sentencia esperan sin
- * plazo, como antes; las conexiones mandan señales de vida igual, con el primer aviso del sistema,
- * y su sesión lleva igual los ajustes que le dicen al servidor que suelte a un cliente que se fue
- * (ADR 0134). Los plazos del retiro de una conexión vencida y el plazo ocioso de la sesión tienen
- * valores por omisión en el código (`pool.ts`); las pruebas los cambian con estas opciones.
+ * The deadlines (ADR 0088) are decided by whoever opens the database: the app takes them from its
+ * configuration (`databaseTimeoutsFromConfig`). Without them, asking for a connection and each
+ * statement wait without a deadline, as before; connections send keepalives all the same, with the
+ * system's first notice, and their session carries all the same the settings that tell the server
+ * to release a client that left (ADR 0134). The deadlines for retiring an expired connection and
+ * the session's idle deadline have default values in the code (`pool.ts`); tests change them with
+ * these options.
  */
 export function createDatabase(url: string, options: DatabaseOptions = {}): Database {
   const pool = new TimedPool(poolConfig(url, options), {
     ...options,
-    // Si el corte de una sentencia vencida no llega al servidor (el pedido no se entregó, o el
-    // servidor no soltó la conexión a tiempo), lo que corría sigue en el servidor hasta que termina
-    // (ADR 0134): queda anotado.
+    // If the cancellation of an expired statement does not reach the server (the request was not
+    // delivered, or the server did not release the connection in time), what was running stays on
+    // the server until it ends (ADR 0134): it is noted down.
     onCancelFailed:
       options.onCancelFailed ??
       ((sourceMessage) => createLogger().warn("db.cancel_failed", { sourceMessage })),
   });
-  // Si la base se reinicia, las conexiones en reposo avisan con un error. Sin alguien que lo
-  // reciba, ese aviso tumba el proceso; el pool se recupera solo abriendo conexiones nuevas.
+  // If the database restarts, idle connections report it with an error. Without someone to receive
+  // it, that notice brings down the process; the pool recovers on its own by opening new
+  // connections.
   pool.on(
     "error",
     options.onPoolError ?? ((error) => createLogger().error("db.pool_error", { error })),
@@ -62,7 +65,7 @@ export async function closeDatabase(db: Database): Promise<void> {
   await db.$client.end();
 }
 
-/** Las variables de la configuración con los plazos de la base. */
+/** The configuration variables with the database deadlines. */
 export type DatabaseTimeoutConfig = Pick<
   AppConfig,
   | "DATABASE_CONNECT_TIMEOUT_SECONDS"
@@ -71,7 +74,9 @@ export type DatabaseTimeoutConfig = Pick<
   | "DATABASE_KEEPALIVE_SECONDS"
 >;
 
-/** Los plazos de la base como los pide `createDatabase`, desde la configuración (en segundos). */
+/**
+ * The database deadlines as `createDatabase` asks for them, from the configuration (in seconds).
+ */
 export function databaseTimeoutsFromConfig(config: DatabaseTimeoutConfig): PoolTimeouts {
   return {
     connectTimeoutMs: config.DATABASE_CONNECT_TIMEOUT_SECONDS * 1000,

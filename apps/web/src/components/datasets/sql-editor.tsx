@@ -57,26 +57,27 @@ export function SqlEditor({
   onChange: (value: string) => void;
   onSave?: () => void;
   sources: CompletionSources;
-  /** De dónde salen las tablas y columnas de la conexión. Sin esto no se ofrece ninguna. */
+  /** Where the tables and columns of the connection come from. Without this none is offered. */
   catalog?: CatalogLookup | undefined;
-  /** Nombre accesible del campo de texto. */
+  /** Accessible name of the text field. */
   label: string;
   placeholder: string;
   /**
-   * Cómo salir del editor con el teclado. Dentro del editor la tecla Tab sangra el texto, así que
-   * quien no usa ratón necesita saber la salida (Esc y luego Tab).
+   * How to leave the editor with the keyboard. Inside the editor the Tab key indents the text, so
+   * whoever does not use a mouse needs to know the way out (Esc and then Tab).
    */
   keyboardHint: string;
 }) {
   const hintId = useId();
   const host = useRef<HTMLDivElement | null>(null);
   const view = useRef<EditorView | null>(null);
-  // Lo último que dicen las propiedades, sin reconstruir el editor cada vez.
+  // The latest the properties say, without rebuilding the editor each time.
   const latest = useRef({ onChange, onSave, sources, catalog });
   latest.current = { onChange, onSave, sources, catalog };
 
-  // El editor se crea una vez. Lo que cambia después (texto de fuera, fuentes) entra por `latest`.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: crear el editor solo al montar
+  // The editor is created once. What changes afterwards (text from outside, sources) comes in
+  // through `latest`.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: create the editor only on mount
   useEffect(() => {
     const parent = host.current;
     if (!parent) return;
@@ -85,7 +86,7 @@ export function SqlEditor({
       const own = completionsAt(text, context.pos, latest.current.sources);
       const lookup = latest.current.catalog;
       const fromCatalog = lookup ? await completeFromCatalog(text, context.pos, lookup) : null;
-      // La consulta siguió cambiando mientras se esperaba al servidor: esta respuesta ya no vale.
+      // The query kept changing while waiting for the server: this answer no longer holds.
       if (context.aborted) return null;
       const found = mergeCompletions(own, fromCatalog);
       if (!found) return null;
@@ -97,7 +98,7 @@ export function SqlEditor({
       }));
       return { from: found.from, to: found.to, options, filter: false };
     };
-    // El editor agrega sus estilos en una etiqueta propia: lleva el nonce del documento (ADR 0058).
+    // The editor adds its styles in a tag of its own: it carries the document nonce (ADR 0058).
     const nonce = documentNonce();
     const state = EditorState.create({
       doc: value,
@@ -147,7 +148,7 @@ export function SqlEditor({
     };
   }, []);
 
-  // Un texto que llega de fuera (volver a una versión) reemplaza al del editor.
+  // A text that arrives from outside (going back to a version) replaces that of the editor.
   useEffect(() => {
     const current = view.current;
     if (!current || current.state.doc.toString() === value) return;

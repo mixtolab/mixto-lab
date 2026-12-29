@@ -1,33 +1,32 @@
 /**
- * Cómo se compara una contraseña con la lista de las comunes y con las palabras del contexto
- * (ADR 0096). Lo usan las reglas (`./password-rules`) y el generador de la lista
- * (`./generate-common-passwords`): las dos puntas tienen que normalizar igual, o la lista no
- * encontraría lo que guarda.
+ * How a password is compared with the list of common ones and with the context words (ADR 0096).
+ * The rules (`./password-rules`) and the list generator (`./generate-common-passwords`) use it:
+ * both ends have to normalize the same, or the list would not find what it keeps.
  */
 import { createHash } from "node:crypto";
 
 /**
- * La forma en que se compara: sin tildes ni diferencias de teclado (NFKD, sin las marcas) y en
- * minúsculas. "Contraseña" y "CONTRASENA" dan lo mismo.
+ * The form in which it is compared: without accents or keyboard differences (NFKD, without the
+ * marks) and in lowercase. "Contraseña" and "CONTRASENA" give the same.
  */
 export function comparisonKey(text: string): string {
   return text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 }
 
 /**
- * Lo que queda al sacar los números y símbolos de las puntas: `"!!clave2026"` da `"clave"`. Es
- * como se rellena una contraseña común para que llegue al largo mínimo.
+ * What is left after taking the numbers and symbols off the ends: `"!!clave2026"` gives `"clave"`.
+ * It is how a common password is padded to reach the minimum length.
  */
 export function letterCore(key: string): string {
   return key.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "");
 }
 
-/** Largo de la huella que guarda la lista: 64 bits, en hex. */
+/** Length of the fingerprint the list keeps: 64 bits, in hex. */
 export const LIST_HASH_HEX = 16;
 
 /**
- * La huella con que la lista guarda cada contraseña: SHA-256 de su forma de comparar, recortado.
- * La lista guarda huellas y no el texto (ver el ADR 0096).
+ * The fingerprint the list keeps each password with: SHA-256 of its comparing form, trimmed. The
+ * list keeps fingerprints and not the text (see ADR 0096).
  */
 export function listHash(key: string): string {
   return createHash("sha256").update(key, "utf8").digest("hex").slice(0, LIST_HASH_HEX);

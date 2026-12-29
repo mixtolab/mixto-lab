@@ -1,4 +1,4 @@
-/** Los doce gráficos de la prueba, en el orden del documento de la fase. */
+/** The twelve charts of the test, in the order of the phase document. */
 export const CHART_IDS = [
   "line",
   "area",
@@ -19,7 +19,7 @@ export type ChartId = (typeof CHART_IDS)[number];
 export const LIBRARIES = ["echarts", "vega"] as const;
 export type Library = (typeof LIBRARIES)[number];
 
-/** Nombres propios: no se traducen. */
+/** Proper names: they are not translated. */
 export const LIBRARY_NAMES: Record<Library, string> = { echarts: "ECharts", vega: "Vega-Lite" };
 
 export const RENDERERS = ["canvas", "svg"] as const;
@@ -33,7 +33,7 @@ export function isLibrary(value: unknown): value is Library {
   return typeof value === "string" && (LIBRARIES as readonly string[]).includes(value);
 }
 
-/** El gráfico 12 se dibuja siempre con la variante oscura del tema. */
+/** Chart 12 is always drawn with the dark variant of the theme. */
 export function modeFor(chart: ChartId, mode: "light" | "dark"): "light" | "dark" {
   return chart === "dark" ? "dark" : mode;
 }

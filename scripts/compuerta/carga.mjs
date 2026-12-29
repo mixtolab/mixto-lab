@@ -1,61 +1,61 @@
-// La máquina cargada (K2, ADR 0139): un proceso de CPU por núcleo mientras corren los archivos de
-// prueba nuevos o cambiados.
+// The loaded machine (K2, ADR 0139): one CPU process per core while the new or changed test files
+// run.
 import { spawn } from "node:child_process";
 import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ajuste } from "./ejecutar.mjs";
+import { setting } from "./ejecutar.mjs";
 
-const QUEMADOR = join(dirname(fileURLToPath(import.meta.url)), "quemador.mjs");
-/** Cuánto se espera a que todos los procesos de carga estén en marcha. */
-const PLAZO_DE_ARRANQUE_MS = 30_000;
+const BURNER = join(dirname(fileURLToPath(import.meta.url)), "quemador.mjs");
+/** How long to wait for all the load processes to be running. */
+const STARTUP_TIMEOUT_MS = 30_000;
 
 /**
- * Arranca los procesos de carga y espera a que todos avisen que están en marcha. Si alguno no
- * llega a estarlo, mata los demás y lanza un error: sin carga no se puede decir que se corrió con
- * carga. Devuelve `{ cuantos, entera(), detener() }`; `entera()` dice si todos siguen vivos.
+ * Starts the load processes and waits for all of them to report they are running. If any of them
+ * does not get there, kills the others and throws: without load nobody can say it ran under
+ * load. Returns `{ howMany, intact(), stopLoad() }`; `intact()` says whether all are still alive.
  */
-export async function arrancarCarga({ env, plazoMs = PLAZO_DE_ARRANQUE_MS } = {}) {
-  const cuantos = Number(ajuste("COMPUERTA_QUEMADORES", String(availableParallelism())));
-  if (!Number.isInteger(cuantos) || cuantos < 1) {
-    throw new Error(`COMPUERTA_QUEMADORES no es un número de procesos: ${cuantos}`);
+export async function startLoad({ env, timeoutMs = STARTUP_TIMEOUT_MS } = {}) {
+  const howMany = Number(setting("COMPUERTA_QUEMADORES", String(availableParallelism())));
+  if (!Number.isInteger(howMany) || howMany < 1) {
+    throw new Error(`COMPUERTA_QUEMADORES is not a number of processes: ${howMany}`);
   }
-  const guion = ajuste("COMPUERTA_QUEMADOR", QUEMADOR);
-  const hijos = [];
-  const detener = () => {
-    for (const hijo of hijos) {
-      if (hijo.exitCode === null && hijo.signalCode === null) hijo.kill("SIGKILL");
+  const script = setting("COMPUERTA_QUEMADOR", BURNER);
+  const children = [];
+  const stopLoad = () => {
+    for (const child of children) {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
     }
   };
-  const listos = Array.from({ length: cuantos }, () => {
-    const hijo = spawn(process.execPath, [guion], { env, stdio: ["pipe", "pipe", "ignore"] });
-    hijos.push(hijo);
-    hijo.stdin.on("error", () => {});
-    return new Promise((resolver, rechazar) => {
-      hijo.stdout.once("data", resolver);
-      hijo.once("error", rechazar);
-      hijo.once("exit", (codigo) => rechazar(new Error(`un proceso de carga salió (${codigo})`)));
+  const readyOnes = Array.from({ length: howMany }, () => {
+    const child = spawn(process.execPath, [script], { env, stdio: ["pipe", "pipe", "ignore"] });
+    children.push(child);
+    child.stdin.on("error", () => {});
+    return new Promise((resolve, reject) => {
+      child.stdout.once("data", resolve);
+      child.once("error", reject);
+      child.once("exit", (code) => reject(new Error(`a load process exited (${code})`)));
     });
   });
-  let reloj;
-  const plazo = new Promise((_, rechazar) => {
-    reloj = setTimeout(
-      () => rechazar(new Error(`la carga no arrancó en ${plazoMs / 1000} s`)),
-      plazoMs,
+  let clock;
+  const deadline = new Promise((_, reject) => {
+    clock = setTimeout(
+      () => reject(new Error(`the load did not start within ${timeoutMs / 1000} s`)),
+      timeoutMs,
     );
   });
   try {
-    await Promise.race([Promise.all(listos), plazo]);
+    await Promise.race([Promise.all(readyOnes), deadline]);
   } catch (error) {
-    detener();
+    stopLoad();
     throw error;
   } finally {
-    clearTimeout(reloj);
+    clearTimeout(clock);
   }
   return {
-    cuantos,
-    pids: hijos.map((h) => h.pid),
-    entera: () => hijos.every((h) => h.exitCode === null && h.signalCode === null),
-    detener,
+    howMany,
+    pids: children.map((h) => h.pid),
+    intact: () => children.every((h) => h.exitCode === null && h.signalCode === null),
+    stopLoad,
   };
 }

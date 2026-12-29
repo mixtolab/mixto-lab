@@ -1,24 +1,24 @@
 /**
- * Lleva las peticiones de datos de una página abierta. Dos peticiones pueden estar abiertas a la
- * vez (la primera sigue respondiendo mientras se reintenta un widget): cada widget solo acepta lo
- * de la última petición que lo pidió, así una respuesta vieja nunca pisa una nueva (ADR 0166).
+ * Carries the data requests of an open page. Two requests can be open at once (the first goes on
+ * answering while a widget is retried): each widget only accepts that of the last request that
+ * asked for it, so an old answer never overwrites a new one (ADR 0166).
  *
- * Al cambiar las variables (`update`) vuelve a pedir solo los widgets cuyos datos dependen de una
- * que cambió, y los que se ven por primera vez (ADR 0178). Una petición abierta de la que ningún
- * widget espera ya nada se aborta: a lo más queda una abierta por widget de la página.
+ * On changing the variables (`update`) it asks again only for the widgets whose data depend on one
+ * that changed, and those seen for the first time (ADR 0178). An open request no widget waits for
+ * anymore is aborted: at most one stays open per widget of the page.
  */
 
 import type { WidgetDataSource } from "./data-source";
 import { applyPart, finishLoading, type PageDataState, startLoading } from "./data-state";
 import { DATA_PROTOCOL } from "./protocol";
 
-/** Un widget que pide datos, con las variables de las que dependen. */
+/** A widget that asks for data, with the variables they depend on. */
 export interface DataWidget {
   readonly id: string;
   readonly uses: readonly string[];
 }
 
-/** Los valores de los que dependen los datos de un widget. Dos iguales piden lo mismo. */
+/** The values a widget's data depend on. Two equal ones ask for the same. */
 export const dataKey = (
   uses: readonly string[],
   variables: Readonly<Record<string, unknown>>,
@@ -32,14 +32,15 @@ export interface DataControllerOptions {
 }
 
 export interface DataController {
-  /** Pide los datos de estos widgets, en una sola petición, con los últimos valores. */
+  /** Asks for the data of these widgets, in a single request, with the last values. */
   request(ids: readonly string[]): void;
   /**
-   * La página se ve con estos valores y estos widgets con datos. Pide en una sola petición los
-   * que cambiaron: los demás conservan lo que tienen, también uno que dejó de verse y vuelve.
+   * The page is seen with these values and these widgets with data. It asks in a single request for
+   * those that changed: the others keep what they have, also one that stopped being seen and comes
+   * back.
    */
   update(variables: Readonly<Record<string, unknown>>, widgets: readonly DataWidget[]): void;
-  /** Aborta todo. Después no cambia nada más. */
+  /** Aborts everything. Afterwards nothing else changes. */
   stop(): void;
 }
 
@@ -52,19 +53,19 @@ export function createDataController({
   let state: PageDataState = {};
   let stopped = false;
   let turns = 0;
-  /** La última petición que pidió cada widget: una entrada por widget de la página. */
+  /** The last request that asked for each widget: one entry per widget of the page. */
   const owner = new Map<string, number>();
-  /** Las peticiones abiertas y lo que pidió cada una: cada una se quita al terminar. */
+  /** The open requests and what each one asked: each is removed on finishing. */
   const open = new Map<AbortController, { turn: number; ids: readonly string[] }>();
   let current = variables;
-  /** Con qué valores se pidió cada widget: una entrada por widget de la página. */
+  /** With which values each widget was asked: one entry per widget of the page. */
   const asked = new Map<string, string>();
   const publish = (next: PageDataState) => {
     if (next === state) return;
     state = next;
     onChange(state);
   };
-  /** Aborta las peticiones de las que ningún widget espera ya nada. */
+  /** Aborts the requests no widget waits for anymore. */
   const dropReplaced = () => {
     for (const [abort, { turn, ids }] of open) {
       if (ids.some((id) => owner.get(id) === turn)) continue;

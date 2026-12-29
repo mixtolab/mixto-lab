@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; datasetId: string }> };
 
-/** El borrador de quien pide. Si todavía no tiene, se le arma con lo publicado. */
+/** The draft of whoever asks. If they have none yet, it is built from what is published. */
 export async function GET(request: Request, { params }: Params) {
   const { slug, datasetId } = await params;
   return handleApi(request, slug, async (ctx) =>
@@ -14,7 +14,7 @@ export async function GET(request: Request, { params }: Params) {
   );
 }
 
-/** Guarda el borrador de quien pide. No crea una versión. */
+/** Saves the draft of whoever asks. It does not create a version. */
 export async function PUT(request: Request, { params }: Params) {
   const { slug, datasetId } = await params;
   return handleApi(request, slug, async (ctx) => {

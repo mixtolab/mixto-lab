@@ -5,12 +5,12 @@ packages:
 overrides:
   "@esbuild-kit/core-utils>esbuild": 0.25.12
 
-# La librería de gráficos usaba objetos comunes como diccionario de textos: un nombre
-# `__proto__` contaminaba Object.prototype (ADR 0218).
-# Next guardaba cada trozo del cuerpo de una petición tal como llegaba: sin sesión, unos MiB de a
-# un byte ocupaban gigas (ADR 0231).
-# El controlador de SQL Server entregaba decimal y money como número de la máquina, que guarda
-# unas 15 cifras: ahora salen como texto exacto (ADR 0253).
+# The charting library used plain objects as a dictionary of texts: a name
+# `__proto__` polluted Object.prototype (ADR 0218).
+# Next kept each chunk of a request body just as it arrived: without a session, a few MiB sent
+# one byte at a time took up gigabytes (ADR 0231).
+# The SQL Server driver delivered decimal and money as a machine number, which holds
+# about 15 digits: now they come out as exact text (ADR 0253).
 patchedDependencies:
   echarts@6.1.0: patches/echarts@6.1.0.patch
   next@16.4.6: patches/next@16.4.6.patch

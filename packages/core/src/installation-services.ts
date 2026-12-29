@@ -1,36 +1,35 @@
 /**
- * Los servicios de la propia instalación, que las conexiones no alcanzan (ADR 0121): cómo
- * se escribe cada uno en `CONNECTOR_INSTALLATION_SERVICES` y qué servicios puede abrir
- * `CONNECTOR_INSTALLATION_ALLOW`. Se lee aquí una sola vez: la configuración lo usa para decidir
- * si arranca y la puerta a la red de los conectores para armar su lista, así que las dos entienden
- * lo mismo.
+ * The services of the installation itself, which connections do not reach (ADR 0121): how each one
+ * is written in `CONNECTOR_INSTALLATION_SERVICES` and which services `CONNECTOR_INSTALLATION_ALLOW`
+ * can open. It is read here only once: the configuration uses it to decide whether to start and the
+ * connectors' network gateway to build its list, so both understand the same.
  *
- * No usa `node:net`: `core` también lo cargan componentes del navegador.
+ * It does not use `node:net`: browser components also load `core`.
  */
 import { z } from "zod";
 import { isServerName } from "./plaintext-hosts";
 
 /**
- * Los servicios que salen de la configuración y que `CONNECTOR_INSTALLATION_ALLOW` puede abrir:
- * la base de la app (`DATABASE_URL`), el almacén de objetos (`S3_ENDPOINT`), la caché
- * (`REDIS_URL`) y la dirección de la app (`APP_URL`). El puerto en que escucha la app y lo que la
- * instalación declara no se abren nunca.
+ * The services that come out of the configuration and that `CONNECTOR_INSTALLATION_ALLOW` can open:
+ * the app's database (`DATABASE_URL`), the object store (`S3_ENDPOINT`), the cache (`REDIS_URL`)
+ * and the app's address (`APP_URL`). The port the app listens on and what the installation declares
+ * are never opened.
  */
 export const INSTALLATION_ALLOWABLE = ["database", "files", "cache", "app"] as const;
 export type InstallationAllowable = (typeof INSTALLATION_ALLOWABLE)[number];
 
-/** Un servicio declarado: el servidor y, si lo lleva, el puerto. */
+/** A declared service: the server and, if it carries it, the port. */
 export interface InstallationServiceEntry {
-  /** Un nombre en minúsculas, o una IP sin corchetes. */
+  /** A name in lowercase, or an IP without brackets. */
   readonly host: string;
-  /** El puerto, o `null`: el servidor entero, en todos sus puertos. */
+  /** The port, or `null`: the whole server, on all its ports. */
   readonly port: number | null;
 }
 
 const ipv4 = z.ipv4();
 const ipv6 = z.ipv6();
 
-/** Un puerto escrito: de 1 a 65535, sin ceros a la izquierda. */
+/** A written port: from 1 to 65535, without leading zeros. */
 function portOf(text: string | undefined): number | null | undefined {
   if (text === undefined) return null;
   if (!/^[1-9]\d{0,4}$/.test(text)) return undefined;
@@ -39,9 +38,9 @@ function portOf(text: string | undefined): number | null | undefined {
 }
 
 /**
- * Lee una entrada de `CONNECTOR_INSTALLATION_SERVICES`: `nombre`, `nombre:puerto`, una IPv4 con o
- * sin puerto, o una IPv6, sola o entre corchetes y con puerto (`[fd00::5]:8080`). Sin puerto es el
- * servidor entero. `undefined` si no se puede leer.
+ * Reads an entry of `CONNECTOR_INSTALLATION_SERVICES`: `name`, `name:port`, an IPv4 with or without
+ * port, or an IPv6, alone or in brackets and with port (`[fd00::5]:8080`). Without a port it is the
+ * whole server. `undefined` if it cannot be read.
  */
 export function readInstallationService(text: string): InstallationServiceEntry | undefined {
   const entry = text.trim().toLowerCase();
@@ -52,14 +51,15 @@ export function readInstallationService(text: string): InstallationServiceEntry 
     const port = portOf(portText);
     return ipv6.safeParse(host).success && port !== undefined ? { host, port } : undefined;
   }
-  // Una IPv6 sin corchetes no puede llevar puerto: los dos puntos ya son de la dirección.
+  // An IPv6 without brackets cannot carry a port: the colons already belong to the address.
   if (ipv6.safeParse(entry).success) return { host: entry, port: null };
   const [host = "", portText, extra] = entry.split(":");
   if (extra !== undefined) return undefined;
   const port = portOf(portText);
   if (port === undefined) return undefined;
   if (ipv4.safeParse(host).success) return { host, port };
-  // Solo números y puntos que no son una IPv4 (`300.1.2.3`) no son un nombre: es una IP mal escrita.
+  // Only digits and dots that are not an IPv4 (`300.1.2.3`) are not a name: it is a badly written
+  // IP.
   if (/^[\d.]+$/.test(host) || !isServerName(host)) return undefined;
   return { host, port };
 }

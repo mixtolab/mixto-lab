@@ -1,7 +1,7 @@
 /**
- * Desplegar una fórmula: poner en el lugar de cada medida, o de cada columna calculada, la fórmula
- * que la define (ADR 0228, punto 1). El tamaño se calcula antes de armar nada: diez medidas cortas
- * que se nombran varias veces darían millones de nodos.
+ * Expanding a formula: putting in the place of each measure, or of each calculated column, the
+ * formula that defines it (ADR 0228, point 1). The size is computed before building anything: ten
+ * short measures named several times would give millions of nodes.
  */
 import { FORMULA_FUNCTIONS, isCut } from "./catalog";
 import { type FormulaNames, namesIn } from "./names";
@@ -16,9 +16,9 @@ import {
 } from "./nodes";
 
 export interface FormulaDefinition {
-  /** Distingue una definición de otra: dos tablas pueden tener una columna con el mismo nombre. */
+  /** Tells one definition apart from another: two tables can have a column with the same name. */
   readonly key: string;
-  /** El nombre para mostrar en un problema. */
+  /** The name to show in a problem. */
   readonly name: string;
   readonly formula: FormulaNode;
 }
@@ -27,8 +27,8 @@ export type ExpandedFormula =
       readonly ok: true;
       readonly formula: FormulaNode;
       /**
-       * Todo lo que usa, para decidir el acceso. Un corte por una columna calculada va aquí con las
-       * columnas de su definición, que en la fórmula no aparecen.
+       * Everything it uses, to decide access. A cut by a calculated column goes here with the
+       * columns of its definition, which do not appear in the formula.
        */
       readonly names: FormulaNames;
     }
@@ -38,7 +38,7 @@ interface Expanded {
   readonly node: FormulaNode;
   readonly nodes: number;
   readonly height: number;
-  /** Cuántas definiciones hay una dentro de otra. */
+  /** How many definitions there are one inside another. */
   readonly nesting: number;
 }
 class ExpandError extends Error {
@@ -48,23 +48,23 @@ class ExpandError extends Error {
 }
 
 /**
- * `definition` da la fórmula de una medida o columna, o `null` si no se despliega.
+ * `definition` gives the formula of a measure or column, or `null` if it is not expanded.
  *
- * Un corte de `TOTAL` no se reemplaza: `TOTAL([venta], [tramo])` nombra la columna `tramo` por la que
- * está cortada la respuesta, no pide su valor. Su definición se recorre igual, por si tiene un ciclo y
- * por las columnas que usa.
+ * A `TOTAL` cut is not replaced: `TOTAL([venta], [tramo])` names the `tramo` column the answer is cut
+ * by, it does not ask for its value. Its definition is walked all the same, in case it has a cycle and
+ * for the columns it uses.
  */
 export function expandFormula(
   formula: FormulaNode,
   definition: (node: FormulaNode) => FormulaDefinition | null,
 ): ExpandedFormula {
   const done = new Map<string, Expanded>();
-  /** Las que están abiertas, en orden: si una vuelve a aparecer, hay un ciclo. */
+  /** The ones that are open, in order: if one appears again, there is a cycle. */
   const open = new Map<string, string>();
-  /** Las definiciones de las columnas calculadas que son un corte. */
+  /** The definitions of the calculated columns that are a cut. */
   const cuts = new Map<string, FormulaNode>();
 
-  /** `path` es siempre un lugar de la fórmula de partida, que es la que alguien está editando. */
+  /** `path` is always a place in the starting formula, which is the one someone is editing. */
   const visit = (node: FormulaNode, path: FormulaPath): Expanded => {
     const defined = node.kind === "value" ? null : definition(node);
     if (defined) return define(defined, path);
@@ -107,7 +107,7 @@ export function expandFormula(
       result = { ...result, nesting: result.nesting + 1 };
       done.set(key, result);
     }
-    // Una ya desplegada pudo entrar por un camino más corto que este.
+    // One already expanded may have come in through a shorter path than this one.
     limit(result.nesting, FORMULA_MAX_MEASURE_DEPTH, "measures", path);
     return result;
   };

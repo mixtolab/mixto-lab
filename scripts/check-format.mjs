@@ -1,23 +1,23 @@
-// Regla del formato único (ADR 0164): el producto convierte valores en texto para personas solo
-// con la función de `@mixto/core` (`packages/core/src/format.ts`). Falla si, fuera de ella, el
-// código del producto:
-//   1. usa `Intl` para algo que no sea comparar textos, enumerar o nombrar un tipo;
-//   2. usa los `toLocale…String`, `toDateString`, `toTimeString`, `toUTCString`, `toFixed` o
+// Single format rule (ADR 0164): the product turns values into text for people only
+// with the function of `@mixto/core` (`packages/core/src/format.ts`). It fails if, outside it, the
+// product's code:
+//   1. uses `Intl` for something other than comparing texts, enumerating or naming a type;
+//   2. uses the `toLocale…String`, `toDateString`, `toTimeString`, `toUTCString`, `toFixed` or
 //      `toPrecision`;
-//   3. usa el formateador de next-intl (`useFormatter`, `getFormatter`);
-//   4. le da a la librería de gráficos un formateador escrito a mano (`formatter`,
-//      `valueFormatter` y sus parientes): solo los pone la capa, con la función;
-// o si la función importa algo de `node:` (la carga el navegador).
-// Cada excepción dice qué usa, en qué archivo y por qué. Una que ya no hace falta también es una
-// falla. No lee los mensajes de idioma: las marcas ICU (`{count, plural, …}`) quedan fuera.
+//   3. uses next-intl's formatter (`useFormatter`, `getFormatter`);
+//   4. gives the chart library a formatter written by hand (`formatter`,
+//      `valueFormatter` and their relatives): only the layer sets them, with the function;
+// or if the function imports something from `node:` (the browser loads it).
+// Each exception says what it uses, in which file and why. One no longer needed is also a
+// failure. It does not read the language messages: ICU marks (`{count, plural, …}`) are left out.
 import { readdirSync, readFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { llamadoDirecto } from "../deploy/llamado-directo.mjs";
+import { calledDirectly } from "../deploy/direct-call.mjs";
 
 export const FORMAT_MODULE = "packages/core/src/format.ts";
 
-/** Lo de `Intl` que no escribe un valor: ordenar, enumerar, leer una etiqueta y los tipos. */
+/** What of `Intl` writes no value: sorting, enumerating, reading a tag and the types. */
 const HARMLESS_INTL = /^(?:Collator|supportedValuesOf|Locale|\w+(?:Options|Part|PartTypes))$/;
 
 const RULES = [
@@ -26,12 +26,12 @@ const RULES = [
   /\b(useFormatter|getFormatter)\b/g,
 ];
 
-/** El único lugar que le da formateadores a la librería de gráficos. */
+/** The only place that gives formatters to the chart library. */
 export const CHART_FORMAT_MODULE = "packages/charts/src/value-format.ts";
 
-/** Una propiedad o un método con el nombre con que la librería recibe un formateador. */
+/** A property or method with the name the library receives a formatter by. */
 const CHART_FORMATTER = /(?<![\w.])["']?((?:[a-z]\w*)?[Ff]ormatter)["']?\s*(?::|\([^)]*\)\s*\{)/g;
-/** Los nombres que la librería de gráficos lee. */
+/** The names the chart library reads. */
 const CHART_FORMATTER_NAMES = new Set([
   "formatter",
   "valueFormatter",
@@ -40,58 +40,58 @@ const CHART_FORMATTER_NAMES = new Set([
   "itemNameFormatter",
 ]);
 
-/** `{ archivo: { uses: [...], why } }`. */
+/** `{ file: { uses: [...], why } }`. */
 export const EXCEPTIONS = {
   "packages/core/src/zone-clock.ts": {
     uses: ["Intl.DateTimeFormat"],
-    why: "el lector de zonas: la hora de reloj de un instante, para hacer cuentas, no para escribirla",
+    why: "the zone reader: the clock time of an instant, to do arithmetic, not to write it",
   },
   "packages/query/src/measure/shape-measure.ts": {
     uses: ["toFixed"],
-    why: "guion de medición para quien desarrolla; no es producto",
+    why: "measurement script for whoever develops; it is not product",
   },
   "packages/db/src/test-gate.ts": {
     uses: ["toFixed"],
-    why: "avisos del turno de las pruebas, para quien desarrolla",
+    why: "notices of the tests' shift, for whoever develops",
   },
   "packages/db/src/test-gate-notice.ts": {
     uses: ["toFixed"],
-    why: "avisos del turno de las pruebas, para quien desarrolla",
+    why: "notices of the tests' shift, for whoever develops",
   },
   "apps/web/src/lib/theme-css.ts": {
     uses: ["toFixed"],
-    why: "escribe una medida de CSS, que la lee el navegador",
+    why: "writes a CSS measure, which the browser reads",
   },
   "packages/connectors/src/values.ts": {
     uses: ["toPrecision"],
-    why: "busca el número de menos cifras que es el mismo número de 4 bytes que mandó la fuente; devuelve un número, no escribe texto",
+    why: "looks for the number with fewest digits that is the same 4-byte number the source sent; it returns a number, it writes no text",
   },
   "apps/web/src/lib/engine-locale.ts": {
     uses: ["Intl.NumberFormat"],
-    why: "pregunta si el navegador trae datos de un idioma (`supportedLocalesOf`); no escribe valores",
+    why: "asks whether the browser brings data of a language (`supportedLocalesOf`); it writes no values",
   },
   "apps/web/src/components/forms/workspace-fields.tsx": {
     uses: ["Intl.DisplayNames"],
-    why: "nombra países e idiomas de una lista; no escribe valores",
+    why: "names countries and languages of a list; it writes no values",
   },
   "apps/web/src/lib/use-currency-options.ts": {
     uses: ["Intl.DisplayNames"],
-    why: "nombra las monedas de una lista; no escribe valores",
+    why: "names the currencies of a list; it writes no values",
   },
 };
 
 const CODE = /\.(c|m)?(t|j)sx?$/;
 const NOT_PRODUCT = /(\.(test|spec)\.[cm]?[jt]sx?$)|(\/(testing|conformance|fixtures|__tests__)\/)/;
 const SKIP_DIRS = new Set(["node_modules", ".next", "dist"]);
-/** La galería de la prueba de librerías no es producto (ADR 0142). */
+/** The gallery of the library trial is not product (ADR 0142). */
 const PRODUCT = /^(apps\/web\/src|packages\/[^/]+\/src)\//;
 
-/** Si la ruta es código del producto: ni pruebas, ni lo que solo usan ellas. */
+/** Whether the path is product code: neither tests nor what only they use. */
 export function isProductCode(path) {
   return PRODUCT.test(path) && CODE.test(path) && !NOT_PRODUCT.test(path);
 }
 
-/** El texto sin las líneas que son comentario ni los comentarios de bloque de una línea. */
+/** The text without the lines that are comments or one-line block comments. */
 export function codeLines(text) {
   return text
     .replace(/^[ \t]*\/\*[\s\S]*?\*\//gm, (comment) => comment.replace(/[^\n]/g, ""))
@@ -99,7 +99,7 @@ export function codeLines(text) {
     .map((line) => (/^\s*\/\//.test(line) ? "" : line.replace(/\/\*.*?\*\//g, " ")));
 }
 
-/** Los usos prohibidos de un texto: `{ line, use }`. */
+/** The forbidden uses of a text: `{ line, use }`. */
 export function formatUses(text) {
   const found = [];
   codeLines(text).forEach((line, index) => {
@@ -118,7 +118,7 @@ export function formatUses(text) {
   return found;
 }
 
-/** `files`: `[ruta con /, texto]`. Devuelve los problemas, uno por línea. */
+/** `files`: `[path with /, text]`. Returns the problems, one per line. */
 export function formatProblems(files, exceptions = EXCEPTIONS) {
   const problems = [];
   const used = new Set();
@@ -126,7 +126,7 @@ export function formatProblems(files, exceptions = EXCEPTIONS) {
     if (path === FORMAT_MODULE) {
       codeLines(text).forEach((line, index) => {
         if (/(["'`])node:/.test(line)) {
-          problems.push(`${path}:${index + 1}: la función de formato la carga el navegador`);
+          problems.push(`${path}:${index + 1}: the browser loads the format function`);
         }
       });
       continue;
@@ -135,12 +135,12 @@ export function formatProblems(files, exceptions = EXCEPTIONS) {
     for (const { line, use } of formatUses(text)) {
       if (path === CHART_FORMAT_MODULE && CHART_FORMATTER_NAMES.has(use)) continue;
       if (exceptions[path]?.uses.includes(use)) used.add(`${path} ${use}`);
-      else problems.push(`${path}:${line}: ${use} formatea fuera de ${FORMAT_MODULE}`);
+      else problems.push(`${path}:${line}: ${use} formats outside ${FORMAT_MODULE}`);
     }
   }
   for (const [path, { uses }] of Object.entries(exceptions)) {
     for (const use of uses) {
-      if (!used.has(`${path} ${use}`)) problems.push(`excepción sin uso: ${path}, ${use}`);
+      if (!used.has(`${path} ${use}`)) problems.push(`unused exception: ${path}, ${use}`);
     }
   }
   return problems;
@@ -167,12 +167,12 @@ export function productFiles(root) {
   return files;
 }
 
-if (llamadoDirecto(import.meta.url)) {
+if (calledDirectly(import.meta.url)) {
   const root = fileURLToPath(new URL("..", import.meta.url));
   const problems = formatProblems(productFiles(root));
   if (problems.length > 0) {
     console.error(problems.join("\n"));
     process.exit(1);
   }
-  console.log("Formato único: sin usos fuera de la función.");
+  console.log("Single format: no uses outside the function.");
 }

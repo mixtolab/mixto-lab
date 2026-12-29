@@ -1,28 +1,28 @@
 /**
- * El driver de verdad: aquí va el código que habla con tu fuente. Mientras no lo escribas, el
- * conector no se puede usar en una instalación (la suite de conformidad corre con el de mentira
- * de `testing/fake-source.ts`, y por eso pasa).
+ * The real driver: here goes the code that talks to your source. Until you write it, the connector
+ * cannot be used in an installation (the conformance suite runs with the fake one of
+ * `testing/fake-source.ts`, and that is why it passes).
  *
- * Reglas que no se negocian (las comprueba la suite y la regla 5 de `pnpm lint`):
- * - La red: el destino sale de `context.network.endpoint`, y un servicio HTTP, de
- *   `context.network.fetch`. Nada de `net`, `http` ni el `fetch` global.
- * - Los errores de la fuente se traducen a las siete clases con `SourceError`, con un mensaje
- *   fijo en inglés que no nombra tablas ni valores; el mensaje de la fuente va en `sourceMessage`.
- * - Un secreto nunca se escribe en un error ni en el registro.
+ * Rules that are not negotiable (checked by the suite and rule 5 of `pnpm lint`):
+ * - The network: the destination comes from `context.network.endpoint`, and an HTTP service, from
+ *   `context.network.fetch`. Nothing of `net`, `http` or the global `fetch`.
+ * - Source errors are translated into the seven classes with `SourceError`, with a fixed message in
+ *   English that names no tables or values; the source message goes in `sourceMessage`.
+ * - A secret is never written in an error or in the log.
  */
 import { SourceError } from "@mixto/connectors";
 import type { SourceDriver } from "./source";
 
-// Si tu fuente es local (un archivo del servidor, algo embebido) no hay servidor que encontrar:
-// en vez de `resolve` y `connect`, entrega solo `open(config, context)` (`LocalDriver`, en
-// `source.ts`), declara `local_files` en el manifiesto y quita `outbound_network`.
+// If your source is local (a file on the server, something embedded) there is no server to find:
+// instead of `resolve` and `connect`, deliver only `open(config, context)` (`LocalDriver`, in
+// `source.ts`), declare `local_files` in the manifest and remove `outbound_network`.
 export const plantillaDriver: SourceDriver = {
   async resolve(config, context) {
     return context.network.endpoint({ host: config.host, port: config.port });
   },
 
   async connect() {
-    // TODO(autor): abre la conexión a la fuente y devuelve un `SourceLink`.
+    // TODO(autor): open the connection to the source and return a `SourceLink`.
     throw new SourceError("unavailable", "This connector has no driver for its source yet");
   },
 };

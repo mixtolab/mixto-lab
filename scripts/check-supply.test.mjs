@@ -1,5 +1,5 @@
-// Pruebas del control de cadena de dependencias (línea S4, ADR 0049), sin red y sin node_modules.
-// Cada escenario le pasa al comando datos inventados de fallas conocidas, licencias y excepciones.
+// Tests of the dependency supply chain check (line S4, ADR 0049), with no network and no node_modules.
+// Each scenario passes the command made-up data on known vulnerabilities, licenses and exceptions.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -21,10 +21,10 @@ import {
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const SCRIPT_PATH = fileURLToPath(new URL("./check-supply.mjs", import.meta.url));
 
-/** Crea un monorepo mínimo inventado en disco para probar el comando completo sin red. */
+/** Creates a minimal made-up monorepo on disk to try the whole command with no network. */
 function makeTempRepo({
-  rootDeps = { "lib-ejemplo": "1.2.3" },
-  pkgDeps = { "@mixto/core": "workspace:*", "util-ejemplo": "2.0.0" },
+  rootDeps = { "lib-example": "1.2.3" },
+  pkgDeps = { "@mixto/core": "workspace:*", "util-example": "2.0.0" },
   npmrc = "engine-strict=true\nsave-exact=true\n",
   packageManager = "pnpm@10.28.0",
   exceptions = { schemaVersion: 1, advisories: [], licenses: [] },
@@ -79,8 +79,8 @@ function makeCleanAudit(advisories = {}) {
 function makeCleanLicenses(extra = {}) {
   return JSON.stringify({
     MIT: [
-      { name: "lib-ejemplo", versions: ["1.2.3"], license: "MIT" },
-      { name: "util-ejemplo", versions: ["2.0.0"], license: "MIT" },
+      { name: "lib-example", versions: ["1.2.3"], license: "MIT" },
+      { name: "util-example", versions: ["2.0.0"], license: "MIT" },
     ],
     ...extra,
   });
@@ -111,7 +111,7 @@ function runCli({ root, auditText, auditExitCode = 0, licensesText, today = "202
 }
 
 describe("isValidIsoDate", () => {
-  it("acepta fechas reales y rechaza fechas inexistentes o mal formadas", () => {
+  it("accepts real dates and rejects dates that do not exist or are malformed", () => {
     assert.equal(isValidIsoDate("2026-11-19"), true);
     assert.equal(isValidIsoDate("2024-02-29"), true);
     assert.equal(isValidIsoDate("2026-02-29"), false);
@@ -122,8 +122,8 @@ describe("isValidIsoDate", () => {
   });
 });
 
-describe("isLicenseAllowed (expresiones SPDX)", () => {
-  it("permite licencias permisivas simples y expresiones compuestas válidas", () => {
+describe("isLicenseAllowed (SPDX expressions)", () => {
+  it("allows simple permissive licenses and valid compound expressions", () => {
     assert.equal(isLicenseAllowed("MIT"), true);
     assert.equal(isLicenseAllowed("Apache-2.0"), true);
     assert.equal(isLicenseAllowed("BSD-3-Clause"), true);
@@ -135,18 +135,18 @@ describe("isLicenseAllowed (expresiones SPDX)", () => {
     assert.equal(isLicenseAllowed("Apache-2.0 AND MIT"), true);
     assert.equal(isLicenseAllowed("(MIT OR GPL-3.0-only)"), true);
     assert.equal(isLicenseAllowed("(MIT OR Apache-2.0) AND ISC"), true);
-    // Precedencia SPDX: AND ata más fuerte que OR -> MIT OR (Apache-2.0 AND GPL-3.0-only) = true
+    // SPDX precedence: AND binds tighter than OR -> MIT OR (Apache-2.0 AND GPL-3.0-only) = true
     assert.equal(isLicenseAllowed("MIT OR Apache-2.0 AND GPL-3.0-only"), true);
   });
 
-  it("rechaza copyleft, desconocidas, vacías y expresiones rotas o ambiguas", () => {
+  it("rejects copyleft, unknown, empty and broken or ambiguous expressions", () => {
     assert.equal(isLicenseAllowed("GPL-3.0-only"), false);
     assert.equal(isLicenseAllowed("AGPL-3.0-or-later"), false);
     assert.equal(isLicenseAllowed("LGPL-3.0-or-later"), false);
     assert.equal(isLicenseAllowed("MPL-2.0"), false);
     assert.equal(isLicenseAllowed("CC-BY-4.0"), false);
     assert.equal(isLicenseAllowed("MIT AND GPL-3.0-only"), false);
-    // Precedencia SPDX: GPL-3.0-only OR (MIT AND GPL-2.0-only) = false
+    // SPDX precedence: GPL-3.0-only OR (MIT AND GPL-2.0-only) = false
     assert.equal(isLicenseAllowed("GPL-3.0-only OR MIT AND GPL-2.0-only"), false);
     assert.equal(isLicenseAllowed("Apache-2.0 WITH LLVM-exception"), false);
     assert.equal(isLicenseAllowed("Unknown"), false);
@@ -160,15 +160,15 @@ describe("isLicenseAllowed (expresiones SPDX)", () => {
 });
 
 describe("validateExceptions", () => {
-  it("rechaza excepciones sin razón, con fecha inválida o comodín demasiado amplio", () => {
+  it("rejects exceptions with no reason, with an invalid date or a wildcard that is too broad", () => {
     const res = validateExceptions({
       schemaVersion: 1,
       advisories: [
         { id: "GHSA-1111-2222-3333", package: "demo", reason: "", expires: "2026-02-30" },
       ],
       licenses: [
-        { package: "*", license: "GPL-3.0-only", reason: "demasiado amplio" },
-        { package: "@scope/*", license: "GPL-3.0-only", reason: "demasiado amplio" },
+        { package: "*", license: "GPL-3.0-only", reason: "too broad" },
+        { package: "@scope/*", license: "GPL-3.0-only", reason: "too broad" },
       ],
     });
     assert.equal(res.ok, false);
@@ -178,26 +178,26 @@ describe("validateExceptions", () => {
     assert.ok(res.errors.some((e) => e.includes("licenses[1]")));
   });
 
-  it("valida el archivo real scripts/supply-exceptions.json del repositorio", () => {
+  it("validates the repository's real file scripts/supply-exceptions.json", () => {
     const raw = JSON.parse(
       readFileSync(join(REPO_ROOT, "scripts", "supply-exceptions.json"), "utf8"),
     );
     const res = validateExceptions(raw);
-    assert.equal(res.ok, true, `Excepciones inválidas:\n${res.errors.join("\n")}`);
+    assert.equal(res.ok, true, `Invalid exceptions:\n${res.errors.join("\n")}`);
   });
 });
 
 describe("checkPinnedVersions", () => {
-  it("pasa sobre el repositorio real (todas las dependencias externas están fijadas)", () => {
+  it("passes on the real repository (all the external dependencies are pinned)", () => {
     const res = checkPinnedVersions(REPO_ROOT);
     assert.deepEqual(res.errors, []);
     assert.ok(
       res.checkedDeps >= 45,
-      `se esperaban al menos 45 dependencias fijadas, hubo ${res.checkedDeps}`,
+      `at least 45 pinned dependencies were expected, there were ${res.checkedDeps}`,
     );
   });
 
-  it("falla cuando un package.json usa ^, ~, * o latest, o falta save-exact=true", () => {
+  it("fails when a package.json uses ^, ~, * or latest, or save-exact=true is missing", () => {
     const dir = makeTempRepo({
       rootDeps: { "lib-rango": "^1.2.3", "lib-virgulilla": "~2.0.0", "lib-libre": "latest" },
       npmrc: "engine-strict=true\n",
@@ -214,9 +214,9 @@ describe("checkPinnedVersions", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
-  describe("override y campos de pnpm-workspace.yaml", () => {
-    const conYaml = (extra) => `packages:\n  - "packages/*"\n\n${extra}`;
-    function errores(opts) {
+  describe("override and fields of pnpm-workspace.yaml", () => {
+    const withYaml = (extra) => `packages:\n  - "packages/*"\n\n${extra}`;
+    function errors(opts) {
       const dir = makeTempRepo(opts);
       try {
         return checkPinnedVersions(dir).errors;
@@ -225,153 +225,155 @@ describe("checkPinnedVersions", () => {
       }
     }
 
-    it("un override con rango en pnpm-workspace.yaml falla, con archivo, paquete y versión", () => {
-      const e = errores({
-        workspaceYaml: conYaml('overrides:\n  "dep-ejemplo>sub-ejemplo": ^1.2.0\n'),
+    it("an override with a range in pnpm-workspace.yaml fails, with file, package and version", () => {
+      const e = errors({
+        workspaceYaml: withYaml('overrides:\n  "dep-example>sub-example": ^1.2.0\n'),
       });
       assert.ok(
         e.some(
           (m) =>
             m.includes("pnpm-workspace.yaml") &&
-            m.includes("dep-ejemplo>sub-ejemplo") &&
+            m.includes("dep-example>sub-example") &&
             m.includes("^1.2.0"),
         ),
         e.join("\n"),
       );
     });
 
-    it("un override exacto en pnpm-workspace.yaml pasa, con comillas y comentarios", () => {
-      const e = errores({
-        workspaceYaml: conYaml(
-          "# versión fijada por una falla conocida\noverrides:\n  'dep-ejemplo>sub-ejemplo': \"1.2.3\" # exacta\n  otro-ejemplo: 4.5.6\n",
+    it("an exact override in pnpm-workspace.yaml passes, with quotes and comments", () => {
+      const e = errors({
+        workspaceYaml: withYaml(
+          "# version pinned because of a known vulnerability\noverrides:\n  'dep-example>sub-example': \"1.2.3\" # exact\n  other-example: 4.5.6\n",
         ),
       });
       assert.deepEqual(e, []);
     });
 
-    it("un override con rango en package.json falla, en pnpm.overrides y en overrides", () => {
-      const e = errores({
+    it("an override with a range in package.json fails, in pnpm.overrides and in overrides", () => {
+      const e = errors({
         rootExtra: {
-          pnpm: { overrides: { "dep-uno": "~2.0.0" } },
-          overrides: { "dep-dos": ">=3.0.0" },
+          pnpm: { overrides: { "dep-one": "~2.0.0" } },
+          overrides: { "dep-two": ">=3.0.0" },
         },
       });
       assert.ok(
-        e.some((m) => m.includes("package.json") && m.includes("dep-uno") && m.includes("~2.0.0")),
+        e.some((m) => m.includes("package.json") && m.includes("dep-one") && m.includes("~2.0.0")),
       );
       assert.ok(
-        e.some((m) => m.includes("package.json") && m.includes("dep-dos") && m.includes(">=3.0.0")),
+        e.some((m) => m.includes("package.json") && m.includes("dep-two") && m.includes(">=3.0.0")),
       );
     });
 
-    it("un parche de una versión exacta en patches/ pasa; con rango o fuera de patches/ falla", () => {
+    it("a patch of an exact version in patches/ passes; with a range or outside patches/ it fails", () => {
       const dir = makeTempRepo({
-        workspaceYaml: conYaml(
-          'patchedDependencies:\n  lib-ejemplo@1.2.3: patches/lib-ejemplo@1.2.3.patch\n  "@org/otra@2.0.0": patches/otra.patch\n',
+        workspaceYaml: withYaml(
+          'patchedDependencies:\n  lib-example@1.2.3: patches/lib-example@1.2.3.patch\n  "@org/other@2.0.0": patches/other.patch\n',
         ),
       });
       try {
         mkdirSync(join(dir, "patches"));
-        writeFileSync(join(dir, "patches", "lib-ejemplo@1.2.3.patch"), "");
-        writeFileSync(join(dir, "patches", "otra.patch"), "");
+        writeFileSync(join(dir, "patches", "lib-example@1.2.3.patch"), "");
+        writeFileSync(join(dir, "patches", "other.patch"), "");
         assert.deepEqual(checkPinnedVersions(dir).errors, []);
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
-      const mal = errores({
-        workspaceYaml: conYaml(
-          "patchedDependencies:\n  lib-ejemplo@^1.2.0: patches/falta.patch\n  sin-version: ../afuera.patch\n",
+      const wrong = errors({
+        workspaceYaml: withYaml(
+          "patchedDependencies:\n  lib-example@^1.2.0: patches/missing.patch\n  no-version: ../outside.patch\n",
         ),
       });
-      assert.ok(mal.some((m) => m.includes("lib-ejemplo@^1.2.0") && m.includes("versión exacta")));
-      assert.ok(mal.some((m) => m.includes("sin-version") && m.includes("versión exacta")));
-      assert.ok(mal.some((m) => m.includes("patches/falta.patch") && m.includes("patches/")));
-      assert.ok(mal.some((m) => m.includes("../afuera.patch")));
+      assert.ok(wrong.some((m) => m.includes("lib-example@^1.2.0") && m.includes("exact version")));
+      assert.ok(wrong.some((m) => m.includes("no-version") && m.includes("exact version")));
+      assert.ok(wrong.some((m) => m.includes("patches/missing.patch") && m.includes("patches/")));
+      assert.ok(wrong.some((m) => m.includes("../outside.patch")));
     });
 
-    it("en el campo pnpm del package.json raíz los parches tienen las mismas reglas", () => {
-      // pnpm 10 lee de ahí `patchedDependencies` y los ajustes que dejan caer un parche: medido en
-      // la revisión, con ellos la instalación termina con 0 y la librería sin parche.
+    it("in the pnpm field of the root package.json the patches have the same rules", () => {
+      // pnpm 10 reads `patchedDependencies` and the settings that let a patch drop from there: measured in
+      // the review, with them the installation ends with 0 and the library without the patch.
       const dir = makeTempRepo({
         rootExtra: {
-          pnpm: { patchedDependencies: { "lib-ejemplo@1.2.3": "patches/lib-ejemplo@1.2.3.patch" } },
+          pnpm: { patchedDependencies: { "lib-example@1.2.3": "patches/lib-example@1.2.3.patch" } },
         },
       });
       try {
         mkdirSync(join(dir, "patches"));
-        writeFileSync(join(dir, "patches", "lib-ejemplo@1.2.3.patch"), "");
+        writeFileSync(join(dir, "patches", "lib-example@1.2.3.patch"), "");
         assert.deepEqual(checkPinnedVersions(dir).errors, []);
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
-      const sinVersion = errores({
-        rootExtra: { pnpm: { patchedDependencies: { "lib-ejemplo": "patches/lib.patch" } } },
+      const withoutVersion = errors({
+        rootExtra: { pnpm: { patchedDependencies: { "lib-example": "patches/lib.patch" } } },
       });
       assert.ok(
-        sinVersion.some(
+        withoutVersion.some(
           (m) =>
             m.startsWith("package.json (pnpm)") &&
-            m.includes('"lib-ejemplo" no dice una versión exacta'),
+            m.includes('"lib-example" does not say an exact version'),
         ),
-        sinVersion.join("\n"),
+        withoutVersion.join("\n"),
       );
-      for (const ajuste of [
+      for (const setting of [
         "allowUnusedPatches",
         "ignorePatchFailures",
         "allowNonAppliedPatches",
       ]) {
-        const e = errores({ rootExtra: { pnpm: { [ajuste]: true } } });
+        const e = errors({ rootExtra: { pnpm: { [setting]: true } } });
         assert.ok(
           e.some(
             (m) =>
-              m.startsWith("package.json (pnpm)") && m.includes(ajuste) && m.includes("sin parche"),
+              m.startsWith("package.json (pnpm)") &&
+              m.includes(setting) &&
+              m.includes("without the patch"),
           ),
-          `${ajuste}: ${e.join("\n")}`,
+          `${setting}: ${e.join("\n")}`,
         );
-        // Y en pnpm-workspace.yaml, donde pnpm también lo lee.
-        const y = errores({ workspaceYaml: conYaml(`${ajuste}: true\n`) });
+        // And in pnpm-workspace.yaml, where pnpm reads it too.
+        const y = errors({ workspaceYaml: withYaml(`${setting}: true\n`) });
         assert.ok(
-          y.some((m) => m.startsWith("pnpm-workspace.yaml") && m.includes(ajuste)),
-          `${ajuste}: ${y.join("\n")}`,
+          y.some((m) => m.startsWith("pnpm-workspace.yaml") && m.includes(setting)),
+          `${setting}: ${y.join("\n")}`,
         );
       }
-      const otro = errores({ rootExtra: { pnpm: { algoNuevo: true } } });
+      const other = errors({ rootExtra: { pnpm: { somethingNew: true } } });
       assert.ok(
-        otro.some((m) => m.includes('"algoNuevo" no está revisado')),
-        otro.join("\n"),
+        other.some((m) => m.includes('"somethingNew" is not reviewed')),
+        other.join("\n"),
       );
-      const noMapa = errores({ rootExtra: { pnpm: ["x"] } });
-      assert.ok(noMapa.some((m) => m.includes("package.json (pnpm): se esperaba un mapa")));
+      const notAMap = errors({ rootExtra: { pnpm: ["x"] } });
+      assert.ok(notAMap.some((m) => m.includes("package.json (pnpm): expected a map")));
     });
 
-    it("un catalog con rango falla y uno exacto pasa", () => {
-      const mal = errores({
-        workspaceYaml: conYaml(
-          "catalog:\n  dep-ejemplo: ^1.0.0\ncatalogs:\n  viejo:\n    otro: latest\n",
+    it("a catalog with a range fails and an exact one passes", () => {
+      const wrong = errors({
+        workspaceYaml: withYaml(
+          "catalog:\n  dep-example: ^1.0.0\ncatalogs:\n  old:\n    other: latest\n",
         ),
       });
-      assert.ok(mal.some((m) => m.includes("dep-ejemplo") && m.includes("^1.0.0")));
-      assert.ok(mal.some((m) => m.includes("otro") && m.includes("latest")));
-      assert.deepEqual(errores({ workspaceYaml: conYaml("catalog:\n  dep-ejemplo: 1.0.0\n") }), []);
+      assert.ok(wrong.some((m) => m.includes("dep-example") && m.includes("^1.0.0")));
+      assert.ok(wrong.some((m) => m.includes("other") && m.includes("latest")));
+      assert.deepEqual(errors({ workspaceYaml: withYaml("catalog:\n  dep-example: 1.0.0\n") }), []);
     });
 
-    it("un campo desconocido o una forma que no se entiende falla en vez de pasar", () => {
-      const campo = errores({
-        workspaceYaml: conYaml("patchedDependencies:\n  dep: parches/dep.patch\n"),
+    it("an unknown field or a form that is not understood fails instead of passing", () => {
+      const field = errors({
+        workspaceYaml: withYaml("patchedDependencies:\n  dep: parches/dep.patch\n"),
       });
-      assert.ok(campo.some((m) => m.includes("patchedDependencies")));
-      const enLinea = errores({ workspaceYaml: conYaml("overrides: { dep-ejemplo: ^1.0.0 }\n") });
+      assert.ok(field.some((m) => m.includes("patchedDependencies")));
+      const inline = errors({ workspaceYaml: withYaml("overrides: { dep-example: ^1.0.0 }\n") });
       assert.ok(
-        enLinea.some((m) => m.includes("pnpm-workspace.yaml") && m.includes("no se pudo leer")),
+        inline.some((m) => m.includes("pnpm-workspace.yaml") && m.includes("could not be read")),
       );
-      const ancla = errores({ workspaceYaml: conYaml("overrides:\n  dep: &v 1.0.0\n") });
-      assert.ok(ancla.some((m) => m.includes("no se pudo leer")));
+      const anchor = errors({ workspaceYaml: withYaml("overrides:\n  dep: &v 1.0.0\n") });
+      assert.ok(anchor.some((m) => m.includes("could not be read")));
     });
   });
 });
 
-describe("parseAuditOutput y fallo cerrado sin red", () => {
-  it("distingue falta de red o error del registro y nunca lo trata como sin fallas", () => {
+describe("parseAuditOutput and failing closed with no network", () => {
+  it("tells apart lack of network or a registry error and never treats it as no vulnerabilities", () => {
     const connRefused = parseAuditOutput({
       stdout: JSON.stringify({
         error: { code: "ECONNREFUSED", message: "connect ECONNREFUSED 127.0.0.1:1" },
@@ -380,7 +382,7 @@ describe("parseAuditOutput y fallo cerrado sin red", () => {
     });
     assert.equal(connRefused.ok, false);
     assert.equal(connRefused.unavailable, true);
-    assert.match(connRefused.message, /NO significa que no haya fallas/);
+    assert.match(connRefused.message, /does NOT mean there are no vulnerabilities/);
 
     const nonJson = parseAuditOutput({
       stdout: "[ERROR] GET https://registry.example/audit: fetch failed",
@@ -398,15 +400,15 @@ describe("parseAuditOutput y fallo cerrado sin red", () => {
 });
 
 describe("parseLicensesOutput", () => {
-  it("falla cerrado si no hay paquetes instalados", () => {
+  it("fails closed if there are no installed packages", () => {
     const empty = parseLicensesOutput({ stdout: "{}", exitCode: 0 });
     assert.equal(empty.ok, false);
     assert.match(empty.message, /pnpm install --frozen-lockfile/);
   });
 });
 
-describe("comando check-supply.mjs de punta a punta sin red", () => {
-  it("pasa con dependencias fijadas, sin fallas sobre umbral y licencias permitidas", () => {
+describe("command check-supply.mjs end to end with no network", () => {
+  it("passes with pinned dependencies, no vulnerabilities over the threshold and allowed licenses", () => {
     const dir = makeTempRepo();
     try {
       const res = runCli({
@@ -417,7 +419,7 @@ describe("comando check-supply.mjs de punta a punta sin red", () => {
             github_advisory_id: "GHSA-aaaa-bbbb-cccc",
             module_name: "herramienta-dev",
             severity: "moderate",
-            title: "Aviso moderado inventado bajo el umbral",
+            title: "Made-up moderate advisory under the threshold",
             findings: [{ version: "0.1.0", paths: ["herramienta-dev"] }],
           },
         }),
@@ -425,14 +427,14 @@ describe("comando check-supply.mjs de punta a punta sin red", () => {
         licensesText: makeCleanLicenses(),
       });
       assert.equal(res.status, 0, res.stderr);
-      assert.match(res.stderr, /Aviso \(moderate, plazo 30 días\)/);
-      assert.match(res.stdout, /Cadena de dependencias en verde/);
+      assert.match(res.stderr, /Advisory \(moderate, time limit 30 days\)/);
+      assert.match(res.stdout, /Dependency supply chain green/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it("falla con una falla conocida sobre el umbral (high o critical), incluso transitiva", () => {
+  it("fails with a known vulnerability over the threshold (high or critical), even a transitive one", () => {
     const dir = makeTempRepo();
     try {
       const res = runCli({
@@ -441,25 +443,25 @@ describe("comando check-supply.mjs de punta a punta sin red", () => {
           2001: {
             id: 2001,
             github_advisory_id: "GHSA-high-0001-test",
-            module_name: "subdep-inventada",
+            module_name: "made-up-subdep",
             severity: "high",
-            title: "Falla alta transitiva inventada",
-            findings: [{ version: "1.0.0", paths: ["lib-ejemplo>subdep-inventada"] }],
+            title: "Made-up high transitive vulnerability",
+            findings: [{ version: "1.0.0", paths: ["lib-example>made-up-subdep"] }],
           },
         }),
         auditExitCode: 1,
         licensesText: makeCleanLicenses(),
       });
       assert.equal(res.status, 1);
-      assert.match(res.stderr, /Falla high sobre el umbral/);
+      assert.match(res.stderr, /Vulnerability high over the threshold/);
       assert.match(res.stderr, /GHSA-high-0001-test/);
-      assert.match(res.stderr, /subdep-inventada@1\.0\.0/);
+      assert.match(res.stderr, /made-up-subdep@1\.0\.0/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it("pasa con una excepción vigente hasta su fecha exacta y falla al día siguiente (vencida)", () => {
+  it("passes with an exception in force up to its exact date and fails the next day (expired)", () => {
     const dir = makeTempRepo({
       exceptions: {
         schemaVersion: 1,
@@ -467,7 +469,7 @@ describe("comando check-supply.mjs de punta a punta sin red", () => {
           {
             id: "GHSA-crit-9999-test",
             package: "paquete-critico",
-            reason: "Parche pendiente del mantenedor; la función afectada no se invoca.",
+            reason: "Patch pending from the maintainer; the affected function is not called.",
             expires: "2026-11-25",
           },
         ],
@@ -481,13 +483,13 @@ describe("comando check-supply.mjs de punta a punta sin red", () => {
           github_advisory_id: "GHSA-crit-9999-test",
           module_name: "paquete-critico",
           severity: "critical",
-          title: "Falla crítica inventada",
+          title: "Made-up critical vulnerability",
           findings: [{ version: "3.1.4", paths: ["paquete-critico"] }],
         },
       });
       const licensesText = makeCleanLicenses();
 
-      // El mismo día del vencimiento todavía está vigente
+      // On the very day of expiry it is still in force
       const onBoundary = runCli({
         root: dir,
         auditText,
@@ -496,9 +498,9 @@ describe("comando check-supply.mjs de punta a punta sin red", () => {
         today: "2026-11-25",
       });
       assert.equal(onBoundary.status, 0, onBoundary.stderr);
-      assert.match(onBoundary.stdout, /Excepción vigente hasta 2026-11-25/);
+      assert.match(onBoundary.stdout, /Exception in force until 2026-11-25/);
 
-      // Al día siguiente ya está vencida y vuelve a fallar
+      // The next day it has expired and it fails again
       const expired = runCli({
         root: dir,
         auditText,
@@ -507,33 +509,33 @@ describe("comando check-supply.mjs de punta a punta sin red", () => {
         today: "2026-11-26",
       });
       assert.equal(expired.status, 1);
-      assert.match(expired.stderr, /Excepción de falla vencida/);
-      assert.match(expired.stderr, /con excepción vencida \(2026-11-25\)/);
+      assert.match(expired.stderr, /Expired vulnerability exception/);
+      assert.match(expired.stderr, /with an expired exception \(2026-11-25\)/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it("falla cuando una licencia está fuera de la lista o es desconocida", () => {
+  it("fails when a license is outside the list or unknown", () => {
     const dir = makeTempRepo();
     try {
       const res = runCli({
         root: dir,
         auditText: makeCleanAudit({}),
         licensesText: makeCleanLicenses({
-          "GPL-3.0-only": [{ name: "paquete-gpl", versions: ["1.0.0"], license: "GPL-3.0-only" }],
-          Unknown: [{ name: "paquete-sin-licencia", versions: ["0.5.0"], license: "Unknown" }],
+          "GPL-3.0-only": [{ name: "gpl-package", versions: ["1.0.0"], license: "GPL-3.0-only" }],
+          Unknown: [{ name: "package-without-license", versions: ["0.5.0"], license: "Unknown" }],
         }),
       });
       assert.equal(res.status, 1);
-      assert.match(res.stderr, /paquete-gpl@1\.0\.0.*GPL-3\.0-only/);
-      assert.match(res.stderr, /paquete-sin-licencia@0\.5\.0.*Unknown/);
+      assert.match(res.stderr, /gpl-package@1\.0\.0.*GPL-3\.0-only/);
+      assert.match(res.stderr, /package-without-license@0\.5\.0.*Unknown/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it("acepta una licencia en excepciones con razón y vuelve a fallar si cambia de licencia o vence", () => {
+  it("accepts a license in exceptions with a reason and fails again if the license changes or it expires", () => {
     const dir = makeTempRepo({
       exceptions: {
         schemaVersion: 1,
@@ -542,14 +544,14 @@ describe("comando check-supply.mjs de punta a punta sin red", () => {
           {
             package: "@ejemplo/nativo-*",
             license: "LGPL-3.0-or-later",
-            reason: "Biblioteca dinámica de ejemplo revisada.",
+            reason: "Example dynamic library, reviewed.",
             expires: "2026-12-01",
           },
         ],
       },
     });
     try {
-      // Vigente y con la licencia declarada en la excepción
+      // In force and with the license declared in the exception
       const ok = runCli({
         root: dir,
         auditText: makeCleanAudit({}),
@@ -565,9 +567,9 @@ describe("comando check-supply.mjs de punta a punta sin red", () => {
         today: "2026-11-19",
       });
       assert.equal(ok.status, 0, ok.stderr);
-      assert.match(ok.stdout, /Excepción de licencia/);
+      assert.match(ok.stdout, /License exception/);
 
-      // Si el paquete cambia a GPL-3.0-only, la excepción ya no lo cubre
+      // If the package changes to GPL-3.0-only, the exception no longer covers it
       const changed = runCli({
         root: dir,
         auditText: makeCleanAudit({}),
@@ -579,9 +581,9 @@ describe("comando check-supply.mjs de punta a punta sin red", () => {
         today: "2026-11-19",
       });
       assert.equal(changed.status, 1);
-      assert.match(changed.stderr, /Licencia no permitida/);
+      assert.match(changed.stderr, /License not allowed/);
 
-      // Si la excepción de licencia vence, vuelve a fallar
+      // If the license exception expires, it fails again
       const expired = runCli({
         root: dir,
         auditText: makeCleanAudit({}),
@@ -597,13 +599,13 @@ describe("comando check-supply.mjs de punta a punta sin red", () => {
         today: "2026-12-02",
       });
       assert.equal(expired.status, 1);
-      assert.match(expired.stderr, /Excepción de licencia vencida/);
+      assert.match(expired.stderr, /Expired license exception/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it("falla claramente cuando el registro de fallas no responde (sin red)", () => {
+  it("fails clearly when the vulnerability registry does not answer (no network)", () => {
     const dir = makeTempRepo();
     try {
       const res = runCli({
@@ -615,20 +617,20 @@ describe("comando check-supply.mjs de punta a punta sin red", () => {
         licensesText: makeCleanLicenses(),
       });
       assert.equal(res.status, 1);
-      assert.match(res.stderr, /falta de red o falla del registro/);
-      assert.match(res.stderr, /NO significa que no haya fallas/);
+      assert.match(res.stderr, /lack of network or a registry failure/);
+      assert.match(res.stderr, /does NOT mean there are no vulnerabilities/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it("verifica que .github/workflows/ci.yml corre pnpm check:supply en su propio paso", () => {
+  it("checks that .github/workflows/ci.yml runs pnpm check:supply in a step of its own", () => {
     const ci = readFileSync(join(REPO_ROOT, ".github", "workflows", "ci.yml"), "utf8");
     assert.match(ci, /^\s*-\s*run:\s*pnpm check:supply\b/m);
   });
 });
 
-describe("evaluateAdvisories y evaluateLicenses (casos borde)", () => {
+describe("evaluateAdvisories and evaluateLicenses (edge cases)", () => {
   it("an exception lasts no longer than its severity allows", () => {
     const advisory = (severity) => ({
       id: 7,
@@ -643,9 +645,7 @@ describe("evaluateAdvisories y evaluateLicenses (casos borde)", () => {
         [advisory(severity)],
         {
           schemaVersion: 1,
-          advisories: [
-            { id: "GHSA-1111-2222-3333", package: "demo", reason: "Sin parche", expires },
-          ],
+          advisories: [{ id: "GHSA-1111-2222-3333", package: "demo", reason: "No patch", expires }],
           licenses: [],
         },
         "2026-12-29",
@@ -657,14 +657,14 @@ describe("evaluateAdvisories y evaluateLicenses (casos borde)", () => {
     assert.equal(run("critical", "2099-12-31").failures.length, 1);
   });
 
-  it("falla cerrado ante una gravedad desconocida y ante excepciones vencidas sin aviso activo", () => {
+  it("fails closed on an unknown severity and on expired exceptions with no active advisory", () => {
     const res = evaluateAdvisories(
       [
         {
           id: 9,
           module_name: "demo",
           severity: "emergency",
-          title: "Gravedad nueva",
+          title: "New severity",
           findings: [],
         },
       ],
@@ -674,7 +674,7 @@ describe("evaluateAdvisories y evaluateLicenses (casos borde)", () => {
           {
             id: "GHSA-old-0000-0000",
             package: "otra",
-            reason: "Ya resuelta",
+            reason: "Already solved",
             expires: "2026-10-01",
           },
         ],
@@ -683,17 +683,17 @@ describe("evaluateAdvisories y evaluateLicenses (casos borde)", () => {
       "2026-11-19",
     );
     assert.equal(res.failures.length, 2);
-    assert.ok(res.failures.some((f) => f.includes("Excepción de falla vencida")));
-    assert.ok(res.failures.some((f) => f.includes("Falla emergency sobre el umbral")));
+    assert.ok(res.failures.some((f) => f.includes("Expired vulnerability exception")));
+    assert.ok(res.failures.some((f) => f.includes("Vulnerability emergency over the threshold")));
   });
 
-  it("falla si el grupo de licencia no coincide con la licencia del paquete", () => {
+  it("fails if the license group does not match the package's license", () => {
     const res = evaluateLicenses(
       [{ name: "demo", versions: ["1.0.0"], license: "GPL-3.0-only", groupLicense: "MIT" }],
       { schemaVersion: 1, advisories: [], licenses: [] },
       "2026-11-19",
     );
     assert.equal(res.failures.length, 1);
-    assert.match(res.failures[0], /Licencia inconsistente/);
+    assert.match(res.failures[0], /Inconsistent license/);
   });
 });

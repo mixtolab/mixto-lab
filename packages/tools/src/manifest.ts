@@ -1,17 +1,19 @@
 /**
- * El contrato de herramienta (ADR 0258). Una herramienta es una acción que un agente puede pedir:
- * la usan igual el agente de afuera que se conecta por la puerta, el analista y el constructor. Se
- * declara como un conector o un widget: con un manifiesto, en un registro. Nadie que atiende a un
- * agente conoce una herramienta por su nombre.
+ * The tool contract (ADR 0258). A tool is an action an agent can ask for: it is used the same by
+ * the outside agent that connects through the door, the analyst and the builder. It is declared
+ * like a connector or a widget: with a manifest, in a registry. Nobody that serves an agent knows a
+ * tool by its name.
  *
- * Una definición tiene cuatro partes:
- * - `manifest`: datos llanos. Qué hace, qué permisos pide, qué clase de efecto tiene y sus topes.
- * - `input` y `output`: esquemas Zod cerrados. De ellos sale el esquema que lee el agente.
- * - `screen`, si la hay: lo que ve la persona de ese paso. Nunca viaja al modelo.
- * - `run`: la acción. Es una capa delgada sobre un servicio que la app ya tiene.
+ * A definition has four parts:
+ * - `manifest`: plain data. What it does, which permissions it asks for, which kind of effect it
+ *   has and its caps.
+ * - `input` and `output`: closed Zod schemas. From them comes the schema the agent reads.
+ * - `screen`, if there is one: what the person sees of that step. It never travels to the model.
+ * - `run`: the action. It is a thin layer over a service the app already has.
  *
- * Lo que una herramienta no puede declarar es parte del contrato: no hay clase de efecto para
- * publicar, borrar ni cambiar conexiones o permisos, y no puede pedir un permiso de administración.
+ * What a tool cannot declare is part of the contract: there is no effect kind for publishing,
+ * deleting or changing connections or permissions, and it cannot ask for an administration
+ * permission.
  */
 import {
   type Actor,
@@ -22,27 +24,27 @@ import {
 } from "@mixto/core";
 import { z } from "zod";
 
-/** Versión de este contrato. Una herramienta dice para cuál fue escrita. */
+/** Version of this contract. A tool says which one it was written for. */
 export const TOOL_CONTRACT_VERSION = 1;
 
 /**
- * El nombre con que la llama el agente. Más estrecho que lo que admite el protocolo (hasta 128,
- * con mayúsculas, guiones y puntos) para que valga también en los proveedores de modelos que solo
- * aceptan 64 caracteres sin puntos.
+ * The name the agent calls it with. Narrower than what the protocol admits (up to 128, with
+ * uppercase, hyphens and dots) so that it also serves in the model providers that only accept 64
+ * characters without dots.
  */
 export const TOOL_NAME_PATTERN = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
 export const TOOL_NAME_MAX = 48;
 
 /**
- * Las tres clases de efecto. No existe una cuarta: nada de lo que un agente pide publica, borra ni
- * cambia algo fuera de un borrador.
+ * The three effect kinds. There is no fourth: nothing an agent asks for publishes, deletes or
+ * changes anything outside a draft.
  */
 export const TOOL_EFFECTS = ["read_structure", "read_data", "write_draft"] as const;
 export type ToolEffect = (typeof TOOL_EFFECTS)[number];
 
 /**
- * Los ámbitos que una persona le entrega a un agente. Cada uno incluye al anterior: quien escribe
- * borradores necesita leer con qué los arma.
+ * The scopes a person gives an agent. Each one includes the previous one: whoever writes drafts
+ * needs to read what to build them with.
  */
 export const TOOL_SCOPES = ["structure", "data", "drafts"] as const;
 export type ToolScope = (typeof TOOL_SCOPES)[number];
@@ -53,18 +55,18 @@ const SCOPE_EFFECTS: Readonly<Record<ToolScope, readonly ToolEffect[]>> = Object
   drafts: ["read_structure", "read_data", "write_draft"],
 });
 
-/** Si ese ámbito alcanza para una herramienta de esa clase. Lo que no se reconoce, no. */
+/** Whether that scope is enough for a tool of that kind. What is not recognized, no. */
 export function scopeAllows(scope: ToolScope, effect: ToolEffect): boolean {
   return Object.hasOwn(SCOPE_EFFECTS, scope) && SCOPE_EFFECTS[scope].includes(effect);
 }
 
-/** El permiso que pide toda llamada, además de los de su herramienta. */
+/** The permission every call asks for, besides those of its tool. */
 export const TOOL_BASE_PERMISSION = "agent.use" satisfies Permission;
 
 /**
- * Los permisos que una herramienta puede pedir. Es una lista cerrada, y los de administración
- * (conexiones, miembros, roles, acceso a datos, ajustes del espacio) quedan fuera a propósito: son
- * acciones de una persona. Sumar uno se decide aquí, con su revisión.
+ * The permissions a tool may ask for. It is a closed list, and the administration ones
+ * (connections, members, roles, data access, workspace settings) are left out on purpose: they are
+ * actions of a person. Adding one is decided here, with its review.
  */
 export const TOOL_PERMISSIONS = [
   "agent.use",
@@ -75,92 +77,92 @@ export const TOOL_PERMISSIONS = [
 ] as const satisfies readonly Permission[];
 export type ToolPermission = (typeof TOOL_PERMISSIONS)[number];
 
-/** Los que dejan escribir: una herramienta que escribe borradores pide al menos uno. */
+/** Those that allow writing: a tool that writes drafts asks for at least one. */
 const WRITE_PERMISSIONS: readonly ToolPermission[] = ["page.edit", "query.edit", "appearance.edit"];
 
-/** Techos del contrato. Cada herramienta declara los suyos, y ninguno puede pasarlos. */
+/** Ceilings of the contract. Each tool declares its own, and none can go past them. */
 export const TOOL_MAX_TIMEOUT_MS = 120_000;
 export const TOOL_MAX_PER_MINUTE = 600;
-/** Cabe un documento de página entero (`PAGE_MAX_BYTES`) y algo más. */
+/** A whole page document fits (`PAGE_MAX_BYTES`) and somewhat more. */
 export const TOOL_MAX_INPUT_BYTES = 1_200_000;
 export const TOOL_MAX_REPLY_BYTES = 1_200_000;
-/** Bajo esto no cabe ni la envoltura de una respuesta con su aviso de corte. */
+/** Below this not even the envelope of a response with its cut notice fits. */
 export const TOOL_MIN_REPLY_BYTES = 1_000;
-/** Filas de datos por llamada: el valor que fija el plan de F2b (pregunta 2). */
+/** Data rows per call: the value the F2b plan fixes (question 2). */
 export const TOOL_MAX_ROWS = 200;
-/** Elementos de una lista que no son filas (nombres, columnas, páginas). */
+/** Elements of a list that are not rows (names, columns, pages). */
 export const TOOL_MAX_ITEMS = 1_000;
 
-/** La marca de un valor que el esquema no describe (`openValue`). */
+/** The mark of a value the schema does not describe (`openValue`). */
 const OPEN_VALUE_KEY = "x-open-value";
-/** La marca de un valor que pone el esquema (`FILLING_TYPES`). Solo vive durante la revisión. */
+/** The mark of a value the schema puts (`FILLING_TYPES`). It only lives during the review. */
 const FILLED_VALUE_KEY = "x-filled-value";
 
 /**
- * Un valor JSON que el esquema no describe, a propósito: por ejemplo un documento de página, que
- * tiene su propia revisión. Sin esta marca, un esquema que acepta cualquier cosa no pasa.
+ * A JSON value the schema does not describe, on purpose: for example a page document, which has its
+ * own check. Without this mark, a schema that accepts anything does not pass.
  */
 export const openValue = (description: string) =>
   z.unknown().meta({ [OPEN_VALUE_KEY]: true, description });
 
-/** Un texto que lee una persona, en cada idioma de la app. */
+/** A text a person reads, in each language of the app. */
 export interface ToolText {
   readonly es: string;
   readonly en: string;
 }
 
 export interface ToolLimits {
-  /** Cuánto puede tardar la llamada entera. Lo corta quien la ejecuta. */
+  /** How long the whole call may take. Whoever runs it cuts it. */
   readonly timeoutMs: number;
-  /** Llamadas por minuto y por autorización. */
+  /** Calls per minute and per authorization. */
   readonly perMinute: number;
   readonly maxInputBytes: number;
-  /** Tope de la respuesta que viaja al modelo, en bytes de su JSON. */
+  /** Cap of the response that travels to the model, in bytes of its JSON. */
   readonly maxReplyBytes: number;
-  /** Tope de elementos de `list`. Nulo si no la hay, y solo entonces. */
+  /** Cap of elements of `list`. Null if there is none, and only then. */
   readonly maxItems: number | null;
 }
 
 /**
- * La lista de la salida que se puede acortar para que la respuesta quepa. Con ella, quien ejecuta
- * corta y avisa; sin ella, una respuesta que no cabe es un error. Nunca se corta en silencio.
+ * The list of the output that may be shortened so that the response fits. With it, whoever runs
+ * cuts and says so; without it, a response that does not fit is an error. It is never cut silently.
  */
 export interface ToolList {
-  /** El campo de primer nivel de `output` que la lleva. */
+  /** The first-level field of `output` that carries it. */
   readonly field: string;
-  /** `rows`: filas de datos, y se anota cuántas salieron. `items`: cualquier otra cosa. */
+  /** `rows`: data rows, and how many came out is recorded. `items`: anything else. */
   readonly holds: "rows" | "items";
-  /** Cómo pedir lo que faltó. Lo lee el agente junto al aviso de corte. */
+  /** How to ask for what was missing. The agent reads it next to the cut notice. */
   readonly more: string;
 }
 
 export interface ToolManifest {
   readonly contract: number;
   readonly name: string;
-  /** Cómo se llama ante una persona: la actividad, la aprobación, el panel. */
+  /** What it is called before a person: the activity, the approval, the panel. */
   readonly title: ToolText;
   /**
-   * Qué hace y cuándo usarla, para el agente. En inglés, como los mensajes de error de la API: un
-   * agente la entiende en cualquier idioma de conversación, y así hay un solo texto que probar.
+   * What it does and when to use it, for the agent. In English, like the API error messages: an
+   * agent understands it in any conversation language, and that way there is a single text to test.
    */
   readonly description: string;
   readonly effect: ToolEffect;
-  /** Todos hacen falta. Se comprueban con `can` y la identidad de la persona, en cada llamada. */
+  /** All are needed. They are checked with `can` and the person's identity, on each call. */
   readonly permissions: readonly ToolPermission[];
   readonly limits: ToolLimits;
   readonly list: ToolList | null;
 }
 
-/** De qué salieron los datos de una respuesta. Se anota el identificador, nunca un valor. */
+/** What the data of a response came from. The identifier is recorded, never a value. */
 export const TOOL_SOURCE_KINDS = ["dataset", "data_model", "page"] as const;
 export interface ToolSource {
   readonly kind: (typeof TOOL_SOURCE_KINDS)[number];
   readonly id: string;
 }
-/** Fuentes distintas por llamada. */
+/** Distinct sources per call. */
 export const TOOL_MAX_SOURCES = 200;
 
-/** Lo que se exige de `sources` antes de anotarlo: un identificador no lleva espacios ni tildes. */
+/** What is demanded of `sources` before recording it: an identifier has no spaces or accents. */
 export const toolSourcesSchema = z
   .array(
     z.object({
@@ -173,40 +175,43 @@ export const toolSourcesSchema = z
   )
   .max(TOOL_MAX_SOURCES) satisfies z.ZodType<readonly ToolSource[]>;
 
-/** Lo que devuelve `run`. */
+/** What `run` returns. */
 export interface ToolResult<Output> {
   readonly output: Output;
   /**
-   * Cuántos elementos hay en total, aunque la lista traiga menos. `null`: hay más y no se sabe
-   * cuántos. Obligatorio si la herramienta declara `list`: así un corte propio también se avisa.
+   * How many elements there are in total, even if the list brings fewer. `null`: there are more and
+   * it is not known how many. Required if the tool declares `list`: that way a cut of its own is
+   * also reported.
    */
   readonly total?: number | null;
   /**
-   * Filas de datos que van en la respuesta. Obligatorio en una herramienta que lee datos y no
-   * declara una lista de filas (un perfil, una vista previa): cero si no lleva ninguna, y nunca
-   * más que `TOOL_MAX_ROWS`.
+   * Data rows that go in the response. Required in a tool that reads data and does not declare a
+   * list of rows (a profile, a preview): zero if it carries none, and never more than
+   * `TOOL_MAX_ROWS`.
    */
   readonly rows?: number;
-  /** Obligatorio en una herramienta que lee datos. */
+  /** Required in a tool that reads data. */
   readonly sources?: readonly ToolSource[];
-  /** Lo que se dibuja en la app, si la definición declara `screen`. */
+  /** What is drawn in the app, if the definition declares `screen`. */
   readonly screen?: unknown;
 }
 
-/** Lo que recibe `run` además de la entrada. */
+/** What `run` receives besides the input. */
 export interface ToolContext<Services> {
-  /** La persona por la que se actúa. No existe otra identidad: todo se pregunta con ella. */
+  /**
+   * The person on whose behalf it acts. There is no other identity: everything is asked with it.
+   */
   readonly actor: Actor;
-  /** Lo que la app le presta: la base, el motor de consultas. */
+  /** What the app lends it: the database, the query engine. */
   readonly services: Services;
-  /** Se corta al vencer el plazo o si quien pidió se fue. Va a toda espera. */
+  /** It is cut when the deadline expires or if whoever asked left. It goes to every wait. */
   readonly signal: AbortSignal;
-  /** Cuántos elementos de `list` van a caber como máximo. Pedir más es trabajo perdido. */
+  /** How many elements of `list` are going to fit at most. Asking for more is wasted work. */
   readonly maxItems: number | null;
   readonly callId: string;
 }
 
-/** Cómo se dibuja un paso en la app. */
+/** How a step is drawn in the app. */
 export const TOOL_SCREEN_KINDS = ["text", "table", "chart", "query", "page"] as const;
 export type ToolScreenKind = (typeof TOOL_SCREEN_KINDS)[number];
 
@@ -224,18 +229,18 @@ export interface ToolDefinition<
   readonly input: Input;
   readonly output: Output;
   readonly screen?: ToolScreen;
-  /** Un rechazo con sentido para el agente se lanza con `toolError` o como `AppError`. */
+  /** A rejection that makes sense for the agent is thrown with `toolError` or as an `AppError`. */
   run(input: z.output<Input>, context: ToolContext<Services>): Promise<ToolResult<z.input<Output>>>;
 }
 
-/** Declara una herramienta con sus tipos enlazados: la entrada de `run` sale de `input`. */
+/** Declares a tool with its types linked: the input of `run` comes from `input`. */
 export function defineTool<Services>() {
   return <Input extends z.ZodType, Output extends z.ZodType>(
     definition: ToolDefinition<Input, Output, Services>,
   ): ToolDefinition<Input, Output, Services> => definition;
 }
 
-// ── Revisión de una definición ─────────────────────────────────────────────────────────
+// ── Review of a definition ─────────────────────────────────────────────────────────
 
 const textSchema = z.strictObject({
   es: z.string().trim().min(1).max(80),
@@ -266,38 +271,40 @@ export const toolManifestSchema = z.strictObject({
 }) satisfies z.ZodType<ToolManifest>;
 
 export const TOOL_DEFINITION_REASONS = [
-  /** `run` no es una función. */
+  /** `run` is not a function. */
   "not_a_function",
-  /** `input`, `output` o `screen.schema` no es un esquema Zod. */
+  /** `input`, `output` or `screen.schema` is not a Zod schema. */
   "not_a_schema",
-  /** El esquema no se puede escribir como JSON Schema: el agente no podría leerlo. */
+  /** The schema cannot be written as JSON Schema: the agent could not read it. */
   "cannot_publish",
-  /** La entrada o la salida no es un objeto en su primer nivel. */
+  /** The input or the output is not an object at its first level. */
   "not_an_object_schema",
   /**
-   * Un objeto que deja pasar claves que no declara, o un diccionario que se puede contener a sí
-   * mismo. La ruta dice cuál.
+   * An object that lets through keys it does not declare, or a dictionary that can contain itself.
+   * The path says which.
    */
   "open_object",
-  /** Un valor que acepta cualquier cosa sin estar marcado con `openValue`. */
+  /** A value that accepts anything without being marked with `openValue`. */
   "open_value",
-  /** En lo que se entrega, un valor que puso el esquema porque `run` no lo devolvió bien. */
+  /** In what is delivered, a value the schema put because `run` did not return it properly. */
   "filled_value",
-  /** Un campo de la entrada sin descripción: el agente tendría que adivinar qué poner. */
+  /** An input field without a description: the agent would have to guess what to put. */
   "missing_description",
-  /** Un permiso repetido. */
+  /** A repeated permission. */
   "duplicate_permission",
-  /** Escribe borradores y no pide ningún permiso de edición. */
+  /** It writes drafts and asks for no edit permission. */
   "write_without_edit_permission",
-  /** La lista que se acorta no es un arreglo obligatorio de primer nivel de la salida. */
+  /** The list that is shortened is not a required first-level array of the output. */
   "unknown_list",
-  /** La lista exige un mínimo de elementos: al acortarla dejaría de cumplir su esquema. */
+  /**
+   * The list requires a minimum of elements: on shortening it, it would stop meeting its schema.
+   */
   "list_has_minimum",
-  /** Hay lista sin `maxItems`, o `maxItems` sin lista. */
+  /** There is a list without `maxItems`, or `maxItems` without a list. */
   "list_limit_mismatch",
-  /** Una lista de filas en una herramienta que no lee datos. */
+  /** A list of rows in a tool that does not read data. */
   "rows_without_read_data",
-  /** Más filas por llamada que `TOOL_MAX_ROWS`. */
+  /** More rows per call than `TOOL_MAX_ROWS`. */
   "too_many_rows",
 ] as const;
 export type ToolDefinitionReason = (typeof TOOL_DEFINITION_REASONS)[number];
@@ -316,19 +323,19 @@ const problem = (
 
 const isSchema = (value: unknown): value is z.ZodType => value instanceof z.ZodType;
 
-/** Lo que acota un valor. Un nodo sin ninguna de estas claves acepta cualquier cosa. */
+/** What narrows a value. A node without any of these keys accepts anything. */
 const NARROWING_KEYS = ["type", "enum", "const", "$ref", "anyOf", "oneOf", "allOf", "not"];
 const acceptsAnything = (node: JsonSchema): boolean =>
   !NARROWING_KEYS.some((key) => Object.hasOwn(node, key));
 
-/** Si el nodo es un valor marcado con `openValue`, solo o como una de sus alternativas. */
+/** Whether the node is a value marked with `openValue`, alone or as one of its alternatives. */
 export function isOpenValue(node: unknown): boolean {
   if (!isRecord(node)) return false;
   if (node[OPEN_VALUE_KEY] === true) return true;
   return Array.isArray(node.anyOf) && node.anyOf.some(isOpenValue);
 }
 
-/** Los esquemas que hay dentro de uno, con lo que cada uno suma a la ruta. */
+/** The schemas inside one, with what each adds to the path. */
 function innerSchemas(node: JsonSchema): (readonly [readonly PropertyKey[], unknown])[] {
   const out: (readonly [readonly PropertyKey[], unknown])[] = [];
   if (isRecord(node.properties)) {
@@ -352,7 +359,7 @@ function innerSchemas(node: JsonSchema): (readonly [readonly PropertyKey[], unkn
   return out;
 }
 
-/** El nodo al que apunta un `$ref` de los que escribe Zod: la raíz o una definición. */
+/** The node a `$ref` of those Zod writes points to: the root or a definition. */
 function followRef(root: JsonSchema, ref: string): unknown {
   if (ref === "#") return root;
   const name = ref.replace("#/$defs/", "");
@@ -360,8 +367,8 @@ function followRef(root: JsonSchema, ref: string): unknown {
 }
 
 /**
- * Si los valores de un diccionario pueden ser el mismo diccionario, sin pasar por un campo con
- * nombre. Es lo que hace `z.json()`: cada parte está descrita y el conjunto acepta cualquier cosa.
+ * Whether the values of a dictionary can be the dictionary itself, without going through a named
+ * field. It is what `z.json()` does: each part is described and the whole accepts anything.
  */
 function holdsItself(root: JsonSchema, dictionary: JsonSchema): boolean {
   const seen = new Set<unknown>();
@@ -381,14 +388,14 @@ function holdsItself(root: JsonSchema, dictionary: JsonSchema): boolean {
   return false;
 }
 
-/** Recorre un JSON Schema y anota cada lugar donde deja pasar algo que no declara. */
+/** Walks a JSON Schema and notes each place where it lets through something it does not declare. */
 function openPlaces(
   root: JsonSchema,
   node: unknown,
   at: readonly PropertyKey[],
   out: ToolDefinitionProblem[],
 ): void {
-  // `false` no acepta nada, y `true` lo acepta todo.
+  // `false` accepts nothing, and `true` accepts everything.
   if (node === false) return;
   if (!isRecord(node)) {
     out.push(problem(at, "open_value"));
@@ -420,7 +427,7 @@ function openPlaces(
   }
 }
 
-/** Los lugares de lo que se entrega donde el esquema pone un valor suyo. */
+/** The places of what is delivered where the schema puts a value of its own. */
 function filledPlaces(
   node: unknown,
   at: readonly PropertyKey[],
@@ -431,14 +438,14 @@ function filledPlaces(
   for (const [step, child] of innerSchemas(node)) filledPlaces(child, [...at, ...step], out);
 }
 
-/** La descripción puede estar en el nodo o, si admite nulo, en una de sus alternativas. */
+/** The description may be on the node or, if it admits null, on one of its alternatives. */
 function isDescribed(node: unknown): boolean {
   if (!isRecord(node)) return false;
   if (typeof node.description === "string" && node.description.trim() !== "") return true;
   return Array.isArray(node.anyOf) && node.anyOf.some(isDescribed);
 }
 
-/** Anota cada campo sin descripción, a cualquier profundidad. */
+/** Notes each field without a description, at any depth. */
 function undescribedFields(
   node: unknown,
   at: readonly PropertyKey[],
@@ -456,22 +463,23 @@ function undescribedFields(
 }
 
 /**
- * Los dos lados de un esquema: lo que acepta y lo que entrega. Casi siempre son el mismo, y dejan
- * de serlo con un valor que se convierte (`z.codec`, `.pipe`).
+ * The two sides of a schema: what it accepts and what it delivers. They are almost always the same,
+ * and stop being so with a value that is converted (`z.codec`, `.pipe`).
  */
 type SchemaSide = "input" | "output";
 
 /**
- * Los que ponen un valor propio si falta el de `run`, o si el suyo no sirve. En lo que se entrega no
- * caben: una herramienta que olvida un campo respondería como si lo hubiera leído, y Zod no
- * comprueba lo que ponen `.default` y `.catch`, así que saldría algo que el esquema no describe.
+ * Those that put a value of their own if that of `run` is missing, or if theirs does not serve. In
+ * what is delivered they do not fit: a tool that forgets a field would answer as if it had read it,
+ * and Zod does not check what `.default` and `.catch` put, so something the schema does not describe
+ * would come out.
  */
 const FILLING_TYPES: ReadonlySet<string> = new Set(["default", "prefault", "catch"]);
 
 /**
- * El esquema sin ninguna anotación de quien lo escribió, salvo la marca de `openValue`. Lo que se
- * revisa es lo que Zod acepta: `.meta()` puede poner en el JSON Schema cualquier clave, también un
- * `type` que Zod no comprueba. La marca se lee del registro de Zod, que es uno por proceso.
+ * The schema without any annotation of whoever wrote it, except the `openValue` mark. What is
+ * checked is what Zod accepts: `.meta()` can put any key in the JSON Schema, also a `type` Zod does
+ * not check. The mark is read from the Zod registry, which is one per process.
  */
 const bareJsonSchema = (value: z.ZodType, io: SchemaSide): JsonSchema =>
   z.toJSONSchema(value, {
@@ -480,7 +488,7 @@ const bareJsonSchema = (value: z.ZodType, io: SchemaSide): JsonSchema =>
     override: ({ zodSchema, jsonSchema }) => {
       const { type } = zodSchema._zod.def;
       if (FILLING_TYPES.has(type)) jsonSchema[FILLED_VALUE_KEY] = true;
-      // Se publicaría como lo que promete, y una respuesta no lleva promesas.
+      // It would be published as what it promises, and a response carries no promises.
       if (type === "promise") throw new Error("A promise has no JSON Schema");
       if (z.globalRegistry.get(zodSchema)?.[OPEN_VALUE_KEY] === true) {
         jsonSchema[OPEN_VALUE_KEY] = true;
@@ -488,7 +496,7 @@ const bareJsonSchema = (value: z.ZodType, io: SchemaSide): JsonSchema =>
     },
   });
 
-/** El JSON Schema que lee un agente. La marca de `openValue` es nuestra y no sale. */
+/** The JSON Schema an agent reads. The `openValue` mark is ours and does not come out. */
 export const publishedSchema = (value: z.ZodType, io: SchemaSide): JsonSchema =>
   z.toJSONSchema(value, {
     io,
@@ -498,18 +506,18 @@ export const publishedSchema = (value: z.ZodType, io: SchemaSide): JsonSchema =>
   });
 
 interface SchemaReading {
-  /** El JSON Schema del lado que viaja. Nulo si el esquema no sirve. */
+  /** The JSON Schema of the side that travels. Null if the schema does not serve. */
   readonly json: JsonSchema | null;
   readonly problems: ToolDefinitionProblem[];
 }
 
 /**
- * Lee un esquema y anota por qué no sirve. `travels` es el lado que viaja: de la entrada, lo que
- * manda el agente; de la salida y de la pantalla, lo que se entrega.
+ * Reads a schema and notes why it does not serve. `travels` is the side that travels: of the input,
+ * what the agent sends; of the output and the screen, what is delivered.
  *
- * De lo que se entrega se revisan los dos lados, porque cada uno muestra algo que el otro no: el de
- * entrada, un objeto que suelta en silencio lo que no declara; el de salida, un valor que entra
- * descrito y sale convertido en cualquier cosa.
+ * Of what is delivered both sides are checked, because each shows something the other does not: the
+ * input one, an object that silently drops what it does not declare; the output one, a value that
+ * goes in described and comes out turned into anything.
  */
 function readSchema(
   value: unknown,
@@ -538,7 +546,7 @@ function readSchema(
     const found: ToolDefinitionProblem[] = [];
     openPlaces(side, side, at, found);
     if (options.travels === "output") filledPlaces(side, at, found);
-    // Lo que está mal por los dos lados se dice una vez.
+    // What is wrong on both sides is said once.
     const known = new Set(problems.map((p) => `${p.reason} ${p.path}`));
     problems.push(...found.filter((p) => !known.has(`${p.reason} ${p.path}`)));
   }
@@ -577,11 +585,11 @@ function listProblems(manifest: ToolManifest, output: JsonSchema | null): ToolDe
 
 export interface ToolReview {
   readonly problems: ToolDefinitionProblem[];
-  /** El manifiesto como salió de la revisión: una copia propia. Nulo si no vale. */
+  /** The manifest as it came out of the review: a copy of its own. Null if it is not valid. */
   readonly manifest: ToolManifest | null;
 }
 
-/** Revisa una definición contra el contrato, sin ejecutar `run`. */
+/** Checks a definition against the contract, without running `run`. */
 export function reviewToolDefinition(definition: unknown): ToolReview {
   if (!isRecord(definition)) {
     return { problems: [{ path: "", reason: "not_an_object", params: {} }], manifest: null };
@@ -631,7 +639,7 @@ export function reviewToolDefinition(definition: unknown): ToolReview {
   return { problems, manifest: problems.length === 0 ? manifest : null };
 }
 
-/** Los problemas de una definición. Sin ninguno, se puede registrar. */
+/** The problems of a definition. Without any, it can be registered. */
 export function checkToolDefinition(definition: unknown): ToolDefinitionProblem[] {
   return reviewToolDefinition(definition).problems;
 }

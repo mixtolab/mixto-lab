@@ -1,7 +1,7 @@
 /**
- * Lo que comparten las sentencias de una pregunta (ADR 0237 y 0272): en qué lugar se leen, cómo se mete
- * la consulta de un dataset dentro de otra, y lo que hay que mirar en los datos antes de escribir
- * (entre qué días está una columna de fecha, para poner sus períodos en el texto).
+ * What the statements of a question share (ADR 0237 and 0272): in which place they are read, how a
+ * dataset query is put inside another, and what has to be looked at in the data before writing (between
+ * which days a date column is, to put its periods in the text).
  */
 import {
   type CommonType,
@@ -31,15 +31,17 @@ import type { SummaryPick } from "./summary";
 import { bucketExpression, dateLiteral, dayStartLiteral, daysBetween, localDayOf } from "./time";
 import type { ModelPlace } from "./types";
 
-/** El día de un valor, escrito para la fuente. `outside`: la condición de que no se supo ponerlo. */
+/**
+ * The day of a value, written for the source. `outside`: the condition that it could not be placed.
+ */
 export type DayOf = (ref: string) => { readonly value: string; readonly outside: string | null };
 
-/** Los datos cambiaron entre que se miró el rango de una fecha y que se sumó. */
+/** The data changed between looking at the range of a date and adding it up. */
 export class StaleRange extends Error {}
 
 /**
- * Una tabla no está en el lugar donde se venía leyendo, pero sí en otro que tienen todas las de
- * antes: la pregunta se responde de nuevo ahí, entera, para no juntar cifras de dos lugares.
+ * A table is not in the place being read from, but it is in another that has all the earlier ones:
+ * the question is answered again there, whole, so as not to join figures of two places.
  */
 export class OtherPlace extends Error {
   constructor(readonly locations: ReadonlySet<string>) {
@@ -48,18 +50,18 @@ export class OtherPlace extends Error {
 }
 
 /**
- * Si el motor puede calcular en un lugar. Una fuente cuyo texto redondea los números aproximados
- * (`textRoundsFloats`) no calcula: las monedas y las cuentas saldrían de valores que no son los que
- * entrega el conector.
+ * Whether the engine can calculate in a place. A source whose text rounds approximate numbers
+ * (`textRoundsFloats`) does not calculate: the currencies and the calculations would come out of
+ * values that are not those the connector delivers.
  */
 const computes = ({ dialect: { grouping, parameters } }: ModelPlace): boolean =>
   grouping !== undefined && grouping.textRoundsFloats !== true && parameters.style !== "inline";
 
 export class Engine {
   private readonly ranges = new Map<string, Promise<readonly [string, string] | null>>();
-  /** El lugar donde se lee la pregunta: el que prefiere la primera tabla que entra. */
+  /** The place where the question is read: the one the first table that goes in prefers. */
   private source: ModelPlace | null = null;
-  /** Las tablas que la pregunta lee o va a leer. */
+  /** The tables the question reads or is going to read. */
   private readonly reading = new Set<string>();
   private clock: { readonly settings: FormulaSettings; readonly timezone: string } | null = null;
   private readonly answers = new Map<string, Promise<unknown>>();
@@ -67,7 +69,7 @@ export class Engine {
 
   private constructor(
     readonly prepared: Prepared,
-    /** Los lugares que tienen todas las tablas que ya entraron. `null`: todavía no entra ninguna. */
+    /** The places that have all the tables that already went in. `null`: none goes in yet. */
     private locations: ReadonlySet<string> | null,
   ) {}
 
@@ -77,19 +79,19 @@ export class Engine {
     return engine;
   }
 
-  /** La misma pregunta desde cero, solo en esos lugares. */
+  /** The same question from scratch, only in those places. */
   within(locations: ReadonlySet<string>): Engine {
     const engine = new Engine(this.prepared, locations);
     engine.compared = this.compared;
     return engine;
   }
 
-  /** Contra qué período se compara la pregunta, o `null` si contra ninguno. */
+  /** Against which period the question is compared, or `null` if against none. */
   get period(): ComparedPeriod | null {
     return this.compared;
   }
 
-  /** Lo que se mira una sola vez por pregunta: todos los que pregunten reciben lo mismo. */
+  /** What is looked at only once per question: all who ask receive the same. */
   once<T>(key: string, read: () => Promise<T>): Promise<T> {
     let known = this.answers.get(key) as Promise<T> | undefined;
     if (known === undefined) {
@@ -100,11 +102,11 @@ export class Engine {
   }
 
   get zone(): string {
-    // Sin `time` no hay instantes (lo revisa el modelo): la zona no se usa.
+    // Without `time` there are no instants (the model checks it): the zone is not used.
     return this.prepared.model.time?.zone ?? "UTC";
   }
 
-  /** La zona, la semana y el día de hoy con que se calculan las fórmulas. */
+  /** The zone, week and today with which formulas are calculated. */
   get formulaClock(): { readonly settings: FormulaSettings; readonly timezone: string } {
     if (this.clock === null) {
       const { model, input } = this.prepared;
@@ -126,7 +128,7 @@ export class Engine {
     return table;
   }
 
-  /** Los lugares de una tabla donde todavía se puede responder la pregunta. */
+  /** The places of a table where the question can still be answered. */
   private placesOf({ dataset }: PreparedTable): readonly ModelPlace[] {
     const { locations } = this;
     return (dataset?.places ?? []).filter(
@@ -134,7 +136,9 @@ export class Engine {
     );
   }
 
-  /** La primera tabla de la pregunta que no se puede leer de una copia: la que hay que guardar. */
+  /**
+   * The first table of the question that cannot be read from a copy: the one that has to be stored.
+   */
   private withoutCopy(): string | undefined {
     return [...this.reading].find((name) => {
       const { dataset, broken } = this.table(name);
@@ -143,7 +147,10 @@ export class Engine {
     });
   }
 
-  /** Deja solo los lugares que tiene esta tabla, y si ya se leía en otro, la pregunta se muda. */
+  /**
+   * Leaves only the places this table has, and if it was already being read in another, the
+   * question moves.
+   */
   private narrow(places: readonly ModelPlace[]): void {
     this.locations = new Set(places.map((place) => place.location));
     if (this.source !== null && !this.locations.has(this.source.location)) {
@@ -152,9 +159,9 @@ export class Engine {
   }
 
   /**
-   * Las tablas que la pregunta va a leer, antes de la primera sentencia: así una que no está en el
-   * lugar elegido lo cambia sin haber leído nada. No falla: si a una le falta un lugar, lo dice `use`
-   * al leerla.
+   * The tables the question is going to read, before the first statement: that way one that is not in
+   * the chosen place changes it without having read anything. It does not fail: if a place is missing
+   * for one, `use` says it on reading it.
    */
   expect(names: Iterable<string>): void {
     for (const name of names) {
@@ -165,7 +172,7 @@ export class Engine {
     }
   }
 
-  /** Una tabla que entra a una sentencia: en el mismo lugar que las demás, con su política sana. */
+  /** A table that goes into a statement: in the same place as the others, with its policy sound. */
   use(name: string): { readonly table: PreparedTable; readonly place: ModelPlace } {
     const table = this.table(name);
     if (table.dataset === null || table.broken) throw modelError("unknown_name", { name });
@@ -188,7 +195,7 @@ export class Engine {
     return this.source.dialect;
   }
 
-  /** Una columna ya citada, como la entregaría el conector. */
+  /** An already quoted column, as the connector would deliver it. */
   columnValue(type: CommonType, quoted: string): string {
     if (this.dialect.grouping === undefined) throw modelError("needs_saved_copy");
     return columnValueSql(this.dialect, type, quoted);
@@ -200,7 +207,7 @@ export class Engine {
     return found.type;
   }
 
-  /** La consulta del dataset entre paréntesis, con sus valores después de los que ya hay. */
+  /** The dataset query between parentheses, with its values after those there already are. */
   embed(name: string, params: QueryParam[]): string {
     const { place } = this.use(name);
     const compiled = place.compile(params.length + 1, name);
@@ -210,8 +217,8 @@ export class Engine {
   }
 
   /**
-   * La consulta de un resumen entre paréntesis, en lugar de la de su detalle (ADR 0286). Se lee en el
-   * mismo lugar que el detalle: `chooseSummary` ya lo miró.
+   * The query of a summary between parentheses, instead of that of its detail (ADR 0286). It is read
+   * in the same place as the detail: `chooseSummary` already looked at it.
    */
   embedSummary(pick: SummaryPick, detail: string, params: QueryParam[]): string {
     const { place } = pick.summary;
@@ -225,8 +232,8 @@ export class Engine {
   }
 
   /**
-   * Corre una sentencia, que lee esas tablas y, en lugar de alguna, ese resumen. Un resultado cortado no
-   * sirve para calcular nada.
+   * Runs a statement, which reads those tables and, instead of one, that summary. A cut result is no
+   * good for calculating anything.
    */
   async run(
     query: CompiledQuery,
@@ -249,9 +256,9 @@ export class Engine {
   }
 
   /**
-   * El primer y el último valor de una columna de fecha, o `null` sin ninguno. De paso revisa que
-   * sus valores traigan zona solo si se declaró `instant`. Se mira sin permisos: solo pone los
-   * bordes en el texto, y nada de esto se entrega.
+   * The first and last value of a date column, or `null` without any. Along the way it checks that
+   * its values bring a zone only if `instant` was declared. It is looked at without permissions: it
+   * only puts the edges in the text, and none of this is delivered.
    */
   async checkKind(
     table: string,
@@ -275,7 +282,7 @@ export class Engine {
     return range;
   }
 
-  /** El primer y el último día, en la zona del modelo. */
+  /** The first and last day, in the model's zone. */
   async dateRange(
     table: string,
     column: string,
@@ -297,7 +304,7 @@ export class Engine {
     );
   }
 
-  /** El primer y el último valor de una columna de esa consulta, leída con `run`. */
+  /** The first and last value of a column of that query, read with `run`. */
   private async rangeIn(
     place: ModelPlace,
     source: CompiledQuery,
@@ -305,8 +312,8 @@ export class Engine {
     type: CommonType,
     run: (query: CompiledQuery) => Promise<readonly Row[]>,
   ): Promise<readonly [string, string] | null> {
-    // Con los límites puestos como filtro, la columna va tal cual: el primero y el último los da su
-    // índice, si lo tiene, sin recorrer la tabla.
+    // With the limits set as a filter, the column goes as is: its index, if it has one, gives the
+    // first and the last, without walking the table.
     const ref: SourceColumnRef = { name: column, type, clean: true };
     const [first, last] =
       type === "date"
@@ -342,10 +349,10 @@ export class Engine {
   }
 
   /**
-   * El primer y el último valor de una columna de un resumen, o `null` sin ninguno. Si agrupa tal cual
-   * por una fecha del detalle, tiene sus mismos valores: se revisa igual que en el detalle que traiga
-   * zona solo si se declaró `instant`, y se dan sus días en la zona del modelo. Si agrupa por período,
-   * son los primeros días de sus períodos.
+   * The first and last value of a column of a summary, or `null` without any. If it groups as is by a
+   * date of the detail, it has its same values: it is checked the same as in the detail that it brings
+   * a zone only if `instant` was declared, and its days are given in the model's zone. If it groups by
+   * period, they are the first days of its periods.
    */
   async summaryRange(
     pick: SummaryPick,
@@ -375,13 +382,13 @@ export class Engine {
     return [localDayOf(range[0], kind, this.zone), localDayOf(range[1], kind, this.zone)];
   }
 
-  /** Cómo se escribe el día en que cae un valor de esa columna. */
+  /** How the day a value of that column falls on is written. */
   async dayOf(table: string, column: string, kind: DataModelDateKind): Promise<DayOf> {
     if (this.columnType(table, column) === "date") return (ref) => ({ value: ref, outside: null });
     const range = await this.dateRange(table, column, kind);
     const { dialect } = this;
     if (kind === "local") {
-      // `CAST(... AS date)` es del estándar: no hace falta una función de cada motor.
+      // `CAST(... AS date)` is standard: no function of each engine is needed.
       const named = dialect.parameterTypes?.date ?? "date";
       return (ref) => ({ value: `CAST(${ref} AS ${named})`, outside: null });
     }

@@ -1,14 +1,14 @@
 "use client";
 
 /**
- * La muestra de un color del tema. El color es el dato, no uno escrito aquí: va como relleno de un
- * dibujo y no como `style`, porque la política de contenido no deja estilos en línea sin nonce
- * (ADR 0058).
+ * The swatch of a theme color. The color is the datum, not one written here: it goes as the fill of
+ * a drawing and not as `style`, because the content policy does not let inline styles without a
+ * nonce (ADR 0058).
  *
- * **Es de cliente a propósito** (ADR 0147), aunque no tenga estado. Un `<svg>` escrito en un
- * componente de servidor puede mandar su contenido en partes, y React escribe la parte que llega
- * tarde dentro de un `<svg style="display:none">`, que la política bloquea. Así solo viajan el color
- * y las clases, y el dibujo se arma entero. No le pases elementos (`children`) desde el servidor.
+ * **It is client-side on purpose** (ADR 0147), even though it has no state. An `<svg>` written in a
+ * server component may send its content in parts, and React writes the part that arrives late inside
+ * an `<svg style="display:none">`, which the policy blocks. This way only the color and the classes
+ * travel, and the drawing is built whole. Do not pass it elements (`children`) from the server.
  */
 export function ColorSwatch({
   color,
@@ -17,7 +17,7 @@ export function ColorSwatch({
 }: {
   color: string;
   className: string;
-  /** Una muestra de la escala cruda: su color no sale del tema del espacio. */
+  /** A swatch of the raw scale: its color does not come from the workspace theme. */
   primitive?: boolean;
 }) {
   return (

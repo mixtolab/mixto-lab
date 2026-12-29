@@ -1,6 +1,6 @@
 /**
- * Las opciones de la fila, leídas en el navegador sin Zod. Las listas son las mismas que usa el
- * esquema de `index.ts`; `options.test.ts` comprueba que los dos dan lo mismo.
+ * The row options, read in the browser without Zod. The lists are the same ones the schema of
+ * `index.ts` uses; `options.test.ts` checks that both give the same.
  */
 import {
   ABBREVIATE,
@@ -18,20 +18,20 @@ import {
   option,
 } from "@mixto/widgets-kit/choices";
 
-/** Tope de indicadores de una fila: el `max` de la ranura `values`. */
+/** Cap of indicators of a row: the `max` of the `values` slot. */
 export const MAX_INDICATORS = 6;
-/** Largo máximo del nombre que la persona le pone a un indicador. */
+/** Maximum length of the name the person gives an indicator. */
 export const MAX_LABEL_LENGTH = 60;
 
-/** Lo que la persona ajusta de un indicador. Van en el orden de la ranura `values`. */
+/** What the person adjusts of an indicator. They go in the order of the `values` slot. */
 export interface IndicatorOptions {
-  /** Su nombre. Vacío: el de su columna. */
+  /** Its name. Empty: that of its column. */
   readonly label: string;
   readonly goodWhen: GoodWhen;
   readonly format: FormatChoice;
-  /** `null`: los de la columna. */
+  /** `null`: those of the column. */
   readonly decimals: number | null;
-  /** El color del punto de su minitendencia, de la paleta del tema. */
+  /** The color of the dot of its mini trend, from the theme palette. */
   readonly accent: Accent;
 }
 
@@ -46,18 +46,18 @@ export const DEFAULT_INDICATOR: IndicatorOptions = {
 export interface RowOptions {
   readonly indicators: readonly IndicatorOptions[];
   readonly abbreviate: Abbreviate;
-  /** Mostrar la variación de cada indicador que tiene con qué compararse. */
+  /** Show the change of each indicator that has something to compare with. */
   readonly showChange: boolean;
-  /** Una línea entre un indicador y el siguiente. */
+  /** A line between one indicator and the next. */
   readonly dividers: boolean;
   /** The first indicator leads the row, larger (version 4). */
   readonly highlightFirst: boolean;
-  /** Dibujar cómo viene cada valor, si la página trae su forma `trend`. */
+  /** Draw how each value is coming along, if the page brings its `trend` shape. */
   readonly showTrend: boolean;
-  /** Decir con qué fechas se compara, y juzgar el cambio con el período sin terminar. */
+  /** Say which dates it compares with, and judge the change with the unfinished period. */
   readonly showPeriods: boolean;
   readonly judgeOpenPeriod: boolean;
-  /** Escribir al lado del cambio el valor con que se compara. */
+  /** Write next to the change the value it compares with. */
   readonly showComparedValue: boolean;
 }
 
@@ -84,7 +84,10 @@ function readIndicator(given: unknown): IndicatorOptions {
   };
 }
 
-/** Las opciones que el visor entrega ya validadas, con su valor de fábrica si algo faltara. */
+/**
+ * The options the viewer delivers already validated, with their factory value if something were
+ * missing.
+ */
 export function readOptions(options: unknown): RowOptions {
   const indicators = option(options, "indicators");
   return {

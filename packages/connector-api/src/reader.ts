@@ -1,16 +1,17 @@
 /**
- * Leer un recurso: pedir las páginas una a una, aplanar sus registros y entregarlos por lotes.
+ * Reading a resource: asking for the pages one by one, flattening their records and delivering them
+ * in batches.
  *
- * - La primera página se pide al abrir la lectura, porque de ella salen las columnas. Las demás
- *   se piden a medida que quien lee pide lotes: no se guarda más de una página a la vez.
- * - Cada página es una petición. Una lectura nunca hace más de `maxPages`: pasado ese tope se
- *   detiene con un error de clase `limit_exceeded`, en vez de pedir sin fin a un servicio que
- *   ignora la paginación. Un cursor o un enlace que ya se pidió, o una página igual a la anterior,
- *   cortan antes: volver a pedirlos entregaría filas repetidas.
- * - Las direcciones que da el servicio (`next_url`) se aceptan solo si son del mismo origen que la
- *   dirección del servicio: la credencial viaja en cada petición.
- * - Se deja de leer al llegar al tope de filas o de bytes. Cancelar corta la petición en curso y
- *   no pide más.
+ * - The first page is requested on opening the read, because the columns come from it. The others
+ *   are requested as the reader asks for batches: no more than one page is kept at a time.
+ * - Each page is a request. A read never makes more than `maxPages`: past that cap it stops with a
+ *   `limit_exceeded` class error, instead of endlessly asking a service that ignores pagination. A
+ *   cursor or a link already requested, or a page equal to the previous one, cuts earlier:
+ *   requesting them again would deliver repeated rows.
+ * - Addresses the service gives (`next_url`) are accepted only if they are of the same origin as
+ *   the service address: the credential travels in each request.
+ * - Reading stops on reaching the row or byte cap. Cancelling cuts the request in progress and asks
+ *   for no more.
  */
 import { createHash } from "node:crypto";
 import {
@@ -59,23 +60,23 @@ function loopError(): SourceError {
   return new SourceError("configuration", "The service keeps answering the same page");
 }
 
-/** Una huella corta de un texto: se guarda en vez del texto, que puede ser largo. */
+/** A short fingerprint of a text: it is stored instead of the text, which may be long. */
 function fingerprint(text: string): string {
   return createHash("sha256").update(text).digest("base64");
 }
 
-/** Recorre las páginas de un recurso, de a una. */
+/** Walks the pages of a resource, one at a time. */
 class PageWalker {
   private requests = 0;
   private bytes = 0;
   private finished = false;
-  /** Lo que se pide a continuación: las páginas por número o desplazamiento ya lo llevan. */
+  /** What is asked for next: pages by number or offset already carry it. */
   private cursor: string | null = null;
   private nextUrl: URL | null = null;
   private offset = 0;
-  /** La huella de la página anterior, si traía registros. */
+  /** The fingerprint of the previous page, if it brought records. */
   private lastPage: string | null = null;
-  /** Las huellas de los cursores y enlaces ya pedidos. */
+  /** The fingerprints of the cursors and links already requested. */
   private readonly seen = new Set<string>();
   private readonly firstUrl: URL;
 
@@ -99,7 +100,7 @@ class PageWalker {
   private urlOfNext(): URL {
     const { pagination } = this.resource;
     const url = new URL(this.nextUrl ?? this.firstUrl);
-    // Una dirección que dio el servicio ya trae sus parámetros: no se le suma nada.
+    // An address the service gave already brings its parameters: nothing is added to it.
     if (this.nextUrl !== null) return url;
     for (const [key, value] of this.resource.fixed) url.searchParams.append(key, value);
     const index = this.requests;
@@ -122,7 +123,7 @@ class PageWalker {
     return url;
   }
 
-  /** La página siguiente, o `null` cuando no hay más. Una página vacía no es una página. */
+  /** The next page, or `null` when there are no more. An empty page is not a page. */
   async next(): Promise<Page | null> {
     while (!this.finished) {
       this.signal.throwIfAborted();
@@ -151,14 +152,14 @@ class PageWalker {
   }
 
   /**
-   * Lee el cuerpo con el presupuesto que queda: el menor entre el tope de una respuesta y lo que
-   * falta del presupuesto de la lectura. Se corta en el primer trozo que lo pasa, así que una
-   * página que no cabe no consume más de lo que el límite permitía (más ese trozo).
+   * Reads the body with the budget that is left: the lesser of the cap of one response and what
+   * remains of the read budget. It is cut at the first chunk that goes over, so a page that does
+   * not fit consumes no more than the limit allowed (plus that chunk).
    *
-   * El tope de una respuesta no se quita nunca: el presupuesto solo lo baja, y solo cuando le
-   * queda menos. La pregunta se hace así (`left < MAX_RESPONSE_BYTES`) para que un presupuesto
-   * que no es un número, que el contrato no revisa, caiga del lado del tope y no del lado de
-   * leer sin límite.
+   * The cap of one response is never removed: the budget only lowers it, and only when there is
+   * less left. The question is asked like this (`left < MAX_RESPONSE_BYTES`) so that a budget that
+   * is not a number, which the contract does not check, falls on the side of the cap and not on
+   * that of reading without limit.
    */
   private async readWithinBudget(response: Response): Promise<Body> {
     const { maxBytesRead, signal } = this;
@@ -173,7 +174,10 @@ class PageWalker {
     return readBody(response, MAX_RESPONSE_BYTES, signal, undefined, onCut);
   }
 
-  /** Decide si hay otra página y qué pedir para ella. `page` es la huella de una con registros. */
+  /**
+   * Decides whether there is another page and what to ask for it. `page` is the fingerprint of one
+   * with records.
+   */
   private advance(root: unknown, count: number, page: string | null, url: URL): void {
     const { pagination } = this.resource;
     if (page !== null && page === this.lastPage) throw loopError();
@@ -184,7 +188,7 @@ class PageWalker {
         return;
       case "page":
       case "offset":
-        // Una página vacía es el final. Un servicio que da menos de lo pedido puede seguir.
+        // An empty page is the end. A service that gives fewer than asked may go on.
         this.offset += count;
         if (count === 0) this.finished = true;
         return;
@@ -219,14 +223,17 @@ class PageWalker {
     }
   }
 
-  /** Anota un cursor o un enlace. Si ya se pidió, el servicio da vueltas: se corta. */
+  /**
+   * Notes a cursor or a link. If it was already requested, the service is going in circles: it is
+   * cut.
+   */
   private remember(key: string): void {
     const print = fingerprint(key);
     if (this.seen.has(print)) throw loopError();
     this.seen.add(print);
   }
 
-  /** Una dirección que dio el servicio, siempre que sea del mismo origen que su dirección. */
+  /** An address the service gave, as long as it is of the same origin as its address. */
   private sameService(link: string, from: URL): URL {
     let url: URL;
     try {
@@ -235,7 +242,7 @@ class PageWalker {
       throw new SourceError("configuration", "The next page link is not a valid address");
     }
     if (url.origin !== this.service.settings.base.origin) {
-      // No se nombra la dirección: puede traer una credencial.
+      // The address is not named: it may carry a credential.
       throw new SourceError("configuration", "The next page link points to another server");
     }
     return url;
@@ -248,7 +255,7 @@ export interface ReadOptions {
   readonly typeOverrides: Readonly<Record<string, unknown>> | undefined;
   readonly limits: ExecutionLimits;
   readonly signal: AbortSignal;
-  /** Se llama una vez, al cerrar el resultado. */
+  /** Called once, on closing the result. */
   readonly onClose: () => void;
 }
 
@@ -258,10 +265,10 @@ function chunked<T>(items: readonly T[], size: number): T[][] {
   return parts;
 }
 
-/** Abre la lectura de un recurso: pide la primera página y entrega el resultado por lotes. */
+/** Opens the read of a resource: asks for the first page and delivers the result in batches. */
 export async function readResource(options: ReadOptions): Promise<ResultCursor> {
   const { service, resource, limits } = options;
-  // Cerrar el resultado corta lo que quede en curso, y cancelar la llamada también.
+  // Closing the result cuts whatever is left in progress, and cancelling the call too.
   const own = new AbortController();
   const signal = AbortSignal.any([options.signal, own.signal]);
   const walker = new PageWalker(service, resource, limits.maxBytesRead, signal);
@@ -308,8 +315,8 @@ export async function readResource(options: ReadOptions): Promise<ResultCursor> 
     next: () => inner.next(),
     stats: () => inner.stats(),
     async close() {
-      // Cortar primero: si hay una página en camino, cerrar el generador espera a que termine
-      // el llamado pendiente, y sin cortar eso tarda lo que tarde el servicio.
+      // Cut first: if there is a page on the way, closing the generator waits for the pending call
+      // to end, and without cutting that it takes as long as the service takes.
       own.abort();
       await inner.close();
     },

@@ -21,7 +21,7 @@ export interface ShellPage {
   favorite?: boolean;
 }
 
-/** En qué parte de la barra lateral va cada sección. */
+/** Which part of the sidebar each section goes in. */
 const GROUP_OF: Record<NavItem["id"], "main" | "data" | "bottom"> = {
   home: "main",
   pages: "main",
@@ -101,12 +101,12 @@ function Group({
   );
 }
 
-/** Cuántas páginas se listan en la barra; el buscador las tiene todas. */
+/** How many pages are listed in the bar; the search box has them all. */
 const SIDEBAR_PAGES = 12;
 
 /**
- * La navegación de la barra lateral (escritorio y tableta): las secciones agrupadas, las páginas
- * publicadas y, abajo, los ajustes.
+ * The navigation of the sidebar (desktop and tablet): the grouped sections, the published pages
+ * and, below, the settings.
  */
 export function SideNav({
   workspaceSlug,

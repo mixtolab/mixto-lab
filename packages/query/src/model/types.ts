@@ -1,7 +1,7 @@
 /**
- * Lo que el motor de un modelo necesita de quien lo llama (ADR 0237). El motor no abre
- * conexiones ni lee la base de configuración: recibe cada dataset ya resuelto y una función que
- * corre una sentencia en su fuente.
+ * What the engine of a model needs from its caller (ADR 0237). The engine opens no connections and
+ * does not read the configuration database: it receives each dataset already resolved and a
+ * function that runs a statement at its source.
  */
 import type { Row, SqlDialect } from "@mixto/connectors";
 import type {
@@ -17,109 +17,118 @@ import type { CompiledQuery } from "../compile";
 import type { DateRange } from "../dates";
 import type { ModelComparisonRule } from "./compared";
 
-/** Un lugar donde se pueden leer las filas de un dataset (ADR 0272). */
+/** A place where the rows of a dataset can be read (ADR 0272). */
 export interface ModelPlace {
   /**
-   * Cuál es: una conexión SQL, o el almacén de copias. Las tablas de una sentencia tienen que
-   * compartirlo.
+   * Which it is: a SQL connection, or the store of copies. The tables of a statement have to share
+   * it.
    */
   readonly location: string;
   /**
-   * Es la copia guardada del dataset. Las copias están todas en un mismo lugar: si a una pregunta le
-   * falta dónde responderse, la tabla que hay que guardar es una que no la tiene.
+   * It is the saved copy of the dataset. The copies are all in a single place: if a question has
+   * nowhere to be answered, the table that has to be saved is one that does not have it.
    */
   readonly saved: boolean;
   readonly dialect: SqlDialect;
   /**
-   * La consulta que entrega sus filas ahí, con los valores fijos que el modelo da a sus parámetros,
-   * armada con su primera marca en `firstParameter` (`compileQuery`). Dos tablas del modelo pueden
-   * leer el mismo dataset con valores distintos: `table` dice para cuál se arma.
+   * The query that delivers its rows there, with the fixed values the model gives its parameters,
+   * built with its first placeholder at `firstParameter` (`compileQuery`). Two tables of the model
+   * can read the same dataset with different values: `table` says for which it is built.
    */
   readonly compile: (firstParameter: number, table: string) => CompiledQuery;
 }
 
 /**
- * Un dataset que resume a una tabla del modelo y que puede responder en su lugar (ADR 0286). Quien
- * llama solo lo ofrece si está al día con el detalle en `place`: si salió de la misma copia del
- * detalle que la pregunta lee ahí. El motor decide si responde la sentencia.
+ * A dataset that summarizes a table of the model and that can answer in its place (ADR 0286). The
+ * caller only offers it if it is up to date with the detail in `place`: if it came from the same
+ * copy of the detail the question reads there. The engine decides whether it answers the statement.
  */
 export interface ModelSummary {
   readonly datasetId: string;
-  /** Lo que el resumen declara: qué agrupa y qué cuenta trae cada columna (ADR 0275, punto 7). */
+  /**
+   * What the summary declares: what it groups and which count each column brings (ADR 0275, point
+   * 7).
+   */
   readonly summaryOf: DatasetSummaryOf;
-  /** Sus columnas publicadas, con su tipo. */
+  /** Its published columns, with their type. */
   readonly columns: readonly DatasetColumn[];
-  /** Su propia política: se usa solo si a quien pide no le quita nada. */
+  /** Its own policy: it is used only if it takes nothing from whoever asks. */
   readonly policy: DataAccessPolicy;
-  /** Cuántas filas tiene su copia: entre dos que responden, se lee la más chica. */
+  /** How many rows its copy has: between two that answer, the smallest is read. */
   readonly rows: number;
-  /** Dónde se lee. Es el mismo lugar que la copia del detalle de la que salió. */
+  /** Where it is read. It is the same place as the copy of the detail it came from. */
   readonly place: ModelPlace;
 }
 
-/** Un dataset del modelo, en su versión publicada. */
+/** A dataset of the model, in its published version. */
 export interface ModelDataset {
   readonly definition: Pick<DatasetDefinition, "columns" | "parameters">;
-  /** La política del dataset, entera: el motor decide con ella y con quien pide. */
+  /** The dataset policy, whole: the engine decides with it and with who asks. */
   readonly policy: DataAccessPolicy;
   /**
-   * Quien pide no recibe ninguna fila, diga lo que diga la política: un dataset que lee de otros
-   * se ve solo si se ven enteros todos sus orígenes (ADR 0275).
+   * Whoever asks receives no row, whatever the policy says: a dataset that reads from others is
+   * seen only if all its origins are seen whole (ADR 0275).
    */
   readonly closed?: boolean;
-  /** Los resúmenes que pueden responder por él, al día con su copia (ADR 0286). */
+  /** The summaries that can answer for it, up to date with its copy (ADR 0286). */
   readonly summaries?: readonly ModelSummary[];
   /**
-   * Dónde se puede leer hoy, primero lo que se prefiere: su copia guardada y su conexión. Una
-   * pregunta se responde entera en un lugar que tengan todas sus tablas; si no hay ninguno, pide
-   * copias (`needs_saved_copy`).
+   * Where it can be read today, first what is preferred: its saved copy and its connection. A
+   * question is answered whole in a place all its tables have; if there is none, it asks for copies
+   * (`needs_saved_copy`).
    */
   readonly places: readonly ModelPlace[];
 }
 
 export interface ModelStatement {
   readonly location: string;
-  /** Los datasets que la sentencia lee, sin repetir: también el resumen que lee en lugar de un detalle. */
+  /**
+   * The datasets the statement reads, without repeating: also the summary it reads instead of a detail.
+   */
   readonly datasets: readonly string[];
   readonly query: CompiledQuery;
   /**
-   * Las filas que la sentencia deja fuera por permisos, ya escritas en su texto. Quien ejecuta la
-   * pasa como `appliedAccess` a `executeQuery`, para no entregar estimaciones de lo que no se ve.
+   * The rows the statement leaves out for permissions, already written in its text. Whoever runs it
+   * passes it as `appliedAccess` to `executeQuery`, so as not to deliver estimates of what is not
+   * seen.
    */
   readonly access: AccessDecision | null;
   /**
-   * Alguno de los datasets que entran tiene política: el mensaje de error de la fuente no se
-   * entrega ni se guarda (ADR 0032).
+   * Some of the datasets that go in has a policy: the source's error message is neither delivered
+   * nor stored (ADR 0032).
    */
   readonly governed: boolean;
 }
 
 export interface ModelStatementResult {
   readonly rows: readonly Row[];
-  /** Vino cortado por algún límite. */
+  /** It came cut by some limit. */
   readonly truncated: boolean;
 }
 
 export interface ModelEngineInput {
   readonly model: DataModel;
-  /** La pregunta sin revisar. */
+  /** The unchecked question. */
   readonly question: unknown;
-  /** Por `datasetId`. Uno que falte es un dataset que no está: lo que depende de él no sale. */
+  /**
+   * By `datasetId`. One that is missing is a dataset that is not there: what depends on it does not
+   * come out.
+   */
   readonly datasets: ReadonlyMap<string, ModelDataset>;
-  /** Quien pide, como lo ve el contrato de acceso (ADR 0032). */
+  /** Whoever asks, as the access contract sees them (ADR 0032). */
   readonly subject: AccessSubject;
   readonly workspace: {
     readonly currency: string | null;
     readonly locale: string;
-    /** La zona y el primer día de la semana de un modelo que no dice los suyos. */
+    /** The zone and the first day of the week of a model that does not say its own. */
     readonly timezone: string;
     readonly weekStart: number;
   };
-  /** Cuándo se pregunta: el mismo momento para toda la pregunta (`TODAY`). */
+  /** When it is asked: the same moment for the whole question (`TODAY`). */
   readonly now: Date;
   /**
-   * Una regla de comparación guardada en el espacio (ADR 0162), leída para el rango que se compara, o `null`
-   * si no hay ninguna con ese nombre. Quien llama lee el calendario propio con los permisos de quien pide.
+   * A comparison rule stored in the workspace (ADR 0162), read for the range being compared, or `null` if
+   * there is none with that name. The caller reads the own calendar with the permissions of whoever asks.
    */
   readonly comparisonRule: (name: string, range: DateRange) => Promise<ModelComparisonRule | null>;
   readonly run: (statement: ModelStatement) => Promise<ModelStatementResult>;

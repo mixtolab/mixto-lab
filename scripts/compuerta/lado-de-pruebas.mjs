@@ -1,86 +1,86 @@
-// Qué archivos son "del lado de las pruebas". La compuerta los toma de main cuando corre las
-// pruebas de main contra el código del PR (ADR 0119). Esta lista vive en el guion, que sale de la
-// copia de main: un PR no puede achicarla para esconder un ayudante.
+// Which files are on "the test side". The gate takes them from main when it runs main's tests
+// against the PR's code (ADR 0119). This list lives in the script, which comes from main's copy: a
+// PR cannot shrink it to hide a helper.
 
-/** Las pruebas mismas: lo que vitest, Playwright y node:test corren. */
-const PRUEBAS = [/\.(test|spec)\.[cm]?[jt]sx?$/];
+/** The tests themselves: what vitest, Playwright and node:test run. */
+const TEST_PATTERNS = [/\.(test|spec)\.[cm]?[jt]sx?$/];
 
-/** Lo que las pruebas usan para correr: ayudantes, suites de conformidad, recorridos y su configuración. */
-const APOYO = [
+/** What the tests use in order to run: helpers, conformance suites, end-to-end tests and their setup. */
+const SUPPORT_PATTERNS = [
   /(^|\/)testing\//,
   /(^|\/)conformance\//,
   /(^|\/)e2e\//,
   /(^|\/)__tests__\//,
   /(^|\/)fixtures\//,
   /(^|\/)test-[^/]+\.[cm]?[jt]s$/,
-  // Vitest carga `vite.config.*` si el paquete no tiene `vitest.config.*`: es su configuración igual.
+  // Vitest loads `vite.config.*` if the package has no `vitest.config.*`: it is its setup all the same.
   /(^|\/)(vitest|vite|playwright)\.config\.[cm]?[jt]s$/,
 ];
 
-/** Una prueba (no un ayudante). */
-export function esArchivoDePrueba(ruta) {
-  return PRUEBAS.some((patron) => patron.test(ruta));
+/** A test (not a helper). */
+export function isTestFile(filePath) {
+  return TEST_PATTERNS.some((pattern) => pattern.test(filePath));
 }
 
-/** Una prueba o algo que las pruebas usan. */
-export function esDelLadoDePruebas(ruta) {
-  return esArchivoDePrueba(ruta) || APOYO.some((patron) => patron.test(ruta));
+/** A test or something the tests use. */
+export function isTestSide(filePath) {
+  return isTestFile(filePath) || SUPPORT_PATTERNS.some((pattern) => pattern.test(filePath));
 }
 
-/** Un archivo de configuración de vitest: el suyo o, si falta, el de vite, que vitest también lee. */
-export function esConfigDeVitest(ruta) {
-  return /(^|\/)(vitest|vite)\.config\.[cm]?[jt]s$/.test(ruta);
+/** A vitest configuration file: its own or, if missing, vite's, which vitest also reads. */
+export function isVitestConfig(filePath) {
+  return /(^|\/)(vitest|vite)\.config\.[cm]?[jt]s$/.test(filePath);
 }
 
-/** Un recorrido de Playwright. */
-export function esRecorrido(ruta) {
-  return /(^|\/)e2e\/.*\.spec\.[cm]?[jt]sx?$/.test(ruta);
+/** A Playwright end-to-end test. */
+export function isWalk(filePath) {
+  return /(^|\/)e2e\/.*\.spec\.[cm]?[jt]sx?$/.test(filePath);
 }
 
-/** Una prueba de node:test de los guiones o del despliegue. */
-export function esPruebaDeNode(ruta) {
-  return /^(scripts|deploy)\/[^/]+\.test\.mjs$/.test(ruta);
-}
-
-/**
- * Donde viven los paquetes del espacio de trabajo: cada carpeta directa de una de estas es uno
- * (`pnpm-workspace.yaml` dice `apps/*` y `packages/*`; una prueba compara las dos listas).
- */
-export const RAICES_DE_PAQUETES = ["apps", "packages"];
-
-/** La carpeta de paquete (`apps/<x>` o `packages/<x>`) de una ruta, o null si no cae en ninguna. */
-export function carpetaDePaquete(ruta) {
-  const partes = ruta.split("/");
-  if (partes.length < 3 || !RAICES_DE_PAQUETES.includes(partes[0])) return null;
-  return `${partes[0]}/${partes[1]}`;
+/** A node:test test of the scripts or the deployment. */
+export function isNodeTest(filePath) {
+  return /^(scripts|deploy)\/[^/]+\.test\.mjs$/.test(filePath);
 }
 
 /**
- * Las carpetas de paquete que tiene el PR y de las que main no tiene ni un archivo. Es
- * por carpeta y no por nombre ni por tener vitest: un widget, un conector o cualquier paquete nuevo
- * cuenta igual, tenga o no `package.json`. Del árbol de main no se puede correr nada de ellas.
+ * Where the workspace packages live: each direct folder of one of these is one
+ * (`pnpm-workspace.yaml` says `apps/*` and `packages/*`; a test compares the two lists).
  */
-export function paquetesSinMain(archivosMain, archivosPr) {
-  const enMain = new Set();
-  for (const ruta of archivosMain) {
-    const carpeta = carpetaDePaquete(ruta);
-    if (carpeta !== null) enMain.add(carpeta);
-  }
-  const nuevos = new Set();
-  for (const ruta of archivosPr) {
-    const carpeta = carpetaDePaquete(ruta);
-    if (carpeta !== null && !enMain.has(carpeta)) nuevos.add(carpeta);
-  }
-  return nuevos;
+export const PACKAGE_ROOTS = ["apps", "packages"];
+
+/** The package folder (`apps/<x>` or `packages/<x>`) of a path, or null if it falls in none. */
+export function packageFolder(filePath) {
+  const parts = filePath.split("/");
+  if (parts.length < 3 || !PACKAGE_ROOTS.includes(parts[0])) return null;
+  return `${parts[0]}/${parts[1]}`;
 }
 
-/** El paquete (carpeta con su propio `package.json`) al que pertenece una ruta, o null. */
-export function paqueteDe(ruta, paquetes) {
-  let mejor = null;
-  for (const paquete of paquetes) {
-    if (ruta.startsWith(`${paquete}/`) && (mejor === null || paquete.length > mejor.length)) {
-      mejor = paquete;
+/**
+ * The package folders the PR has and of which main does not have a single file. It goes by folder
+ * and not by name or by having vitest: a widget, a connector or any new package counts the same,
+ * with or without `package.json`. Nothing of theirs can be run from main's tree.
+ */
+export function packagesNotOnMain(mainFiles, prFiles) {
+  const onMain = new Set();
+  for (const filePath of mainFiles) {
+    const folder = packageFolder(filePath);
+    if (folder !== null) onMain.add(folder);
+  }
+  const newOnes = new Set();
+  for (const filePath of prFiles) {
+    const folder = packageFolder(filePath);
+    if (folder !== null && !onMain.has(folder)) newOnes.add(folder);
+  }
+  return newOnes;
+}
+
+/** The package (folder with its own `package.json`) a path belongs to, or null. */
+export function packageOf(filePath, packages) {
+  let best = null;
+  for (const pkg of packages) {
+    if (filePath.startsWith(`${pkg}/`) && (best === null || pkg.length > best.length)) {
+      best = pkg;
     }
   }
-  return mejor;
+  return best;
 }

@@ -1,48 +1,54 @@
 /**
- * Qué puede recibir un agente de los datos de una conexión (ADR 0271). Lo elige quien administra la
- * conexión; sin elección, vale el nivel que fija la instalación.
+ * What an agent can receive from a connection's data (ADR 0271). Whoever administers the connection
+ * chooses it; without a choice, the level that the installation sets applies.
  *
- * No depende de quién autorizó al agente: una persona puede ver las filas en la app y su agente no.
- * Lo aplica el motor de consultas en cada ejecución pedida por un agente, no cada herramienta.
+ * It does not depend on who authorized the agent: a person can see the rows in the app and their
+ * agent cannot. The query engine applies it on every run that an agent asks for, not each tool.
  */
 
-/** Del más cerrado al más abierto. */
+/** From the most closed to the most open. */
 export const AGENT_OUTPUT_LEVELS = [
-  /** Nombres, columnas y tipos. Ningún valor. */
+  /** Names, columns and types. No values. */
   "structure",
-  /** Además, cifras que salen de juntar filas, con la regla de `AgentSummaryRule`. */
+  /** Also, figures that come from putting rows together, under the `AgentSummaryRule` rule. */
   "aggregates",
-  /** Además, filas, con las columnas sensibles vacías. */
+  /** Also, rows, with the sensitive columns empty. */
   "rows",
 ] as const;
 export type AgentOutputLevel = (typeof AGENT_OUTPUT_LEVELS)[number];
 
-/** De qué columnas recibe el menor y el mayor, que son el valor de una fila. De menos a más. */
+/**
+ * Which columns it receives the lowest and highest value of, which are the value of one row. From
+ * fewer to more.
+ */
 export const AGENT_EXTREMES = ["none", "ranges", "all"] as const;
 export type AgentExtremes = (typeof AGENT_EXTREMES)[number];
 
-/** Con «solo cifras resumidas», qué cuenta como resumida. Lo elige quien administra la conexión. */
+/**
+ * With "summarized figures only", what counts as summarized. Whoever administers the connection
+ * chooses it.
+ */
 export interface AgentSummaryRule {
-  /** Cuántas filas tiene que haber detrás de una cifra para entregarla. Con 1, cualquiera. */
+  /** How many rows there have to be behind a figure to hand it over. With 1, any. */
   readonly minRows: number;
-  /** `ranges`: solo de números, fechas y horas. */
+  /** `ranges`: only of numbers, dates and times. */
   readonly extremes: AgentExtremes;
 }
 
-/** Con qué parte una conexión, hasta que alguien elija otra cosa en su pantalla. */
+/** What a connection starts with, until someone chooses something else on its screen. */
 export const AGENT_SUMMARY_INITIAL: AgentSummaryRule = { minRows: 2, extremes: "ranges" };
 
-/** Lo que eligió una conexión, con el nivel ya resuelto. */
+/** What a connection chose, with the level already resolved. */
 export interface AgentOutputPolicy extends AgentSummaryRule {
   readonly level: AgentOutputLevel;
 }
 
-/** Lo que una ejecución le va a entregar a un agente. */
+/** What a run is going to hand to an agent. */
 export type AgentAnswer =
   | { readonly kind: "rows" }
   | ({ readonly kind: "aggregates" } & AgentSummaryRule);
 
-/** Si lo elegido alcanza para entregar eso. */
+/** Whether what was chosen is enough to hand that over. */
 export function agentOutputCovers(policy: AgentOutputPolicy, answer: AgentAnswer): boolean {
   if (policy.level === "rows") return true;
   if (policy.level === "structure" || answer.kind === "rows") return false;

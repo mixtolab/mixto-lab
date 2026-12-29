@@ -7,8 +7,8 @@ import { useTranslations } from "next-intl";
 import { menuItem } from "./menu-parts";
 
 /**
- * La cuenta, dentro del menú de la cuenta: contraseña, sesiones abiertas e idioma (ADR 0060).
- * `href` lleva de dónde se viene, para volver al mismo espacio.
+ * The account, inside the account menu: password, open sessions and language (ADR 0060). `href`
+ * carries where one comes from, to go back to the same workspace.
  */
 export function AccountItem({ href }: { href: string }) {
   const t = useTranslations("shell");

@@ -1,14 +1,14 @@
 "use client";
 
 /**
- * Un selector propio, con el aspecto de la app y no el del navegador (ADR 0292). Se usa igual que
- * un `<select>`: con `<option>` y `<optgroup>` adentro, `value` o `defaultValue`, `name`,
- * `required` y `onChange`. El `<select>` sigue en la página, escondido, y guarda el valor
- * (`native-value.ts`); lo que se ve es un botón con lo elegido que abre una lista.
+ * Our own picker, with the look of the app and not the browser's (ADR 0292). It is used the same as
+ * a `<select>`: with `<option>` and `<optgroup>` inside, `value` or `defaultValue`, `name`,
+ * `required` and `onChange`. The `<select>` stays on the page, hidden, and keeps the value
+ * (`native-value.ts`); what is seen is a button with what is chosen that opens a list.
  *
- * Para quien usa lector de pantalla es un cuadro combinado de solo selección: el botón dice su
- * nombre (el de su `<label>`) y lo elegido, y la lista se recorre con las flechas, Inicio y Fin, o
- * escribiendo la primera letra. Enter o Espacio eligen; Escape cierra y devuelve el foco al botón.
+ * For whoever uses a screen reader it is a select-only combobox: the button says its name (that of
+ * its `<label>`) and what is chosen, and the list is walked with the arrows, Home and End, or by
+ * typing the first letter. Enter or Space choose; Escape closes and returns focus to the button.
  */
 import * as Radix from "@radix-ui/react-popover";
 import {
@@ -32,11 +32,11 @@ export interface SelectOption {
   readonly value: string;
   readonly label: string;
   readonly disabled: boolean;
-  /** La etiqueta de su `<optgroup>`, si va en uno. */
+  /** The label of its `<optgroup>`, if it is in one. */
   readonly group: string | null;
 }
 
-/** El texto de los hijos de una opción: solo texto y números, como en el navegador. */
+/** The text of an option's children: only text and numbers, as in the browser. */
 function textOf(node: ReactNode): string {
   return Children.toArray(node)
     .map((child) => (typeof child === "string" || typeof child === "number" ? String(child) : ""))
@@ -54,7 +54,7 @@ interface GroupProps {
   children?: ReactNode;
 }
 
-/** Las opciones como las leería el navegador de esos mismos hijos. */
+/** The options as the browser would read them from those same children. */
 export function readSelectOptions(
   children: ReactNode,
   group: GroupProps | null = null,
@@ -75,7 +75,7 @@ export function readSelectOptions(
       const props = child.props as GroupProps;
       out.push(...readSelectOptions(props.children, props));
     } else {
-      // Un fragmento o un componente propio que envuelve opciones.
+      // A fragment or a component of its own that wraps options.
       out.push(...readSelectOptions((child.props as { children?: ReactNode }).children, group));
     }
   }
@@ -83,7 +83,7 @@ export function readSelectOptions(
 }
 
 export type SelectInputProps = Omit<ComponentProps<"select">, "multiple" | "size" | "style"> & {
-  /** `small`: el de una barra de herramientas (ADR 0292). */
+  /** `small`: that of a toolbar (ADR 0292). */
   size?: ControlSize;
 };
 
@@ -179,11 +179,11 @@ export function SelectInput({
         choose(active);
         break;
       case "Tab":
-        // Tab sale de la lista sin elegir, como en el selector del navegador.
+        // Tab leaves the list without choosing, as in the browser picker.
         setOpen(false);
         return;
       default: {
-        // Una letra va a la siguiente opción que empieza con ella, dando la vuelta.
+        // A letter goes to the next option that starts with it, wrapping around.
         if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return;
         const letter = event.key.toLocaleLowerCase();
         const after = [...enabled.filter((i) => i > active), ...enabled.filter((i) => i <= active)];
@@ -278,15 +278,15 @@ export function SelectInput({
                 lastGroup = option.group;
                 const selected = option.value === chosen;
                 return (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: dos opciones pueden tener el mismo valor, y el lugar no cambia mientras se ve la lista
+                  // biome-ignore lint/suspicious/noArrayIndexKey: two options can have the same value, and the position does not change while the list is seen
                   <div key={`${option.value}-${index}`}>
                     {heading === null ? null : (
                       <p className="m-0 px-2 py-1.5 text-caption font-emphasis text-muted-foreground">
                         {heading}
                       </p>
                     )}
-                    {/* biome-ignore lint/a11y/useFocusableInteractive: el foco queda en la lista, que señala la opción con aria-activedescendant */}
-                    {/* biome-ignore lint/a11y/useKeyWithClickEvents: la lista atiende el teclado */}
+                    {/* biome-ignore lint/a11y/useFocusableInteractive: focus stays on the list, which points at the option with aria-activedescendant */}
+                    {/* biome-ignore lint/a11y/useKeyWithClickEvents: the list handles the keyboard */}
                     <div
                       id={optionId(index)}
                       role="option"

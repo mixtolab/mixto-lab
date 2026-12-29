@@ -1,18 +1,17 @@
 /**
- * Las reglas de comparación con nombre de un espacio (tarea 7 de F2, ADR 0162): crear, listar,
- * cambiar y borrar.
+ * The named comparison rules of a workspace (F2 task 7, ADR 0162): create, list, change and delete.
  *
- * - Todo pide `page.edit`: las reglas son de quien arma páginas. Quien mira no las lee; el
- *   servidor las aplica por él.
- * - El nombre es la llave con que una página nombra la regla: no cambia.
- * - Una regla de calendario se guarda solo si su dataset está publicado en el espacio y trae las
- *   dos columnas como fechas. Si después se borra o cambia, la regla queda y comparar con ella da
- *   un error con su ruta.
+ * - Everything asks for `page.edit`: the rules belong to whoever builds pages. Whoever looks does
+ *   not read them; the server applies them for them.
+ * - The name is the key a page names the rule with: it does not change.
+ * - A calendar rule is saved only if its dataset is published in the workspace and brings the two
+ *   columns as dates. If it is deleted or changed afterwards, the rule stays and comparing with it
+ *   gives an error with its path.
  *
- * Dos cambios a la vez: crear toma la fila del espacio (así el tope se cuenta de a uno); cambiar y
- * borrar toman la fila de la regla, que publicar una página toma con `for share`. Guardar una regla
- * de calendario toma su dataset con `for share`: borrarlo espera y entonces la ve entre sus usos.
- * La espera de un candado la corta el plazo de cada sentencia del pool de la app (ADR 0088).
+ * Two changes at once: creating takes the workspace row (so the cap is counted one at a time);
+ * changing and deleting take the rule row, which publishing a page takes with `for share`. Saving a
+ * calendar rule takes its dataset with `for share`: deleting it waits and then sees the rule among
+ * its uses. The wait for a lock is cut by the per-statement deadline of the app pool (ADR 0088).
  */
 import {
   type Actor,
@@ -59,7 +58,7 @@ export interface StoredComparisonRule {
   id: string;
   name: string;
   alignment: ComparisonAlignment;
-  /** Sube con cada cambio. Quien cambia la regla dice cuál vio. */
+  /** It rises with each change. Whoever changes the rule says which one they saw. */
   revision: number;
   updatedAt: Date;
 }
@@ -73,7 +72,7 @@ async function assertRules(db: DatabaseExecutor, actor: Actor, workspaceId: stri
   assertCan(current, "page.edit", { type: "page", workspaceId });
 }
 
-/** Lo guardado, en la versión de esquema de hoy. Una más nueva que la app se rechaza. */
+/** What is saved, in today's schema version. One newer than the app is rejected. */
 const storedOf = (row: Row): StoredComparisonRule => ({
   id: row.id,
   name: row.name,
@@ -100,8 +99,8 @@ async function findRow(
 }
 
 /**
- * Las reglas del espacio con esos nombres. Las que no existen no vienen. Con `lock` (al publicar)
- * quedan tomadas con `for share`, en orden de id.
+ * The workspace rules with those names. Those that do not exist do not come. With `lock` (on
+ * publishing) they are left taken with `for share`, in id order.
  */
 export async function loadComparisonRules(
   db: DatabaseExecutor,
@@ -121,11 +120,11 @@ export async function loadComparisonRules(
   return new Map(rows.map((row) => [row.name, comparisonRuleDocument.parse(row.document).value]));
 }
 
-// ── Las páginas que nombran una regla ──────────────────────────────────────────────────
+// ── The pages that name a rule ──────────────────────────────────────────────────
 
 /**
- * Dice si una versión de página nombra alguna de esas reglas. Mira los mismos tres lugares que
- * `pageComparisonRuleNames` (`@mixto/core`); una prueba compara los dos.
+ * Says whether a page version names any of those rules. It looks at the same three places as
+ * `pageComparisonRuleNames` (`@mixto/core`); a test compares the two.
  */
 export function versionNamesRule(names: readonly string[]): SQL {
   const document = pageVersion.document;
@@ -145,7 +144,7 @@ export function versionNamesRule(names: readonly string[]): SQL {
   )`;
 }
 
-/** Las páginas cuya versión publicada o última versión nombran la regla (ADR 0159, punto 6). */
+/** The pages whose published version or latest version name the rule (ADR 0159, point 6). */
 async function pagesUsingRule(
   db: DatabaseExecutor,
   workspaceId: string,
@@ -168,7 +167,7 @@ async function pagesUsingRule(
     .limit(COMPARISON_RULES_MAX);
 }
 
-/** Las reglas de calendario que leen ese dataset. */
+/** The calendar rules that read that dataset. */
 export async function calendarRuleNames(
   db: DatabaseExecutor,
   workspaceId: string,
@@ -187,7 +186,10 @@ export async function calendarRuleNames(
     .limit(COMPARISON_RULES_MAX);
 }
 
-/** Una regla de calendario usa su dataset. Sin `page.edit` se sabe que hay un uso, sin nombre. */
+/**
+ * A calendar rule uses its dataset. Without `page.edit` it is known that there is a use, without a
+ * name.
+ */
 export const comparisonRuleDatasetUsages: DatasetUsageProvider = async (
   db,
   target,
@@ -201,7 +203,7 @@ export const comparisonRuleDatasetUsages: DatasetUsageProvider = async (
   }));
 };
 
-// ── Crear, listar, cambiar y borrar ────────────────────────────────────────────────────
+// ── Create, list, change and delete ────────────────────────────────────────────────────
 
 export async function listComparisonRules(
   deps: ComparisonRuleDeps,
@@ -233,7 +235,7 @@ function invalidCalendar(problems: readonly CalendarProblem[]): AppError {
   });
 }
 
-/** El calendario tiene que servir hoy. Toma su dataset con `for share`. */
+/** The calendar has to serve today. It takes its dataset with `for share`. */
 async function checkCalendarAlignment(
   db: DatabaseExecutor,
   workspaceId: string,
@@ -259,7 +261,7 @@ async function checkCalendarAlignment(
   if (problems.length > 0) throw invalidCalendar(problems);
 }
 
-/** El documento que se guarda. Valida la alineación y le pone su versión de esquema. */
+/** The document that is saved. It validates the alignment and puts its schema version on it. */
 function documentOf(alignment: ComparisonAlignment) {
   const stored = comparisonRuleDocument.serialize({ alignment });
   return { stored, schemaVersion: Number(stored.schemaVersion) };
@@ -279,8 +281,8 @@ export async function createComparisonRule(
   try {
     return await deps.db.transaction(async (tx) => {
       await assertRules(tx, actor, input.workspaceId);
-      // `no key update` no estorba a quien inserta filas del espacio: solo a otro que cree reglas
-      // o cambie el espacio.
+      // `no key update` does not disturb whoever inserts workspace rows: only another who creates
+      // rules or changes the workspace.
       await tx
         .select({ id: workspace.id })
         .from(workspace)
@@ -329,7 +331,9 @@ export async function createComparisonRule(
   }
 }
 
-/** Cambia cómo alinea. Rige desde ya en toda página que la nombra, publicadas incluidas. */
+/**
+ * Changes how it aligns. It rules from now on in every page that names it, published ones included.
+ */
 export async function updateComparisonRule(
   deps: ComparisonRuleDeps,
   actor: Actor,
@@ -366,7 +370,7 @@ export async function updateComparisonRule(
   });
 }
 
-/** Borra la regla. Si una página la nombra, hay que confirmar. */
+/** Deletes the rule. If a page names it, it has to be confirmed. */
 export async function deleteComparisonRule(
   deps: ComparisonRuleDeps,
   actor: Actor,
@@ -374,7 +378,8 @@ export async function deleteComparisonRule(
 ): Promise<void> {
   await deps.db.transaction(async (tx) => {
     await assertRules(tx, actor, input.workspaceId);
-    // Con la fila tomada: una publicación que la nombra o ya terminó, y aquí se ve, o espera.
+    // With the row taken: a publication that names it either already finished, and is seen here, or
+    // waits.
     const row = await findRow(tx, input, true);
     if (input.confirm !== true) {
       const usages = await pagesUsingRule(tx, row.workspaceId, row.name);

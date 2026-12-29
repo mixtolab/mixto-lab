@@ -1,10 +1,10 @@
 /**
- * La lista de los componentes base, con sus variantes y estados (ADR 0161). De aquí salen el
- * catálogo vivo de la app y sus pruebas: una variante nueva aparece en los dos sin tocar otra
- * lista, y un componente sin entrada aquí da rojo (`catalog.test.ts`).
+ * The list of base components, with their variants and states (ADR 0161). From here come the app's
+ * live catalog and its tests: a new variant appears in both without touching another list, and a
+ * component without an entry here turns red (`catalog.test.ts`).
  *
- * `exports` son los componentes que el paquete exporta para esa entrada. `variants` y `states` son
- * lo que el catálogo tiene que dibujar: cada uno sale marcado con `data-variant` o `data-state`.
+ * `exports` are the components the package exports for that entry. `variants` and `states` are what
+ * the catalog has to draw: each one comes out marked with `data-variant` or `data-state`.
  */
 export const BUTTON_VARIANTS = ["primary", "secondary", "ghost", "danger"] as const;
 export type ButtonVariant = (typeof BUTTON_VARIANTS)[number];
@@ -30,9 +30,8 @@ export const SKELETON_SHAPES = ["line", "block", "circle", "chip"] as const;
 export type SkeletonShape = (typeof SKELETON_SHAPES)[number];
 
 /**
- * El catálogo de estados (D5): lo que una pantalla o un widget muestra cuando no es el caso
- * normal. Ninguno dibuja el suyo. `inline` acompaña a un dato que se sigue viendo; los demás
- * ocupan su lugar.
+ * The state catalog (D5): what a screen or a widget shows when it is not the normal case. None
+ * draws its own. `inline` goes with a piece of data that is still seen; the rest take its place.
  */
 export const DATA_STATES = [
   "loading",

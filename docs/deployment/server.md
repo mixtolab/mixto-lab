@@ -7,8 +7,8 @@ and a daily backup. The reasoning behind it is in [ADR
 ## What you need
 
 - A Linux machine with **Docker** and **Docker Compose** (`docker compose version` responds). For
-  the small size, 2 GB of memory is enough ([size targets](../size-targets.md), in Spanish for
-  now). State the size in `INSTALLATION_SIZE` (`small`, `medium` or `large`; without it, `small`):
+  the small size, 2 GB of memory is enough ([size targets](../size-targets.md)).
+  State the size in `INSTALLATION_SIZE` (`small`, `medium` or `large`; without it, `small`):
   it determines how many threads compute the pages' shapes (grouping, adding up, sorting over a
   result), how much memory each one gets and how much the rows of the shape requests in progress can
   take up ([ADR 0175](../adr/0175-shapes-run-in-threads.md)). In the small size, that is 1

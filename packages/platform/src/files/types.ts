@@ -1,44 +1,44 @@
 /**
- * Contrato del almacén de archivos. Toda implementación (disco, S3 y las que lleguen después)
- * cumple lo mismo y lo demuestra pasando la suite de conformidad de `@mixto/platform/testing`.
+ * Contract of the file store. Every implementation (disk, S3 and those that come later) meets the
+ * same and proves it by passing the conformance suite of `@mixto/platform/testing`.
  *
- * Las claves forman un árbol de carpetas y archivos con reglas que valen igual en cualquier
- * sistema de archivos y en cualquier servicio:
- * - Solo minúsculas, dígitos, `_` y `-`, separados por `/`. Así ninguna clave choca con otra
- *   en un disco que no distingue mayúsculas.
- * - El último tramo es el nombre del archivo y lleva al menos un punto (`informe.csv`); las
- *   carpetas no llevan puntos. Así una clave nunca es a la vez archivo y carpeta.
- * - Nada empieza con punto ni con `/`, no hay tramos vacíos ni `..`: una clave no puede salir
- *   de su almacén.
- * - Hasta 512 caracteres, 16 tramos y 128 caracteres por tramo (los discos suelen aceptar
- *   hasta 255 por nombre).
+ * The keys form a tree of folders and files with rules that hold the same on any file system and on
+ * any service:
+ * - Only lowercase, digits, `_` and `-`, separated by `/`. That way no key collides with another on
+ *   a disk that does not distinguish capitals.
+ * - The last segment is the file name and carries at least one dot (`report.csv`); folders carry no
+ *   dots. That way a key is never both a file and a folder.
+ * - Nothing starts with a dot or with `/`, there are no empty segments or `..`: a key cannot get
+ *   out of its store.
+ * - Up to 512 characters, 16 segments and 128 characters per segment (disks usually accept up to
+ *   255 per name).
  *
- * Quien guarda algo de un espacio de trabajo pone el espacio en la clave.
+ * Whoever stores something of a workspace puts the workspace in the key.
  */
 import { AppError } from "@mixto/core";
 
 export interface FileInfo {
   key: string;
-  /** Tamaño en bytes. */
+  /** Size in bytes. */
   size: number;
 }
 
 export interface FileStore {
-  /** Guarda o reemplaza el archivo. Quien lee nunca ve un archivo a medio escribir. */
+  /** Stores or replaces the file. Whoever reads never sees a half-written file. */
   put(key: string, body: Uint8Array): Promise<void>;
-  /** El contenido del archivo, o `undefined` si no existe. */
+  /** The content of the file, or `undefined` if it does not exist. */
   get(key: string): Promise<Uint8Array | undefined>;
-  /** Borra el archivo. Borrar uno que no existe no es un error. */
+  /** Deletes the file. Deleting one that does not exist is not an error. */
   delete(key: string): Promise<void>;
   /**
-   * Los archivos dentro de una carpeta y sus subcarpetas, ordenados por clave. La carpeta va
-   * con `/` al final (`exportes/`); vacía lista todo el almacén.
+   * The files inside a folder and its subfolders, ordered by key. The folder goes with `/` at the
+   * end (`exports/`); empty lists the whole store.
    */
   list(folder?: string): Promise<FileInfo[]>;
   /**
-   * Borra los restos de escrituras cortadas (un proceso que se cayó a mitad de `put`) más
-   * viejos que `before`, y dice cuántos borró. Solo lo tienen los almacenes que pueden dejar
-   * restos: el disco sí; S3 no, porque cada archivo se sube de una vez.
+   * Deletes the leftovers of interrupted writes (a process that crashed in the middle of `put`)
+   * older than `before`, and says how many it deleted. Only the stores that can leave leftovers
+   * have it: disk does; S3 does not, because each file is uploaded in one go.
    */
   prune?(before: Date): Promise<number>;
 }
@@ -72,7 +72,7 @@ export function assertFileKey(key: string): void {
   }
 }
 
-/** Valida la carpeta de `list` y la devuelve normalizada ("" o terminada en `/`). */
+/** Validates the folder of `list` and returns it normalized ("" or ending in `/`). */
 export function assertFolder(folder: string | undefined): string {
   const value = folder ?? "";
   if (value === "") return "";

@@ -1,18 +1,18 @@
-// La compuerta sale de una copia de main que no trae dependencias: `pg` se carga del árbol que se
-// prueba. Solo lo usan los guiones que corren como proceso aparte (`rastro-base.mjs` y
-// `residuos-base.mjs`), nunca el proceso que da el veredicto.
+// The gate comes from a copy of main that carries no dependencies: `pg` is loaded from the tree
+// under test. Only the scripts that run as a separate process use it (`rastro-base.mjs` and
+// `residuos-base.mjs`), never the process that gives the verdict.
 import { createRequire } from "node:module";
 import { join } from "node:path";
 
-/** Dónde se busca `pg` dentro del árbol: los paquetes que lo declaran. */
-const DESDE = ["packages/db", "packages/platform", "packages/connector-postgres"];
+/** Where `pg` is looked for inside the tree: the packages that declare it. */
+const FROM_DIR = ["packages/db", "packages/platform", "packages/connector-postgres"];
 
-export function cargarPg(arbol) {
-  for (const carpeta of DESDE) {
+export function loadPg(tree) {
+  for (const folder of FROM_DIR) {
     try {
-      return createRequire(join(arbol, carpeta, "package.json"))("pg");
+      return createRequire(join(tree, folder, "package.json"))("pg");
     } catch {
-      // se prueba con el siguiente
+      // try the next one
     }
   }
   return null;

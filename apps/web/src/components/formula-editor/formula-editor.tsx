@@ -33,8 +33,8 @@ import {
 import type messages from "../../../messages/es.json";
 
 /**
- * La clave de la ayuda de una función. Que cada función tenga la suya, en es y en, lo comprueba
- * `assist.test.ts`: aquí solo se dice su tipo.
+ * The key of the help of a function. That each function has its own, in es and en, is checked by
+ * `assist.test.ts`: here only its type is said.
  */
 type HelpId = keyof (typeof messages)["formulaEditor"]["fn"];
 const helpOf = (fn: FormulaFunction) => fn.id as HelpId;
@@ -42,7 +42,7 @@ const helpOf = (fn: FormulaFunction) => fn.id as HelpId;
 const theme = [
   codeTheme("4.5rem", "14rem"),
   EditorView.theme({
-    // Es un campo de formulario: lleva el borde de los campos del tema (ADR 0222), no el filo de una tarjeta.
+    // It is a form field: it carries the border of the theme fields (ADR 0222), not the edge of a card.
     "&.cm-editor": { borderColor: "var(--mx-input-border)" },
     ".cm-formula-problem": {
       textDecoration: "underline wavy var(--mx-danger)",
@@ -51,7 +51,7 @@ const theme = [
   }),
 ];
 
-/** Los colores de una fórmula: funciones, nombres, textos y números. */
+/** The colors of a formula: functions, names, texts and numbers. */
 const formulaLanguage = StreamLanguage.define<null>({
   startState: () => null,
   token(stream) {
@@ -64,13 +64,15 @@ const formulaLanguage = StreamLanguage.define<null>({
     if (word && typeof word !== "boolean") {
       return FORMULA_NAMES.has(word[0].toUpperCase()) ? "keyword" : null;
     }
-    // Un carácter que no es de nada: se avanza uno.
+    // A character that is nothing: it advances one.
     stream.match(/^[\s\S]/);
     return null;
   },
 });
 
-/** Cómo se busca el problema de un texto: con lo que se puede nombrar y la revisión de quien usa el editor. */
+/**
+ * How the problem of a text is looked for: with what can be named and the check of whoever uses the editor.
+ */
 type ProblemRule = (text: string) => FormulaTextProblem | null;
 const problemRule = Facet.define<ProblemRule, ProblemRule>({
   combine: (rules) => rules[0] ?? (() => null),
@@ -84,9 +86,10 @@ function problemMarks(state: EditorState): DecorationSet {
   return problem && to > from ? Decoration.set([problemMark.range(from, to)]) : Decoration.none;
 }
 /**
- * El subrayado del problema se calcula en la misma transacción que cambia el texto. Si llegara después,
- * en otra, el navegador ya habría puesto la tecla siguiente según el subrayado de antes, y con el cursor
- * justo en su borde la letra caía en otro lugar (con un nombre de una letra, `[m]` quedaba `[]m]`).
+ * The underline of the problem is calculated in the same transaction that changes the text. If it
+ * arrived later, in another, the browser would already have put the next key according to the previous
+ * underline, and with the cursor right on its edge the letter fell elsewhere (with a one-letter name,
+ * `[m]` was left as `[]m]`).
  */
 const problemField = StateField.define<DecorationSet>({
   create: problemMarks,
@@ -105,21 +108,23 @@ export interface FormulaEditorProps {
   hint?: string | undefined;
   value: string;
   onChange: (value: string) => void;
-  /** Lo que se puede nombrar, escrito como lo escribe la fórmula. */
+  /** What can be named, written as the formula writes it. */
   names: readonly FormulaName[];
   naming: FormulaNaming;
-  /** Lo que se revisa de la fórmula ya leída, con las columnas y medidas de verdad. */
+  /** What is checked of the already read formula, with the real columns and measures. */
   check?: FormulaCheck | undefined;
-  /** El texto de un problema, en el idioma de quien escribe. */
+  /** The text of a problem, in the language of whoever writes. */
   problemText: (problem: FormulaTextProblem) => string;
-  /** Las funciones que no van aquí, como las de comparar en un widget que no se compara. */
+  /**
+   * The functions that do not go here, like the comparing ones in a widget that does not compare.
+   */
   hiddenFunctions?: readonly string[] | undefined;
 }
 
 /**
- * El editor de fórmulas (F3 tarea 27): el mismo para una métrica del modelo y para un campo calculado
- * del widget. Sugiere mientras se escribe, marca lo que no se entiende en su lugar y explica la función
- * en la que está el cursor, con su ejemplo. La ayuda de cada función sale de las claves de idioma.
+ * The formula editor (F3 task 27): the same for a model metric and for a calculated field of the
+ * widget. It suggests while typing, marks what is not understood in its place and explains the function
+ * the cursor is in, with its example. The help of each function comes from the language keys.
  */
 export function FormulaEditor({
   label,
@@ -154,15 +159,15 @@ export function FormulaEditor({
   );
   const problem = useMemo(() => rule(value), [rule, value]);
   const call = callAt(value, cursor);
-  // La elegida en la lista manda hasta que se vuelve a escribir o se mueve el cursor.
+  // The one chosen in the list rules until one types again or moves the cursor.
   const helped = chosen ?? call?.fn ?? null;
 
-  // El editor se crea una vez; lo que cambia después entra por `latest`.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: crear el editor solo al montar
+  // The editor is created once; what changes afterwards comes in through `latest`.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: create the editor only on mount
   useEffect(() => {
     const parent = host.current;
     if (!parent) return;
-    // El editor agrega sus estilos en una etiqueta propia: lleva el nonce del documento (ADR 0058).
+    // The editor adds its styles in a tag of its own: it carries the document nonce (ADR 0058).
     const nonce = documentNonce();
     const complete = (context: CompletionContext): CompletionResult | null => {
       const text = context.state.doc.toString();
@@ -229,9 +234,9 @@ export function FormulaEditor({
     });
     const created = new EditorView({ state, parent });
     view.current = created;
-    // Con las sugerencias abiertas, Escape las cierra y nada más. Un diálogo que contiene al editor
-    // escucha Escape en la captura del documento, antes que el editor, y se cerraría con lo escrito:
-    // por eso se atiende en la captura de la ventana, que va primero.
+    // With the suggestions open, Escape closes them and nothing else. A dialog that contains the
+    // editor listens for Escape in the document capture, before the editor, and would close with
+    // what was written: that is why it is handled in the window capture, which goes first.
     const closeSuggestions = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || !created.hasFocus) return;
       if (completionStatus(created.state) === null) return;
@@ -247,21 +252,21 @@ export function FormulaEditor({
     };
   }, []);
 
-  // Un texto que llega de fuera reemplaza al del editor.
+  // A text that arrives from outside replaces that of the editor.
   useEffect(() => {
     const current = view.current;
     if (!current || current.state.doc.toString() === value) return;
     current.dispatch({ changes: { from: 0, to: current.state.doc.length, insert: value } });
   }, [value]);
 
-  // Cambia cómo se revisa (llegó la revisión del servidor, por ejemplo): el subrayado se vuelve a calcular.
+  // How it is checked changes (the server check arrived, for example): the underline is calculated again.
   useEffect(() => {
     const current = view.current;
     if (!current || current.state.facet(problemRule) === rule) return;
     current.dispatch({ effects: ruleSlot.current.reconfigure(problemRule.of(rule)) });
   }, [rule]);
 
-  /** Pone un texto donde está el cursor, o en lugar de lo seleccionado. */
+  /** Puts a text where the cursor is, or in place of what is selected. */
   const insert = (text: string) => {
     const current = view.current;
     if (!current) return;
@@ -274,13 +279,13 @@ export function FormulaEditor({
   };
 
   const families = [...new Set(offered.map((fn) => fn.family))];
-  /** Las partes de una función, como las nombra su ayuda: lo que va entre sus paréntesis. */
+  /** The parts of a function, as its help names them: what goes between its parentheses. */
   const parts = (fn: FormulaFunction) => {
     const written = t(`fn.${helpOf(fn)}.signature`);
     const inside = written.slice(written.indexOf("(") + 1, written.lastIndexOf(")"));
     return inside === "" ? [] : inside.split(", ");
   };
-  /** Cuánto del texto ocupa el problema: si es todo o nada, no se dice dónde. */
+  /** How much of the text the problem takes up: if it is all or nothing, where is not said. */
   const width = problem === null ? 0 : problem.to - problem.from;
   const shownProblem =
     problem === null
@@ -301,8 +306,8 @@ export function FormulaEditor({
       </span>
       <div ref={host} />
       <div id={noteId} aria-live="polite" className="text-caption">
-        {/* Como un campo del formulario: el problema o, si no hay, la ayuda. Que se entiende y cómo se
-            maneja con el teclado lo oye quien usa un lector de pantalla; a la vista basta el subrayado. */}
+        {/* As a form field: the problem or, if none, the help. That it is understood and how it is handled
+            with the keyboard is heard by whoever uses a screen reader; by sight the underline is enough. */}
         {shownProblem !== null ? (
           <p className="text-danger">{shownProblem}</p>
         ) : hint ? (
@@ -319,7 +324,7 @@ export function FormulaEditor({
           <p className="font-mono">
             <span className="font-emphasis">{helped.text}</span>(
             {parts(helped).map((part, at) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: las partes se repiten y no cambian de lugar
+              // biome-ignore lint/suspicious/noArrayIndexKey: the parts repeat and do not change place
               <span key={at}>
                 {at > 0 ? ", " : ""}
                 {part === now ? <strong>{part}</strong> : part}

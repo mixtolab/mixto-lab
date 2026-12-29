@@ -1,7 +1,7 @@
 /**
- * El formulario de una métrica: de la medida guardada a lo que se ve, y de vuelta. Lo que el
- * formulario no muestra (la columna de otra tabla, las monedas de varias columnas, la moneda de una
- * fórmula) se conserva tal cual estaba.
+ * The form of a metric: from the saved measure to what is seen, and back. What the form does not
+ * show (the column of another table, currencies of several columns, the currency of a formula) is
+ * kept just as it was.
  */
 import type { DatasetColumn } from "@mixto/core";
 import {
@@ -40,17 +40,19 @@ export interface MeasureForm {
   formula: string;
   overTime: OverTime;
   format: FormatKind;
-  /** Vacío: automáticos. */
+  /** Empty: automatic. */
   decimals: string;
   unit: string;
   /**
-   * La persona eligió la moneda (o viene guardada). Si no, la pone la columna y la sigue al cambiar
-   * de columna.
+   * The person chose the currency (or it comes saved). If not, the column sets it and follows it on
+   * changing columns.
    */
   moneyByHand: boolean;
   moneyFrom: MoneyFrom;
   moneyCode: string;
-  /** `tabla` y `columna` de la que dice la moneda, como JSON; vacío si no hay. */
+  /**
+   * The `table` and `column` of the one that says the currency, as JSON; empty if there is none.
+   */
   moneyColumn: string;
 }
 
@@ -104,7 +106,7 @@ export function measureForm(
       ? measure.format.currency
       : undefined;
   if (source) {
-    // La del espacio es con la que parte toda métrica: no cuenta como elegida.
+    // The workspace one is what every metric starts with: it does not count as chosen.
     form.moneyByHand = source.kind !== "workspace";
     form.moneyFrom = source.kind;
     if (source.kind === "fixed") form.moneyCode = source.currency;
@@ -126,8 +128,9 @@ const columnCurrency = (column: DatasetColumn | undefined): string | null =>
   column?.format === "currency" ? column.currency : null;
 
 /**
- * La moneda que nadie eligió la pone la columna: con otra, la métrica no se podría calcular. Sin
- * columna o sin moneda propia vuelve a la del espacio. Lo elegido a mano no se toca.
+ * The currency nobody chose is set by the column: with another, the metric could not be calculated.
+ * Without a column or without a currency of its own it goes back to that of the workspace. What was
+ * chosen by hand is not touched.
  */
 export function withColumnMoney(
   form: MeasureForm,
@@ -141,7 +144,7 @@ export function withColumnMoney(
     : { ...form, moneyFrom: "fixed", moneyCode: own };
 }
 
-/** Al abrir una métrica guardada: una moneda igual a la de su columna la puso la columna. */
+/** On opening a saved metric: a currency equal to that of its column was set by the column. */
 export function openedMeasureForm(
   form: MeasureForm,
   column: DatasetColumn | undefined,
@@ -171,7 +174,7 @@ function moneyOf(form: MeasureForm, before: Money | undefined): Money | null {
   }
   const chosen = readColumnKey(form.moneyColumn);
   if (!chosen) return null;
-  // Si la primera columna no cambió, se quedan las que tenía detrás y la de respaldo.
+  // If the first column did not change, those it had behind and the fallback one stay.
   const first = before?.kind === "column" ? before.columns[0] : undefined;
   if (before && first && first.table === chosen.table && first.column === chosen.column) {
     return before;
@@ -179,14 +182,14 @@ function moneyOf(form: MeasureForm, before: Money | undefined): Money | null {
   return { kind: "column", columns: [chosen] };
 }
 
-/** La columna de una tabla del modelo, si el editor tiene su dataset a mano. */
+/** The column of a model table, if the editor has its dataset at hand. */
 export type ColumnOf = (table: string, column: string) => DatasetColumn | undefined;
 
 /**
- * Si a la fórmula se le puede decir una moneda: tiene que leer una columna de dinero. Sin eso la
- * moneda es la de las métricas que junta, o ninguna, y el modelo no se publica si dice una que
- * ninguna columna toma. Una columna que no se conoce cuenta como de dinero, para no borrar lo
- * guardado sin saber.
+ * Whether the formula can be told a currency: it has to read a money column. Without that the
+ * currency is that of the metrics it joins, or none, and the model is not published if it says one
+ * that no column takes. A column that is not known counts as money, so as not to delete what is
+ * saved without knowing.
  */
 export function formulaTakesCurrency(formula: string, columnOf?: ColumnOf): boolean {
   const parsed = parseFormula(formula, { kind: "model" });
@@ -199,8 +202,8 @@ export function formulaTakesCurrency(formula: string, columnOf?: ColumnOf): bool
 }
 
 /**
- * La medida que dice el formulario. `before` es la que se está editando, y `overSnapshots` si la
- * medida junta fotos, que es cuando hay que decir cómo se juntan entre fechas.
+ * The measure the form says. `before` is the one being edited, and `overSnapshots` whether the
+ * measure joins snapshots, which is when it has to say how they are joined across dates.
  */
 export function buildMeasure(
   form: MeasureForm,
@@ -227,7 +230,7 @@ export function buildMeasure(
     if (form.format === "currency" && takes) {
       money = moneyOf(form, previous);
       if (money === null) return { ok: false, reason: "incomplete" };
-      // Sin decirlo, una fórmula ya usa la del espacio: no se escribe de más.
+      // Without saying it, a formula already uses that of the workspace: nothing extra is written.
       if (money.kind === "workspace" && previous === undefined) money = undefined;
     }
     const format =
@@ -292,8 +295,9 @@ export function buildMeasure(
 }
 
 /**
- * Si la medida junta fotos y por eso tiene que decir cómo se juntan entre fechas. Lo decide la misma
- * regla que revisa el modelo al guardar, sobre la medida ya leída: el texto de una fórmula no basta.
+ * Whether the measure joins snapshots and therefore has to say how they are joined across dates. The
+ * same rule that checks the model on saving decides it, on the already read measure: the text of a
+ * formula is not enough.
  */
 export function needsOverTime(model: DataModel, name: string, measure: DataModelMeasure): boolean {
   const { overTime: _overTime, ...bare } = measure;

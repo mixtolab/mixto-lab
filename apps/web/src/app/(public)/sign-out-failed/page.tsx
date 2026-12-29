@@ -8,8 +8,8 @@ export async function generateMetadata() {
 }
 
 /**
- * La salida no pudo borrar la sesión (ADR 0245). Esta pantalla aparece cuando la base falla, así
- * que no la lee: ni la sesión ni si hay usuarios.
+ * Signing out could not delete the session (ADR 0245). This screen appears when the database fails,
+ * so it does not read it: neither the session nor whether there are users.
  */
 export default async function SignOutFailedPage() {
   const t = await getTranslations("auth.signOutFailed");

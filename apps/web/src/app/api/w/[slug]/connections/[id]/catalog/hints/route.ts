@@ -8,9 +8,10 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ slug: string; id: string }> };
 
 /**
- * Los nombres que ofrece el editor de datasets: tablas que calzan con `q` y las columnas de las
- * rutas de `tables`. Lee solo la foto guardada. Pide `query.edit` y ver toda la conexión: una
- * conexión con una regla de fila o una columna protegida no da nombres a quien no la ve entera.
+ * The names the dataset editor offers: tables that match `q` and the columns of the paths in
+ * `tables`. It reads only the saved snapshot. It asks for `query.edit` and seeing the whole
+ * connection: a connection with a row rule or a protected column gives no names to whoever does not
+ * see it whole.
  */
 export async function GET(request: Request, { params }: Params) {
   const { slug, id } = await params;

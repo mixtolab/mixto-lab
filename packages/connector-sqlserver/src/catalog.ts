@@ -1,12 +1,12 @@
 /**
- * El catálogo: las tablas y vistas de la base de la conexión que la cuenta puede leer, con las
- * columnas que puede leer. Sale de las vistas de sistema (`sys`), y los permisos los decide el
- * servidor (`HAS_PERMS_BY_NAME`).
+ * The catalog: the tables and views of the connection's database that the account can read, with the
+ * columns it can read. It comes from the system views (`sys`), and permissions are decided by the
+ * server (`HAS_PERMS_BY_NAME`).
  *
- * Se pregunta por la tabla y no por cada columna, que en una base de miles de tablas es lo que más
- * tarda (ADR 0279): el servidor dice que una se puede leer solo si se pueden leer todas sus
- * columnas. Columna por columna, solo en las que no y que tienen algún permiso de columna anotado, o
- * en todas las que no si la cuenta no ve sus permisos.
+ * The table is asked about and not each column, which in a database of thousands of tables is what
+ * takes longest (ADR 0279): the server says one can be read only if all its columns can be read.
+ * Column by column, only on the ones that cannot and have some column permission noted, or on all
+ * the ones that cannot if the account does not see its permissions.
  */
 import type { Catalog, CatalogResource, ColumnInfo, CommonType } from "@mixto/connectors";
 import type { Connection } from "@mixto/source-kit/tds";
@@ -15,20 +15,21 @@ import { ownQuery } from "./connection";
 
 const NAME = "QUOTENAME(s.name) + N'.' + QUOTENAME(o.name)";
 
-/** ¿Puede leer la tabla entera? Con una sola columna negada, el servidor contesta que no. */
+/** Can it read the whole table? With a single column denied, the server answers no. */
 const READABLE_TABLE = `HAS_PERMS_BY_NAME(${NAME}, 'OBJECT', 'SELECT') = 1`;
 
 /**
- * ¿Puede leer esta columna? El nombre de la columna va citado: sin eso, uno con punto, corchete o
- * comilla se lee como otra cosa y la columna se pierde.
+ * Can it read this column? The column name goes quoted: without that, one with a dot, a bracket or
+ * a quote is read as something else and the column is lost.
  */
 const READABLE_COLUMN = `HAS_PERMS_BY_NAME(${NAME}, 'OBJECT', 'SELECT', QUOTENAME(c.name), 'COLUMN') = 1`;
 
 /**
- * ¿Puede leer la tabla `o` del esquema `s`, entera o alguna columna? Si no la lee entera pero sí una
- * columna, hay un permiso de columna, dado o negado, a la cuenta o a uno de sus roles. Mirarlos
- * primero evita preguntar por cada columna de cada tabla que ve y no puede leer. Si la cuenta no
- * alcanza a verlos, no se sabe cuáles son y se pregunta por todas.
+ * Can it read the table `o` of schema `s`, whole or some column? If it does not read it whole but
+ * does read a column, there is a column permission, granted or denied, to the account or one of its
+ * roles. Looking at them first avoids asking about each column of each table it sees and cannot
+ * read. If the account does not get to see them, it is not known which they are and all are asked
+ * about.
  */
 export const READABLE_RESOURCE = `(${READABLE_TABLE} OR (
   (EXISTS (SELECT 1 FROM sys.database_permissions p
@@ -50,12 +51,15 @@ WHERE o.type IN ('U', 'V') AND o.is_ms_shipped = 0 AND ${READABLE_RESOURCE}
 ORDER BY s.name, o.name`;
 }
 
-/** De cuántas tablas se piden las columnas a la vez: con miles, la lista de números no le cabe. */
+/**
+ * Of how many tables the columns are requested at once: with thousands, the list of numbers does
+ * not fit.
+ */
 const TABLES_AT_ONCE = 1000;
 
 /**
- * Las columnas de unas tablas: todas si se leen enteras (`whole`), y si no, las que se pueden leer.
- * `ids` son números que dio el propio servidor y ya se revisaron.
+ * The columns of some tables: all if they are read whole (`whole`), and if not, those that can be
+ * read. `ids` are numbers the server itself gave and were already checked.
  */
 function columnsSql(ids: readonly number[], whole: boolean): string {
   const [joins, readable] = whole
@@ -103,12 +107,12 @@ const TYPE_BY_NAME: ReadonlyMap<string, CommonType> = new Map<string, CommonType
   ["hierarchyid", "binary"],
 ]);
 
-/** El tipo común de una columna del catálogo: el mismo que da su resultado (`values.ts`). */
+/** The common type of a catalog column: the same its result gives (`values.ts`). */
 export function commonTypeOfColumn(typeName: string): CommonType {
   return TYPE_BY_NAME.get(typeName.toLowerCase()) ?? "text";
 }
 
-/** El tipo como se escribe en la fuente: `nvarchar(50)`, `decimal(18,2)`. */
+/** The type as written in the source: `nvarchar(50)`, `decimal(18,2)`. */
 export function sourceTypeOf(
   name: string,
   maxLength: number,
@@ -122,7 +126,7 @@ export function sourceTypeOf(
   if (["char", "varchar", "binary", "varbinary"].includes(name)) {
     return `${name}(${maxLength < 0 ? "max" : maxLength})`;
   }
-  // Las letras de `nchar` y `nvarchar` ocupan dos bytes.
+  // The letters of `nchar` and `nvarchar` take up two bytes.
   if (name === "nchar" || name === "nvarchar") {
     return `${name}(${maxLength < 0 ? "max" : maxLength / 2})`;
   }
@@ -133,7 +137,7 @@ function kindOf(objectType: string): CatalogResource["kind"] {
   return objectType.trim() === "V" ? "view" : "table";
 }
 
-/** Las tablas en tandas, las que se leen enteras aparte de las que se leen en parte. */
+/** The tables in batches, those read whole apart from those read in part. */
 function batchesOf(
   rows: readonly (readonly unknown[])[],
 ): { readonly ids: readonly number[]; readonly whole: boolean }[] {
@@ -172,7 +176,7 @@ export async function readCatalog(connection: Connection, maxResources: number):
   const resources: CatalogResource[] = rows.map((row) => {
     const [id, schema, table, objectType, count, comment] = row;
     const description = typeof comment === "string" ? comment : "";
-    // `SUM` de `bigint` llega como texto. De una vista no hay filas que contar.
+    // `SUM` of `bigint` arrives as text. A view has no rows to count.
     const estimated = count === null || count === undefined ? undefined : Number(count);
     return {
       path: [String(schema), String(table)],

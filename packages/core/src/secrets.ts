@@ -1,23 +1,23 @@
 /**
- * Cifrado de secretos guardados (contraseñas de conexiones, llaves de servicios). Lo que se
- * guarda en la base es un texto sellado: quien lea la base no puede leer el secreto, y un texto
- * alterado o movido de lugar se rechaza al abrirlo.
+ * Encryption of stored secrets (connection passwords, service keys). What is stored in the database
+ * is a sealed text: whoever reads the database cannot read the secret, and a text that was altered
+ * or moved elsewhere is rejected on opening.
  *
- * - AES-256-GCM, con un número al azar de 96 bits por cada sellado.
- * - La llave maestra viene de la configuración. Cada llave tiene un identificador que viaja en
- *   el texto sellado: así conviven la llave de hoy y las anteriores mientras se rota.
- * - De la llave maestra se deriva una llave por uso (HKDF-SHA256). La llave maestra nunca
- *   cifra directo, y dos usos distintos no comparten llave.
- * - Cada sellado va atado a un contexto (qué es y de quién): un texto sellado copiado a otra
- *   fila u otro campo no abre.
+ * - AES-256-GCM, with a random 96-bit number for each sealing.
+ * - The master key comes from the configuration. Each key has an identifier that travels in the
+ *   sealed text: that way today's key and the earlier ones coexist while rotating.
+ * - From the master key one key per use is derived (HKDF-SHA256). The master key never encrypts
+ *   directly, and two different uses do not share a key.
+ * - Each sealing is tied to a context (what it is and whose): a sealed text copied to another row
+ *   or another field does not open.
  *
- * Formato: `mxs1.<llave>.<número>.<datos>`, con el número y los datos en base64url sin relleno.
- * Los datos son el texto cifrado seguido de la marca de autenticidad de 128 bits. El formato
- * queda fijo: cambiarlo exige un prefijo nuevo y seguir abriendo el anterior.
+ * Format: `mxs1.<key>.<number>.<data>`, with the number and the data in base64url without padding.
+ * The data is the encrypted text followed by the 128-bit authentication tag. The format is fixed:
+ * changing it requires a new prefix and continuing to open the previous one.
  */
 import { AppError } from "./errors";
 
-/** La llave ya lista para cifrar, con el tipo que le dé el entorno donde corra. */
+/** The key already ready to encrypt, with whatever type the environment it runs in gives it. */
 type WorkingKey = Awaited<ReturnType<typeof crypto.subtle.deriveKey>>;
 
 const FORMAT = "mxs1";
@@ -28,27 +28,27 @@ const KEY_ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 const PURPOSE = /^[a-z0-9][a-z0-9._/-]{0,63}$/;
 const DERIVATION_LABEL = "mixto/secret-box/v1:";
-/** Tope del texto en claro. Esto es para secretos, no para archivos. */
+/** Cap of the plain text. This is for secrets, not for files. */
 export const SECRET_MAX_BYTES = 1024 * 1024;
 const CONTEXT_MAX_LENGTH = 512;
-/** Una llave al azar de 32 bytes tiene muchos valores distintos; un relleno de ejemplo, pocos. */
+/** A random 32-byte key has many distinct values; an example filler, few. */
 const MIN_DISTINCT_BYTES = 8;
 
-// ── Llaves ──────────────────────────────────────────────────────────────────────────────
+// ── Keys ──────────────────────────────────────────────────────────────────────────────
 
 export interface SecretKey {
   readonly id: string;
   readonly material: Uint8Array;
 }
 
-/** La llave que sella y las que solo abren lo ya guardado. */
+/** The key that seals and those that only open what is already stored. */
 export interface SecretKeyring {
   readonly current: SecretKey;
   readonly readOnly: readonly SecretKey[];
 }
 
 export interface SecretKeyProblem {
-  /** Cuál de los dos textos tiene el problema. */
+  /** Which of the two texts has the problem. */
   source: "current" | "readOnly";
   problem: string;
 }
@@ -60,7 +60,7 @@ export type SecretKeyringResult =
 const HOW_TO_GENERATE = "generate one with: openssl rand -base64 32";
 
 function bytesFromBase64(text: string): Uint8Array | null {
-  // Acepta base64 corriente o base64url, con o sin relleno.
+  // It accepts standard base64 or base64url, with or without padding.
   const normalized = text.replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, "");
   if (normalized === "" || !/^[A-Za-z0-9+/]+$/.test(normalized)) return null;
   if (normalized.length % 4 === 1) return null;
@@ -80,7 +80,7 @@ function toBase64Url(bytes: Uint8Array): string {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-/** Decodifica base64url estricto: sin relleno y con una sola forma de escribir cada valor. */
+/** Decodes strict base64url: without padding and with only one way of writing each value. */
 function fromBase64Url(text: string): Uint8Array | null {
   if (!BASE64URL.test(text)) return null;
   const bytes = bytesFromBase64(text);
@@ -95,7 +95,7 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return difference === 0;
 }
 
-/** Lee una llave escrita como `identificador:base64`. Nunca devuelve la llave en el problema. */
+/** Reads a key written as `identifier:base64`. It never returns the key in the problem. */
 function readKey(text: string): { key: SecretKey } | { problem: string } {
   const separator = text.indexOf(":");
   if (separator < 0) return { problem: `must look like <id>:<base64 key>; ${HOW_TO_GENERATE}` };
@@ -122,9 +122,9 @@ function readKey(text: string): { key: SecretKey } | { problem: string } {
 }
 
 /**
- * Lee las llaves de la configuración: `current` es `identificador:base64` y `readOnly` una
- * lista separada por comas con la misma forma. Devuelve los problemas sin lanzar, para que el
- * arranque los nombre todos juntos. Ningún problema incluye el valor de una llave.
+ * Reads the keys of the configuration: `current` is `identifier:base64` and `readOnly` a
+ * comma-separated list with the same form. It returns the problems without throwing, so that the
+ * startup names them all together. No problem includes the value of a key.
  */
 export function readSecretKeyring(current: string, readOnly?: string): SecretKeyringResult {
   const problems: SecretKeyProblem[] = [];
@@ -160,7 +160,10 @@ export function readSecretKeyring(current: string, readOnly?: string): SecretKey
   return { ok: true, keyring: { current: first.key, readOnly: rest.map(({ key }) => key) } };
 }
 
-/** Como `readSecretKeyring`, pero lanza. Para quien ya validó la configuración al arrancar. */
+/**
+ * Like `readSecretKeyring`, but it throws. For whoever already validated the configuration at
+ * startup.
+ */
 export function secretKeyringFrom(current: string, readOnly?: string): SecretKeyring {
   const result = readSecretKeyring(current, readOnly);
   if (result.ok) return result.keyring;
@@ -170,14 +173,14 @@ export function secretKeyringFrom(current: string, readOnly?: string): SecretKey
   });
 }
 
-// ── Errores ─────────────────────────────────────────────────────────────────────────────
+// ── Errors ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * Por qué no abrió un texto sellado. Va en `details.reason` del error.
- * - `malformed`: no tiene la forma de un texto sellado.
- * - `unknown_key`: lo selló una llave que esta instalación no tiene configurada.
- * - `rejected`: la comprobación de autenticidad falló: fue alterado, se pide con otro contexto
- *   o la llave configurada con ese identificador no es la que lo selló.
+ * Why a sealed text did not open. It goes in `details.reason` of the error.
+ * - `malformed`: it does not have the form of a sealed text.
+ * - `unknown_key`: a key that this installation does not have configured sealed it.
+ * - `rejected`: the authenticity check failed: it was altered, it is asked for with another context
+ *   or the key configured with that identifier is not the one that sealed it.
  */
 export type SecretErrorReason = "malformed" | "unknown_key" | "rejected";
 
@@ -195,34 +198,36 @@ export function secretErrorReason(error: unknown): SecretErrorReason | null {
     : null;
 }
 
-/** El error nunca lleva el texto sellado ni el secreto: solo el motivo y, si sirve, la llave. */
+/**
+ * The error never carries the sealed text or the secret: only the reason and, if useful, the key.
+ */
 function secretError(reason: SecretErrorReason, message: string, keyId?: string): AppError {
   return new AppError("internal", message, {
     details: { kind: "secret", reason, ...(keyId === undefined ? {} : { keyId }) },
   });
 }
 
-// ── Sellar y abrir ──────────────────────────────────────────────────────────────────────
+// ── Sealing and opening ──────────────────────────────────────────────────────────────────────
 
 export interface SecretBox {
-  /** Identificador de la llave con la que se sella hoy. */
+  /** Identifier of the key that seals today. */
   readonly currentKeyId: string;
-  /** Las llaves que esta caja sabe abrir: la de hoy y las que solo abren, en ese orden. */
+  /** The keys this box knows how to open: today's and those that only open, in that order. */
   readonly keyIds: readonly string[];
   /**
-   * Sella un secreto. `context` dice qué es y de quién (por ejemplo espacio, registro y campo):
-   * hay que dar el mismo al abrir. No es secreto, pero tiene que ser estable.
+   * Seals a secret. `context` says what it is and whose (for example workspace, record and field):
+   * the same one has to be given on opening. It is not secret, but it has to be stable.
    */
   seal(plaintext: string, context: string): Promise<string>;
-  /** Abre un texto sellado. Lanza un error con su motivo (`secretErrorReason`). */
+  /** Opens a sealed text. Throws an error with its reason (`secretErrorReason`). */
   open(sealed: string, context: string): Promise<string>;
-  /** Identificador de la llave que selló este texto. Lanza `malformed` si no es un sellado. */
+  /** Identifier of the key that sealed this text. Throws `malformed` if it is not a sealing. */
   keyIdOf(sealed: string): string;
-  /** Verdadero si lo selló la llave de hoy: no hace falta volver a sellarlo. */
+  /** True if today's key sealed it: there is no need to seal it again. */
   isCurrent(sealed: string): boolean;
   /**
-   * Para rotar: abre con la llave que lo selló y vuelve a sellar con la de hoy. Si ya está con
-   * la de hoy, lo devuelve igual después de comprobar que abre.
+   * To rotate: opens with the key that sealed it and seals again with today's. If it is already
+   * with today's, it returns it unchanged after checking that it opens.
    */
   reseal(sealed: string, context: string): Promise<string>;
 }
@@ -230,8 +235,8 @@ export interface SecretBox {
 export interface SecretBoxOptions {
   keyring: SecretKeyring;
   /**
-   * Para qué se usa esta caja, por ejemplo `stored-secrets`. Cada uso deriva su propia llave:
-   * lo sellado para un uso no abre en otro.
+   * What this box is used for, for example `stored-secrets`. Each use derives its own key: what is
+   * sealed for one use does not open in another.
    */
   purpose: string;
 }
@@ -243,14 +248,14 @@ interface Parsed {
 }
 
 const encoder = new TextEncoder();
-// `ignoreBOM` hace que la marca de orden de bytes, si el secreto empieza con una, vuelva tal
-// cual: sin eso se perdería al abrir y el secreto saldría distinto de como entró.
+// `ignoreBOM` makes the byte order mark, if the secret starts with one, come back as is: without
+// that it would be lost on opening and the secret would come out different from how it went in.
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /**
- * Dice si un texto se puede pasar a bytes sin perder nada. Un texto con medio par suelto (la
- * mitad de un carácter de dos piezas) no se puede: al pasarlo a bytes esa mitad se cambia por
- * otro carácter, y dos textos distintos quedarían iguales.
+ * Says whether a text can be turned into bytes without losing anything. A text with a lone half of
+ * a pair (half of a two-piece character) cannot: on turning it into bytes that half is changed into
+ * another character, and two different texts would end up equal.
  */
 function isWholeText(text: string): boolean {
   for (let i = 0; i < text.length; i += 1) {
@@ -283,7 +288,7 @@ function parse(sealed: string): Parsed {
   return { keyId, nonce: owned(nonce), data: owned(data) };
 }
 
-/** Dice si un texto tiene la forma de un secreto sellado. No comprueba que abra. */
+/** Says whether a text has the form of a sealed secret. It does not check that it opens. */
 export function isSealedSecret(value: unknown): value is string {
   if (typeof value !== "string") return false;
   try {
@@ -294,7 +299,7 @@ export function isSealedSecret(value: unknown): value is string {
   }
 }
 
-/** Lo que se autentica junto con el texto: formato, llave y contexto. */
+/** What is authenticated along with the text: format, key and context. */
 function additionalData(keyId: string, context: string): Uint8Array<ArrayBuffer> {
   return owned(encoder.encode(`${FORMAT}.${keyId}.${context}`));
 }
@@ -303,7 +308,7 @@ function assertContext(context: string): void {
   if (typeof context !== "string" || context === "" || context.length > CONTEXT_MAX_LENGTH) {
     throw new AppError("internal", "A secret needs a context between 1 and 512 characters");
   }
-  // Dos contextos distintos no pueden terminar siendo los mismos bytes.
+  // Two different contexts cannot end up being the same bytes.
   if (!isWholeText(context)) {
     throw new AppError("internal", "A secret context must be well-formed text");
   }
@@ -323,7 +328,9 @@ export function createSecretBox({ keyring, purpose }: SecretBoxOptions): SecretB
   const currentKeyId = keyring.current.id;
   const derived = new Map<string, Promise<WorkingKey>>();
 
-  /** Llave de este uso, derivada de la maestra. No se puede sacar del proceso de cifrado. */
+  /**
+   * Key of this use, derived from the master one. It cannot be taken out of the encryption process.
+   */
   function workingKey(keyId: string): Promise<WorkingKey> | null {
     const known = keys.get(keyId);
     if (!known) return null;
@@ -354,7 +361,7 @@ export function createSecretBox({ keyring, purpose }: SecretBoxOptions): SecretB
   async function seal(plaintext: string, context: string): Promise<string> {
     assertContext(context);
     if (typeof plaintext !== "string") throw new AppError("internal", "A secret must be text");
-    // Lo que se abre tiene que ser exactamente lo que se selló.
+    // What is opened has to be exactly what was sealed.
     if (!isWholeText(plaintext)) {
       throw new AppError("validation_failed", "Secret is not well-formed text", {
         details: { field: "secret", problem: "malformed_text" },

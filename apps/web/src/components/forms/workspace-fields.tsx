@@ -21,7 +21,9 @@ export interface WorkspaceFieldValues {
   weekStart: number | null;
 }
 
-/** Primer día de la semana según el idioma del navegador (1 lunes ... 7 domingo), si lo sabe. */
+/**
+ * First day of the week according to the browser language (1 Monday ... 7 Sunday), if it knows it.
+ */
 function browserWeekStart(): number | null {
   try {
     const locale = new Intl.Locale(navigator.language) as Intl.Locale & {
@@ -34,7 +36,10 @@ function browserWeekStart(): number | null {
   }
 }
 
-/** El formato regional del navegador, solo si dice de qué país es: no se le inventa uno. */
+/**
+ * The regional format of the browser, only if it says which country it is from: none is invented
+ * for it.
+ */
 function browserFormatLocale(): string | null {
   try {
     const { language, region } = new Intl.Locale(navigator.language);
@@ -45,16 +50,15 @@ function browserFormatLocale(): string | null {
   }
 }
 
-/** Con qué se arma el ejemplo del formato elegido: un monto y un día cualesquiera. */
+/** What the example of the chosen format is built with: any amount and any day. */
 const SAMPLE_AMOUNT = 1234567.89;
 const SAMPLE_DAY = "2026-12-31";
 
 /**
- * Campos de los ajustes de un espacio. Lo que viene vacío se completa con lo del navegador
- * (zona horaria, inicio de semana) y con el idioma de la pantalla; la moneda se elige siempre. El
- * formato regional del navegador solo se propone en el primer arranque: en los ajustes, lo que nadie
- * eligió queda sin elegir.
- * Mientras no se toque la dirección, se arma sola a partir del nombre.
+ * Fields of the settings of a workspace. What comes empty is completed with what the browser has
+ * (time zone, week start) and with the screen language; the currency is always chosen. The browser's
+ * regional format is only proposed on first run: in the settings, what nobody chose stays unchosen.
+ * While the address is not touched, it is built on its own from the name.
  */
 export function WorkspaceFields({
   initial,
@@ -77,23 +81,23 @@ export function WorkspaceFields({
   const [weekStart, setWeekStart] = useState(initial.weekStart);
   const [formatLocale, setFormatLocale] = useState(initial.formatLocale);
   const [currency, setCurrency] = useState(initial.currency);
-  // Las listas de zonas y monedas dependen de los datos de idioma de cada motor: el servidor y
-  // el navegador pueden tener listas distintas. Se arman en el navegador, después de montar.
+  // The lists of zones and currencies depend on the language data of each engine: the server and
+  // the browser may have different lists. They are built in the browser, after mounting.
   const [mounted, setMounted] = useState(false);
 
-  // Valores del navegador: solo existen en el cliente, por eso van después de la primera pintura.
+  // Browser values: they only exist on the client, so they go after the first paint.
   useEffect(() => {
     setMounted(true);
-    // Un equipo que dice su zona como desfase no propone nada: se elige de la lista.
+    // A machine that says its zone as an offset proposes nothing: it is chosen from the list.
     if (!timezone && isZoneName(deviceTimeZone())) setTimezone(deviceTimeZone());
     if (weekStart === null) setWeekStart(browserWeekStart() ?? 1);
   }, [timezone, weekStart]);
-  // Una sola vez: quien después elige "como el idioma" no recibe otra propuesta.
+  // Only once: whoever later chooses "as the language" does not receive another proposal.
   useEffect(() => {
     if (suggestFormatLocale) setFormatLocale((chosen) => chosen || (browserFormatLocale() ?? ""));
   }, [suggestFormatLocale]);
 
-  // Un desfase que ya estaba guardado se avisa antes de intentar guardar otra cosa.
+  // An offset that was already saved is warned about before trying to save anything else.
   const timezoneError =
     errors.timezone ?? (timezone && !isZoneName(timezone) ? "timezone" : undefined);
 
@@ -104,7 +108,7 @@ export function WorkspaceFields({
 
   const currencies = useCurrencyOptions(initial.currency || null);
 
-  // Armar la lista cuesta: se hace una vez, y aparte se le suma lo que no traiga.
+  // Building the list is costly: it is done once, and what it does not bring is added apart.
   const listedRegions = useMemo(() => {
     const regionNames = new Intl.DisplayNames([uiLocale], { type: "region" });
     const languageNames = new Intl.DisplayNames([uiLocale], { type: "language" });
@@ -119,8 +123,8 @@ export function WorkspaceFields({
 
   const regions = useMemo(() => {
     const languageNames = new Intl.DisplayNames([uiLocale], { type: "language" });
-    // Lo guardado y lo elegido se ofrecen aunque la lista no los traiga: un formato de otro
-    // idioma que propone el navegador (`fr-CA`), o solo un idioma.
+    // What is saved and what is chosen are offered even if the list does not bring them: a format
+    // of another language the browser proposes (`fr-CA`), or just a language.
     const extra = [...new Set([initial.formatLocale, formatLocale])]
       .filter((tag) => tag !== "" && !listedRegions.some((r) => r.tag === tag))
       .map((tag) => ({ tag, label: languageNames.of(tag) ?? tag }));
@@ -146,7 +150,7 @@ export function WorkspaceFields({
   const formatHint = example ? t("formatLocaleExample", { example }) : undefined;
 
   const weekdays = useMemo(() => {
-    // 2024-01-01 fue lunes: el día d (1 a 7) es el 2024-01-0d.
+    // 2024-01-01 was a Monday: day d (1 to 7) is 2024-01-0d.
     return [1, 2, 3, 4, 5, 6, 7].map((d) => ({
       value: d,
       label: format.date(`2024-01-0${d}`, "weekday"),

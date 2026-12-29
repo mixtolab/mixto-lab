@@ -1,17 +1,17 @@
 /**
- * Las opciones del texto, leídas en el navegador sin Zod. `options.test.ts` comprueba que dan lo
- * mismo que el esquema de `index.ts` con todo lo que el esquema acepta.
+ * The text options, read in the browser without Zod. `options.test.ts` checks that they give the
+ * same as the schema of `index.ts` with everything the schema accepts.
  *
- * Lo que no calza se descarta trozo por trozo, nunca se interpreta: un texto es siempre texto.
+ * What does not fit is discarded piece by piece, never interpreted: a text is always text.
  */
 import { flag, option } from "@mixto/widgets-kit/choices";
 
-/** Cuántos bloques, trozos por renglón, elementos por lista y caracteres por trozo. */
+/** How many blocks, pieces per line, elements per list and characters per piece. */
 export const BLOCKS_MAX = 200;
 export const RUNS_MAX = 100;
 export const ITEMS_MAX = 100;
 export const RUN_TEXT_MAX = 2_000;
-/** Cuántos campos puede nombrar: los de la ranura `values`. */
+/** How many fields it can name: those of the `values` slot. */
 export const VALUES_MAX = 20;
 
 export type TextRun =

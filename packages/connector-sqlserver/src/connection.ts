@@ -1,12 +1,12 @@
 /**
- * Abrir una conexión a SQL Server por la puerta a la red del contexto, y las consultas propias del
- * conector.
+ * Opening a connection to SQL Server through the context's network gateway, and the connector's own
+ * queries.
  *
- * El conector nunca resuelve nombres ni abre sockets por su cuenta. Al controlador se le da cómo
- * llegar: para cada servidor al que quiera entrar (también el que le indique un servicio
- * administrado al redirigir) se pide el destino a `context.network.endpoint`, y el controlador
- * conecta a esa dirección, ya revisada. El certificado se comprueba contra el nombre del servidor,
- * nunca contra la dirección.
+ * The connector never resolves names or opens sockets on its own. The driver is given how to get
+ * there: for each server it wants to get into (also the one a managed service indicates when
+ * redirecting) the destination is requested from `context.network.endpoint`, and the driver
+ * connects to that address, already checked. The certificate is checked against the server name,
+ * never against the address.
  */
 import { setTimeout as pause } from "node:timers/promises";
 import type { ConnectorContext, FieldValues } from "@mixto/connectors";
@@ -14,7 +14,7 @@ import { Connection, connectInSequence, Request } from "@mixto/source-kit/tds";
 import { lostConnection, serverNumberOf, toSourceError } from "./errors";
 import type { SslMode } from "./manifest";
 
-/** Los datos de la conexión, ya validados contra el manifiesto. */
+/** The connection data, already validated against the manifest. */
 export interface SqlServerSettings {
   readonly host: string;
   readonly port: number;
@@ -22,7 +22,9 @@ export interface SqlServerSettings {
   readonly user: string;
   readonly password: string;
   readonly sslMode: SslMode;
-  /** Quien administra la conexión aceptó consultar aunque el servidor tenga enlaces a otros. */
+  /**
+   * Whoever administers the connection accepted querying even if the server has links to others.
+   */
   readonly allowLinkedServers: boolean;
 }
 
@@ -44,12 +46,12 @@ export function settingsOf(config: FieldValues): SqlServerSettings {
   };
 }
 
-/** Cuánto se espera a que el servidor conteste al conectar. */
+/** How long is waited for the server to answer on connecting. */
 export const CONNECT_TIMEOUT_MS = 15_000;
-/** Cuánto se espera a que el servidor confirme un corte antes de cerrar la conexión. */
+/** How long is waited for the server to confirm a cut before closing the connection. */
 export const CANCEL_TIMEOUT_MS = 5000;
 
-/** Como `AbortSignal.any`, pero para esperar una promesa: se deja de esperar al cancelar. */
+/** Like `AbortSignal.any`, but to wait for a promise: it stops being awaited on cancelling. */
 export async function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   let onAbort = () => {};
   const aborted = new Promise<never>((_, reject) => {
@@ -61,23 +63,24 @@ export async function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Pr
     return await Promise.race([aborted, work]);
   } finally {
     signal.removeEventListener("abort", onAbort);
-    // Si se dejó de esperar, lo que pase después con `work` ya no le importa a nadie.
+    // If it stopped being awaited, what happens later with `work` no longer matters to anyone.
     work.catch(() => {});
   }
 }
 
 /**
- * Los errores que se van solos al volver a preguntar, porque alguien más estaba administrando el
- * servidor: elegida como víctima de un interbloqueo (1205), sesión cortada (596) y una base que
- * se borró o cambió de estado mientras se miraba (911, 913, 916, 942, 952).
+ * The errors that go away on their own on asking again, because someone else was administering the
+ * server: chosen as the victim of a deadlock (1205), session cut (596) and a database that was
+ * deleted or changed state while being looked at (911, 913, 916, 942, 952).
  */
 const PASSING_ERRORS = new Set([596, 911, 913, 916, 942, 952, 1205]);
-/** Cuánto se deja pasar entre un intento y el siguiente, como mucho. */
+/** How long is let pass between one attempt and the next, at most. */
 const LONGEST_PAUSE_MS = 1000;
 
 /**
- * Corre una consulta propia, que solo lee, y la repite si cayó por un error pasajero del servidor.
- * Termina cuando contesta, falla por otra cosa o se cumple la señal; ahí sale el último error.
+ * Runs a query of its own, which only reads, and repeats it if it fell through a passing server
+ * error. It ends when it answers, fails for something else or the signal fires; then the last error
+ * comes out.
  */
 export async function retryPassing<T>(signal: AbortSignal, attempt: () => Promise<T>): Promise<T> {
   for (let wait = 10; ; wait = Math.min(LONGEST_PAUSE_MS, wait * 2)) {
@@ -92,26 +95,26 @@ export async function retryPassing<T>(signal: AbortSignal, attempt: () => Promis
   }
 }
 
-/** Cierra sin esperar y sin fallar: para lo que ya no sirve. */
+/** Closes without waiting and without failing: for what is no longer good. */
 export function dispose(connection: Connection): void {
   try {
     connection.close();
   } catch {
-    // Ya estaba cerrada.
+    // It was already closed.
   }
 }
 
-/** Conecta por la puerta a la red. Cada falla sale como error de la fuente. */
+/** Connects through the network gateway. Each failure comes out as a source error. */
 export async function connectDriver(
   settings: SqlServerSettings,
   context: ConnectorContext,
   signal: AbortSignal,
 ): Promise<Connection> {
   signal.throwIfAborted();
-  // Lo que rechazó la puerta a la red: el controlador lo envolvería como una falla suya.
+  // What the network gateway rejected: the driver would wrap it as a failure of its own.
   let refused: unknown;
-  // El controlador la llama con el destino, su forma de resolver nombres y la señal de corte,
-  // aunque sus tipos no lo digan.
+  // The driver calls it with the destination, its way of resolving names and the cut signal, even
+  // if its types do not say so.
   const dial = async (...[target, lookup, stop]: Partial<Parameters<typeof connectInSequence>>) => {
     if (!target || !lookup || !stop) throw new Error("The driver did not say where to connect");
     let endpoint: Awaited<ReturnType<ConnectorContext["network"]["endpoint"]>>;
@@ -141,13 +144,13 @@ export async function connectDriver(
       cryptoCredentialsDetails: { minVersion: "TLSv1.2" },
       connectTimeout: CONNECT_TIMEOUT_MS,
       cancelTimeout: CANCEL_TIMEOUT_MS,
-      // El plazo de una consulta lo cuenta la sesión, con su propio reloj.
+      // The deadline of a query is counted by the session, with its own clock.
       requestTimeout: 0,
       maxRetriesOnTransientErrors: 0,
       appName: "mixto",
       useUTC: true,
-      // El idioma, el primer día de la semana y el orden de la fecha son los de la cuenta, no los
-      // que el controlador pondría por su cuenta.
+      // The language, the first day of the week and the date order are the account's, not those the
+      // driver would set on its own.
       language: null,
       datefirst: null,
       dateFormat: null,
@@ -155,11 +158,11 @@ export async function connectDriver(
       abortTransactionOnError: true,
     },
   });
-  // Lo que el servidor dijo antes de rechazar la entrada: el controlador no lo deja en el error.
+  // What the server said before rejecting the login: the driver does not leave it in the error.
   const numbers: number[] = [];
   const note = (message: { number: number }) => numbers.push(message.number);
   connection.on("errorMessage", note);
-  // Una conexión que el servidor corta no debe tumbar el proceso: se nota al usarla.
+  // A connection the server cuts must not bring down the process: it is noticed on using it.
   connection.on("error", () => {});
   const connected = new Promise<void>((resolve, reject) => {
     connection.connect((error) => (error ? reject(error) : resolve()));
@@ -175,7 +178,7 @@ export async function connectDriver(
   return connection;
 }
 
-/** Una consulta propia del conector (nunca texto de una persona), con las filas como listas. */
+/** A query of the connector's own (never text from a person), with rows as lists. */
 export function ownQuery(connection: Connection, sql: string): Promise<unknown[][]> {
   return new Promise((resolve, reject) => {
     const rows: unknown[][] = [];
@@ -190,11 +193,11 @@ export function ownQuery(connection: Connection, sql: string): Promise<unknown[]
   });
 }
 
-/** Lo que se sabe de una conexión recién abierta. */
+/** What is known of a freshly opened connection. */
 export interface ServerInfo {
-  /** Cómo se llama el servidor y su versión, para mostrar: `SQL Server 16.0.4135`. */
+  /** The name of the server and its version, to show: `SQL Server 16.0.4135`. */
   readonly version: string;
-  /** La clase de motor que dice el servidor (5 es la base única administrada). */
+  /** The kind of engine the server says (5 is the managed single database). */
   readonly engineEdition: number;
 }
 

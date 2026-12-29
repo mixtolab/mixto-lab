@@ -14,12 +14,12 @@ import { arcPath, GAUGE_HEIGHT, GAUGE_WIDTH, TRACK_PATH } from "./arc";
 import { readOptions } from "./options";
 
 /**
- * El medidor de cumplimiento: una media circunferencia que se llena hasta el valor sobre su meta,
- * con el porcentaje cumplido adentro y, debajo, el valor y la meta. La meta sale de la ranura
- * `goal` y, si no trae valor, de la opción. Sin una meta mayor que cero no hay avance: queda el
- * arco vacío con el valor adentro y se dice qué falta. El dibujo va centrado en su celda. Los
- * estados los dibuja el visor; todo texto sale de las claves de idioma, todo número de la función
- * de formato y todo color del tema (ADR 0173).
+ * The goal gauge: a semicircle that fills up to the value over its goal, with the percentage
+ * reached inside and, below, the value and the goal. The goal comes from the `goal` slot and, if it
+ * brings no value, from the option. Without a goal greater than zero there is no progress: the
+ * empty arc stays with the value inside and it is said what is missing. The drawing goes centered
+ * in its cell. States are drawn by the viewer; every text comes from the language keys, every
+ * number from the format function and every color from the theme (ADR 0173).
  */
 export default function GoalGauge({ data, format, options }: WidgetViewProps<ReactNode>) {
   const t = useTranslations("widgets.goalGauge");
@@ -34,17 +34,19 @@ export default function GoalGauge({ data, format, options }: WidgetViewProps<Rea
   const value = firstValue(main, "value");
   const rawGoal = firstValue(main, "goal");
   const readGoal = toNumber(rawGoal);
-  // Una meta en otra moneda o unidad no sirve para el avance, ni la de reserva: es otra meta.
+  // A goal in another currency or unit does not serve for progress, nor does the fallback: it is
+  // another goal.
   const otherGoal = readGoal !== null && !write.comparable(valueColumn, goalColumn);
   const slotGoal = otherGoal ? null : readGoal;
-  // La meta de la ranura manda; la opción es la de reserva, escrita con la forma del valor. La de
-  // la ranura se escribe desde el dato como llegó: pasada por `Number`, una cifra de más de 15
-  // dígitos se mostraría con otros (ADR 0173, «Qué se supone»).
+  // The slot goal rules; the option is the fallback, written with the shape of the value. The slot
+  // one is written from the data as it arrived: passed through `Number`, a figure of more than 15
+  // digits would be shown with others (ADR 0173, «Qué se supone»).
   const goal = otherGoal ? null : (slotGoal ?? chosen.goal);
   const shownGoal = slotGoal === null ? chosen.goal : rawGoal;
   const writeGoal = slotGoal === null ? writeValue : write.value(goalColumn, chosen);
   const progress = goalProgress(toNumber(value), goal);
-  // Lo que dice la cifra y si la meta se cumplió salen juntos: «100,0 %» solo con la meta cumplida.
+  // What the figure says and whether the goal was met come out together: «100,0 %» only with the
+  // goal met.
   const shown = progress === null ? null : write.progress(progress);
   const percent = shown === null ? null : shown.text;
   const reached = (shown?.reached ?? false) && chosen.highlightReached;
@@ -52,8 +54,8 @@ export default function GoalGauge({ data, format, options }: WidgetViewProps<Rea
   return (
     <div className="@container flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-1">
       {shown === null ? null : (
-        // Lo que oye un lector de pantalla; el arco y su cifra son solo para los ojos. Su valor es
-        // el escrito, con su decimal: 99,96 % no es un medidor lleno.
+        // What a screen reader hears; the arc and its figure are only for the eyes. Its value is
+        // the written one, with its decimal: 99.96 % is not a full gauge.
         <meter
           className="sr-only"
           min={0}

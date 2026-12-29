@@ -1,23 +1,22 @@
 /**
- * La consulta de origen de una tabla de hechos: sus filas con lo que encuentran por las
- * relaciones, una columna por cada dato que la pregunta o los permisos necesitan (ADR 0237).
- * `compilePushdown` la filtra, la agrupa y le aplica la política, como a cualquier dataset: no
- * hay un segundo camino que agrupe en la fuente.
+ * The source query of a fact table: its rows with what they find through the relationships, one column for
+ * each piece of data the question or the permissions need (ADR 0237). `compilePushdown` filters it, groups
+ * it and applies the policy, as to any dataset: there is no second path that groups at the source.
  *
- *   select <columnas de l1>, <períodos>, <montos convertidos>
- *   from (<tabla de hechos>) left join (<cada tabla a la que se llega>) ... left join (<tasas>)
+ * select <columns of l1>, <periods>, <converted amounts> from (<fact table>) left join (<each table
+ * reached>) ... left join (<rates>)
  *
- * Si alguna medida es una fórmula por fila (ADR 0251), los permisos y los filtros van adentro y su cuenta
- * afuera, detrás de la barrera del dialecto: ninguna fórmula se calcula sobre una fila que a quien pide no
- * le toca, ni sobre una que la pregunta no pidió.
+ * If some measure is a formula per row (ADR 0251), the permissions and the filters go inside and its
+ * calculation outside, behind the dialect's barrier: no formula is calculated over a row that does not
+ * belong to whoever asks, or over one the question did not ask for.
  *
- * Toda unión es `left`: lo que no encuentra pareja queda «sin dato» y no pasa un permiso. Cada
- * unión trae además una marca que dice si la llave de destino se repite, mirada en la misma
- * sentencia: con filas repetidas la suma saldría inflada, y entonces no se entrega.
+ * Every join is `left`: what finds no pair stays "without data" and passes no permission. Each join also
+ * brings a mark that says whether the target key repeats, looked at in the same statement: with repeated
+ * rows the sum would come out inflated, and then it is not delivered.
  *
- * Los nombres de las columnas salen de aquí (`c0`, `w0`, ...) o citados por el dialecto. Los
- * textos que se escriben en la sentencia son fechas y monedas revisadas, nunca un valor de la
- * pregunta: esos viajan como parámetros en `compilePushdown`.
+ * The column names come from here (`c0`, `w0`, ...) or quoted by the dialect. The texts written in the
+ * statement are checked dates and currencies, never a value of the question: those travel as parameters in
+ * `compilePushdown`.
  */
 import { type CommonType, type QueryParam, quoteIdentifier } from "@mixto/connectors";
 import { formulaNotInSource, type SqlFragment, writeFragment } from "@mixto/connectors/formula";
@@ -43,34 +42,36 @@ export type Path = readonly DataModelStep[];
 export interface Cell {
   readonly alias: string;
   readonly type: CommonType;
-  /** Ya viene como la entregaría el conector: quien la use no la vuelve a leer. */
+  /** Already comes as the connector would deliver it: whoever uses it does not read it again. */
   readonly clean?: true;
 }
 
-/** Una columna de `compilePushdown`, desde una celda. */
+/** A column of `compilePushdown`, from a cell. */
 export const cellRef = ({ alias, type, clean }: Cell): SourceColumnRef => ({
   name: alias,
   type,
   ...(clean === undefined ? {} : { clean }),
 });
 
-/** De dónde sale una fecha: una columna al final de un camino, o la fecha de la foto. */
+/** Where a date comes from: a column at the end of a path, or the date of the snapshot. */
 export interface DateRef {
   readonly path: Path;
   readonly column: string;
   readonly kind: DataModelDateKind;
 }
 
-/** Una columna que lee una medida, vista desde la tabla de hechos. */
+/** A column a measure reads, seen from the fact table. */
 export interface Spot {
   readonly table: string;
   readonly column: string;
   readonly path: Path;
-  /** Al calendario no se llega por una relación, sino por esta fecha de la tabla de hechos. */
+  /**
+   * The calendar is not reached through a relationship, but through this date of the fact table.
+   */
   readonly day: DateRef | null;
 }
 
-/** Una marca de la sentencia: 1 si la llave de `name` se repite, 2 si los datos cambiaron. */
+/** A mark of the statement: 1 if the key of `name` repeats, 2 if the data changed. */
 export interface Flag {
   readonly alias: string;
   readonly name: string;
@@ -78,13 +79,13 @@ export interface Flag {
 
 export type Root =
   /**
-   * Las filas de una tabla o, con `summary`, las de un resumen suyo (ADR 0286): cada columna del
-   * detalle que el resumen trae va con su nombre, y lo que no trae no se puede leer.
+   * The rows of a table or, with `summary`, those of a summary of it (ADR 0286): each column of the
+   * detail the summary brings goes with its name, and what it does not bring cannot be read.
    */
   | { readonly kind: "table"; readonly table: string; readonly summary?: SummaryPick | null }
   /**
-   * Una tabla de fotos. `photo` es la columna de su fecha: cada foto es un día, o un momento si
-   * su detalle es por hora. `carry`: los días en que se pide el saldo que valía.
+   * A table of snapshots. `photo` is the column of its date: each snapshot is a day, or a moment if
+   * its detail is by hour. `carry`: the days on which the balance that held is asked for.
    */
   | {
       readonly kind: "snapshot";
@@ -94,10 +95,10 @@ export type Root =
       readonly byHour: boolean;
       readonly key: readonly string[];
       readonly carry: readonly string[] | null;
-      /** Sin `carry`: solo estas fotos, o todas con `null`. */
+      /** Without `carry`: only these snapshots, or all with `null`. */
       readonly photos: readonly string[] | null;
     }
-  /** Ninguna tabla: solo una lista de días, para saber en qué período cae cada uno. */
+  /** No table: only a list of days, to know in which period each one falls. */
   | {
       readonly kind: "days";
       readonly table: string;
@@ -108,7 +109,7 @@ export type Root =
 export const pathKey = (path: Path): string =>
   path.map((step) => (step.reverse ? `<${step.relation}` : step.relation)).join(">");
 
-/** Dos columnas son la misma si tienen el mismo nombre y se llega a ellas igual. */
+/** Two columns are the same if they have the same name and are reached the same way. */
 export const spotKey = ({ path, day, column }: Spot): string =>
   JSON.stringify([pathKey(path), day === null ? null : [pathKey(day.path), day.column], column]);
 
@@ -117,43 +118,43 @@ interface Join {
   readonly table: string;
   readonly step: DataModelStep;
   readonly parent: string;
-  /** Columna de la tabla → nombre con que la entrega la unión. */
+  /** Column of the table → name with which the join delivers it. */
   readonly columns: Map<string, string>;
 }
 
 interface Calendar {
   readonly alias: string;
   readonly date: DateRef;
-  /** El día que se busca, si no es el de la fecha. */
+  /** The day being looked for, if it is not that of the date. */
   readonly placed: DayOf | null;
   readonly columns: Map<string, string>;
 }
 
 export interface Conversion {
-  /** La fecha de la tasa, como `date` de la fuente. */
+  /** The date of the rate, as the source's `date`. */
   readonly day: Cell;
-  /** La moneda de la fila. */
+  /** The currency of the row. */
   readonly currency: Cell;
   readonly target: string;
-  /** El primer y el último día que pueden aparecer en `day`, o `null` si no hay filas. */
+  /** The first and last day that may appear in `day`, or `null` if there are no rows. */
   readonly range: readonly [string, string] | null;
 }
 
 export interface BuiltSource {
   readonly query: CompiledQuery;
-  /** Las tablas del modelo que `query` lee. */
+  /** The model's tables `query` reads. */
   readonly tables: ReadonlySet<string>;
-  /** El resumen que lee en lugar de la tabla de hechos, si lee uno. */
+  /** The summary it reads instead of the fact table, if it reads one. */
   readonly summary: SummaryPick | null;
-  /** Lo que falta aplicar sobre `query`. */
+  /** What is left to apply over `query`. */
   readonly access: AccessDecision | null;
   readonly filters: readonly SourceCondition[];
-  /** Lo que queda aplicado al final: lo que ya está en el texto y lo que falta. */
+  /** What ends up applied: what is already in the text and what is missing. */
   readonly applied: AccessDecision | null;
   readonly flags: readonly Flag[];
 }
 
-/** `node` con otras columnas, o `null` si alguna de las suyas no tiene cuál. */
+/** `node` with other columns, or `null` if any of its own has none. */
 function withColumns(
   node: SourceCondition,
   other: (name: string) => SourceColumnRef | undefined,
@@ -176,7 +177,7 @@ function withColumns(
   }
 }
 
-/** Las columnas de fecha que en toda fila que pasa `node` tienen una que el conector entrega. */
+/** The date columns that in every row passing `node` have one the connector delivers. */
 function presentIn(node: SourceCondition): string[] {
   switch (node.kind) {
     case "all":
@@ -198,9 +199,9 @@ export class SourceBuilder {
   private readonly computedCells: { alias: string; sql: string }[] = [];
   private readonly formulaCells: { cell: Cell; raw: string; value: SqlFragment }[] = [];
   private readonly outerCells: { alias: string; sql: string }[] = [];
-  /** Las celdas que son una columna de fecha de la tabla de hechos: lo que se les compara va en la columna. */
+  /** The cells that are a date column of the fact table: what is compared with them goes on the column. */
   private readonly ownDates = new Map<string, SourceColumnRef>();
-  /** Las que, por lo que se les pide, ya tienen una fecha que el conector entrega. */
+  /** Those that, because of what is asked of them, already have a date the connector delivers. */
   private readonly bounded = new Set<string>();
   private readonly flags: Flag[] = [];
   private readonly flagged = new Set<string>();
@@ -209,11 +210,14 @@ export class SourceBuilder {
   private none = false;
   private conversion: Conversion | null = null;
   private count = 0;
-  /** Las tablas que la sentencia lee. */
+  /** The tables the statement reads. */
   private readonly tables = new Set<string>();
-  /** El prefijo de las columnas propias: ninguna columna de la tabla de hechos empieza así. */
+  /** The prefix of the own columns: no column of the fact table starts like that. */
   private readonly own: string;
-  /** Las cuentas del resumen que se leen, por su columna, con el nombre con que salen de él. */
+  /**
+   * The counts of the summary that are read, by their column, with the name they come out of it
+   * with.
+   */
   private readonly counts = new Map<string, string>();
 
   constructor(
@@ -226,7 +230,7 @@ export class SourceBuilder {
     this.own = own;
   }
 
-  /** La consulta de una tabla dentro de la sentencia. */
+  /** The query of a table inside the statement. */
   private embed(table: string, params: QueryParam[]): string {
     this.tables.add(table);
     return this.engine.embed(table, params);
@@ -245,19 +249,19 @@ export class SourceBuilder {
     return this.engine.columnValue(type, ref);
   }
 
-  /** El resumen que se lee en lugar de la tabla de hechos, o `null`. */
+  /** The summary read instead of the fact table, or `null`. */
   get summary(): SummaryPick | null {
     return this.root.kind === "table" ? (this.root.summary ?? null) : null;
   }
 
-  /** El tipo de una columna de la tabla de hechos, como llega: de un período, una fecha. */
+  /** The type of a column of the fact table, as it arrives: of a period, a date. */
   private ownType(column: string): CommonType {
     const own = this.summary?.columns.get(column);
     if (own === undefined) return this.engine.columnType(this.root.table, column);
     return own.kind === "same" ? own.type : "date";
   }
 
-  /** Una columna de la tabla de hechos. */
+  /** A column of the fact table. */
   private readOwn(column: string, alias: string): string {
     const quoted = `${alias}.${this.quoted(column)}`;
     if (this.bounded.has(column)) return quoted;
@@ -265,8 +269,8 @@ export class SourceBuilder {
   }
 
   /**
-   * Lo que se lee de una columna de la tabla de hechos, si sale de un resumen. Tiene que agrupar por
-   * ella tal cual; por su período, solo si quien la pide ya miró que sirve (`periods`).
+   * What is read of a column of the fact table, if it comes out of a summary. It has to group by it
+   * as is; by its period, only if whoever asks already looked at whether it serves (`periods`).
    */
   private fromSummary(column: string, periods: boolean): void {
     const { summary } = this;
@@ -275,7 +279,7 @@ export class SourceBuilder {
     if (own === undefined || (own.kind === "periods" && !periods)) throw new SummaryMiss();
   }
 
-  /** Una cuenta que trae el resumen, por el nombre de su columna en él. */
+  /** A count the summary brings, by the name of its column in it. */
   summaryCount(column: string): Cell {
     const { summary } = this;
     const type = summary?.summary.columns.find((one) => one.name === column)?.type;
@@ -291,14 +295,14 @@ export class SourceBuilder {
     );
   }
 
-  /** La tabla al final de un camino. */
+  /** The table at the end of a path. */
   tableAt(path: Path): string {
     return path.at(-1)?.to ?? this.root.table;
   }
 
-  // ── Uniones ──────────────────────────────────────────────────────────────────────────
+  // ── Joins ──────────────────────────────────────────────────────────────────────────
 
-  /** Deja registrada la unión de cada paso del camino. */
+  /** Leaves recorded the join of each step of the path. */
   join(path: Path): void {
     for (let length = 1; length <= path.length; length += 1) {
       const prefix = path.slice(0, length);
@@ -316,7 +320,7 @@ export class SourceBuilder {
       });
       const relation = this.engine.prepared.model.relations[step.relation];
       if (relation === undefined) throw modelError("unknown_name", { name: step.relation });
-      // Lo que la unión compara del lado del que viene tiene que salir de él.
+      // What the join compares on the side of the one it comes from has to come out of it.
       for (const pair of relation.on) this.reference(parent, step.reverse ? pair.to : pair.from);
       const { validity } = relation;
       if (validity !== undefined) {
@@ -329,7 +333,7 @@ export class SourceBuilder {
     }
   }
 
-  /** Cómo se nombra una columna desde la unión que la usa. */
+  /** How a column is named from the join that uses it. */
   private reference(path: Path, column: string): () => string {
     if (path.length === 0) {
       const { root } = this;
@@ -337,7 +341,7 @@ export class SourceBuilder {
         if (column !== root.date) throw modelError("unknown_name", { name: column });
         return () => `t0.${this.own}_day`;
       }
-      // Con `carry`, la fecha de la fila es el día que se pide, no el de su último cambio.
+      // With `carry`, the date of the row is the day asked for, not that of its last change.
       if (root.kind === "snapshot" && root.carry !== null && column === root.date) {
         return () => `t0.${this.own}_asof`;
       }
@@ -365,8 +369,9 @@ export class SourceBuilder {
   }
 
   /**
-   * Una columna de la tabla al final del camino, leída como la entregaría el conector. `periods`: si
-   * sale de un resumen, puede ser el período en que cae (quien la pide ya miró que sirve).
+   * A column of the table at the end of the path, read as the connector would deliver it. `periods`:
+   * if it comes out of a summary, it may be the period it falls in (whoever asks already looked at
+   * whether it serves).
    */
   column(path: Path, column: string, periods = false): Cell {
     const table = this.tableAt(path);
@@ -384,7 +389,7 @@ export class SourceBuilder {
       this.fromSummary(column, periods);
       sql = () => this.readOwn(column, "t0");
     } else sql = this.reference(path, column);
-    // Con `days`, la única columna es el día: una fecha, sea cual sea la de la tabla.
+    // With `days`, the only column is the day: a date, whatever the table's.
     const type =
       path.length === 0 && root.kind === "days"
         ? "date"
@@ -392,7 +397,8 @@ export class SourceBuilder {
           ? this.ownType(column)
           : this.engine.columnType(table, column);
     const cell = this.cell(JSON.stringify([pathKey(path), column]), type, sql);
-    // De una foto, solo su fecha: por cualquier otra, buscar llaves repetidas miraría menos filas.
+    // Of a snapshot, only its date: by any other, looking for repeated keys would look at fewer
+    // rows.
     const own = root.kind === "table" || (this.photoIsColumn() && column === root.date);
     if (path.length === 0 && own && (type === "date" || type === "datetime")) {
       this.ownDates.set(cell.alias, { name: column, type });
@@ -400,12 +406,12 @@ export class SourceBuilder {
     return cell;
   }
 
-  /** La columna que lee una medida. */
+  /** The column a measure reads. */
   at({ path, day, column }: Spot): Cell {
     return day === null ? this.column(path, column) : this.calendar(day).column(column);
   }
 
-  /** La fecha de la foto de la fila: su día, o su momento si la foto es por hora. */
+  /** The date of the row's snapshot: its day, or its moment if the snapshot is by hour. */
   photo(): Cell {
     const { root } = this;
     if (root.kind !== "snapshot") throw modelError("unknown_name", { name: root.table });
@@ -416,7 +422,7 @@ export class SourceBuilder {
     return cell;
   }
 
-  /** Si la fecha de la foto es la columna tal cual, y no el día en que cae su momento. */
+  /** Whether the snapshot date is the column as is, and not the day its moment falls on. */
   private photoIsColumn(): boolean {
     const { root } = this;
     return (
@@ -434,8 +440,8 @@ export class SourceBuilder {
   }
 
   /**
-   * El día de una fecha en el calendario del modelo, y las columnas de ese día. `placed`: en el otro período
-   * de una comparación, el día con que se compara y no el suyo.
+   * The day of a date in the model's calendar, and the columns of that day. `placed`: in the other period of
+   * a comparison, the day it is compared with and not its own.
    */
   calendar(date: DateRef, placed: DayOf | null = null): { column: (column: string) => Cell } {
     const spec = this.engine.prepared.model.time?.calendar;
@@ -466,9 +472,9 @@ export class SourceBuilder {
     };
   }
 
-  // ── Permisos ─────────────────────────────────────────────────────────────────────────
+  // ── Permissions ─────────────────────────────────────────────────────────────────────────
 
-  /** Las filas de la tabla al final del camino que le tocan a quien pide. */
+  /** The rows of the table at the end of the path that belong to whoever asks. */
   restrict(path: Path, filters: readonly RowFilter[]): void {
     for (const filter of filters) {
       const { alias } = this.column(path, filter.column);
@@ -492,20 +498,21 @@ export class SourceBuilder {
     this.none = true;
   }
 
-  /** Una columna que a quien pide le llega vacía: no se lee. */
+  /** A column that arrives empty for whoever asks: it is not read. */
   empty(type: CommonType): Cell {
     const alias = this.next("x");
     this.masked.push(alias);
     return { alias, type };
   }
 
-  // ── Columnas calculadas ──────────────────────────────────────────────────────────────
+  // ── Calculated columns ──────────────────────────────────────────────────────────────
 
-  /** Una cuenta sobre las columnas ya leídas (un período, una moneda). */
+  /** A calculation over the already read columns (a period, a currency). */
   compute(type: CommonType, sql: string): Cell {
     const alias = this.next("e");
     this.computedCells.push({ alias, sql });
-    // Sale de columnas ya leídas y de fechas escritas aquí. Un texto todavía hay que compararlo exacto.
+    // Comes out of already read columns and dates written here. A text still has to be compared
+    // exactly.
     return type === "text" ? { alias, type } : { alias, type, clean: true };
   }
 
@@ -517,30 +524,34 @@ export class SourceBuilder {
     this.flags.push({ alias, name });
   }
 
-  /** Cómo nombra una fórmula por fila una columna ya leída. */
+  /** How a formula per row names an already read column. */
   inFormula(cell: Cell): string {
     return `l3.${cell.alias}`;
   }
 
-  /** Una fórmula por fila: solo sobre las filas que quedan. Nombra sus columnas con `inFormula`. */
+  /** A formula per row: only over the rows that are left. Name its columns with `inFormula`. */
   formula(type: CommonType, value: SqlFragment): Cell {
     const cell: Cell = { alias: this.next("f"), type, clean: true };
     this.formulaCells.push({ cell, raw: this.next("w"), value });
     return cell;
   }
 
-  /** Una cuenta por fila que mira las tasas o el resultado de una fórmula: va en la última capa. */
+  /**
+   * A calculation per row that looks at the rates or the result of a formula: it goes in the last
+   * layer.
+   */
   outer(type: CommonType, sql: string): Cell {
     const alias = this.next("r");
     this.outerCells.push({ alias, sql });
     return { alias, type };
   }
 
-  // ── Conversión de moneda ─────────────────────────────────────────────────────────────
+  // ── Currency conversion ─────────────────────────────────────────────────────────────
 
   /**
-   * La tasa de cada fila: la de su fecha, o la anterior dentro del plazo del modelo. Devuelve
-   * cómo se escribe el monto convertido, si falta la tasa y si se usó una anterior.
+   * The rate of each row: that of its date, or the earlier one within the model's term. Returns how
+   * the converted amount is written, whether the rate is missing and whether an earlier one was
+   * used.
    */
   convert(conversion: Conversion): {
     readonly amount: (input: Cell) => string;
@@ -555,7 +566,7 @@ export class SourceBuilder {
       return `'${value}'`;
     };
     const wanted = code(target);
-    // Sin tasas en el modelo, solo vale lo que ya está en la moneda pedida.
+    // Without rates in the model, only what is already in the requested currency is good.
     if (rates === undefined) {
       const own = currency.alias;
       return {
@@ -600,7 +611,7 @@ export class SourceBuilder {
     };
   }
 
-  /** Las tasas que valen para cada día: una por moneda, y si ese día está repetida. */
+  /** The rates that hold for each day: one per currency, and whether that day is repeated. */
   private async ratesTable(params: QueryParam[], conversion: Conversion): Promise<string> {
     const rates = this.engine.prepared.model.rates;
     if (rates === undefined || conversion.range === null) {
@@ -622,7 +633,7 @@ export class SourceBuilder {
     ].map((name) => ({ name, type: this.engine.columnType(rates.table, name) }));
     const names = fields.map((field) => this.quoted(field.name));
     let source: string;
-    // La política del dataset de tasas vale también aquí: sus filas vedadas no convierten.
+    // The policy of the rates dataset holds here too: its forbidden rows do not convert.
     if (table.decision !== null) {
       const compiled = place.compile(params.length + 1, rates.table);
       const wrapped = compilePushdown(
@@ -642,7 +653,7 @@ export class SourceBuilder {
     if (dateType === "datetime" && rates.dateKind === "local") {
       day = `CAST(${rowDate} AS ${dialect.parameterTypes?.date ?? "date"})`;
     } else if (dateType === "datetime") {
-      // Sin árbol: cada día con su principio y su fin en la zona del modelo.
+      // Without a tree: each day with its start and end in the model's zone.
       const rows = daysBetween(oldest, last).map((one) => {
         const start = dayStartLiteral(dialect, one, "instant", this.engine.zone);
         const end = dayStartLiteral(dialect, addDays(one, 1), "instant", this.engine.zone);
@@ -665,14 +676,14 @@ export class SourceBuilder {
       `SELECT q.d, r.c, r.v, r.p, r.rd, ` +
       `ROW_NUMBER() OVER (PARTITION BY q.d, r.c ORDER BY r.rd DESC) AS n\n` +
       `FROM (VALUES ${wanted.join(", ")}) AS q(d, o)\n` +
-      // Una tasa que no es positiva no convierte nada: cuenta como que falta.
+      // A rate that is not positive converts nothing: it counts as missing.
       `JOIN (\n${counted}\n) AS r ON r.rd <= q.d AND r.rd >= q.o AND r.v > 0 AND r.c IS NOT NULL`;
     return `(\nSELECT d, c, v, p, rd\nFROM (\n${ranked}\n) AS z WHERE n = 1\n)`;
   }
 
-  // ── El texto ─────────────────────────────────────────────────────────────────────────
+  // ── The text ─────────────────────────────────────────────────────────────────────────
 
-  /** `compared`: lo que se compara a las columnas de fecha de la tabla, donde la fuente puede usar su índice. */
+  /** `compared`: what is compared with the date columns of the table, where the source can use its index. */
   private rootSql(
     params: QueryParam[],
     days: DayOf | null,
@@ -695,7 +706,8 @@ export class SourceBuilder {
       return `(\nSELECT x.*\nFROM ${source} AS x\nWHERE ${where.join(" AND ")}\n) AS t0`;
     }
 
-    // Todas las fotos elegidas, y solo ellas: buscar repetidos mira cada foto por su lado.
+    // All the chosen snapshots, and only those: looking for repeats looks at each snapshot on its
+    // own side.
     const picked = root.carry === null && this.photoIsColumn() ? root.photos : null;
     if (picked !== null) {
       where.push(this.amongPhotos(`x.${this.quoted(root.date)}`, picked));
@@ -718,14 +730,14 @@ export class SourceBuilder {
         `SELECT y.*, ${photo} AS ${own}_photo, ` +
         `CASE WHEN ${stale} THEN 2 WHEN ${repeated} THEN 1 ELSE 0 END AS ${own}_dup\n` +
         `FROM (\n${inner}\n) AS y`;
-      // Después de buscar repetidos, que miran todas las filas.
+      // After looking for repeats, which look at all the rows.
       if (root.photos !== null && picked === null) {
         const among = this.amongPhotos(`f.${own}_photo`, root.photos);
         dated = `SELECT f.*\nFROM (\n${dated}\n) AS f WHERE ${among}`;
       }
       return `(\n${dated}\n) AS t0`;
     }
-    // Cada fila vale desde su día hasta el siguiente cambio de su llave.
+    // Each row holds from its day until the next change of its key.
     const changes =
       `SELECT y.*, LEAD(${photo}) OVER (PARTITION BY ${key} ORDER BY ${photo}) AS ${own}_next, ` +
       `CASE WHEN ${repeated} THEN 1 ELSE 0 END AS ${own}_dup\n` +
@@ -738,8 +750,9 @@ export class SourceBuilder {
   }
 
   /**
-   * Las filas del resumen con los nombres del detalle: cada columna por la que agrupa con el de la
-   * columna del detalle que trae, y cada cuenta que se lee con uno propio. Lo demás no sale.
+   * The rows of the summary with the names of the detail: each column it groups by with that of the
+   * detail column it brings, and each count that is read with one of its own. The rest does not
+   * come out.
    */
   private summarySql(table: string, pick: SummaryPick, params: QueryParam[]): string {
     const read = (column: string) => `s.${this.quoted(column)}`;
@@ -773,7 +786,7 @@ export class SourceBuilder {
     const read = (column: string) =>
       this.read(engine.columnType(join.table, column), `x.${this.quoted(column)}`);
     const keys = relation.on.map((pair) => (reverse ? pair.from : pair.to));
-    // Las columnas de la llave salen de la unión aunque nadie más las pida.
+    // The key columns come out of the join even if no one else asks for them.
     for (const column of keys) {
       if (!join.columns.has(column)) join.columns.set(column, this.next("j"));
     }
@@ -784,7 +797,7 @@ export class SourceBuilder {
 
     const { validity } = relation;
     const bounds: string[] = [];
-    /** Condiciones de «los datos cambiaron» que se miran fuera de la unión. */
+    /** Conditions of "the data changed" looked at outside the join. */
     const outside: string[] = [];
     let kept = "";
     let overlap: ((keyList: string) => string) | null = null;
@@ -797,7 +810,7 @@ export class SourceBuilder {
         column: string,
         kind: DataModelDateKind,
       ): Promise<DayOf> => {
-        // Dos instantes se comparan tal cual: no hace falta poner cada uno en su día.
+        // Two instants are compared as they are: there is no need to place each one on its day.
         if (!instants) return engine.dayOf(table, column, kind);
         await engine.checkKind(table, column, kind);
         return (ref) => ({ value: ref, outside: null });
@@ -842,7 +855,7 @@ export class SourceBuilder {
           `${moment.value} AS a`,
           `CASE WHEN ${moment.outside ?? "1 = 0"} THEN 1 ELSE 0 END AS o`,
         );
-        // Una fila que quedó fuera del rango une igual, para que su marca se vea.
+        // A row that was left out of the range joins all the same, so that its mark is seen.
         on.push(
           `(${join.alias}.o = 1 OR (${from.value} <= ${join.alias}.a AND ` +
             `(${to.value} IS NULL OR ${to.value} >= ${join.alias}.a)))`,
@@ -909,10 +922,10 @@ export class SourceBuilder {
     return { sql, outside: placed.outside };
   }
 
-  /** `asked`: lo que la pregunta deja fuera. */
+  /** `asked`: what the question leaves out. */
   async build(asked: readonly SourceCondition[] = []): Promise<BuiltSource> {
     const { engine, root } = this;
-    // Lo que se compara a una fecha de la tabla va junto a la tabla. Lo demás, donde siempre.
+    // What is compared with a date of the table goes next to the table. The rest, where always.
     const own: SourceCondition[] = [];
     const filters: SourceCondition[] = [];
     for (const one of asked) {
@@ -934,7 +947,7 @@ export class SourceBuilder {
       marks.push(`t0.${this.own}_dup AS ${alias}`);
       flags.push({ alias, name: root.table });
     }
-    // En el orden en que se registraron: cada una nombra solo a las anteriores.
+    // In the order they were recorded: each one names only the earlier ones.
     for (const join of this.joins.values()) {
       const { sql, flag, outside } = await this.joinSql(join, params);
       from += sql;
@@ -984,7 +997,8 @@ export class SourceBuilder {
       const { dialect } = engine;
       const barrier = dialect.formulas?.barrier;
       if (barrier === undefined) throw formulaNotInSource("barrier");
-      // La política de cada tabla ya pasó por la puerta (`Engine.use`): aquí solo se escribe.
+      // The policy of each table already went through the gate (`Engine.use`): here it is only
+      // written.
       const rows = accessibleRows({ sql, params }, dialect, access, filters);
       const { write, params: all } = formulaValues(dialect, rows.params);
       const calculated: string[] = [];
@@ -994,7 +1008,8 @@ export class SourceBuilder {
         const float = dialect.parameterTypes?.float ?? "double precision";
         const quoted = `l4.${raw}`;
         if (cell.type === "float") {
-          // Ya es de precisión doble: escribirlo y volver a leerlo daría el mismo número.
+          // It is already double precision: writing it and reading it again would give the same
+          // number.
           calculated.push(`CAST(${written} AS ${float}) AS ${raw}`);
           read.push(`CASE WHEN ${quoted} - ${quoted} = 0 THEN ${quoted} END AS ${cell.alias}`);
         } else {
@@ -1004,8 +1019,8 @@ export class SourceBuilder {
       }
       const closed = (inner: string) => barrier.replaceAll("{0}", () => inner);
       const once = `SELECT l3.*, ${calculated.join(", ")}\nFROM (\n${closed(rows.sql)}\n) AS l3`;
-      // La segunda barrera es para que cada fórmula se calcule una vez por fila, y no en cada lugar que
-      // usa su resultado.
+      // The second barrier is so that each formula is calculated once per row, and not in each place
+      // that uses its result.
       sql = `SELECT l4.*, ${read.join(", ")}\nFROM (\n${closed(once)}\n) AS l4`;
       params.splice(0, params.length, ...all());
     }

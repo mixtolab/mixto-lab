@@ -1,9 +1,9 @@
 /**
- * Conexión a la base de configuración, una por proceso. En desarrollo se guarda en el objeto
- * global para que la recarga en caliente no abra un pool nuevo con cada cambio.
+ * Connection to the configuration database, one per process. In development it is kept in the
+ * global object so that hot reload does not open a new pool with each change.
  *
- * El pool lleva los plazos de la configuración (ADR 0088): pedir una conexión, cada consulta de lo
- * corto y de lo largo, y las señales de vida de cada conexión.
+ * The pool carries the configuration deadlines (ADR 0088): asking for a connection, each query of
+ * the short and of the long, and the keepalive of each connection.
  */
 import { createDatabase, type Database, databaseTimeoutsFromConfig } from "@mixto/db";
 import { getConfig } from "./config";

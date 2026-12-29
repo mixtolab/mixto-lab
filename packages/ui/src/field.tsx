@@ -6,7 +6,7 @@ import { cn } from "./cn";
 import { Spinner } from "./icons";
 import { SelectInput, type SelectInputProps } from "./select-input";
 
-/** Lo que un control necesita para quedar atado a su etiqueta, su ayuda y su error. */
+/** What a control needs to be tied to its label, its help and its error. */
 export interface ControlProps {
   id: string;
   "aria-invalid": true | undefined;
@@ -17,14 +17,14 @@ export interface ControlProps {
 export interface FieldProps {
   label: string;
   hint?: string | undefined;
-  /** El texto ya traducido del error. Con él, la ayuda deja de mostrarse. */
+  /** The already translated text of the error. With it, the help stops being shown. */
   error?: string | undefined;
-  /** El texto de la espera (por ejemplo, mientras se cargan las opciones). */
+  /** The waiting text (for example, while the options load). */
   loadingText?: string | undefined;
   id?: string | undefined;
 }
 
-/** Etiqueta, ayuda, error y espera de un control. */
+/** Label, help, error and waiting of a control. */
 export function Field({
   label,
   hint,
@@ -107,9 +107,8 @@ export function TextArea({
 }
 
 /**
- * El selector es propio (`SelectInput`, ADR 0292): se ve como la app en todos los navegadores, y el
- * `<select>` del navegador sigue escondido debajo para el formulario. Mientras carga queda
- * deshabilitado.
+ * The picker is our own (`SelectInput`, ADR 0292): it looks like the app in all browsers, and the
+ * browser's `<select>` stays hidden below for the form. While loading it is disabled.
  */
 export function Select({
   label,

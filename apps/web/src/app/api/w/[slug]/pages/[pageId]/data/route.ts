@@ -8,8 +8,8 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ slug: string; pageId: string }> };
 
 /**
- * Los datos de los widgets de una página publicada (tarea 8 de F2, ADR 0183): una respuesta por
- * partes, una línea JSON por widget apenas está lista (`lib/viewer/protocol.ts`).
+ * The data of the widgets of a published page (F2 task 8, ADR 0183): a response in parts, one JSON
+ * line per widget as soon as it is ready (`lib/viewer/protocol.ts`).
  */
 export async function POST(request: Request, { params }: Params) {
   const { slug, pageId } = await params;

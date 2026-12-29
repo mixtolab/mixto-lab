@@ -1,11 +1,11 @@
 /**
- * Registro de auditoría: escribir una fila y consultarlas. La fila se escribe con la misma
- * transacción que hace el cambio: si el cambio se deshace, la fila también; si el cambio queda,
- * la fila queda. La tabla es solo inserción (migración 0001).
+ * Audit log: writing a row and querying them. The row is written with the same transaction that
+ * makes the change: if the change is undone, the row too; if the change stays, the row stays. The
+ * table is insert-only (migration 0001).
  *
- * La hora de la fila (`at`) la pone la base con `now()`, el inicio de la transacción: ningún
- * proceso la escribe. Dos filas de una misma transacción tienen la misma hora y se desempatan por
- * `id`. La lista se ordena por (`at`, `id`) y no solo por `id` (ADR 0077).
+ * The row's time (`at`) is set by the database with `now()`, the start of the transaction: no
+ * process writes it. Two rows of one same transaction have the same time and are told apart by
+ * `id`. The list is ordered by (`at`, `id`) and not only by `id` (ADR 0077).
  */
 import { type AuditAction, isUuid, redact } from "@mixto/core";
 import { and, desc, eq, gte, lt, type SQL, sql } from "drizzle-orm";
@@ -14,18 +14,18 @@ import { auditLog, user } from "./schema";
 
 export interface AuditEntry {
   workspaceId: string;
-  /** Quién hizo el cambio. Vacío cuando no lo hizo una persona (por ejemplo, una tarea). */
+  /** Who made the change. Empty when a person did not make it (for example, a task). */
   actorId: string | null;
   action: AuditAction;
   entityType: string;
   entityId?: string | null;
-  /** Cómo estaba y cómo quedó. Se limpian de secretos antes de guardarse. */
+  /** How it was and how it ended up. Secrets are cleaned out before storing them. */
   before?: unknown;
   after?: unknown;
   ip?: string | null;
 }
 
-/** Escribe una fila. Pasar la transacción del cambio, no la base, para que vayan juntos. */
+/** Writes a row. Pass the transaction of the change, not the database, so that they go together. */
 export async function recordAudit(db: DatabaseExecutor, entry: AuditEntry): Promise<void> {
   await db.insert(auditLog).values({
     workspaceId: entry.workspaceId,
@@ -43,22 +43,22 @@ export interface AuditFilter {
   workspaceId: string;
   action?: string;
   actorId?: string;
-  /** Desde esta hora, incluida. */
+  /** From this time, included. */
   from?: Date;
-  /** Hasta esta hora, excluida. */
+  /** Up to this time, excluded. */
   to?: Date;
 }
 
 /**
- * Dónde seguir. El orden de la lista es el de la hora que la base guardó en la fila (`at`) y, a
- * igual hora, el del `id`, de la más nueva a la más vieja (ADR 0077). El `id` es un UUID v7 hecho
- * con el reloj de cada proceso: sirve para desempatar, no para ordenar, porque con dos instancias
- * y relojes desfasados no sigue la hora de la base.
+ * Where to continue. The order of the list is that of the time the database stored in the row
+ * (`at`) and, at the same time, that of the `id`, from newest to oldest (ADR 0077). The `id` is a
+ * UUID v7 made with the clock of each process: it serves to break ties, not to order, because with
+ * two instances and clocks out of step it does not follow the database time.
  *
- * `at` va como texto y no como `Date`: Postgres guarda microsegundos y una fecha de JavaScript
- * solo milisegundos. Un cursor redondeado a milisegundos dejaría fuera las filas que caen en el
- * mismo milisegundo y un poco después. El texto es `AAAA-MM-DDTHH:MM:SS.ffffffZ`, con seis
- * decimales, y lo escribe la propia base.
+ * `at` goes as text and not as `Date`: Postgres stores microseconds and a JavaScript date only
+ * milliseconds. A cursor rounded to milliseconds would leave out the rows that fall in the same
+ * millisecond and a little later. The text is `YYYY-MM-DDTHH:MM:SS.ffffffZ`, with six decimals, and
+ * the database itself writes it.
  */
 export interface AuditCursor {
   at: string;
@@ -67,7 +67,7 @@ export interface AuditCursor {
 
 const CURSOR_AT = /^[12]\d{3}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 
-/** Si `at` es una hora real en el formato del cursor (rechaza un 30 de febrero). */
+/** Whether `at` is a real time in the cursor format (it rejects 30 February). */
 function isCursorTime(at: string): boolean {
   if (!CURSOR_AT.test(at)) return false;
   const millis = `${at.slice(0, 23)}Z`;
@@ -75,21 +75,22 @@ function isCursorTime(at: string): boolean {
   return !Number.isNaN(parsed) && new Date(parsed).toISOString() === millis;
 }
 
-/** Si el valor es un cursor completo y bien formado. */
+/** Whether the value is a complete and well-formed cursor. */
 export function isAuditCursor(value: unknown): value is AuditCursor {
   if (typeof value !== "object" || value === null) return false;
   const { at, id } = value as Partial<Record<keyof AuditCursor, unknown>>;
   return typeof at === "string" && isCursorTime(at) && isUuid(id);
 }
 
-/** El cursor como un solo texto, para ponerlo en una dirección. */
+/** The cursor as a single text, to put it in an address. */
 export function encodeAuditCursor(cursor: AuditCursor): string {
   return `${cursor.at}_${cursor.id}`;
 }
 
 /**
- * Lee un cursor de una dirección. Devuelve nada si no es un cursor completo: uno de antes (solo el `id`), uno cortado o uno inventado. Quien lo llama decide qué hacer: la pantalla
- * vuelve al principio y lo avisa.
+ * Reads a cursor from an address. Returns nothing if it is not a complete cursor: an old one (only the `id`),
+ * a cut one or a made-up one. The caller decides what to do: the screen goes back to the beginning and says
+ * so.
  */
 export function parseAuditCursor(text: string): AuditCursor | null {
   const cut = text.indexOf("_");
@@ -114,16 +115,16 @@ export interface AuditRow {
 
 export interface AuditPage {
   rows: AuditRow[];
-  /** Dónde sigue la página siguiente, o nada si no hay más. */
+  /** Where the next page continues, or nothing if there is no more. */
   next: AuditCursor | null;
 }
 
 export const AUDIT_PAGE_SIZE = 50;
 
 /**
- * Filas de un espacio, de la más nueva a la más vieja por la hora de la base y, a igual hora, por
- * `id`, de a `limit`. La página siguiente empieza justo después de la última fila (`after`), sin
- * repetir ni perder filas aunque varias tengan la misma hora.
+ * Rows of a workspace, from newest to oldest by the database time and, at the same time, by `id`,
+ * `limit` at a time. The next page starts right after the last row (`after`), without repeating or
+ * losing rows even if several have the same time.
  */
 export async function listAudit(
   db: DatabaseExecutor,
@@ -138,8 +139,9 @@ export async function listAudit(
   if (filter.to) conditions.push(lt(auditLog.at, filter.to));
   if (options.after) {
     if (!isAuditCursor(options.after)) throw new TypeError("Cursor de auditoría mal formado");
-    // Comparación de fila: sigue el orden del índice (espacio, at, id) y no pierde a las que
-    // empatan en `at`. El texto del cursor entra con sus microsegundos, sin pasar por un `Date`.
+    // Row comparison: it follows the order of the index (workspace, at, id) and does not lose those
+    // that tie on `at`. The cursor text goes in with its microseconds, without going through a
+    // `Date`.
     conditions.push(
       sql`(${auditLog.at}, ${auditLog.id}) < (${options.after.at}::timestamptz, ${options.after.id}::uuid)`,
     );
@@ -148,8 +150,8 @@ export async function listAudit(
     .select({
       id: auditLog.id,
       at: auditLog.at,
-      // La hora exacta de la fila, en texto, para el cursor. `at time zone` y `to_char` no
-      // dependen de la zona horaria de la sesión.
+      // The exact time of the row, as text, for the cursor. `at time zone` and `to_char` do not
+      // depend on the session's time zone.
       cursorAt: sql<string>`to_char(${auditLog.at} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
       action: auditLog.action,
       entityType: auditLog.entityType,
@@ -172,7 +174,7 @@ export async function listAudit(
   return { rows, next: found.length > limit && last ? { at: last.cursorAt, id: last.id } : null };
 }
 
-/** Personas que aparecen como autor en el registro de un espacio, para el filtro. */
+/** People who appear as author in the log of a workspace, for the filter. */
 export async function listAuditActors(
   db: DatabaseExecutor,
   workspaceId: string,

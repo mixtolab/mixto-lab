@@ -10,10 +10,10 @@ import { compileSpec } from "./compile";
 import { readOptions } from "./options";
 
 /**
- * El gráfico declarativo (ADR 0210). Si la especificación no se puede dibujar con lo que llegó, la
- * celda muestra el estado de error del catálogo (D5) con el campo y el porqué, y no dibuja nada a
- * medias. Los colores y las marcas los pone la capa con el tema; los números, la función de
- * formato. Con dos capas o más siempre va la leyenda (reglas de los gráficos, ADR 0198).
+ * The declarative chart (ADR 0210). If the specification cannot be drawn with what arrived, the
+ * cell shows the catalog's error state (D5) with the field and the why, and draws nothing halfway.
+ * Colors and marks are set by the layer with the theme; numbers, by the format function. With two
+ * layers or more the legend always goes (chart rules, ADR 0198).
  */
 export default function DeclarativeChart({
   data,
@@ -47,7 +47,7 @@ export default function DeclarativeChart({
   const { plan, option } = compiled;
   const names = plan.series.map((part) => part.name);
   const onPick = seriesPick(selection, seriesFields(main, plan));
-  // Hasta la tarea 22 el gráfico no se elige con el teclado, y el nombre lo dice.
+  // Until task 22 the chart is not chosen with the keyboard, and the name says so.
   const label = t("label", { series: names.join(", ") });
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">

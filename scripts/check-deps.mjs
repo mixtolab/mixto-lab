@@ -1,73 +1,73 @@
-// Regla de dependencias del monorepo:
-//   1. packages/core no importa ningún otro paquete del repo.
-//   2. Nadie importa la aplicación (@mixto/web).
-//   3. Un paquete solo importa paquetes del repo que declara en su package.json.
-//   4. Ningún import relativo sale de la carpeta de su paquete (así no se salta 1 a 3).
-//      Para la app (@mixto/web) lo declarado es su package.json más los conectores y los widgets
-//      que `.pnpmfile.cjs` le suma al instalar (`scripts/connectors-installed.cjs`, ADR 0081 y
-//      0166), y eso tiene que calzar con lo que `pnpm-lock.yaml` guarda para `apps/web`.
-//      Un paquete @mixto/widget-* cumple la misma regla de `src/` y no depende de otro widget
-//      ni de un conector. Lo que los widgets comparten va en @mixto/widgets-kit, que tampoco
-//      depende de un widget ni de un conector (ADR 0184). Por ningún camino: ni declarándolo con
-//      otro nombre o por su carpeta, ni a través de otro paquete del repo (`reachErrors`).
-//      En un paquete @mixto/connector-* y en el que los conectores comparten
-//      (@mixto/source-kit) el límite es más estrecho (ADR 0094): todo lo que la app carga de
-//      ellos pasa por su `src/`, que es lo que la regla de rutas sensibles revisa. Ningún import
-//      relativo de un archivo de `src/` sale de `src/` (se miran también los archivos y carpetas
-//      con punto), y la carpeta, su `src/` y sus `exports` cumplen la regla de
-//      `scripts/connectors-installed.cjs` (`sourceProblems`): a los conectores se la aplica el
-//      registro, y aquí se le aplica a la plantilla y al paquete compartido.
-//   5. El código de un conector no sale a la red por su cuenta: pide el destino a
-//      `context.network`, que lo revisa. Vale para @mixto/connectors, salvo `src/network`
-//      (la puerta misma), para todo paquete @mixto/connector-* y para @mixto/source-kit, que
-//      corre dentro de los conectores. No vale para sus archivos de
-//      prueba (`*.test.*`) ni, en un paquete @mixto/connector-*, para sus ayudas de prueba
-//      (`src/testing/`): levantan servidores de mentira en la propia máquina y nunca llegan a una
-//      instalación. Por eso el resto de ese conector no importa sus ayudas de prueba.
-//   6. Ningún conector depende de otro, ni el paquete compartido de un conector: quitar un
-//      conector es borrar su carpeta (ADR 0081, ADR 0095). Lo que dos conectores comparten va en
-//      @mixto/source-kit. Que además se pueda instalar sin cada uno lo prueba
-//      `scripts/conectores-independientes.test.mjs`.
-//   7. La librería de gráficos (`echarts`, lo que trae debajo, `zrender`, y sus extensiones) solo
-//      la importa y la declara la capa de gráficos, @mixto/charts, que es su única puerta en el
-//      producto (ADR 0142). La galería de la prueba de librerías (@mixto/chart-gallery) queda
-//      fuera: no es producto.
-//   8. Una herramienta de agente (`apps/web/src/server/agent-tools/<nombre>/`) solo la importan su
-//      propia carpeta y el registro generado, y el registro generado solo lo importa
-//      `server/agent-door/registry.ts` (ADR 0262). Quien llegue a una podría llamar a su `run`
-//      sin permisos, turno ni registro, que viven en `runTool`; y una no depende de otra.
+// Dependency rule of the monorepo:
+//   1. packages/core imports no other package of the repo.
+//   2. Nobody imports the application (@mixto/web).
+//   3. A package only imports packages of the repo that it declares in its package.json.
+//   4. No relative import leaves its package's folder (so that 1 to 3 are not skipped).
+//      For the app (@mixto/web) what is declared is its package.json plus the connectors and widgets
+//      that `.pnpmfile.cjs` adds to it on install (`scripts/connectors-installed.cjs`, ADR 0081 and
+//      0166), and that has to match what `pnpm-lock.yaml` keeps for `apps/web`.
+//      A @mixto/widget-* package follows the same `src/` rule and depends on no other widget
+//      nor on a connector. What widgets share goes in @mixto/widgets-kit, which does not
+//      depend on a widget or a connector either (ADR 0184). By no route: neither by declaring it
+//      under another name or by its folder, nor through another package of the repo (`reachErrors`).
+//      In a @mixto/connector-* package and in the one connectors share
+//      (@mixto/source-kit) the limit is narrower (ADR 0094): everything the app loads from
+//      them goes through their `src/`, which is what the sensitive routes rule reviews. No
+//      relative import of a file of `src/` leaves `src/` (files and folders with a dot are
+//      looked at too), and the folder, its `src/` and its `exports` follow the rule of
+//      `scripts/connectors-installed.cjs` (`sourceProblems`): to connectors the registry applies
+//      it, and here it is applied to the template and to the shared package.
+//   5. A connector's code does not go out to the network on its own: it asks `context.network`
+//      for the destination, which reviews it. It holds for @mixto/connectors, except `src/network`
+//      (the door itself), for every @mixto/connector-* package and for @mixto/source-kit, which
+//      runs inside connectors. It does not hold for their test files
+//      (`*.test.*`) nor, in a @mixto/connector-* package, for their test helpers
+//      (`src/testing/`): they bring up fake servers on the machine itself and never reach an
+//      installation. That is why the rest of that connector does not import its test helpers.
+//   6. No connector depends on another, nor the shared package on a connector: removing a
+//      connector is deleting its folder (ADR 0081, ADR 0095). What two connectors share goes in
+//      @mixto/source-kit. That it can also be installed without each one is tested by
+//      `scripts/independent-connectors.test.mjs`.
+//   7. The chart library (`echarts`, what it brings underneath, `zrender`, and its extensions) is
+//      imported and declared only by the chart layer, @mixto/charts, which is its only door in the
+//      product (ADR 0142). The gallery of the library trial (@mixto/chart-gallery) is left
+//      out: it is not product.
+//   8. An agent tool (`apps/web/src/server/agent-tools/<name>/`) is imported only by its own
+//      folder and by the generated registry, and the generated registry is imported only by
+//      `server/agent-door/registry.ts` (ADR 0262). Whoever reached one could call its `run`
+//      without permissions, shift or log, which live in `runTool`; and one does not depend on another.
 //
-// Los imports se leen del texto (`specifiersOf`), no con un analizador: ahí dice lo que no se ve.
+// The imports are read from the text (`specifiersOf`), not with a parser: what is not seen is said there.
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { llamadoDirecto } from "../deploy/llamado-directo.mjs";
+import { calledDirectly } from "../deploy/direct-call.mjs";
 
 const { installedNames, sourceProblems, sourceTreeProblems } = createRequire(import.meta.url)(
   "./connectors-installed.cjs",
 );
 
-/** La app: además de su package.json, lleva los conectores que le suma `.pnpmfile.cjs`. */
+/** The app: besides its package.json, it carries the connectors `.pnpmfile.cjs` adds to it. */
 const APP_NAME = "@mixto/web";
 const APP_DIR = "apps/web";
 
-/** El paquete que los conectores comparten, y la carpeta donde lo mira la regla de rutas sensibles. */
+/** The package connectors share, and the folder where the sensitive routes rule looks at it. */
 const SHARED_NAME = "@mixto/source-kit";
 const SHARED_DIR = "packages/source-kit";
 const CONNECTOR_SCOPE = "@mixto/connector-";
-/** Un paquete de widget (ADR 0166). `@mixto/widgets`, el contrato, no calza. */
+/** A widget package (ADR 0166). `@mixto/widgets`, the contract, does not match. */
 const WIDGET_SCOPE = "@mixto/widget-";
-/** Las piezas que comparten los widgets (ADR 0184): no es un widget, y no depende de ninguno. */
+/** The pieces widgets share (ADR 0184): it is not a widget, and depends on none. */
 const WIDGETS_KIT = "@mixto/widgets-kit";
 
-/** La capa de gráficos y la galería descartable de la tarea 1 de F2. */
+/** The chart layer and the throwaway gallery of task 1 of F2. */
 const CHART_LIBRARY_USERS = new Set(["@mixto/charts", "@mixto/chart-gallery"]);
-/** La librería de gráficos, su motor de dibujo y los paquetes que la extienden o la envuelven. */
+/** The chart library, its drawing engine and the packages that extend or wrap it. */
 const CHART_LIBRARY = /^(?:echarts|zrender)(?:-[a-z0-9-]+)?(?:\/|$)|^vue-echarts(?:\/|$)/;
-const CHART_DOOR = "solo @mixto/charts, la capa de gráficos (ADR 0142)";
+const CHART_DOOR = "only @mixto/charts, the chart layer (ADR 0142)";
 
-/** Todos los campos con los que un paquete declara una dependencia. */
+/** All the fields a package declares a dependency with. */
 const DEPENDENCY_FIELDS = [
   "dependencies",
   "devDependencies",
@@ -78,13 +78,13 @@ const DEPENDENCY_FIELDS = [
 const SOURCE = /\.(c|m)?(t|j)sx?$/;
 
 /**
- * Lo que puede ir entre la palabra (`from`, `import`, `require(`) y su cadena: espacios y
- * comentarios. Cada tramo calza de una sola manera (el comentario de línea llega al fin de la
- * línea, el de bloque termina en su primer cierre), así que un archivo con cientos de comentarios
- * seguidos no hace que el patrón pruebe todas las formas de repartirlos.
+ * What may go between the word (`from`, `import`, `require(`) and its string: spaces and
+ * comments. Each stretch matches in one way only (the line comment reaches the end of the
+ * line, the block one ends at its first close), so a file with hundreds of comments in a row
+ * does not make the pattern try every way of splitting them.
  */
 const GAP = String.raw`(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\n]*(?=\n|$))*`;
-/** Una cadena fija entre comillas simples, dobles o invertidas, con sus escapes. */
+/** A fixed string between single, double or back quotes, with its escapes. */
 const LITERAL = String.raw`(["'\`])((?:\\[^\n]|(?!\1)[^\\\n])*)\1`;
 const SPECIFIER = new RegExp(
   String.raw`(?:\b(?:from|import)${GAP}|\b(?:import|require)${GAP}\(${GAP})${LITERAL}`,
@@ -92,7 +92,7 @@ const SPECIFIER = new RegExp(
 );
 const ESCAPE = /\\(?:x([0-9a-fA-F]{2})|u\{([0-9a-fA-F]{1,6})\}|u([0-9a-fA-F]{4})|(.))/g;
 
-/** El valor de una cadena escrita con escapes: `"\x2e\x2e/lib"` es `"../lib"`. */
+/** The value of a string written with escapes: `"\x2e\x2e/lib"` is `"../lib"`. */
 function unescaped(raw) {
   return raw.replace(ESCAPE, (_, hex, braced, unicode, char) => {
     const code = hex ?? braced ?? unicode;
@@ -101,14 +101,14 @@ function unescaped(raw) {
 }
 
 /**
- * Lo que un archivo importa, como está escrito: `import … from "x"`, `import "x"`,
- * `export … from "x"`, `import("x")` y `require("x")`, con comillas simples, dobles o invertidas
- * (sin `${}`), con o sin espacios y con comentarios entre la palabra y la cadena.
+ * What a file imports, as written: `import … from "x"`, `import "x"`,
+ * `export … from "x"`, `import("x")` and `require("x")`, with single, double or back quotes
+ * (without `${}`), with or without spaces and with comments between the word and the string.
  *
- * Lo que no se ve (ADR 0094, "Lo que se supone"): un import armado al ejecutar
- * (`import(variable)`, `"../" + "lib"`, `new URL("../lib", import.meta.url)`, un `require` con otro
- * nombre). Se lee del texto porque entre las dependencias de la raíz no hay un analizador de
- * TypeScript que se pueda llamar; con uno, saldría del árbol del archivo.
+ * What is not seen (ADR 0094, "What is assumed"): an import put together at run time
+ * (`import(variable)`, `"../" + "lib"`, `new URL("../lib", import.meta.url)`, a `require` under another
+ * name). It is read from the text because among the root's dependencies there is no TypeScript
+ * parser that can be called; with one, it would come from the file's tree.
  */
 export function specifiersOf(text) {
   const found = [];
@@ -121,9 +121,9 @@ export function specifiersOf(text) {
 }
 
 /**
- * Los archivos fuente de `dir`. Las carpetas y archivos con punto (`.next`, `.turbo`) y
- * `node_modules` no son código del paquete y se saltan. Con `hidden` también se miran los que
- * tienen punto y no se sigue ningún enlace: es para el `src/` de un conector, donde todo cuenta.
+ * The source files of `dir`. Folders and files with a dot (`.next`, `.turbo`) and
+ * `node_modules` are not the package's code and are skipped. With `hidden` those with a
+ * dot are looked at too and no link is followed: it is for a connector's `src/`, where everything counts.
  */
 function walk(dir, out = [], hidden = false) {
   for (const name of readdirSync(dir)) {
@@ -136,18 +136,18 @@ function walk(dir, out = [], hidden = false) {
   return out;
 }
 
-/** Errores de dependencias declaradas en el package.json de un paquete. */
+/** Errors of the dependencies declared in a package's package.json. */
 export function checkManifest(pkg) {
   const declared = declaredOf(pkg);
   const errors = [];
   if (pkg.name === "@mixto/core" && declared.length > 0) {
-    errors.push(`@mixto/core no puede depender de otros paquetes: ${declared.join(", ")}`);
+    errors.push(`@mixto/core cannot depend on other packages: ${declared.join(", ")}`);
   }
-  if (declared.includes("@mixto/web")) errors.push(`${pkg.name} no puede depender de @mixto/web`);
+  if (declared.includes("@mixto/web")) errors.push(`${pkg.name} cannot depend on @mixto/web`);
   if (!CHART_LIBRARY_USERS.has(pkg.name)) {
     for (const field of DEPENDENCY_FIELDS) {
       for (const [name, version] of Object.entries(pkg[field] ?? {})) {
-        // También con otro nombre: `"graficos": "npm:echarts@6"`.
+        // Also under another name: `"charts": "npm:echarts@6"`.
         const real = String(version)
           .replace(/^npm:/, "")
           .replace(/(?<=.)@.*$/, "");
@@ -162,7 +162,7 @@ export function checkManifest(pkg) {
       for (const name of Object.keys(pkg[field] ?? {})) {
         if (!name.startsWith(WIDGET_SCOPE) && !name.startsWith(CONNECTOR_SCOPE)) continue;
         errors.push(
-          `${pkg.name} declara ${name} (${field}): ningún widget depende de otro ni de un conector`,
+          `${pkg.name} declares ${name} (${field}): no widget depends on another one or on a connector`,
         );
       }
     }
@@ -171,7 +171,7 @@ export function checkManifest(pkg) {
       for (const name of Object.keys(pkg[field] ?? {})) {
         if (!name.startsWith(CONNECTOR_SCOPE)) continue;
         errors.push(
-          `${pkg.name} declara ${name} (${field}): ningún conector depende de otro; lo que comparten va en ${SHARED_NAME}`,
+          `${pkg.name} declares ${name} (${field}): no connector depends on another one; what they share goes in ${SHARED_NAME}`,
         );
       }
     }
@@ -179,7 +179,7 @@ export function checkManifest(pkg) {
   return errors;
 }
 
-/** Módulos con los que se abre una conexión sin pasar por la puerta a la red. */
+/** Modules with which a connection is opened without going through the door to the network. */
 const NETWORK_MODULES = new Set([
   "net",
   "tls",
@@ -193,17 +193,17 @@ const NETWORK_MODULES = new Set([
 ]);
 
 /**
- * Llamar al `fetch` global o abrir un socket del entorno. `context.network.fetch` sí vale, y
- * también declarar un método `fetch` (en una línea propia). Una llamada suelta al comienzo de una
- * línea se reconoce porque después del paréntesis sigue un punto (`fetch(url).then(...)`).
+ * Calling the global `fetch` or opening a socket of the environment. `context.network.fetch` is fine, and
+ * so is declaring a `fetch` method (on a line of its own). A loose call at the start of a
+ * line is recognised because a dot follows the parenthesis (`fetch(url).then(...)`).
  */
 const GLOBAL_NETWORK =
   /(?:\bawait|\breturn|\bvoid|\byield|=>|[=(,:?!&|[{;])[ \t]*fetch[ \t]*\(|^[ \t]*fetch[ \t]*\([^()\n]*\)[ \t]*\.|\bglobalThis\s*\.\s*fetch\b|\bnew\s+(?:WebSocket|XMLHttpRequest|EventSource)\b/m;
 
-/** Un archivo de prueba: no llega a ninguna instalación. */
+/** A test file: it reaches no installation. */
 const TEST_FILE = /\.test\.(c|m)?(t|j)sx?$/;
 
-/** La carpeta de ayudas de prueba de un paquete @mixto/connector-*, o `null` si no es uno. */
+/** The test helpers folder of a @mixto/connector-* package, or `null` if it is not one. */
 function testingDirOf(pkg, pkgDir) {
   return isConnectorPackage(pkg) ? join(pkgDir, "src", "testing") : null;
 }
@@ -216,29 +216,29 @@ function isWidgetPackage(pkg) {
   return (pkg.name ?? "").startsWith(WIDGET_SCOPE);
 }
 
-/** Un paquete cuyo código la app carga solo desde su `src/`: un conector, un widget o el que
- * comparten los conectores. */
+/** A package whose code the app loads only from its `src/`: a connector, a widget or the one
+ * connectors share. */
 function isSourceOnlyPackage(pkg) {
   return isConnectorPackage(pkg) || isWidgetPackage(pkg) || pkg.name === SHARED_NAME;
 }
 
-/** La ruta de `pkgDir` desde `root`, con `/` en cualquier sistema. */
+/** The path of `pkgDir` from `root`, with `/` on any system. */
 function repoPath(root, pkgDir) {
   return relative(root, pkgDir).split(sep).join("/");
 }
 
 /**
- * Errores de enlaces simbólicos (y de carpetas `node_modules`) bajo `src/`: dejarían entrar
- * código de afuera. La regla es la del registro (`sourceTreeProblems`).
+ * Errors for symbolic links (and `node_modules` folders) under `src/`: they would let code from
+ * outside in. The rule is the registry's (`sourceTreeProblems`).
  */
 export function symlinkErrors(root, pkgDir) {
   return sourceTreeProblems(pkgDir, repoPath(root, pkgDir));
 }
 
 /**
- * La carpeta donde la regla de rutas sensibles mira a un paquete que carga todo desde su `src/`:
- * `packages/connector-<id>` para `@mixto/connector-<id>` y `packages/source-kit` para el
- * compartido. `null` si el paquete no es de esos.
+ * The folder where the sensitive routes rule looks at a package that loads everything from its `src/`:
+ * `packages/connector-<id>` for `@mixto/connector-<id>` and `packages/source-kit` for the
+ * shared one. `null` if the package is not one of those.
  */
 function homeOf(pkg) {
   if (pkg.name === SHARED_NAME) return SHARED_DIR;
@@ -248,21 +248,19 @@ function homeOf(pkg) {
 }
 
 /**
- * Errores de la regla de `src/` (ADR 0094) en un paquete que no pasa por el registro de
- * conectores: la plantilla y el paquete compartido. A un conector instalable se la aplica
- * `findConnectors`, y su error llega con el de la app.
+ * Errors of the `src/` rule (ADR 0094) in a package that does not go through the connector
+ * registry: the template and the shared package. To an installable connector it is applied by
+ * `findConnectors`, and its error arrives with the app's.
  */
 export function sourceOnlyErrors(root, pkgDir, pkg) {
   const where = repoPath(root, pkgDir);
   const home = homeOf(pkg);
   if (home !== null && where !== home) {
-    // Con ese nombre en otra carpeta, su código quedaría fuera de lo que se revisa aparte.
-    return [
-      `${where}: ${pkg.name} vive en ${home}, la carpeta que revisa la regla de rutas sensibles`,
-    ];
+    // With that name in another folder, its code would be left out of what is reviewed separately.
+    return [`${where}: ${pkg.name} lives in ${home}, the folder the sensitive routes rule reviews`];
   }
   if (where === SHARED_DIR && pkg.name !== SHARED_NAME) {
-    return [`${where}: es la carpeta de ${SHARED_NAME}, y ahí no va otro paquete`];
+    return [`${where}: it is the folder of ${SHARED_NAME}, and no other package goes there`];
   }
   if (home === null) return [];
   if ((isConnectorPackage(pkg) || isWidgetPackage(pkg)) && pkg.mixto?.template !== true) return [];
@@ -284,7 +282,7 @@ function isConnectorCode(pkg, pkgDir, file) {
   return !relative(pkgDir, file).split(sep).join("/").startsWith("src/network/");
 }
 
-/** Errores de un conector que importa sus ayudas de prueba fuera de una prueba. */
+/** Errors of a connector that imports its test helpers outside a test. */
 function testingImportErrors({ pkg, pkgDir, file, text, where }) {
   const testing = testingDirOf(pkg, pkgDir);
   if (testing === null || !isConnectorCode(pkg, pkgDir, file)) return [];
@@ -294,18 +292,18 @@ function testingImportErrors({ pkg, pkgDir, file, text, where }) {
     const relativeToTesting =
       spec.startsWith(".") && isInside(testing, resolve(dirname(file), spec));
     if (own || relativeToTesting) {
-      errors.push(`${where}: el código de un conector no importa sus ayudas de prueba ("${spec}")`);
+      errors.push(`${where}: a connector's code does not import its test helpers ("${spec}")`);
     }
   }
   return errors;
 }
 
-/** Quita comentarios para no confundir la documentación con código. */
+/** Removes comments so as not to take documentation for code. */
 function withoutComments(text) {
   return text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
 }
 
-/** Errores de la regla 5 en un archivo de un conector. */
+/** Errors of rule 5 in a connector's file. */
 function networkErrors({ pkg, pkgDir, file, text, where }) {
   if (!isConnectorCode(pkg, pkgDir, file)) return [];
   const errors = [];
@@ -314,27 +312,27 @@ function networkErrors({ pkg, pkgDir, file, text, where }) {
     const spec = written.replace(/^node:/, "");
     if (NETWORK_MODULES.has(spec)) {
       errors.push(
-        `${where}: un conector no importa "${written}"; la red se pide a context.network`,
+        `${where}: a connector does not import "${written}"; the network is asked of context.network`,
       );
     }
   }
   if (GLOBAL_NETWORK.test(code)) {
     errors.push(
-      `${where}: un conector no usa la red del entorno; la red se pide a context.network`,
+      `${where}: a connector does not use the environment's network; the network is asked of context.network`,
     );
   }
   return errors;
 }
 
-/** Las carpetas de las herramientas de agente y el archivo generado que las junta, en la app. */
+/** The folders of the agent tools and the generated file that gathers them, in the app. */
 const TOOLS_DIR = "src/server/agent-tools";
 const TOOLS_REGISTRY = "src/agent-tools-generated/server.ts";
-/** El único que lee el registro generado: entrega las herramientas sin su `run`. */
+/** The only one that reads the generated registry: it hands out the tools without their `run`. */
 const TOOLS_REGISTRY_READER = "src/server/agent-door/registry.ts";
 
 const withoutExtension = (path) => path.replace(/\.[cm]?[jt]sx?$/, "");
 
-/** Errores de la regla 8 en un archivo de la app. */
+/** Errors of rule 8 in a file of the app. */
 function toolImportErrors({ pkg, pkgDir, file, text, where }) {
   if (pkg.name !== APP_NAME || resolve(pkgDir, TOOLS_REGISTRY) === file) return [];
   const tools = resolve(pkgDir, TOOLS_DIR);
@@ -345,11 +343,11 @@ function toolImportErrors({ pkg, pkgDir, file, text, where }) {
     if (spec.startsWith("@/")) target = resolve(pkgDir, "src", spec.slice(2));
     else if (spec.startsWith(".")) target = resolve(dirname(file), spec);
     if (target === null) continue;
-    // Se compara sin la extensión: se puede importar escribiendo `.js`, `.ts` o nada.
+    // It is compared without the extension: it can be imported writing `.js`, `.ts` or nothing.
     if (withoutExtension(target) === withoutExtension(generated)) {
       if (resolve(pkgDir, TOOLS_REGISTRY_READER) === file) continue;
       errors.push(
-        `${where}: importa el registro generado de herramientas ("${spec}"): solo ${TOOLS_REGISTRY_READER} lo importa; a una herramienta la ejecuta runTool (ADR 0262)`,
+        `${where}: imports the generated tool registry ("${spec}"): only ${TOOLS_REGISTRY_READER} imports it; runTool runs a tool (ADR 0262)`,
       );
       continue;
     }
@@ -357,13 +355,13 @@ function toolImportErrors({ pkg, pkgDir, file, text, where }) {
     const folder = relative(tools, target).split(sep)[0];
     if (isInside(join(tools, folder), file)) continue;
     errors.push(
-      `${where}: importa la herramienta "${folder}" ("${spec}"): solo su carpeta y el registro generado la importan; a una herramienta la ejecuta runTool (ADR 0262)`,
+      `${where}: imports the tool "${folder}" ("${spec}"): only its folder and the generated registry import it; runTool runs a tool (ADR 0262)`,
     );
   }
   return errors;
 }
 
-/** Errores de los imports de un archivo fuente que vive en `pkgDir`. */
+/** Errors of the imports of a source file that lives in `pkgDir`. */
 export function checkFile({ pkg, pkgDir, file, text, where }) {
   const declared = declaredOf(pkg);
   const errors = [
@@ -373,30 +371,30 @@ export function checkFile({ pkg, pkgDir, file, text, where }) {
   ];
   for (const spec of specifiersOf(text)) {
     if (CHART_LIBRARY.test(spec) && !CHART_LIBRARY_USERS.has(pkg.name)) {
-      errors.push(`${where}: importa "${spec}": ${CHART_DOOR}`);
+      errors.push(`${where}: imports "${spec}": ${CHART_DOOR}`);
       continue;
     }
     if (spec.startsWith(".")) {
       const target = resolve(dirname(file), spec);
       if (target !== pkgDir && !target.startsWith(pkgDir + sep)) {
-        errors.push(`${where}: el import relativo "${spec}" sale de su paquete`);
+        errors.push(`${where}: the relative import "${spec}" leaves its package`);
       } else if (
         isSourceOnlyPackage(pkg) &&
         isInside(join(pkgDir, "src"), file) &&
         !isInside(join(pkgDir, "src"), target)
       ) {
         errors.push(
-          `${where}: el import relativo "${spec}" sale de src/: el código que la app carga de un conector, o del paquete que comparten, vive todo en su src/ (ADR 0094)`,
+          `${where}: the relative import "${spec}" leaves src/: the code the app loads from a connector, or from the package they share, all lives in its src/ (ADR 0094)`,
         );
       }
       continue;
     }
     const name = spec.match(/^@mixto\/[a-z0-9-]+/)?.[0];
     if (!name || name === pkg.name) continue;
-    if (pkg.name === "@mixto/core") errors.push(`${where}: core importa ${name}`);
-    else if (name === "@mixto/web") errors.push(`${where}: nadie importa @mixto/web`);
+    if (pkg.name === "@mixto/core") errors.push(`${where}: core imports ${name}`);
+    else if (name === "@mixto/web") errors.push(`${where}: nobody imports @mixto/web`);
     else if (!declared.includes(name))
-      errors.push(`${where}: importa ${name} sin declararlo en package.json`);
+      errors.push(`${where}: imports ${name} without declaring it in package.json`);
   }
   return errors;
 }
@@ -407,7 +405,7 @@ function declaredOf(pkg) {
   );
 }
 
-/** El paquete con todo lo que declara: para la app, sus conectores se suman a su package.json. */
+/** The package with all it declares: for the app, its connectors are added to its package.json. */
 export function withInstalledConnectors(pkg, names) {
   if (pkg.name !== APP_NAME) return pkg;
   const added = Object.fromEntries(names.map((name) => [name, "workspace:*"]));
@@ -415,8 +413,8 @@ export function withInstalledConnectors(pkg, names) {
 }
 
 /**
- * Los paquetes del repo que `pnpm-lock.yaml` guarda como dependencia del importador `importer`
- * (por ejemplo "apps/web"): lo que de verdad se instaló.
+ * The packages of the repo that `pnpm-lock.yaml` keeps as a dependency of the importer `importer`
+ * (for example "apps/web"): what was really installed.
  */
 export function lockfileRepoDependencies(lockText, importer) {
   const names = new Set();
@@ -430,7 +428,7 @@ export function lockfileRepoDependencies(lockText, importer) {
   return [...names].sort();
 }
 
-/** Errores si lo que declara la app (con sus conectores) no es lo que el lockfile instala. */
+/** Errors if what the app declares (with its connectors) is not what the lockfile installs. */
 export function lockfileErrors(pkg, lockText, importer) {
   const declared = declaredOf(pkg).sort();
   const locked = lockfileRepoDependencies(lockText, importer);
@@ -439,25 +437,25 @@ export function lockfileErrors(pkg, lockText, importer) {
   const errors = [];
   if (missing.length > 0) {
     errors.push(
-      `pnpm-lock.yaml no instala para ${importer} ${missing.join(", ")}: corre "pnpm install" y sube el lockfile`,
+      `pnpm-lock.yaml does not install ${missing.join(", ")} for ${importer}: run "pnpm install" and commit the lockfile`,
     );
   }
   if (extra.length > 0) {
     errors.push(
-      `pnpm-lock.yaml instala para ${importer} ${extra.join(", ")}, que ${importer} no declara ni es un conector`,
+      `pnpm-lock.yaml installs ${extra.join(", ")} for ${importer}, which ${importer} does not declare and is not a connector`,
     );
   }
   return errors;
 }
 
-/** Los campos con los que una dependencia se instala junto con quien la declara. */
+/** The fields with which a dependency is installed along with whoever declares it. */
 const INSTALLED_FIELDS = ["dependencies", "peerDependencies", "optionalDependencies"];
 
 /**
- * El paquete del repo al que apunta una dependencia declarada, o `null` si no es del repo. Una
- * dependencia puede llevar otro nombre (`"x": "workspace:@mixto/widget-y@*"`, `"x": "npm:…"`) o
- * apuntar a una carpeta (`"x": "link:../widget-y"`, `file:`, `workspace:../widget-y`): cuenta el
- * paquete al que llega, no el nombre con que se declara.
+ * The package of the repo a declared dependency points at, or `null` if it is not of the repo. A
+ * dependency may carry another name (`"x": "workspace:@mixto/widget-y@*"`, `"x": "npm:…"`) or
+ * point at a folder (`"x": "link:../widget-y"`, `file:`, `workspace:../widget-y`): what counts is the
+ * package it reaches, not the name it is declared with.
  */
 function repoTarget(name, version, pkgDir, byName, byDir) {
   const spec = String(version);
@@ -469,11 +467,11 @@ function repoTarget(name, version, pkgDir, byName, byDir) {
 }
 
 /**
- * Un widget, y lo que comparten los widgets, no llegan a un widget ni a un conector por ningún
- * camino (ADR 0166 y 0184): ni declarándolo con otro nombre ni a través de otro paquete del repo
- * que lo declare (`@mixto/widgets-kit` → `@mixto/ui` → un widget). Del paquete que se mira cuenta
- * todo lo que declara; de los que están en el camino, lo que se instala con ellos (sus
- * `devDependencies` no llegan). `workspaces` es la lista de `{ dir, pkg }` del repo.
+ * A widget, and what widgets share, reach no widget and no connector by any route
+ * (ADR 0166 and 0184): neither by declaring it under another name nor through another package of the repo
+ * that declares it (`@mixto/widgets-kit` → `@mixto/ui` → a widget). Of the package looked at,
+ * everything it declares counts; of those on the way, what is installed with them (their
+ * `devDependencies` do not arrive). `workspaces` is the list of `{ dir, pkg }` of the repo.
  */
 export function reachErrors(workspaces) {
   const byName = new Map(workspaces.map((w) => [w.pkg.name, w]));
@@ -491,7 +489,7 @@ export function reachErrors(workspaces) {
     if (!isWidgetPackage(start.pkg) && start.pkg.name !== WIDGETS_KIT) continue;
     const seen = new Set([start.pkg.name]);
     const queue = targets(start, DEPENDENCY_FIELDS)
-      // Declarar un widget o un conector con su nombre ya lo dice `checkManifest`.
+      // Declaring a widget or a connector by its name is already said by `checkManifest`.
       .filter(({ name, target }) => !(name === target && forbidden(target)))
       .map(({ target }) => [target]);
     while (queue.length > 0) {
@@ -501,7 +499,7 @@ export function reachErrors(workspaces) {
       seen.add(at);
       if (forbidden(at)) {
         errors.push(
-          `${start.pkg.name} llega a ${at} (${[start.pkg.name, ...path].join(" → ")}): ningún widget depende de otro ni de un conector`,
+          `${start.pkg.name} reaches ${at} (${[start.pkg.name, ...path].join(" → ")}): no widget depends on another one or on a connector`,
         );
         continue;
       }
@@ -535,8 +533,8 @@ export function checkRepo(root) {
     errors.push(...checkManifest(pkg));
     errors.push(...sourceOnlyErrors(root, pkgDir, pkg));
     const files = new Set(walk(pkgDir));
-    // En el `src/` de un conector o del paquete compartido se mira todo, también lo que tiene
-    // punto: `src/.algo/x.ts` lo carga la app igual que `src/x.ts`.
+    // In the `src/` of a connector or of the shared package everything is looked at, also what has a
+    // dot: `src/.something/x.ts` is loaded by the app just like `src/x.ts`.
     const src = join(pkgDir, "src");
     if (isSourceOnlyPackage(pkg) && existsSync(src) && lstatSync(src).isDirectory()) {
       for (const file of walk(src, [], true)) files.add(file);
@@ -550,12 +548,12 @@ export function checkRepo(root) {
   return { count: workspaces.length, errors };
 }
 
-if (llamadoDirecto(import.meta.url)) {
+if (calledDirectly(import.meta.url)) {
   const root = fileURLToPath(new URL("..", import.meta.url));
   const { count, errors } = checkRepo(root);
   if (errors.length > 0) {
-    console.error(`Regla de dependencias rota:\n${errors.map((e) => `  - ${e}`).join("\n")}`);
+    console.error(`Broken dependency rule:\n${errors.map((e) => `  - ${e}`).join("\n")}`);
     process.exit(1);
   }
-  console.log(`Regla de dependencias: ${count} paquetes revisados, sin problemas.`);
+  console.log(`Dependency rule: ${count} packages reviewed, no problems.`);
 }

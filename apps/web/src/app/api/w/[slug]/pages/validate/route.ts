@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string }> };
 
-/** Revisa un documento sin guardarlo: cada error con su ruta y su razón. */
+/** Checks a document without saving it: each error with its path and reason. */
 export async function POST(request: Request, { params }: Params) {
   const { slug } = await params;
   return handleApi(request, slug, async (ctx) => {

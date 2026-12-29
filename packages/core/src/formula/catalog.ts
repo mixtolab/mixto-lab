@@ -1,10 +1,11 @@
 /**
- * El catálogo de funciones de las fórmulas (ADR 0228, punto 6). Cada entrada dice cómo se escribe,
- * qué argumentos admite, qué entrega y cómo se calcula en el servidor. Sumar una función es sumar
- * una entrada aquí, su ayuda en los idiomas y sus casos de prueba.
+ * The catalog of functions of formulas (ADR 0228, point 6). Each entry says how it is written,
+ * which arguments it admits, what it delivers and how it is computed on the server. Adding a
+ * function is adding an entry here, its help in the languages and its test cases.
  *
- * El significado de una función que ya salió no cambia: si hace falta otro, va con otro nombre. Las
- * partes de una fecha son las del calendario; las de un año fiscal van con nombre propio (F3 31).
+ * The meaning of a function that already shipped does not change: if another is needed, it goes
+ * under another name. The parts of a date are those of the calendar; those of a fiscal year get
+ * their own name (F3 31).
  */
 import { AppError } from "../errors";
 import type { ZoneClock } from "../zone-clock";
@@ -34,7 +35,7 @@ import {
   toFloat,
 } from "./numbers";
 
-/** Los tipos de una fórmula son los de las columnas (`DATASET_COLUMN_TYPES`). */
+/** The types of a formula are those of the columns (`DATASET_COLUMN_TYPES`). */
 export type FormulaType =
   | "text"
   | "integer"
@@ -48,57 +49,58 @@ export type FormulaType =
   | "binary";
 
 /**
- * De qué depende un valor: de nada (`value`), de la fila (`row`), del grupo (`total`), o de las
- * demás filas de la respuesta (`result`). Dice también dónde se puede calcular (ADR 0228, punto 3).
+ * What a value depends on: on nothing (`value`), on the row (`row`), on the group (`total`), or on
+ * the other rows of the answer (`result`). It also says where it can be computed (ADR 0228, point
+ * 3).
  */
 export type FormulaLevel = "value" | "row" | "total" | "result";
 
-/** Un valor mientras se calcula. Fechas y horas son su texto; `null` es vacío. */
+/** A value while it is computed. Dates and times are their text; `null` is empty. */
 export type FormulaValue = Exact | number | string | boolean | null;
 
-/** Lo que sale de la configuración, nunca de la fórmula. */
+/** What comes from the configuration, never from the formula. */
 export interface FormulaSettings {
-  /** El reloj de la zona del modelo o del espacio. */
+  /** The clock of the model's or the workspace's zone. */
   readonly zone: ZoneClock;
-  /** El primer día de la semana: 1 lunes … 7 domingo. */
+  /** The first day of the week: 1 Monday … 7 Sunday. */
   readonly weekStart: number;
-  /** El día de hoy en esa zona, resuelto una sola vez por pregunta. */
+  /** Today's date in that zone, resolved only once per question. */
   readonly today: string;
 }
 
-/** Qué se pide de un argumento. */
+/** What is asked of an argument. */
 export type ArgumentRule =
-  /** Entero, decimal o aproximado. */
+  /** Integer, decimal or approximate. */
   | "number"
   | "text"
   | "boolean"
-  /** Una fecha o un `datetime`, del que se toma el día. */
+  /** A date or a `datetime`, of which the day is taken. */
   | "day"
   | "datetime"
-  /** Cualquier tipo. */
+  /** Any type. */
   | "any"
-  /** Cualquier tipo, el mismo en todos los argumentos con esta regla; los números se mezclan. */
+  /** Any type, the same in all arguments with this rule; numbers mix. */
   | "same"
-  /** Lo mismo, con un tipo que tiene orden estable en toda fuente: el texto no. */
+  /** The same, with a type that has a stable order in every source: text does not. */
   | "ordered"
-  /** Un entero escrito, con o sin signo. */
+  /** A written integer, with or without sign. */
   | "places"
-  /** El nombre de un período, escrito: `"month"`. */
+  /** The name of a period, written: `"month"`. */
   | "period"
-  /** Una tabla del modelo; en un dataset no se escribe. */
+  /** A table of the model; in a dataset it is not written. */
   | "table"
-  /** Una columna por la que está cortada la respuesta. */
+  /** A column the answer is cut by. */
   | "cut";
 
 export type FormulaFamily = "condition" | "number" | "text" | "date" | "summary" | "context";
 
 interface BaseFunction {
-  /** Como se guarda. */
+  /** As it is stored. */
   readonly id: string;
-  /** Como se escribe: un nombre en mayúsculas o un signo. */
+  /** As it is written: a name in capitals or a sign. */
   readonly text: string;
   readonly family: FormulaFamily;
-  /** Las reglas de los argumentos, en orden. Si hay más argumentos, sigue valiendo `rest`. */
+  /** The rules of the arguments, in order. If there are more arguments, `rest` keeps applying. */
   readonly args: readonly ArgumentRule[];
   readonly rest?: readonly ArgumentRule[];
   readonly minimum: number;
@@ -108,8 +110,9 @@ interface BaseFunction {
 export interface ScalarFunction extends BaseFunction {
   readonly use: "scalar";
   /**
-   * Un argumento se pide solo si hace falta: `IF` no calcula el camino que no toma. `type` es el tipo
-   * del primero, según la revisión: una fecha con hora viaja como texto y por su valor no se distingue.
+   * An argument is asked for only if needed: `IF` does not compute the path it does not take. `type` is
+   * the type of the first one, according to the check: a date with time travels as text and cannot be
+   * told apart by its value.
    */
   readonly run: (
     args: readonly (() => FormulaValue)[],
@@ -117,26 +120,26 @@ export interface ScalarFunction extends BaseFunction {
     type: FormulaType,
   ) => FormulaValue;
 }
-/** Resume muchas filas en un valor. Lo calcula la fuente, la copia o el motor de forma. */
+/** Summarizes many rows into one value. The source, the copy or the shape engine computes it. */
 export interface SummaryFunction extends BaseFunction {
   readonly use: "summary";
 }
-/** Mira más que su grupo. Su valor lo trae quien arma la respuesta. */
+/** Looks at more than its group. Its value is brought by whoever builds the answer. */
 export interface ContextFunction extends BaseFunction {
   readonly use: "context";
 }
 export type FormulaFunction = ScalarFunction | SummaryFunction | ContextFunction;
 
-// ── Ayudas del cálculo ─────────────────────────────────────────────────────────────────
+// ── Calculation helpers ────────────────────────────────────────────────────────────────
 
-/** Tope de un texto armado por una fórmula: `REPLACE` anidado puede crecer sin fin. */
+/** Cap of a text built by a formula: nested `REPLACE` can grow without end. */
 export const FORMULA_MAX_RESULT_TEXT = 100_000;
 
 function wrongValue(): AppError {
-  // No lleva el valor: puede ser un dato del cliente.
+  // It does not carry the value: it may be customer data.
   return new AppError("internal", "A formula value does not match its checked type");
 }
-/** `letters` solo se cuenta si hace falta: un texto nunca tiene más letras que unidades. */
+/** `letters` is only counted if needed: a text never has more letters than units. */
 function boundedText(units: number, letters: () => number): void {
   if (units > FORMULA_MAX_RESULT_TEXT && letters() > FORMULA_MAX_RESULT_TEXT) {
     throw new AppError("validation_failed", "A text built by the formula is too long", {
@@ -157,17 +160,17 @@ const asBoolean = (value: FormulaValue): boolean => {
   if (typeof value === "boolean") return value;
   throw wrongValue();
 };
-/** El número exacto. Un aproximado, por sus 15 cifras: `0.3 / 0.1` es 3 en toda función. */
+/** The exact number. An approximate one, by its 15 figures: `0.3 / 0.1` is 3 in every function. */
 const asExact = (value: FormulaValue): Exact => {
   const number = asNumber(value);
   return isExact(number) ? number : exactOfFloat(number);
 };
-/** Una cantidad, sin sus decimales: cuántas letras, cuántos meses. Una enorme es infinita. */
+/** A quantity, without its decimals: how many letters, how many months. A huge one is infinite. */
 const asCount = (value: FormulaValue): number => {
   const { n, d } = asExact(value);
   return Number(n / d);
 };
-/** Un número que tiene que ser entero: `NaN` si tiene decimales. */
+/** A number that has to be an integer: `NaN` if it has decimals. */
 const asWhole = (value: FormulaValue): number => {
   const { n, d } = asExact(value);
   return n % d === 0n ? Number(n / d) : Number.NaN;
@@ -179,7 +182,7 @@ const periodOf = (value: FormulaValue): FormulaPeriod => {
   return found;
 };
 
-/** Calcula con todos los argumentos; si falta uno, el resultado es vacío. */
+/** Computes with all the arguments; if one is missing, the result is empty. */
 const strict =
   (
     run: (
@@ -199,7 +202,7 @@ const strict =
   };
 
 type Args = readonly NonNullable<FormulaValue>[];
-/** El argumento `i`. La revisión ya contó cuántos hay. */
+/** The argument `i`. The check already counted how many there are. */
 const at = (args: Args, i: number): NonNullable<FormulaValue> => {
   const value = args[i];
   if (value === undefined) throw wrongValue();
@@ -217,25 +220,25 @@ const arithmetic = (
     return x === null || y === null ? null : float(x, y);
   });
 
-/** Menor, igual o mayor, entre dos valores del mismo tipo. */
+/** Less, equal or greater, between two values of the same type. */
 export function compareValues(a: NonNullable<FormulaValue>, b: NonNullable<FormulaValue>): number {
   if (typeof a === "string" && typeof b === "string") {
     if (a === b) return 0;
-    // Un instante y una hora de reloj no se comparan (ADR 0225, punto 3.8).
+    // An instant and a clock time are not compared (ADR 0225, point 3.8).
     const instant = a.length > 10 && a.endsWith("Z");
     if (instant !== (b.length > 10 && b.endsWith("Z"))) {
       throw new AppError("validation_failed", "The formula compares a local time with an instant", {
         details: { reason: "date_type_mismatch" },
       });
     }
-    // Sin su `Z`: con ella, `…00.5Z` quedaría antes que `…00Z`.
+    // Without its `Z`: with it, `…00.5Z` would come before `…00Z`.
     const [x, y] = instant ? [a.slice(0, -1), b.slice(0, -1)] : [a, b];
     return x < y ? -1 : 1;
   }
   if (typeof a === "boolean" && typeof b === "boolean") return Number(a) - Number(b);
   return compareNumbers(asNumber(a), asNumber(b));
 }
-/** Iguales. El texto, letra por letra: una letra final `Z` no lo hace un instante. */
+/** Equal. Text, letter by letter: a final letter `Z` does not make it an instant. */
 const sameValue = (
   a: NonNullable<FormulaValue>,
   b: NonNullable<FormulaValue>,
@@ -250,7 +253,7 @@ const equality = (wanted: boolean) =>
 const rounding = (how: "down" | "up") => strict((args) => round(asExact(at(args, 0)), 0, how));
 const letters = (text: string): string[] => Array.from(text);
 
-/** Calcula con el día de sus primeros argumentos; si uno no tiene día, el resultado es vacío. */
+/** Computes with the day of its first arguments; if one has no day, the result is empty. */
 const onDays = (
   run: (days: readonly [string, string], args: Args, settings: FormulaSettings) => FormulaValue,
   dates: 1 | 2 = 1,
@@ -267,7 +270,10 @@ const onDays = (
 const datePart = (part: (date: string, settings: FormulaSettings) => number) =>
   onDays(([day], _args, settings) => whole(part(day, settings)));
 
-/** `AND` y `OR`: lo que decide gana aunque falte otro dato; si nada decide y falta uno, vacío. */
+/**
+ * `AND` and `OR`: what decides wins even if another piece of data is missing; if nothing decides
+ * and one is missing, empty.
+ */
 const logical =
   (decides: boolean) =>
   (args: readonly (() => FormulaValue)[]): FormulaValue => {
@@ -280,7 +286,7 @@ const logical =
     return missing ? null : !decides;
   };
 
-// ── Las funciones ──────────────────────────────────────────────────────────────────────
+// ── The functions ──────────────────────────────────────────────────────────────────────
 
 const scalar = (
   id: string,
@@ -335,7 +341,7 @@ const pick = (args: readonly (() => FormulaValue)[], i: number): FormulaValue =>
   args[i]?.() ?? null;
 
 const FUNCTIONS: readonly FormulaFunction[] = [
-  // Cuentas y comparaciones
+  // Calculations and comparisons
   scalar(
     "add",
     "+",
@@ -429,7 +435,7 @@ const FUNCTIONS: readonly FormulaFunction[] = [
     }),
   ),
 
-  // Condición
+  // Condition
   scalar(
     "if",
     "IF",
@@ -446,7 +452,7 @@ const FUNCTIONS: readonly FormulaFunction[] = [
     ["boolean", "same"],
     "same",
     (args) => {
-      // Parejas de condición y valor; uno solo al final es lo que vale si ninguna se cumple.
+      // Pairs of condition and value; a single one at the end is what applies if none holds.
       const pairs = Math.floor(args.length / 2);
       for (let i = 0; i < pairs; i += 1)
         if (pick(args, 2 * i) === true) return pick(args, 2 * i + 1);
@@ -497,7 +503,7 @@ const FUNCTIONS: readonly FormulaFunction[] = [
     strict((args) => !asBoolean(at(args, 0))),
   ),
 
-  // Número
+  // Number
   scalar(
     "abs",
     "ABS",
@@ -520,7 +526,7 @@ const FUNCTIONS: readonly FormulaFunction[] = [
   scalar("floor", "FLOOR", "number", ["number"], "decimal", rounding("down")),
   scalar("ceiling", "CEILING", "number", ["number"], "decimal", rounding("up")),
 
-  // Texto. Se cuenta por caracteres, no por unidades de JavaScript ni bytes.
+  // Text. It is counted by characters, not by JavaScript units or bytes.
   scalar(
     "len",
     "LEN",
@@ -559,7 +565,7 @@ const FUNCTIONS: readonly FormulaFunction[] = [
     ["text", "number", "number"],
     "text",
     strict((args) => {
-      // La primera letra es la 1. Un comienzo antes de ella cuenta como 1.
+      // The first letter is 1. A start before it counts as 1.
       const start = Math.max(1, asCount(at(args, 1))) - 1;
       const count = Math.max(0, asCount(at(args, 2)));
       return letters(asText(at(args, 0)))
@@ -573,7 +579,7 @@ const FUNCTIONS: readonly FormulaFunction[] = [
     "text",
     ["text"],
     "text",
-    // Solo el espacio común, en las orillas: es lo que hace toda fuente.
+    // Only the common space, at the edges: it is what every source does.
     strict((args) => {
       const text = asText(at(args, 0));
       let [from, to] = [0, text.length];
@@ -622,7 +628,7 @@ const FUNCTIONS: readonly FormulaFunction[] = [
     "text",
     strict((args) => {
       const [text, from, to] = [asText(at(args, 0)), asText(at(args, 1)), asText(at(args, 2))];
-      // Buscar un texto vacío no cambia nada.
+      // Searching for an empty text changes nothing.
       if (from === "") return text;
       const pieces = text.split(from);
       const cuts = pieces.length - 1;
@@ -634,7 +640,7 @@ const FUNCTIONS: readonly FormulaFunction[] = [
     }),
   ),
 
-  // Fecha. De un instante se toma su día en la zona de la configuración.
+  // Date. Of an instant, its day in the configured zone is taken.
   scalar(
     "year",
     "YEAR",
@@ -673,7 +679,7 @@ const FUNCTIONS: readonly FormulaFunction[] = [
     "date",
     ["day"],
     "integer",
-    // 1 es el primer día de la semana configurada.
+    // 1 is the first day of the configured week.
     datePart((d, settings) => daysIntoWeek(d, settings.weekStart) + 1),
   ),
   scalar(
@@ -725,7 +731,7 @@ const FUNCTIONS: readonly FormulaFunction[] = [
   ),
   scalar("today", "TODAY", "date", [], "date", (_args, settings) => settings.today),
 
-  // Resúmenes. Todos admiten una condición al final.
+  // Summaries. All of them admit a condition at the end.
   summary("SUM", ["number", "boolean"], "sum"),
   summary("AVERAGE", ["number", "boolean"], "average"),
   summary("COUNT", ["any", "boolean"], "integer"),
@@ -734,29 +740,32 @@ const FUNCTIONS: readonly FormulaFunction[] = [
   summary("MIN", ["ordered", "boolean"], "same"),
   summary("MAX", ["ordered", "boolean"], "same"),
 
-  // De contexto
+  // Context
   context("TOTAL", ["any"], "same", ["cut"]),
   context("RUNNING", ["number"], "same"),
   context("COMPARED", ["any"], "same"),
   context("CHANGE", ["number"], "float"),
 ];
 
-/** Si se escribe con un signo y no con su nombre. */
+/** Whether it is written with a sign and not with its name. */
 export const isSignFunction = (fn: FormulaFunction): boolean => !/^[A-Z]/.test(fn.text);
-/** Si el argumento `i` es un corte: nombra una columna de la respuesta, no pide su valor. */
+/**
+ * Whether the argument `i` is a cut: it names a column of the answer, it does not ask for its
+ * value.
+ */
 export const isCut = (fn: FormulaFunction, i: number): boolean =>
   i >= fn.args.length && fn.rest?.[0] === "cut";
 
-/** Las funciones por la forma en que se guardan. Un `Map`: `constructor` no es una función. */
+/** The functions by the form in which they are stored. A `Map`: `constructor` is not a function. */
 export const FORMULA_FUNCTIONS: ReadonlyMap<string, FormulaFunction> = new Map(
   FUNCTIONS.map((fn) => [fn.id, fn]),
 );
-/** Las que se escriben con su nombre, por ese nombre. */
+/** Those written with their name, by that name. */
 export const FORMULA_NAMES: ReadonlyMap<string, FormulaFunction> = new Map(
   FUNCTIONS.filter((fn) => !isSignFunction(fn)).map((fn) => [fn.text, fn]),
 );
 
-/** Los operadores de dos lados, por su signo, y qué tan fuerte juntan. */
+/** The two-sided operators, by their sign, and how strongly they bind. */
 export const FORMULA_OPERATORS: ReadonlyMap<
   string,
   { readonly fn: string; readonly power: number }

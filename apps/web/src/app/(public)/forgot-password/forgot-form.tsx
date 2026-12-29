@@ -10,7 +10,10 @@ import type { ForgotState } from "./types";
 
 const INITIAL: ForgotState = { status: "idle" };
 
-/** Pedir el enlace por correo. Al enviarlo, la pantalla dice lo mismo exista o no la cuenta. */
+/**
+ * Ask for the link by mail. On submitting it, the screen says the same whether or not the account
+ * exists.
+ */
 export function ForgotForm({ loginHref, minutes }: { loginHref: string; minutes: number }) {
   const t = useTranslations("auth.forgot");
   const [state, action, pending] = useActionState(requestPasswordResetAction, INITIAL);

@@ -1,19 +1,19 @@
 /**
- * Lo que sube una persona (ADR 0100): qué extensión tiene un archivo, qué dice de ella
- * el conector en `resource.upload` (si es texto y en qué codificaciones) y cómo decide la
- * plataforma que el comienzo de un archivo es texto.
+ * What a person uploads (ADR 0100): what extension a file has, what the connector says about it in
+ * `resource.upload` (whether it is text and in which encodings) and how the platform decides that
+ * the beginning of a file is text.
  *
- * La misma regla la usan la plataforma, al completar una subida, y la suite de conformidad, para
- * comprobar que lo que sube la fuente de prueba calza con lo declarado. Por eso vive aquí, una
- * sola vez, y no en la app.
+ * The same rule is used by the platform, on completing an upload, and by the conformance suite, to
+ * check that what the test source uploads matches what was declared. That is why it lives here,
+ * only once, and not in the app.
  */
 import type { UploadDeclaration } from "./manifest";
 
 /**
- * Las codificaciones de texto que la plataforma conoce: las del estándar de codificación de la web
- * (WHATWG Encoding), con su nombre, que es lo que lee el decodificador de texto de la plataforma.
- * Falta solo `replacement`, que no lee nada. Un conector declara las suyas con estos nombres, no
- * con otro nombre de la misma codificación (`latin1`, `utf8`).
+ * The text encodings the platform knows: those of the web encoding standard (WHATWG Encoding), with
+ * their name, which is what the platform's text decoder reads. Only `replacement` is missing, which
+ * reads nothing. A connector declares its own with these names, not with another name of the same
+ * encoding (`latin1`, `utf8`).
  */
 export const TEXT_ENCODINGS = [
   "utf-8",
@@ -63,8 +63,8 @@ export function isTextEncoding(value: unknown): value is TextEncoding {
 }
 
 /**
- * El problema de una codificación que no está en `TEXT_ENCODINGS`, para el mensaje del
- * manifiesto. Si es otro nombre de una que sí está, dice cuál escribir.
+ * The problem of an encoding that is not in `TEXT_ENCODINGS`, for the manifest message. If it is
+ * another name of one that is, it says which to write.
  */
 export function unknownEncodingProblem(name: string): string {
   let canonical: string | undefined;
@@ -79,8 +79,8 @@ export function unknownEncodingProblem(name: string): string {
 }
 
 /**
- * La extensión de un nombre de archivo: lo que sigue al último punto, en minúsculas. Un nombre
- * sin punto no tiene extensión (`""`). Es la que se compara con `resource.upload.extensions`.
+ * The extension of a file name: what follows the last dot, in lowercase. A name without a dot has
+ * no extension (`""`). It is the one compared with `resource.upload.extensions`.
  */
 export function uploadExtensionOf(name: string): string {
   const at = name.lastIndexOf(".");
@@ -88,19 +88,19 @@ export function uploadExtensionOf(name: string): string {
 }
 
 /**
- * Qué es un archivo subido para su conector:
- * - `text: true`: el conector lo declara texto. La plataforma revisa que el comienzo lo sea en
- *   alguna de sus codificaciones (`looksLikeText`) antes de guardarlo.
- * - `text: false`: el conector lo acepta y no lo declara texto (un libro de cálculo, que es un
- *   zip). La plataforma no revisa si es texto: lo que trae queda a cargo del conector.
+ * What an uploaded file is for its connector:
+ * - `text: true`: the connector declares it text. The platform checks that the beginning is so in
+ *   some of its encodings (`looksLikeText`) before storing it.
+ * - `text: false`: the connector accepts it and does not declare it text (a workbook, which is a
+ *   zip). The platform does not check whether it is text: what it brings is the connector's charge.
  */
 export type UploadKind =
   | { readonly text: true; readonly encodings: readonly TextEncoding[] }
   | { readonly text: false };
 
 /**
- * Qué es, según lo que declara el conector, un archivo con este nombre. `undefined` si el
- * conector no acepta su extensión.
+ * What a file with this name is, according to what the connector declares. `undefined` if the
+ * connector does not accept its extension.
  */
 export function uploadKindOf(upload: UploadDeclaration, name: string): UploadKind | undefined {
   const extension = uploadExtensionOf(name);
@@ -109,24 +109,24 @@ export function uploadKindOf(upload: UploadDeclaration, name: string): UploadKin
   return declared === undefined ? { text: false } : { text: true, encodings: declared.encodings };
 }
 
-// ── Si el comienzo es texto (ADR 0079) ──────────────────────────────────────
+// ── Whether the beginning is text (ADR 0079) ──────────────────────────────────────
 
-/** Cuánto del comienzo se mira. Lo que sigue lo revisa el conector al leer. */
+/** How much of the beginning is looked at. What follows is checked by the connector on reading. */
 export const TEXT_SNIFF_BYTES = 8 * 1024;
 
 /**
- * Caracteres de control que ningún texto lleva: U+0000 a U+0008, U+000E a U+0019 y U+001C a
- * U+001F. Quedan permitidos tab, LF, VT, FF, CR, SUB (U+001A, fin de archivo de DOS) y ESC.
+ * Control characters no text carries: U+0000 to U+0008, U+000E to U+0019 and U+001C to U+001F. Tab,
+ * LF, VT, FF, CR, SUB (U+001A, DOS end of file) and ESC stay allowed.
  */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: justo lo que se busca
+// biome-ignore lint/suspicious/noControlCharactersInRegex: exactly what is looked for
 const FORBIDDEN_CONTROLS = /[\u0000-\u0008\u000E-\u0019\u001C-\u001F]/;
 
 /**
- * Si estos bytes, el comienzo de un archivo, son texto en alguna de estas codificaciones. Al
- * completar una subida todavía no se sabe con cuál se leerá: se elige después, en la vista
- * previa. Por eso basta con que una sirva. Un carácter de varios bytes cortado al final de lo que
- * se mira no cuenta como inválido (la lectura es "en continuo"). Una codificación que el
- * decodificador no conoce no sirve, y se pasa a la siguiente.
+ * Whether these bytes, the beginning of a file, are text in some of these encodings. On completing
+ * an upload it is not yet known with which one it will be read: it is chosen later, in the preview.
+ * That is why it is enough for one to work. A multi-byte character cut at the end of what is looked
+ * at does not count as invalid (the reading is "streaming"). An encoding the decoder does not know
+ * is no good, and the next one is tried.
  */
 export function looksLikeText(head: Uint8Array, encodings: readonly string[]): boolean {
   for (const encoding of encodings) {
@@ -141,12 +141,15 @@ export function looksLikeText(head: Uint8Array, encodings: readonly string[]): b
   return false;
 }
 
-/** Junta, de los trozos en orden, el comienzo que se va a mirar (a lo más `TEXT_SNIFF_BYTES`). */
+/**
+ * Gathers, from the chunks in order, the beginning that is going to be looked at (at most
+ * `TEXT_SNIFF_BYTES`).
+ */
 export class HeadCollector {
   private readonly chunks: Uint8Array[] = [];
   private length = 0;
 
-  /** Cuántos bytes más hacen falta. */
+  /** How many more bytes are needed. */
   get missing(): number {
     return TEXT_SNIFF_BYTES - this.length;
   }

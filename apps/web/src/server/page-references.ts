@@ -1,16 +1,16 @@
 /**
- * Lo que una página nombra fuera de sí misma (ADR 0159): datasets, sus columnas y parámetros,
- * grupos, otras páginas y reglas de comparación, y el tipo de columna que pide cada ranura de un
- * widget. `validatePage` no puede verlo: vive en la base y en el registro de tipos.
+ * What a page names outside itself (ADR 0159): datasets, their columns and parameters, groups,
+ * other pages and comparison rules, and the column type each slot of a widget asks for.
+ * `validatePage` cannot see it: it lives in the database and in the type registry.
  *
- * Son funciones puras: reciben la página ya validada y los hechos (`PageFacts`) y responden con los
- * problemas en el formato del documento (`{ path, reason, params }`, JSON Pointer). Una página con
- * alguno se guarda y no se publica.
+ * They are pure functions: they receive the already validated page and the facts (`PageFacts`) and
+ * answer with the problems in the document format (`{ path, reason, params }`, JSON Pointer). A
+ * page with any is saved and not published.
  *
- * La app las corre en dos partes (ADR 0177): lo que cuesta poco (`checkPageOutline`) en el hilo del
- * proceso, y lo de los datos de cada widget (`checkWidgetData`), que corre el motor de forma, en el
- * grupo de hilos de las formas (`ShapeRunner.review`). `assembleReferences` junta las dos.
- * `checkPageReferences` es todo junto, sin hilos.
+ * The app runs them in two parts (ADR 0177): what costs little (`checkPageOutline`) in the process
+ * thread, and that of each widget's data (`checkWidgetData`), which the shape engine runs, in the
+ * thread group of the shapes (`ShapeRunner.review`). `assembleReferences` joins the two.
+ * `checkPageReferences` is all together, without threads.
  */
 import {
   type ComparisonRule,
@@ -39,89 +39,100 @@ import {
 } from "./page-shape-check";
 
 export const PAGE_REFERENCE_REASONS = [
-  /** El dataset no existe en el espacio. `params.name` es el alias de la página. */
+  /** The dataset does not exist in the workspace. `params.name` is the page alias. */
   "dataset_not_found",
-  /** El dataset no tiene versión publicada, que es la que leen las páginas. */
+  /** The dataset has no published version, which is the one pages read. */
   "dataset_not_published",
-  /** Su versión publicada no guardó columnas y el widget nombra alguna. */
+  /** Its published version saved no columns and the widget names one. */
   "dataset_not_measured",
-  /** La columna no existe en la versión publicada del dataset. `params.name`. */
+  /** The column does not exist in the published version of the dataset. `params.name`. */
   "unknown_column",
-  /** La fuente entrega más de una columna con ese nombre: no se sabe cuál es. `params.name`. */
+  /**
+   * The source delivers more than one column with that name: it is not known which it is.
+   * `params.name`.
+   */
   "ambiguous_column",
-  /** El dataset no tiene ese parámetro. `params.name`. */
+  /** The dataset does not have that parameter. `params.name`. */
   "unknown_parameter",
-  /** Un parámetro obligatorio y sin valor por defecto que el widget no entrega. `params.name`. */
+  /**
+   * A mandatory parameter without a default value that the widget does not deliver. `params.name`.
+   */
   "missing_parameter",
-  /** `rangeParam` nombra un parámetro que no es un rango de fechas. `params.name`, `actual`. */
+  /** `rangeParam` names a parameter that is not a date range. `params.name`, `actual`. */
   "wrong_parameter_type",
   /**
-   * El motor de forma no aplica la operación a los tipos de estas columnas (ADR 0177):
-   * `wrong_type`, el tipo no sirve a una medida, un calculado, un filtro o el orden. `params.name`;
-   * en un filtro, `actual` y `variable`.
+   * The shape engine does not apply the operation to the types of these columns (ADR 0177):
+   * `wrong_type`, the type does not serve a measure, a calculated one, a filter or the order.
+   * `params.name`; in a filter, `actual` and `variable`.
    */
   "wrong_type",
-  /** El valor de un filtro no es del tipo de su columna. Los mismos `params`. */
+  /** The value of a filter is not of its column's type. The same `params`. */
   "invalid_value",
-  /** La forma entregaría dos campos con el mismo nombre. `params.name`. */
+  /** The shape would deliver two fields with the same name. `params.name`. */
   "duplicate_field",
-  /** Por qué una fórmula no se puede calcular con estas columnas (ADR 0274). `params.name`: su campo. */
+  /** Why a formula cannot be calculated with these columns (ADR 0274). `params.name`: its field. */
   ...FORMULA_REASONS,
   /**
-   * La revisión no terminó dentro de sus topes: no se sabe si la página se puede ver, así que no se
-   * publica. `params.limit` (`time`, `memory` o `rows`) y `max`. Al crear y guardar, también si el
-   * grupo de hilos no pudo revisar: `limit: "unavailable"` y `cause`, la razón del grupo.
+   * The check did not finish within its caps: it is not known whether the page can be seen, so it
+   * is not published. `params.limit` (`time`, `memory` or `rows`) and `max`. On creating and
+   * saving, also if the thread group could not check: `limit: "unavailable"` and `cause`, the
+   * group's reason.
    */
   "review_incomplete",
-  /** El motor rechaza la forma y no se pudo decir en qué parte. `params.problem`. */
+  /** The engine rejects the shape and it could not be said in which part. `params.problem`. */
   "shape_not_applicable",
-  /** La columna contra la que se compara no es un número. `params.name`. */
+  /** The column compared against is not a number. `params.name`. */
   "against_not_numeric",
-  /** La forma no entrega ninguna otra medida numérica que comparar. */
+  /** The shape delivers no other numeric measure to compare. */
   "nothing_to_compare",
   /**
-   * Contra otro período (ADR 0177), lo que el motor de comparación rechaza sin filas:
-   * `range_param_missing`, el dataset no tiene ningún parámetro de rango de fechas que desplazar;
-   * `range_param_ambiguous`, tiene más de uno y `rangeParam` no dice cuál (`params.names`).
+   * Against another period (ADR 0177), what the comparison engine rejects without rows:
+   * `range_param_missing`, the dataset has no date range parameter to shift;
+   * `range_param_ambiguous`, it has more than one and `rangeParam` does not say which
+   * (`params.names`).
    */
   "range_param_missing",
   "range_param_ambiguous",
-  /** Un filtro de la forma sobre una fecha recortaría el otro período. `params.field`. */
+  /** A shape filter on a date would clip the other period. `params.field`. */
   "date_filter_not_comparable",
-  /** Más de una dimensión de fecha: no se sabe cuál se desplaza. `params.names`. */
+  /** More than one date dimension: it is not known which one is shifted. `params.names`. */
   "date_dimension_ambiguous",
-  /** Agrupa por una fecha y el rango no dice qué columna filtra (`column: null`). `params.name`. */
+  /**
+   * It groups by a date and the range does not say which column it filters (`column: null`).
+   * `params.name`.
+   */
   "date_dimension_unproven",
-  /** Agrupa por una fecha que no es la columna del rango. `params.name` y `column`. */
+  /** It groups by a date that is not the range column. `params.name` and `column`. */
   "date_dimension_not_range",
   /**
-   * La variable filtra columnas sin ningún valor en común (ADR 0177). La ruta es la del primer
-   * filtro que no admite lo que admiten los anteriores. `params.variable`, `name` y `actual`.
+   * The variable filters columns without any value in common (ADR 0177). The path is that of the
+   * first filter that does not admit what the previous ones admit. `params.variable`, `name` and
+   * `actual`.
    */
   "no_common_value",
-  /** La ranura no acepta el tipo de la columna. `params.expected`, `actual`, `name`. */
+  /** The slot does not accept the column type. `params.expected`, `actual`, `name`. */
   "wrong_column_type",
-  /** El grupo no existe en el espacio. `params.id`. */
+  /** The group does not exist in the workspace. `params.id`. */
   "unknown_group",
-  /** El modelo no existe en el espacio. `params.name` es el alias de la página. */
+  /** The model does not exist in the workspace. `params.name` is the page alias. */
   "model_not_found",
-  /** El modelo no tiene versión publicada, que es la que responde a las páginas. */
+  /** The model has no published version, which is the one that answers pages. */
   "model_not_published",
   /**
-   * La pregunta del widget no calza con lo publicado del modelo (ADR 0246). `params.problem` es la
-   * razón del contrato de la pregunta y `params.name`, lo que nombra, si nombra algo.
+   * The widget question does not fit what is published of the model (ADR 0246). `params.problem` is
+   * the reason of the question contract and `params.name`, what it names, if it names something.
    */
   "model_question",
-  /** La página de `open_page` no existe en el espacio. `params.id`. */
+  /** The page of `open_page` does not exist in the workspace. `params.id`. */
   "unknown_page",
-  /** La página de destino no tiene esa variable. `params.name`. */
+  /** The target page does not have that variable. `params.name`. */
   "unknown_target_variable",
-  /** No hay una regla de comparación con ese nombre. `params.name`. */
+  /** There is no comparison rule with that name. `params.name`. */
   "unknown_comparison_rule",
   /**
-   * El calendario de la regla no sirve (ADR 0162). `params.name` es la regla; `calendar`, por qué
-   * (`calendar_not_found`, `calendar_not_published`, `calendar_not_measured` o `calendar_column`,
-   * esta última con `column` y `problem`).
+   * The calendar of the rule does not serve (ADR 0162). `params.name` is the rule; `calendar`, why
+   * (`calendar_not_found`, `calendar_not_published`, `calendar_not_measured` or `calendar_column`,
+   * the last one with `column` and `problem`).
    */
   "broken_comparison_calendar",
 ] as const;
@@ -129,36 +140,36 @@ export type PageReferenceReason = (typeof PAGE_REFERENCE_REASONS)[number];
 export type PageReferenceProblem = DocumentProblem<string>;
 
 export interface DatasetFacts {
-  /** La definición de la versión publicada, o null si no hay ninguna publicada. */
+  /** The definition of the published version, or null if none is published. */
   readonly published: DatasetDefinition | null;
 }
 
 export interface TargetPageFacts {
   /**
-   * Las variables de la versión publicada de la página de destino, o null si todavía no tiene
-   * ninguna: entonces sus nombres no se pueden revisar (ADR 0159).
+   * The variables of the published version of the target page, or null if it has none yet: then
+   * their names cannot be checked (ADR 0159).
    */
   readonly variables: ReadonlySet<string> | null;
 }
 
 export interface PageFacts {
-  /** Por id de dataset. Uno que no está aquí no existe en el espacio. */
+  /** By dataset id. One that is not here does not exist in the workspace. */
   readonly datasets: ReadonlyMap<string, DatasetFacts>;
-  /** Por id de modelo, lo publicado (`null` si nada). Uno que no está aquí no existe. */
+  /** By model id, what is published (`null` if nothing). One that is not here does not exist. */
   readonly models: ReadonlyMap<string, { readonly published: DataModel | null }>;
   readonly groups: ReadonlySet<string>;
-  /** Por id de página. */
+  /** By page id. */
   readonly pages: ReadonlyMap<string, TargetPageFacts>;
-  /** Las reglas de comparación del espacio que la página nombra, por nombre. */
+  /** The workspace comparison rules the page names, by name. */
   readonly comparisonRules: ReadonlyMap<string, ComparisonRule>;
-  /** El idioma y la zona del espacio: el motor de forma los pide. */
+  /** The language and zone of the workspace: the shape engine asks for them. */
   readonly settings: ShapeSettings;
 }
 
 type Params = PageReferenceProblem["params"];
 type Add = (path: readonly PropertyKey[], reason: PageReferenceReason, params?: Params) => void;
 
-/** La regla existe y, si es de calendario, su dataset sirve. */
+/** The rule exists and, if it is a calendar one, its dataset serves. */
 function checkRule(name: string, path: PropertyKey[], facts: PageFacts, add: Add): void {
   if (!facts.comparisonRules.has(name)) {
     add(path, "unknown_comparison_rule", { name });
@@ -177,7 +188,7 @@ function checkRule(name: string, path: PropertyKey[], facts: PageFacts, add: Add
 }
 
 type Slots = Readonly<Record<string, SlotDeclaration>>;
-/** De lo que declara un tipo sobre sus datos, lo que esta revisión mira. */
+/** Of what a type declares about its data, what this check looks at. */
 export interface DeclaredData {
   readonly slots: Slots;
   readonly extra: Readonly<Record<string, { readonly slots: Slots }>>;
@@ -202,10 +213,12 @@ function columnsOf(definition: DatasetDefinition): Columns {
   return { byName, repeated };
 }
 
-/** La forma entrega sus propios campos solo si agrupa o mide; si no, son las columnas. */
+/**
+ * The shape delivers fields of its own only if it groups or measures; if not, they are the columns.
+ */
 const knowsFields = (shape: PageShape | undefined): boolean => shapeFieldRoles(shape) !== null;
 
-/** Los campos `{ kind: "field", field }` de las opciones de un widget, con su ruta. */
+/** The `{ kind: "field", field }` fields of a widget's options, with their path. */
 function optionFields(
   value: unknown,
   path: PropertyKey[],
@@ -227,7 +240,7 @@ function optionFields(
   for (const [key, item] of entries) optionFields(item, [...path, key], out);
 }
 
-/** Los campos del resultado principal que el widget lee fuera de sus ranuras, con su ruta. */
+/** The fields of the main result the widget reads outside its slots, with their path. */
 function widgetFields(
   widget: PageWidget,
   at: PropertyKey[],
@@ -250,7 +263,7 @@ function widgetFields(
   return out;
 }
 
-/** Los nombres que la forma entrega: los suyos si agrupa o mide; si no, las columnas. */
+/** The names the shape delivers: its own if it groups or measures; if not, the columns. */
 function outputNames(shape: PageShape | undefined, columns: Columns): ReadonlySet<string> {
   const own = knowsFields(shape)
     ? [...(shape?.groupBy ?? []), ...(shape?.measures?.map((m) => m.name) ?? [])]
@@ -258,7 +271,7 @@ function outputNames(shape: PageShape | undefined, columns: Columns): ReadonlySe
   return new Set([...own, ...(shape?.calculated?.map((c) => c.name) ?? [])]);
 }
 
-/** Los campos que un resultado nombra y que tienen que ser columnas del dataset. */
+/** The fields a result names and that have to be dataset columns. */
 function checkResultColumns(
   page: Page,
   result: Result,
@@ -266,7 +279,7 @@ function checkResultColumns(
   column: (name: string, path: PropertyKey[], extra?: Params) => void,
 ): void {
   const shape = result.shape;
-  // Las columnas de entrada, siempre.
+  // The input columns, always.
   shape?.filters?.forEach((f, i) => {
     column(f.field, [...at, "shape", "filters", i, "field"]);
   });
@@ -276,8 +289,8 @@ function checkResultColumns(
   shape?.measures?.forEach((m, i) => {
     if (m.agg !== "count_rows") column(m.field, [...at, "shape", "measures", i, "field"]);
   });
-  // Las columnas de una fórmula son siempre las del dataset; los campos de la forma que usa los nombra
-  // con otro nodo, y esos ya los revisó `validatePage`.
+  // The columns of a formula are always the dataset's; the shape fields it uses it names with another
+  // node, and those `validatePage` already checked.
   shape?.calculated?.forEach((c, i) => {
     if (c.op !== "formula") return;
     for (const { node, path } of formulaPieces(c.formula)) {
@@ -286,7 +299,7 @@ function checkResultColumns(
       }
     }
   });
-  // Con `groupBy` o `measures`, lo demás ya lo revisó `validatePage` contra la forma.
+  // With `groupBy` or `measures`, the rest was already checked by `validatePage` against the shape.
   if (knowsFields(shape)) return;
 
   const earlier = new Set<string>();
@@ -323,7 +336,7 @@ function checkResultColumns(
   }
 }
 
-/** El tipo que llega a cada ranura es el que entrega el motor, con cada candidato posible. */
+/** The type that reaches each slot is the one the engine delivers, with each possible candidate. */
 function checkSlotTypes(
   result: Result,
   declared: Slots,
@@ -332,7 +345,7 @@ function checkSlotTypes(
   add: Add,
 ): void {
   for (const [name, fields] of Object.entries(result.slots)) {
-    // Con `hasOwn`: un nombre como `constructor` no puede encontrar lo heredado.
+    // With `hasOwn`: a name like `constructor` cannot find what is inherited.
     const slot = Object.hasOwn(declared, name) ? declared[name] : undefined;
     if (!slot) continue;
     fields.forEach((_, i) => {
@@ -364,7 +377,7 @@ function checkData(
 ): void {
   const id = page.datasets[data.dataset]?.id;
   const definition = id === undefined ? null : (facts.datasets.get(id)?.published ?? null);
-  // Un dataset que falta o sin publicar ya se dijo en `/datasets`.
+  // A missing or unpublished dataset was already said in `/datasets`.
   if (!definition) return;
   const dataAt = [...at, "data"];
 
@@ -399,7 +412,7 @@ function checkData(
       checkRule(against.name, [...resultAt, "compare", "against", "name"], facts, add);
     }
 
-    // Con una columna sin resolver, lo que diga el motor repetiría ese problema.
+    // With an unresolved column, what the engine says would repeat that problem.
     let resolved = definition.columns.length > 0;
     const column = (name: string, path: PropertyKey[], extra: Params = {}) => {
       const reason =
@@ -416,7 +429,7 @@ function checkData(
       else add(path, reason, { name, ...extra });
     };
     checkResultColumns(page, result, resultAt, column);
-    // El punto elegido y los campos de `options` leen el resultado principal.
+    // The chosen point and the `options` fields read the main result.
     const read = extraName === null ? widgetFields(widget, at) : [];
     if (!knowsFields(result.shape)) {
       const calculated = new Set(result.shape?.calculated?.map((c) => c.name));
@@ -431,7 +444,7 @@ function checkData(
           ? declared.extra[extraName]?.slots
           : undefined;
     if (!resolved) continue;
-    // Lo que viaja además de las ranuras (ADR 0160), de lo que la forma puede entregar.
+    // What travels besides the slots (ADR 0160), of what the shape can deliver.
     const delivered = outputNames(result.shape, columns);
     const keep = read.map((found) => found.field).filter((field) => delivered.has(field));
     const checked = checkShape(
@@ -463,7 +476,7 @@ function collector(): { problems: PageReferenceProblem[]; add: Add } {
   return { problems, add };
 }
 
-/** Un widget con datos y las ranuras que declara su tipo. Solo datos: viaja a un hilo. */
+/** A widget with data and the slots its type declares. Only data: it travels to a thread. */
 export interface WidgetDataTask {
   readonly index: number;
   readonly declared: DeclaredData | undefined;
@@ -472,19 +485,19 @@ export interface WidgetDataTask {
 export interface WidgetDataCheck {
   readonly problems: readonly PageReferenceProblem[];
   readonly uses: readonly VariableUse[];
-  /** Los filtros sobre un `datetime`, con el id de su dataset: se cruzan en toda la página. */
+  /** The filters on a `datetime`, with their dataset id: they are crossed over the whole page. */
   readonly rowForms: readonly DatasetRowForm[];
 }
 
 export type DatasetRowForm = RowFormUse & { readonly dataset: string };
 
-/** Lo que se cruza entre widgets y resultados: lo junta `assembleReferences`. */
+/** What is crossed between widgets and results: `assembleReferences` joins it. */
 interface Crossing {
   readonly uses: VariableUse[];
   readonly rowForms: DatasetRowForm[];
 }
 
-/** Los widgets con datos. Del registro de tipos solo se llevan las ranuras: lo demás son funciones. */
+/** The widgets with data. From the type registry only the slots are taken: the rest are functions. */
 export function widgetDataTasks(page: Page, registry: WidgetRegistry): WidgetDataTask[] {
   return page.widgets.flatMap((widget, index) => {
     if (!widget.data) return [];
@@ -501,7 +514,7 @@ export function widgetDataTasks(page: Page, registry: WidgetRegistry): WidgetDat
   });
 }
 
-/** Los datos de un widget contra su dataset. Es lo que cuesta: corre el motor de forma. */
+/** The data of a widget against its dataset. It is what costs: it runs the shape engine. */
 export function checkWidgetData(
   page: Page,
   facts: PageFacts,
@@ -517,13 +530,13 @@ export function checkWidgetData(
 }
 
 export interface PageOutline {
-  /** Los datasets y las variables. */
+  /** The datasets and the variables. */
   readonly head: readonly PageReferenceProblem[];
-  /** Por widget: sus grupos y las páginas que abre. */
+  /** Per widget: its groups and the pages it opens. */
   readonly widgets: readonly (readonly PageReferenceProblem[])[];
 }
 
-/** La pregunta del widget contra lo publicado del modelo: que nombre lo que el modelo tiene. */
+/** The widget question against what is published of the model: that it names what the model has. */
 function checkModelData(
   page: Page,
   widget: PageWidget,
@@ -535,9 +548,10 @@ function checkModelData(
   if (data === undefined) return;
   const id = page.models[data.model]?.id;
   const model = id === undefined ? null : facts.models.get(id)?.published;
-  // Lo que falta del modelo ya se dijo en `models`.
+  // What is missing from the model was already said in `models`.
   if (id === undefined || !model) return;
-  // Un widget todavía no dice con qué período comparar: una métrica que lo pide saldría vacía.
+  // A widget does not yet say which period to compare with: a metric that asks for it would come
+  // out empty.
   for (const name of data.measures) {
     if (Object.hasOwn(model.measures, name) && usesComparison(model, name)) {
       add(at, "model_question", { problem: "comparison_required", name });
@@ -548,7 +562,7 @@ function checkModelData(
       model: id,
       measures: data.measures,
       by: data.by ?? [],
-      // El valor de una variable todavía no se sabe: de ese filtro se revisa solo lo que nombra.
+      // The value of a variable is not known yet: of that filter only what it names is checked.
       filters: (data.filters ?? []).map((filter) =>
         "value" in filter && filter.value.kind === "value"
           ? { field: filter.field, op: filter.op, value: filter.value.value }
@@ -571,7 +585,7 @@ function checkModelData(
   }
 }
 
-/** Lo que no mira los datos de ningún widget. */
+/** What does not look at the data of any widget. */
 export function checkPageOutline(page: Page, facts: PageFacts): PageOutline {
   const head = collector();
   for (const [alias, { id }] of Object.entries(page.datasets)) {
@@ -622,9 +636,9 @@ export function checkPageOutline(page: Page, facts: PageFacts): PageOutline {
 }
 
 /**
- * Junta las dos partes en el orden del documento y revisa lo que cruza widgets: las variables que
- * filtran en más de un lugar y los filtros sobre una misma columna `datetime`, que entrega una sola
- * forma de fila en toda la página. `data` va por la posición del widget y tiene que traerlos todos.
+ * Joins the two parts in document order and checks what crosses widgets: the variables that filter
+ * in more than one place and the filters on the same `datetime` column, which delivers a single row
+ * form on the whole page. `data` goes by widget position and has to bring them all.
  */
 export function assembleReferences(
   outline: PageOutline,

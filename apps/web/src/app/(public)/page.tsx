@@ -9,8 +9,8 @@ import { hasAnyUser } from "@/server/setup";
 import { workspacesOfUser } from "@/server/workspaces";
 
 /**
- * Entrada de la app. Sin usuarios, al primer arranque; sin sesión, a entrar; con sesión, al
- * primer espacio de la persona. Si la persona ya no es miembro de ningún espacio, se le dice.
+ * App entry. Without users, to first run; without a session, to sign in; with a session, to the
+ * person's first workspace. If the person is no longer a member of any workspace, they are told.
  */
 export default async function Root() {
   const db = getDb();
@@ -25,7 +25,7 @@ export default async function Root() {
       title={t("noWorkspaceTitle")}
       body={t("noWorkspaceBody")}
       action={
-        // Salir es un envío normal a una ruta, no una acción: su respuesta lleva
+        // Signing out is a normal submission to a route, not an action: its response carries
         // `Clear-Site-Data` (ADR 0058).
         <form method="post" action={SIGN_OUT_PATH}>
           <button type="submit" className={buttonSecondary}>

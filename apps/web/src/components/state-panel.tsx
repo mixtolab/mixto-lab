@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
 
-// Los botones son los de `@mixto/ui`: aquí solo queda el nombre con que los piden las pantallas.
+// The buttons are those of `@mixto/ui`: here only the name the screens ask for them by remains.
 export { buttonDanger, buttonPrimary, buttonSecondary } from "./forms/classes";
 
 /**
- * Panel común de los estados de una pantalla (vacío, error, sin permiso, no encontrado).
- * Es para una pantalla entera, con su título. Lo que muestra un dato (un widget, una tabla) usa
- * el catálogo de estados: `DataState` de `@mixto/ui` (ADR 0161).
+ * Common panel of the states of a screen (empty, error, no permission, not found). It is for a
+ * whole screen, with its title. What shows a piece of data (a widget, a table) uses the state
+ * catalog: `DataState` of `@mixto/ui` (ADR 0161).
  */
 export function StatePanel({
   title,

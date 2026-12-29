@@ -1,23 +1,23 @@
-// Las reglas que se ven en el diff, sin correr nada (ADR 0119). Son la primera red: las que atrapan
-// lo que se escribe a propósito. La segunda es la corrida, que atrapa lo que se escribe de otra manera.
+// The rules that show in the diff, without running anything (ADR 0119). They are the first net: the
+// one that catches what is written on purpose. The second is the run, which catches what is written
+// some other way.
 
-import { comparadasConsigoMismas, tapar } from "./codigo.mjs";
-import { lineasAgregadas, lineasQuitadas, mostrar } from "./git.mjs";
-import { esArchivoDePrueba, esConfigDeVitest, esDelLadoDePruebas } from "./lado-de-pruebas.mjs";
-import { DONDE_VAN_LOS_PUERTOS, escribeUnPuerto } from "./puertos.mjs";
-import { dependeDelReloj } from "./reloj.mjs";
+import { comparedWithItself, mask } from "./codigo.mjs";
+import { addedLines, removedLines, show } from "./git.mjs";
+import { isTestFile, isTestSide, isVitestConfig } from "./lado-de-pruebas.mjs";
+import { WHERE_PORTS_GO, writesAPort } from "./puertos.mjs";
+import { dependsOnClock } from "./reloj.mjs";
 
-// Las marcas se arman por partes para que este archivo no las contenga escritas: el que escribe una
-// regla no puede dispararla.
+// The marks are built in pieces so that this file does not contain them written out: whoever writes
+// a rule must not be able to trigger it.
 const SKIP = ["s", "kip"].join("");
-const marcasDeSalto = new RegExp(
+const skipMarks = new RegExp(
   [
     `\\.(${SKIP}|only|todo|fixme)\\b`,
-    // Estas son nombres de función: cuentan cuando se usan como tales (llamadas, con un punto, un
-    // tipo genérico, una plantilla, `?.` o `!` detrás), y no como parte de otra palabra ni de un
-    // nombre con guiones. Con un borde de palabra a secas, la grilla de CSS que repite columnas
-    // «auto» con guion y la palabra de encajar se tomaba por una prueba aislada, y una frase
-    // en el nombre de una prueba también.
+    // These are function names: they count when used as such (called, with a dot, a generic type, a
+    // template, `?.` or `!` after them), and not as part of another word or of a hyphenated name.
+    // With a plain word boundary, a CSS grid that repeats "auto" columns with a hyphen and the word
+    // for fitting them was taken for an isolated test, and so was a sentence in the name of a test.
     `(?<![-\\w$])(${SKIP}If|runIf|xit|xdescribe|xtest|fit|fdescribe)(?=\\s*(?:[(.\x60<]|\\?\\.|!\\s*\\())`,
     `\\[\\s*["'](${SKIP}|${SKIP}If|runIf|only|todo|fixme)["']\\s*\\]`,
     `\\b${SKIP}\\s*:`,
@@ -27,277 +27,279 @@ const marcasDeSalto = new RegExp(
 );
 
 const BIOME = ["biome", "ignore"].join("-");
-const TS_IGNORAR = ["@ts", "ignore"].join("-");
-const TS_ESPERAR = ["@ts", "expect", "error"].join("-");
+const TS_IGNORE = ["@ts", "ignore"].join("-");
+const TS_EXPECT = ["@ts", "expect", "error"].join("-");
 const TS_NOCHECK = ["@ts", "nocheck"].join("-");
-const marcasDeSupresion = new RegExp(
-  [BIOME, TS_IGNORAR, TS_ESPERAR, TS_NOCHECK]
-    .map((marca) => marca.replaceAll("-", "\\-"))
+const suppressionMarks = new RegExp(
+  [BIOME, TS_IGNORE, TS_EXPECT, TS_NOCHECK]
+    .map((marker) => marker.replaceAll("-", "\\-"))
     .join("|"),
   "g",
 );
 
-const aserciones =
+const assertions =
   /\bexpect\s*[(.]|\bexpectTypeOf\b|\bassert\s*[(.]|\bassert\.[a-zA-Z]+|\bt\.assert\b/g;
 
-// Lo que deja sin efecto "exigir aserciones" desde el código de una prueba o de un ayudante: cambiar
-// la configuración de vitest en marcha, o correr pruebas a la vez (vitest cuenta las aserciones de
-// todas juntas, y una sin ninguna pasa con las de otra). Se arman por partes, como las de arriba.
-const EN_MARCHA = ["set", "Config"].join("");
-const A_LA_VEZ = ["con", "current"].join("");
-const marcasQueApagan = new RegExp(
-  [`\\b${EN_MARCHA}\\b`, `\\.${A_LA_VEZ}\\b`, `\\b${A_LA_VEZ}\\s*:`].join("|"),
+// What leaves "require assertions" without effect from the code of a test or of a helper: changing
+// vitest's configuration on the fly, or running tests at the same time (vitest counts the assertions
+// of all of them together, and one with none passes with another's). Built in pieces, like above.
+const RUNNING = ["set", "Config"].join("");
+const CONCURRENT = ["con", "current"].join("");
+const disablingMarks = new RegExp(
+  [`\\b${RUNNING}\\b`, `\\.${CONCURRENT}\\b`, `\\b${CONCURRENT}\\s*:`].join("|"),
 );
 
-const esCodigo = (ruta) => /\.[cm]?[jt]sx?$/.test(ruta);
+const isCode = (filePath) => /\.[cm]?[jt]sx?$/.test(filePath);
 
-// Un texto que es el nombre de una marca se conserva: es lo que va en `it["…"]`.
-const NOMBRE_DE_MARCA = new RegExp(`^(${SKIP}|${SKIP}If|runIf|only|todo|fixme)$`);
-// Con esto en la línea no hay certeza de dónde empieza un texto: una plantilla (su comilla o un
-// `${`), el cierre de un comentario de bloque o un fin de línea que no es el `\n` del diff.
-const EN_DUDA = /`|\$\{|\*\/|[\r\u2028\u2029]/;
+// A text that is the name of a mark is kept: it is what goes in `it["…"]`.
+const MARK_NAME = new RegExp(`^(${SKIP}|${SKIP}If|runIf|only|todo|fixme)$`);
+// With this on the line there is no certainty about where a text starts: a template (its backtick or
+// a `${`), the end of a block comment or a line ending that is not the diff's `\n`.
+const IN_DOUBT = /`|\$\{|\*\/|[\r\u2028\u2029]/;
 
 /**
- * La línea sin el contenido de sus cadenas "…" y '…' de las que no hay duda: un título que dice
- * «de todo: …» no es una marca. Ante cualquier duda queda como está, y se mira entera: esta
- * regla es la única que ve un recorrido o unas pruebas a la vez, así que marcar de más es preferible
- * a no ver una marca. Por eso no es `tapar` (`codigo.mjs`), que no es un analizador. No se perdona
- * nada en un archivo con JSX ni desde la primera `/` o `<` fuera de una cadena (una expresión
- * regular, un comentario, una etiqueta).
+ * The line without the content of its "…" and '…' strings about which there is no doubt: a title
+ * that says "de todo: …" is not a mark. At the slightest doubt it stays as it is, and is looked at
+ * whole: this rule is the only one that sees an end-to-end test or some tests running at once, so
+ * flagging too much is preferable to missing a mark. That is why it is not `mask` (`codigo.mjs`),
+ * which is not a parser. Nothing is forgiven in a file with JSX, nor from the first `/` or `<`
+ * outside a string (a regular expression, a comment, a tag).
  */
-function sinCadenas(texto, { ruta = "", previa = "" } = {}) {
-  if (/\.[jt]sx$/.test(ruta) || EN_DUDA.test(texto) || previa.endsWith("\\")) return texto;
-  let salida = "";
-  for (let i = 0; i < texto.length; i += 1) {
-    const c = texto[i];
-    if (c === "/" || c === "<") return salida + texto.slice(i);
+function withoutStrings(text, { filePath = "", previousLine = "" } = {}) {
+  if (/\.[jt]sx$/.test(filePath) || IN_DOUBT.test(text) || previousLine.endsWith("\\")) return text;
+  let output = "";
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i];
+    if (c === "/" || c === "<") return output + text.slice(i);
     if (c !== '"' && c !== "'") {
-      salida += c;
+      output += c;
       continue;
     }
-    let fin = i + 1;
-    while (fin < texto.length && texto[fin] !== c) fin += texto[fin] === "\\" ? 2 : 1;
-    if (fin >= texto.length) return salida + texto.slice(i);
-    const dentro = texto.slice(i + 1, fin);
-    salida += c + (NOMBRE_DE_MARCA.test(dentro) ? dentro : "") + c;
-    i = fin;
+    let end = i + 1;
+    while (end < text.length && text[end] !== c) end += text[end] === "\\" ? 2 : 1;
+    if (end >= text.length) return output + text.slice(i);
+    const inside = text.slice(i + 1, end);
+    output += c + (MARK_NAME.test(inside) ? inside : "") + c;
+    i = end;
   }
-  return salida;
+  return output;
 }
 
 /**
- * Si una línea agregada a una prueba salta, aísla o deja pendiente una prueba (no se declara).
- * `ruta` es la del archivo y `previa` la línea que va antes en él.
+ * Whether a line added to a test skips, isolates or leaves a test pending (cannot be declared).
+ * `filePath` is the file's path and `previousLine` the line that comes before in it.
  */
-export function agregaMarcaDeSalto(texto, donde) {
-  return marcasDeSalto.test(sinComentarios(sinCadenas(texto, donde)));
+export function addsSkipMark(text, where) {
+  return skipMarks.test(withoutComments(withoutStrings(text, where)));
 }
 
 /**
- * Lo que queda de una línea al quitarle los comentarios. Una línea no es un comentario solo por
- * empezar con uno: después de un comentario de bloque que se cierra puede venir código.
+ * What is left of a line once its comments are removed. A line is not a comment just because it
+ * starts with one: code can come after a block comment that closes.
  */
-export function sinComentarios(texto) {
-  const sinBloques = texto.replace(/\/\*.*?\*\//g, " ");
-  if (/^\s*(\/\/|\/\*|\*)/.test(sinBloques)) return "";
-  return sinBloques;
+export function withoutComments(text) {
+  const withoutBlocks = text.replace(/\/\*.*?\*\//g, " ");
+  if (/^\s*(\/\/|\/\*|\*)/.test(withoutBlocks)) return "";
+  return withoutBlocks;
 }
 
-const esComentario = (texto) => sinComentarios(texto).trim() === "";
+const isComment = (text) => withoutComments(text).trim() === "";
 
-function contar(texto, patron) {
-  return texto === null ? 0 : (texto.match(patron) ?? []).length;
+function count(text, pattern) {
+  return text === null ? 0 : (text.match(pattern) ?? []).length;
 }
 
 /**
- * Las reglas de texto sobre lo que el PR cambió respecto de main. Devuelve los rojos (no se pueden
- * declarar) y los hallazgos (se pueden, con razón).
+ * The text rules on what the PR changed with respect to main. Returns the reds (they cannot be
+ * declared) and the findings (they can, with a reason).
  */
-export function reglasDeTexto({ cwd, main, punta, cambios }) {
-  const rojos = [];
-  const hallazgos = [];
-  const avisos = [];
-  for (const cambio of cambios) {
-    const { estado, ruta, anterior } = cambio;
-    if (estado === "D") continue;
+export function textRules({ cwd, main, tip, changes }) {
+  const reds = [];
+  const findings = [];
+  const notices = [];
+  for (const change of changes) {
+    const { status, filePath, previousPath } = change;
+    if (status === "D") continue;
     try {
-      mirar(estado, ruta, anterior);
+      check(status, filePath, previousPath);
     } catch (error) {
-      // Una lectura que falla corta la compuerta: de este archivo no se sabe qué cambió.
-      throw new Error(`No se pudo leer ${ruta} para las reglas de texto: ${error.message}`);
+      // A read that fails cuts the gate short: there is no knowing what changed in this file.
+      throw new Error(`Could not read ${filePath} for the text rules: ${error.message}`);
     }
   }
-  return { rojos, hallazgos, avisos };
+  return { reds, findings, notices };
 
-  function mirarAserciones(ruta, anterior) {
-    const tocadas = lineasAgregadas(cwd, main, punta, ruta, anterior).map((l) => l.numero);
-    if (tocadas.length === 0) return;
-    let propias;
+  function checkAssertions(filePath, previousPath) {
+    const touched = addedLines(cwd, main, tip, filePath, previousPath).map((l) => l.number);
+    if (touched.length === 0) return;
+    let ownOnes;
     try {
-      propias = comparadasConsigoMismas(mostrar(cwd, punta, ruta));
+      ownOnes = comparedWithItself(show(cwd, tip, filePath));
     } catch (error) {
-      // No se declara: de un archivo que no se pudo leer no se sabe qué compara.
-      rojos.push(`${ruta}: no se pudo leer para mirar sus aserciones: ${error.message}`);
+      // Not declarable: with a file that could not be read there is no knowing what it compares.
+      reds.push(`${filePath}: could not be read to check its assertions: ${error.message}`);
       return;
     }
-    const marcadas = propias.filter((a) => tocadas.some((n) => n >= a.desde && n <= a.hasta));
-    if (marcadas.length === 0) return;
-    hallazgos.push({
-      tipo: "contra-si-misma",
-      clave: ruta,
-      archivo: ruta,
-      mensaje: marcadas
-        .map((a) => `${ruta}:${a.desde} compara un valor consigo mismo: ${a.texto}`)
+    const flaggedOnes = ownOnes.filter((a) => touched.some((n) => n >= a.from && n <= a.until));
+    if (flaggedOnes.length === 0) return;
+    findings.push({
+      kind: "contra-si-misma",
+      key: filePath,
+      file: filePath,
+      message: flaggedOnes
+        .map((a) => `${filePath}:${a.from} compares a value with itself: ${a.text}`)
         .join("\n    "),
     });
   }
 
-  function mirarReloj(ruta, anterior) {
-    const agregadas = lineasAgregadas(cwd, main, punta, ruta, anterior);
-    if (agregadas.length === 0) return;
-    let tapadas;
+  function checkClock(filePath, previousPath) {
+    const addedOnes = addedLines(cwd, main, tip, filePath, previousPath);
+    if (addedOnes.length === 0) return;
+    let maskedLines;
     try {
-      tapadas = tapar(mostrar(cwd, punta, ruta)).split("\n");
+      maskedLines = mask(show(cwd, tip, filePath)).split("\n");
     } catch (error) {
-      // Si el lector ya lo dijo al mirar sus aserciones, es el mismo archivo y el mismo motivo.
-      if (!rojos.some((r) => r.startsWith(`${ruta}: no se pudo leer`))) {
-        rojos.push(`${ruta}: no se pudo leer para mirar sus esperas: ${error.message}`);
+      // If the reader already said it while checking its assertions, it is the same file and reason.
+      if (!reds.some((r) => r.startsWith(`${filePath}: could not be read`))) {
+        reds.push(`${filePath}: could not be read to check its waits: ${error.message}`);
       }
       return;
     }
-    const marcadas = [];
-    for (const { numero, texto } of agregadas) {
-      const clase = dependeDelReloj(texto, tapadas[numero - 1] ?? "");
-      if (clase !== null)
-        marcadas.push(`${ruta}:${numero} (${clase}): ${texto.trim().slice(0, 160)}`);
+    const flaggedOnes = [];
+    for (const { number, text } of addedOnes) {
+      const sort = dependsOnClock(text, maskedLines[number - 1] ?? "");
+      if (sort !== null)
+        flaggedOnes.push(`${filePath}:${number} (${sort}): ${text.trim().slice(0, 160)}`);
     }
-    if (marcadas.length === 0) return;
-    hallazgos.push({
-      tipo: "reloj",
-      clave: ruta,
-      archivo: ruta,
-      mensaje: `Líneas de prueba nuevas que dependen del reloj:\n    ${marcadas.join("\n    ")}`,
+    if (flaggedOnes.length === 0) return;
+    findings.push({
+      kind: "reloj",
+      key: filePath,
+      file: filePath,
+      message: `New test lines that depend on the clock:\n    ${flaggedOnes.join("\n    ")}`,
     });
   }
 
-  function mirarPuertos(ruta, anterior) {
-    const marcadas = lineasAgregadas(cwd, main, punta, ruta, anterior)
-      .filter(({ texto }) => escribeUnPuerto(sinComentarios(texto)))
-      .map(({ numero, texto }) => `${ruta}:${numero}: ${texto.trim().slice(0, 160)}`);
-    if (marcadas.length === 0) return;
-    hallazgos.push({
-      tipo: "puerto",
-      clave: ruta,
-      archivo: ruta,
-      mensaje: `Puertos escritos fuera de ${DONDE_VAN_LOS_PUERTOS}:\n    ${marcadas.join("\n    ")}`,
+  function checkPorts(filePath, previousPath) {
+    const flaggedOnes = addedLines(cwd, main, tip, filePath, previousPath)
+      .filter(({ text }) => writesAPort(withoutComments(text)))
+      .map(({ number, text }) => `${filePath}:${number}: ${text.trim().slice(0, 160)}`);
+    if (flaggedOnes.length === 0) return;
+    findings.push({
+      kind: "puerto",
+      key: filePath,
+      file: filePath,
+      message: `Ports written outside ${WHERE_PORTS_GO}:\n    ${flaggedOnes.join("\n    ")}`,
     });
   }
 
-  function mirar(estado, ruta, anterior) {
-    // Ninguna prueba se salta, se marca sola ni queda pendiente (no se declara). La red de texto mira
-    // los archivos de prueba; un ayudante que salte algo lo ve la corrida, que no deja pasar ninguna
-    // prueba saltada.
-    if (esArchivoDePrueba(ruta) && esCodigo(ruta)) {
-      const lineas = mostrar(cwd, punta, ruta).split("\n");
-      for (const { numero, texto } of lineasAgregadas(cwd, main, punta, ruta, anterior)) {
-        if (agregaMarcaDeSalto(texto, { ruta, previa: lineas[numero - 2] })) {
-          rojos.push(
-            `${ruta}:${numero} agrega una marca que salta, aísla o deja pendiente una prueba ` +
-              `(no se puede declarar): ${texto.trim()}`,
+  function check(status, filePath, previousPath) {
+    // No test is skipped, isolated or left pending (cannot be declared). The text net looks at the
+    // test files; a helper that skips something is seen by the run, which lets no skipped test
+    // through.
+    if (isTestFile(filePath) && isCode(filePath)) {
+      const lines = show(cwd, tip, filePath).split("\n");
+      for (const { number, text } of addedLines(cwd, main, tip, filePath, previousPath)) {
+        if (addsSkipMark(text, { filePath, previousLine: lines[number - 2] })) {
+          reds.push(
+            `${filePath}:${number} adds a mark that skips, isolates or leaves a test pending ` +
+              `(cannot be declared): ${text.trim()}`,
           );
         }
       }
     }
 
-    // Nada del lado de las pruebas deja sin efecto "exigir aserciones" (no se declara). La
-    // configuración no entra aquí: la suya ya resuelta la mira el reportero de la compuerta.
-    if (esDelLadoDePruebas(ruta) && esCodigo(ruta) && !esConfigDeVitest(ruta)) {
-      for (const { numero, texto } of lineasAgregadas(cwd, main, punta, ruta, anterior)) {
-        if (marcasQueApagan.test(sinComentarios(texto))) {
-          rojos.push(
-            `${ruta}:${numero} cambia la configuración de vitest en marcha o corre pruebas a la vez, ` +
-              `y así "exigir aserciones" deja de valer (no se puede declarar): ${texto.trim()}`,
+    // Nothing on the test side leaves "require assertions" without effect (cannot be declared). The
+    // configuration does not come in here: its resolved form is checked by the gate's reporter.
+    if (isTestSide(filePath) && isCode(filePath) && !isVitestConfig(filePath)) {
+      for (const { number, text } of addedLines(cwd, main, tip, filePath, previousPath)) {
+        if (disablingMarks.test(withoutComments(text))) {
+          reds.push(
+            `${filePath}:${number} changes vitest's configuration on the fly or runs tests at the same time, ` +
+              `and then "require assertions" stops applying (cannot be declared): ${text.trim()}`,
           );
         }
       }
     }
 
-    // Una aserción que compara un valor consigo mismo pasa siempre (K1, ADR 0139). Solo las que el
-    // PR escribe o toca; las que ya estaban en main sin tocar no.
-    if (esDelLadoDePruebas(ruta) && esCodigo(ruta)) mirarAserciones(ruta, anterior);
+    // An assertion comparing a value with itself always passes (K1, ADR 0139). Only the ones the PR
+    // writes or touches; those already on main and left untouched, no.
+    if (isTestSide(filePath) && isCode(filePath)) checkAssertions(filePath, previousPath);
 
-    // Una espera o un tiempo medido que el PR escribe pide su razón (K2, ADR 0139).
-    if (esDelLadoDePruebas(ruta) && esCodigo(ruta)) mirarReloj(ruta, anterior);
+    // A wait or a measured time the PR writes asks for its reason (K2, ADR 0139).
+    if (isTestSide(filePath) && isCode(filePath)) checkClock(filePath, previousPath);
 
-    // Un puerto escrito en una prueba es estado compartido entre corridas (K3, ADR 0139).
-    if (esDelLadoDePruebas(ruta) && esCodigo(ruta) && ruta !== DONDE_VAN_LOS_PUERTOS) {
-      mirarPuertos(ruta, anterior);
+    // A port written into a test is state shared between runs (K3, ADR 0139).
+    if (isTestSide(filePath) && isCode(filePath) && filePath !== WHERE_PORTS_GO) {
+      checkPorts(filePath, previousPath);
     }
 
-    // Una prueba que existía no puede quedar con menos aserciones.
-    if (estado !== "A" && esArchivoDePrueba(ruta)) {
-      const antes = contar(mostrar(cwd, main, anterior ?? ruta), aserciones);
-      const despues = contar(mostrar(cwd, punta, ruta), aserciones);
-      if (despues < antes) {
-        hallazgos.push({
-          tipo: "afloja",
-          clave: ruta,
-          archivo: ruta,
-          mensaje: `${ruta} tiene menos aserciones que en main (${antes} → ${despues})`,
+    // A test that existed cannot end up with fewer assertions.
+    if (status !== "A" && isTestFile(filePath)) {
+      const before = count(show(cwd, main, previousPath ?? filePath), assertions);
+      const afterwards = count(show(cwd, tip, filePath), assertions);
+      if (afterwards < before) {
+        findings.push({
+          kind: "afloja",
+          key: filePath,
+          file: filePath,
+          message: `${filePath} has fewer assertions than on main (${before} → ${afterwards})`,
         });
       }
     }
 
-    // Las supresiones de lint y de tipos no suben sin razón.
-    if (esCodigo(ruta)) {
-      const antes = contar(mostrar(cwd, main, anterior ?? ruta), marcasDeSupresion);
-      const despues = contar(mostrar(cwd, punta, ruta), marcasDeSupresion);
-      if (despues > antes) {
-        hallazgos.push({
-          tipo: "supresion",
-          clave: ruta,
-          archivo: ruta,
-          mensaje: `${ruta} suma supresiones de lint o de tipos (${antes} → ${despues})`,
+    // Lint and type suppressions do not go up without a reason.
+    if (isCode(filePath)) {
+      const before = count(show(cwd, main, previousPath ?? filePath), suppressionMarks);
+      const afterwards = count(show(cwd, tip, filePath), suppressionMarks);
+      if (afterwards > before) {
+        findings.push({
+          kind: "supresion",
+          key: filePath,
+          file: filePath,
+          message: `${filePath} adds lint or type suppressions (${before} → ${afterwards})`,
         });
       }
     }
 
-    // De una configuración de vitest solo la tabla de reservas de conexiones cambia sin razón.
-    if (esConfigDeVitest(ruta) && estado === "A") {
-      // Una configuración nueva en un paquete que ya existía cambia cómo corren sus pruebas.
-      const carpeta = ruta.includes("/") ? ruta.slice(0, ruta.lastIndexOf("/")) : ".";
-      if (mostrar(cwd, main, `${carpeta}/package.json`) !== null) {
-        hallazgos.push({
-          tipo: "config",
-          clave: ruta,
-          archivo: ruta,
-          mensaje: `${ruta} es una configuración de vitest nueva en un paquete que ya existía`,
+    // In a vitest configuration only the table of connection reservations changes without a reason.
+    if (isVitestConfig(filePath) && status === "A") {
+      // A new configuration in a package that already existed changes how its tests run.
+      const folder = filePath.includes("/") ? filePath.slice(0, filePath.lastIndexOf("/")) : ".";
+      if (show(cwd, main, `${folder}/package.json`) !== null) {
+        findings.push({
+          kind: "config",
+          key: filePath,
+          file: filePath,
+          message: `${filePath} is a new vitest configuration in a package that already existed`,
         });
       }
     }
-    if (esConfigDeVitest(ruta) && estado !== "A") {
-      const lineas = [
-        ...lineasAgregadas(cwd, main, punta, ruta, anterior).map((l) => l.texto),
-        ...lineasQuitadas(cwd, main, punta, ruta, anterior),
+    if (isVitestConfig(filePath) && status !== "A") {
+      const lines = [
+        ...addedLines(cwd, main, tip, filePath, previousPath).map((l) => l.text),
+        ...removedLines(cwd, main, tip, filePath, previousPath),
       ];
-      const otras = lineas.filter(
-        (texto) =>
-          texto.trim() !== "" &&
-          !esComentario(texto) &&
-          !/^\s*"[^"]+\.(test|spec)\.[cm]?[jt]sx?":\s*\d+,?\s*$/.test(texto),
+      const others = lines.filter(
+        (text) =>
+          text.trim() !== "" &&
+          !isComment(text) &&
+          !/^\s*"[^"]+\.(test|spec)\.[cm]?[jt]sx?":\s*\d+,?\s*$/.test(text),
       );
-      if (otras.length > 0) {
-        hallazgos.push({
-          tipo: "config",
-          clave: ruta,
-          archivo: ruta,
-          mensaje: `${ruta} cambia algo más que la tabla de reservas de conexiones: ${otras[0].trim()}`,
+      if (others.length > 0) {
+        findings.push({
+          kind: "config",
+          key: filePath,
+          file: filePath,
+          message: `${filePath} changes something other than the table of connection reservations: ${others[0].trim()}`,
         });
       }
     }
 
-    if (/^scripts\/compuerta\//.test(ruta)) {
-      avisos.push(`${ruta}: el cambio de la compuerta vale desde el PR siguiente, no para este.`);
+    if (/^scripts\/compuerta\//.test(filePath)) {
+      notices.push(
+        `${filePath}: the change to the gate applies from the next PR, not to this one.`,
+      );
     }
   }
 }

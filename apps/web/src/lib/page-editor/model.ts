@@ -1,7 +1,6 @@
 /**
- * Lo que el editor de páginas recibe del servidor (tarea 21 de F2, ADR 0236): los tipos de widget
- * instalados, y los datasets y modelos publicados que la persona puede usar. Datos llanos: cruzan al
- * navegador.
+ * What the page editor receives from the server (F2 task 21, ADR 0236): the installed widget types,
+ * and the published datasets and models the person can use. Plain data: they cross to the browser.
  */
 import type { DatasetColumnType, PageFieldRole, PageVariableType } from "@mixto/core";
 import type { AskedOption } from "@mixto/widgets";
@@ -25,35 +24,35 @@ export interface EditorBox {
   readonly h: number;
 }
 
-/** Una forma adicional con un eje de fechas y valores: lo que dibuja una minitendencia. */
+/** An additional shape with a date axis and values: what a sparkline draws. */
 export interface EditorTrend {
-  /** El nombre de la forma en `data.extra`. */
+  /** The shape name in `data.extra`. */
   readonly extra: string;
-  /** Su ranura del eje de fechas y la de los valores. */
+  /** Its date axis slot and that of the values. */
   readonly axis: string;
   readonly values: string;
-  /** La ranura principal cuyas medidas se siguen en el tiempo, y cuántas caben en la otra. */
+  /** The main slot whose measures are followed over time, and how many fit in the other. */
   readonly source: string;
   readonly max: number;
 }
 
-/** Una forma adicional de solo medidas: el total que se muestra bajo sus columnas. */
+/** An additional shape of measures only: the total shown under its columns. */
 export interface EditorTotals {
   readonly extra: string;
   readonly values: string;
-  /** La ranura principal cuyas medidas se totalizan, y cuántas caben. */
+  /** The main slot whose measures are totaled, and how many fit. */
   readonly source: string;
   readonly max: number;
 }
 
-/** Una opción que el tipo pide preguntar al agregarlo, con los nombres que él le da (ADR 0264). */
+/** An option the type asks to be asked on adding it, with the names it gives it (ADR 0264). */
 export type EditorAsked = AskedOption & {
   readonly label: LocalizedName;
-  /** El nombre de cada valor de una lista cerrada; vacío en un sí o no. */
+  /** The name of each value of a closed list; empty in a yes or no. */
   readonly valueLabels: Readonly<Record<string, LocalizedName>>;
 };
 
-/** Un tipo de widget instalado, con lo que hace falta para agregarlo a una página. */
+/** An installed widget type, with what is needed to add it to a page. */
 export interface EditorWidgetType {
   readonly type: string;
   readonly version: number;
@@ -62,30 +61,30 @@ export interface EditorWidgetType {
   readonly category: string;
   /** The fixed areas of a container, where other widgets go; `null` for what is not one. */
   readonly areas?: readonly string[] | null;
-  /** `null`: el tipo no lleva datos. */
+  /** `null`: the type carries no data. */
   readonly data: {
     readonly required: boolean;
     readonly slots: readonly EditorSlot[];
-    /** Puede preguntarle a un modelo: pide métricas y le basta un resultado (ADR 0246). */
+    /** It can ask a model: it asks for metrics and one result is enough (ADR 0246). */
     readonly model: boolean;
-    /** Sabe mostrar la comparación con otro período (ADR 0264). */
+    /** It knows how to show the comparison with another period (ADR 0264). */
     readonly compare: boolean;
-    /** La forma adicional que dibuja cómo viene una medida en el tiempo, si la tiene. */
+    /** The additional shape that draws how a measure is going over time, if it has one. */
     readonly trend: EditorTrend | null;
-    /** La forma adicional con el total de las medidas, si la tiene. */
+    /** The additional shape with the total of the measures, if it has one. */
     readonly totals: EditorTotals | null;
-    /** Lo que se pregunta al elegir una comparación y al elegir una minitendencia. */
+    /** What is asked on choosing a comparison and on choosing a sparkline. */
     readonly asked: {
       readonly compare: readonly EditorAsked[];
       readonly trend: readonly EditorAsked[];
     };
   } | null;
   readonly sizes: Readonly<Record<"phone" | "tablet" | "desktop", EditorBox>>;
-  /** Lo más chico que se puede dibujar en cada disposición. */
+  /** The smallest that can be drawn in each layout. */
   readonly minSizes: Readonly<Record<"phone" | "tablet" | "desktop", EditorBox>>;
-  /** Los tipos de variable que un control escribe al elegir; vacío para lo demás. */
+  /** The variable types a control writes on choosing; empty for the rest. */
   readonly writes: readonly PageVariableType[];
-  /** El esquema JSON de sus opciones: para autocompletar y para sus valores de partida. */
+  /** The JSON schema of its options: to autocomplete and for their starting values. */
   readonly optionSchema: unknown;
 }
 
@@ -93,12 +92,12 @@ export interface EditorParameter {
   readonly name: string;
   readonly type: "text" | "number" | "boolean" | "date" | "date_range" | "list" | "choice";
   readonly itemType: "text" | "number" | null;
-  /** Sin valor por defecto: la página tiene que entregarlo. */
+  /** Without a default value: the page has to deliver it. */
   readonly needsValue: boolean;
-  /** El dataset trae un valor para cuando la página no dice otro. */
+  /** The dataset brings a value for when the page says no other. */
   readonly hasDefault: boolean;
   readonly label: string | null;
-  /** Las opciones de un parámetro de opciones; vacío para los demás. */
+  /** The options of an options parameter; empty for the others. */
   readonly choices: readonly { readonly value: string; readonly label: string | null }[];
 }
 
@@ -115,23 +114,23 @@ export interface EditorDataset {
 
 export interface EditorModelLevel {
   readonly name: string;
-  /** `null`: uno de los de siempre (día, mes), que se nombra en el idioma de la persona. */
+  /** `null`: one of the usual ones (day, month), which is named in the person's language. */
   readonly label: string | null;
   readonly type: DatasetColumnType;
 }
 
-/** Una métrica o un corte de un modelo publicado. */
+/** A metric or a cutoff of a published model. */
 export interface EditorModelField {
   readonly name: string;
   readonly label: string;
   readonly description: string | null;
   readonly role: "measure" | "dimension";
   readonly type: DatasetColumnType;
-  /** Cada cuánto se puede cortar; vacío si no es una fecha. */
+  /** How often it can be cut; empty if it is not a date. */
   readonly levels: readonly EditorModelLevel[];
-  /** La fecha común: siempre se corta por un nivel. */
+  /** The common date: it is always cut by a level. */
   readonly levelRequired: boolean;
-  /** Un monto en la moneda de cada fila: se puede pedir convertido. */
+  /** An amount in the currency of each row: it can be asked converted. */
   readonly money: boolean;
 }
 
@@ -139,9 +138,9 @@ export interface EditorModel {
   readonly id: string;
   readonly name: string;
   readonly fields: readonly EditorModelField[];
-  /** En qué monedas se pueden pedir los montos; vacío si el modelo no trae tasas. */
+  /** In which currencies amounts can be asked; empty if the model brings no rates. */
   readonly currencies: readonly string[];
 }
 
-/** Un documento de página como objeto llano: puede no ser válido todavía. */
+/** A page document as a plain object: it may not be valid yet. */
 export type DocumentObject = Record<string, unknown>;

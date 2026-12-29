@@ -33,8 +33,9 @@ export default async function MembersSettings({ params }: { params: Promise<{ sl
     countOwners(db, workspaceId),
   ]);
   const roles = assignableRoles(ctx.actor, workspaceId).map((r) => r.key);
-  // Generar el enlace de contraseña es el camino de una instalación sin correo. Con correo,
-  // la persona lo pide sola y aquí no se ofrece. Tampoco para quien entra con el proveedor.
+  // Generating the password link is the way of an installation without mail. With mail, the person
+  // asks for it on their own and here it is not offered. Nor for whoever signs in with the
+  // provider.
   const resettable = getMailer()
     ? new Set<string>()
     : await listResettableMembers(

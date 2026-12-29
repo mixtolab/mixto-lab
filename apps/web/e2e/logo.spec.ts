@@ -137,7 +137,7 @@ async function dibujar(page: Page, href: string) {
     for (let i = 0; i < data.length; i += 4) {
       const [r = 0, g = 0, b = 0, a = 0] = data.subarray(i, i + 4);
       if (a > 0) visibles += 1;
-      // Pesado por la opacidad, como en `scripts/marca.test.mjs`.
+      // Pesado por la opacidad, como en `scripts/brand.test.mjs`.
       if (((Math.max(r, g, b) - Math.min(r, g, b)) * a) / 255 > 6) conColor += 1;
     }
     const cuerpo = context.getImageData(lado / 10, lado / 2, 1, 1).data;

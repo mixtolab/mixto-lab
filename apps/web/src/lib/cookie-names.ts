@@ -1,10 +1,11 @@
 /**
- * Nombres y atributos de las cookies de la app. Sirven al servidor y al navegador.
+ * Names and attributes of the app cookies. They serve the server and the browser.
  *
- * Por https cada cookie lleva el prefijo `__Host-`: el navegador solo la guarda si va con
- * `Secure`, en la ruta raíz y sin dominio. Así nadie desde una conexión sin cifrar ni desde otro
- * subdominio puede escribirla en lugar de la app (ADR 0058). Por http (una instalación de prueba
- * en el propio equipo) no hay prefijo, porque el navegador no aceptaría la cookie.
+ * Over https each cookie carries the `__Host-` prefix: the browser only saves it if it goes with
+ * `Secure`, on the root path and without a domain. That way nobody from an unencrypted connection
+ * or from another subdomain can write it in place of the app (ADR 0058). Over http (a test
+ * installation on one's own machine) there is no prefix, because the browser would not accept the
+ * cookie.
  */
 import { SIDEBAR_COOKIE_NAME } from "../components/shell/constants";
 
@@ -16,7 +17,7 @@ export function cookieName(base: string, secure: boolean): string {
 
 const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365;
 
-/** Atributos de una cookie de preferencia que escribe el servidor (modo de color, idioma). */
+/** Attributes of a preference cookie the server writes (color mode, language). */
 export function preferenceCookieOptions(secure: boolean) {
   return {
     path: "/",
@@ -30,8 +31,8 @@ export function preferenceCookieOptions(secure: boolean) {
 export type SidebarState = "collapsed" | "expanded";
 
 /**
- * La cookie de la barra lateral tal como la escribe el navegador. El servidor le dice si la app va
- * por https: lo sabe por su dirección (`APP_URL`), igual que para las demás cookies.
+ * The sidebar cookie as the browser writes it. The server tells it whether the app goes over https:
+ * it knows by its address (`APP_URL`), the same as for the other cookies.
  */
 export function sidebarCookie(state: SidebarState, secure: boolean): string {
   const parts = [

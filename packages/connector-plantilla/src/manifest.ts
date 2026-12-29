@@ -1,14 +1,14 @@
 /**
- * Lo que el conector declara de sí mismo. Es un dato llano: de aquí salen el formulario de la
- * conexión, qué se cifra, qué sabe hacer y qué pide de la instalación (ADR 0022).
+ * What the connector declares about itself. It is plain data: from here come the connection form,
+ * what is encrypted, what it knows how to do and what it asks of the installation (ADR 0022).
  *
- * Esta plantilla es de la familia `tabular`: la fuente entrega las filas de un recurso (una tabla,
- * una hoja, un archivo). Para una fuente que ejecuta consultas (`sql`) o para un servicio HTTP
- * (`api`) cambia la familia y lo que le sigue; la guía (`docs/connectors/guide.md`) dice qué.
+ * This template is of the `tabular` family: the source delivers the rows of a resource (a table, a
+ * sheet, a file). For a source that runs queries (`sql`) or for an HTTP service (`api`) change the
+ * family and what follows it; the guide (`docs/connectors/guide.md`) says what.
  */
 import type { ConnectorField, ConnectorManifest } from "@mixto/connectors";
 
-/** Los datos para llegar a la fuente. `password` es secreto: se guarda cifrado y no se muestra. */
+/** The data to reach the source. `password` is secret: it is stored encrypted and not shown. */
 export const PLANTILLA_CONNECTION_FIELDS = [
   {
     key: "host",
@@ -33,7 +33,7 @@ export const PLANTILLA_CONNECTION_FIELDS = [
   { key: "password", kind: "secret", label: { en: "Password", es: "Contraseña" }, required: true },
 ] as const satisfies readonly ConnectorField[];
 
-/** Las opciones de lo que se lee de un recurso. Aquí, una: leer solo las primeras filas. */
+/** The options of what is read from a resource. Here, one: reading only the first rows. */
 export const PLANTILLA_RESOURCE_FIELDS = [
   {
     key: "firstRows",
@@ -49,9 +49,9 @@ export const PLANTILLA_RESOURCE_FIELDS = [
 ] as const satisfies readonly ConnectorField[];
 
 export const PLANTILLA_MANIFEST = {
-  // La versión del contrato para la que se escribió. Hoy, 3.
+  // The contract version it was written for. Today, 3.
   contract: 3,
-  // El nombre corto y único del conector: minúsculas, números y guiones.
+  // The short, unique name of the connector: lowercase, numbers and hyphens.
   id: "plantilla",
   version: "1.0.0",
   name: { en: "Template source", es: "Fuente de plantilla" },
@@ -60,26 +60,27 @@ export const PLANTILLA_MANIFEST = {
     es: "Un punto de partida para un conector nuevo. Cámbialo por tu fuente.",
   },
   family: "tabular",
-  // La versión de lo que se guarda de este conector. Si cambias los campos, sube este número y
-  // escribe la conversión en `upgrades` (ver `connector.ts`).
+  // The version of what is stored of this connector. If you change the fields, raise this number
+  // and write the conversion in `upgrades` (see `connector.ts`).
   settingsVersion: 1,
   config: { fields: PLANTILLA_CONNECTION_FIELDS },
-  // Si el contenido lo sube una persona (un archivo), declara además `upload`: las extensiones que
-  // aceptas y, sin valor por defecto, cuáles de ellas son texto y en qué codificaciones (con los
-  // nombres de `TEXT_ENCODINGS`). La plataforma revisa que una subida de texto lo sea antes de
-  // guardarla; una extensión que no declaras texto (un libro de cálculo) la revisas tú al leer.
-  // Por ejemplo, para CSV en UTF-8 y libros de cálculo:
+  // If a person uploads the content (a file), also declare `upload`: the extensions you accept and,
+  // without a default value, which of them are text and in which encodings (with the names of
+  // `TEXT_ENCODINGS`). The platform checks that a text upload is one before storing it; an
+  // extension you do not declare as text (a workbook) you check yourself on reading. For example,
+  // for CSV in UTF-8 and workbooks:
   //   upload: {
   //     extensions: ["csv", "xlsx"],
   //     text: [{ extension: "csv", encodings: ["utf-8"] }],
   //   },
-  // Si la declaras, tu arnés entrega como archivo subido al menos una de las tablas que la suite
-  // lee (`types` o `long`): si no, la comprobación `manifest` falla.
+  // If you declare it, your harness delivers as an uploaded file at least one of the tables the
+  // suite reads (`types` or `long`): if not, the `manifest` check fails.
   resource: { fields: PLANTILLA_RESOURCE_FIELDS },
-  // Lo que sabe hacer. Cada capacidad que declares exige su método en la sesión (el compilador
-  // lo comprueba) y la suite la pone a prueba.
+  // What it knows how to do. Each capability you declare requires its method in the session (the
+  // compiler checks it) and the suite puts it to the test.
   capabilities: ["catalog", "cancel", "streaming"],
-  // Lo que pide de la instalación. Si llega a la fuente por la red, declara `outbound_network`.
-  // Si lee un archivo del servidor donde corre la instalación, `local_files`.
+  // What it asks of the installation. If it reaches the source over the network, declare
+  // `outbound_network`. If it reads a file of the server where the installation runs,
+  // `local_files`.
   requirements: ["outbound_network"],
 } as const satisfies ConnectorManifest;

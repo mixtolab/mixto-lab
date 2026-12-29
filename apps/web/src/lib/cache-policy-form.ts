@@ -1,7 +1,7 @@
 /**
- * El estado de un formulario de política de caché (dataset o conexión), sin pantalla: de la
- * política guardada al formulario y del formulario a la política. Lo usan los dos formularios
- * (ADR 0041; la conexión, tarea 31 de F1), así que escriben y validan igual.
+ * The state of a cache policy form (dataset or connection), without a screen: from the saved policy
+ * to the form and from the form to the policy. Both forms use it (ADR 0041; the connection, F1 task
+ * 31), so they write and validate the same.
  */
 import {
   type CachePolicyDto,
@@ -27,7 +27,7 @@ export interface PolicyFormState {
   time: string;
 }
 
-/** El formulario, partiendo de la política propia (o de "heredar" si no tiene). */
+/** The form, starting from the own policy (or from "inherit" if it has none). */
 export function policyFormOf(own: CachePolicyDto | null): PolicyFormState {
   const base: PolicyFormState = { kind: "inherit", amount: "15", unit: "minutes", time: "06:00" };
   if (own === null) return base;
@@ -40,8 +40,8 @@ export function policyFormOf(own: CachePolicyDto | null): PolicyFormState {
 }
 
 /**
- * La política que dice el formulario: `null` si hereda, o `undefined` si lo escrito todavía no
- * es válido (no se puede guardar).
+ * The policy the form says: `null` if it inherits, or `undefined` if what was typed is not yet
+ * valid (it cannot be saved).
  */
 export function policyFromForm(form: PolicyFormState): CachePolicyDto | null | undefined {
   switch (form.kind) {
@@ -62,14 +62,14 @@ export function policyFromForm(form: PolicyFormState): CachePolicyDto | null | u
   }
 }
 
-/** "Servir y refrescar" (ADR 0111): encendido o no, y hasta cuánto después de vencido. */
+/** "Serve and refresh" (ADR 0111): on or not, and up to how long after expiry. */
 export interface StaleFormState {
   on: boolean;
   amount: string;
   unit: DurationUnit;
 }
 
-/** Lo que propone la pantalla al encender la opción: una hora. */
+/** What the screen proposes on turning the option on: one hour. */
 export const STALE_DEFAULT_SECONDS = 3600;
 
 export function staleFormOf(seconds: number | null): StaleFormState {
@@ -78,12 +78,12 @@ export function staleFormOf(seconds: number | null): StaleFormState {
 }
 
 /**
- * Qué le avisa la pantalla a quien enciende la opción, según la ficha del dataset:
- * - `notAvailable`: la fuente no permite entregar lo vencido (se dice siempre, encendida o no);
- * - `noEffect`: encendida, pero la política que rige hoy no vence por tiempo;
- * - `unconfirmedReads`: encendida, y la conexión tiene umbral de aviso: los refrescos corren en
- *   segundo plano sin pedir la confirmación que sí se le pide a quien ejecuta (ADR 0111, decisión
- *   del equipo del 22-nov-2026). Sin umbral en la conexión no hay nada que avisar.
+ * What the screen warns whoever turns the option on, according to the dataset sheet:
+ * - `notAvailable`: the source does not allow delivering the expired (always said, on or not);
+ * - `noEffect`: on, but the policy that rules today does not expire by time;
+ * - `unconfirmedReads`: on, and the connection has a warning threshold: refreshes run in the
+ *   background without asking for the confirmation that is asked of whoever runs (ADR 0111, team
+ *   decision of 22-Nov-2026). Without a threshold on the connection there is nothing to warn.
  */
 export function staleNotices(
   stale: { available: boolean; applies: boolean; unconfirmedReads: boolean },
@@ -97,8 +97,8 @@ export function staleNotices(
 }
 
 /**
- * Los segundos que dice el formulario: `null` si está apagado, o `undefined` si lo escrito no vale
- * (un entero de 1 segundo a 7 días).
+ * The seconds the form says: `null` if it is off, or `undefined` if what was typed is not valid (an
+ * integer from 1 second to 7 days).
  */
 export function staleFromForm(form: StaleFormState): number | null | undefined {
   if (!form.on) return null;

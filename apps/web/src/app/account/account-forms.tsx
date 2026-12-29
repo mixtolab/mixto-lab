@@ -13,8 +13,8 @@ import type { IdentifyState, PasswordState, SessionsState } from "./types";
 type Action<S> = (state: S, form: FormData) => Promise<S>;
 
 /**
- * Cambiar la contraseña: primero la actual, después la nueva dos veces para no equivocarse al
- * escribirla. Las contraseñas no vuelven nunca de la acción: el formulario queda vacío.
+ * Change the password: first the current one, then the new one twice so as not to make a mistake
+ * typing it. Passwords never come back from the action: the form is left empty.
  */
 export function PasswordForm({
   action,
@@ -87,8 +87,8 @@ export function PasswordForm({
 }
 
 /**
- * Volver a identificarse con la contraseña para ver y cerrar las sesiones (SA-15, ADR 0117). Al
- * acertar, la pantalla se vuelve a armar con la lista. La contraseña no vuelve nunca de la acción.
+ * Identify again with the password to see and close the sessions (SA-15, ADR 0117). On getting it
+ * right, the screen is rebuilt with the list. The password never comes back from the action.
  */
 export function IdentifyForm({ action }: { action: Action<IdentifyState> }) {
   const t = useTranslations("account.sessions");
@@ -129,8 +129,8 @@ export function IdentifyForm({ action }: { action: Action<IdentifyState> }) {
 }
 
 /**
- * El formulario de las sesiones, una vez que la sesión volvió a identificarse: el botón de cerrar
- * las demás y el de cada sesión de la lista (`children`).
+ * The sessions form, once the session identified again: the button to close the others and that of
+ * each session of the list (`children`).
  */
 export function SessionsForm({
   action,
@@ -163,7 +163,7 @@ export function SessionsForm({
   );
 }
 
-/** Cerrar todas las sesiones menos esta. Va dentro de `SessionsForm`. */
+/** Close all sessions but this one. It goes inside `SessionsForm`. */
 function CloseOthersButton() {
   const t = useTranslations("account.sessions");
   const { pending, data } = useFormStatus();
@@ -174,13 +174,15 @@ function CloseOthersButton() {
   );
 }
 
-/** Cerrar una de las demás sesiones. Va dentro de `SessionsForm`; al cerrarse, sale de la lista. */
+/**
+ * Close one of the other sessions. It goes inside `SessionsForm`; on closing, it leaves the list.
+ */
 export function CloseSessionButton({
   sessionId,
   label,
 }: {
   sessionId: string;
-  /** Nombre accesible del botón: dice cuál sesión cierra. */
+  /** Accessible name of the button: it says which session it closes. */
   label: string;
 }) {
   const t = useTranslations("account.sessions");
@@ -200,8 +202,8 @@ export function CloseSessionButton({
 }
 
 /**
- * El idioma de la interfaz en este navegador. Es la misma preferencia que el menú de la cuenta
- * (la cookie de idioma, `setLocaleAction`): aquí se muestra, no se guarda en otro lado.
+ * The interface language in this browser. It is the same preference as that of the account menu
+ * (the language cookie, `setLocaleAction`): here it is shown, not saved anywhere else.
  */
 export function LocalePicker() {
   const t = useTranslations("locale");

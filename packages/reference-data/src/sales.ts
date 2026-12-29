@@ -1,12 +1,12 @@
 /**
- * La venta. Se genera por partes (un canal, una tienda y un día), cada una con su propio azar.
- * De cada boleta salen también sus documentos posteriores (devolución, nota de crédito y
- * corrección), así no hace falta buscar una boleta vieja para devolverla.
+ * Sales. They are generated in parts (a channel, a store and a day), each with its own randomness.
+ * From each receipt also come its later documents (return, credit note and correction), so there is
+ * no need to look for an old receipt to return it.
  *
- * Cada documento trae el instante en que llegó a la fuente (`loadedAt`). Solo existe lo que llegó
- * hasta el corte: de ahí salen la hora en curso incompleta y los datos que llegan tarde. Una
- * corrida con un corte posterior trae lo mismo que una anterior, sin cambiar nada, y suma lo que
- * llegó después.
+ * Each document brings the instant it arrived at the source (`loadedAt`). Only what arrived until
+ * the cutoff exists: from there come the incomplete hour in progress and the data that arrives
+ * late. A run with a later cutoff brings the same as an earlier one, without changing anything, and
+ * adds what arrived afterwards.
  */
 import { holidayOn } from "./calendar";
 import type { ResolvedConfig } from "./config";
@@ -31,11 +31,11 @@ export interface Line {
   readonly variant: number;
   readonly product: number;
   readonly brand: number;
-  /** Negativas en lo que vuelve; cero en una nota de crédito. */
+  /** Negative in what comes back; zero in a credit note. */
   readonly units: number;
   readonly unitPrice: number;
   readonly lineDiscount: number;
-  /** La parte del descuento de la boleta que le toca a la línea. */
+  /** The part of the receipt discount that belongs to the line. */
   readonly ticketDiscount: number;
   readonly net: number;
 }
@@ -76,13 +76,13 @@ interface Slots {
 }
 
 /**
- * Los días cuyas horas se recuerdan. Al llegar al tope se olvidan todos y se vuelven a calcular:
- * solo cuesta tiempo. Alcanzan para el día en curso y los de sus devoluciones.
+ * The days whose hours are remembered. On reaching the cap all are forgotten and calculated again:
+ * it only costs time. They are enough for the current day and those of its returns.
  */
 export const SLOT_CACHE_DAYS = 64;
 const slotCaches = new WeakMap<Clock, Map<number, Map<readonly number[], Slots>>>();
 
-/** Las horas de un día local en que un canal vende. */
+/** The hours of a local day in which a channel sells. */
 function slotsOf(clock: Clock, day: number, hours: readonly number[]): Slots {
   const days = slotCaches.get(clock) ?? new Map<number, Map<readonly number[], Slots>>();
   slotCaches.set(clock, days);
@@ -93,7 +93,7 @@ function slotsOf(clock: Clock, day: number, hours: readonly number[]): Slots {
   if (known !== undefined) return known;
   const starts: number[] = [];
   const weights: number[] = [];
-  // Se recorren las horas que de verdad tiene el día: 23, 24 o 25 con el cambio de hora.
+  // The hours the day really has are walked: 23, 24 or 25 with the clock change.
   for (let start = clock.dayStart(day); start < clock.dayStart(day + 1); start += 60) {
     const weight = hours[clock.local(start).hour] ?? 0;
     if (weight > 0) {
@@ -106,13 +106,13 @@ function slotsOf(clock: Clock, day: number, hours: readonly number[]): Slots {
   return slots;
 }
 
-/** Un instante de ese día local, en una hora en que el canal vende. */
+/** An instant of that local day, at an hour in which the channel sells. */
 function pickInstant(clock: Clock, rng: Rng, day: number, hours: readonly number[]): number {
   const { starts, weights } = slotsOf(clock, day, hours);
   return (starts[rng.weighted(weights)] ?? clock.dayStart(day)) + rng.int(0, 59);
 }
 
-/** Cuántas boletas tiene un canal (o una tienda) un día. */
+/** How many receipts a channel (or a store) has on a day. */
 export function ticketCount(
   { resolved }: SalesContext,
   rng: Rng,
@@ -123,7 +123,7 @@ export function ticketCount(
   const base = channel.hasStore
     ? size.ticketsPerStoreDay * 1000
     : size.ticketsPerStoreDay * size.stores * channel.sharePerMil;
-  // En milésimas de boleta; la fracción se resuelve al azar.
+  // In thousandths of a receipt; the fraction is settled at random.
   const milli = Math.trunc((base * demandPercent(day, !channel.hasStore)) / 100);
   const jittered = Math.trunc((milli * rng.int(80, 120)) / 100);
   return Math.trunc(jittered / 1000) + (rng.chance(jittered % 1000) ? 1 : 0);
@@ -138,7 +138,7 @@ function sellLines(context: SalesContext, rng: Rng, channel: Channel): Line[] {
   const wholesale = channel.id === 4;
   const count = wholesale ? rng.int(2, 6) : 1 + rng.weighted([50, 28, 14, 8]);
   const drafts = Array.from({ length: count }, () => {
-    // Con el menor de dos sorteos, unas variantes venden bastante más que otras.
+    // With the smaller of two draws, some variants sell quite a bit more than others.
     const index = Math.min(rng.int(0, variants.length - 1), rng.int(0, variants.length - 1));
     const variant = variants[index];
     const product = variant === undefined ? undefined : products[variant.product - 1];
@@ -155,7 +155,7 @@ function sellLines(context: SalesContext, rng: Rng, channel: Channel): Line[] {
       lineDiscount,
     };
   });
-  // Un cambio en el mostrador: una línea en negativo dentro de una venta.
+  // An exchange at the counter: a negative line inside a sale.
   const exchange = channel.id === 1 && drafts.length > 1 && rng.chance(EXCHANGE_PER_MIL);
   if (exchange) {
     const first = drafts[0];
@@ -177,7 +177,7 @@ function sellLines(context: SalesContext, rng: Rng, channel: Channel): Line[] {
   }));
 }
 
-/** La parte de una línea vendida que se deshace al devolver `units` de sus unidades. */
+/** The part of a sold line that is undone on returning `units` of its units. */
 function reverse(line: Line, units: number): Line {
   const lineDiscount = Math.trunc((line.lineDiscount * units) / line.units);
   const ticketDiscount = Math.trunc((line.ticketDiscount * units) / line.units);
@@ -191,7 +191,7 @@ function reverse(line: Line, units: number): Line {
   };
 }
 
-/** Los documentos que nacen de una venta: la devolución, la nota de crédito y la corrección. */
+/** The documents born from a sale: the return, the credit note and the correction. */
 function followUps(
   context: SalesContext,
   rng: Rng,
@@ -235,7 +235,7 @@ function followUps(
     ]);
   }
   if (rng.chance(CORRECTION_PER_MIL)) {
-    // Una línea mal registrada que se anula días después, con la fecha del día ya cerrado.
+    // A wrongly recorded line that is voided days later, with the date of the already closed day.
     documents.push({
       ...sale,
       id: `${sale.id}-C`,
@@ -249,8 +249,8 @@ function followUps(
 }
 
 /**
- * Los documentos que salen de un canal (y de una tienda, en el canal con tienda) un día: sus
- * ventas y lo que después nazca de ellas, hayan llegado ya o no.
+ * The documents that come out of a channel (and of a store, in the channel with a store) on a day:
+ * its sales and what is later born from them, whether already arrived or not.
  */
 export function salesPartition(
   context: SalesContext,
@@ -261,11 +261,11 @@ export function salesPartition(
   const { resolved, clock } = context;
   const { config } = resolved;
   if (store !== null && (!isOpen(store, day) || holidayOn(day)?.storesClosed === true)) return [];
-  // A las empresas no se les vende en fin de semana.
+  // Companies are not sold to on weekends.
   if (channel.id === 4 && weekday(day) >= 5) return [];
   const rng = rngFor(config.seed, "venta", channel.id, store?.id ?? 0, day);
   const count = ticketCount(context, rng, channel, day);
-  // Una parte de los envíos se atrasa: desde una hora en adelante, la venta llega días después.
+  // Part of the sends is delayed: from one hour onwards, the sale arrives days later.
   const late = rng.chance(LATE_PARTITION_PER_MIL)
     ? {
         fromHour: rng.int(0, 17),
@@ -301,12 +301,12 @@ export function salesPartition(
   return documents;
 }
 
-/** Si un documento está en la fuente al corte. La venta de un día nunca llegó. */
+/** Whether a document is in the source at the cutoff. One day's sales never arrived. */
 export function isLoaded(resolved: ResolvedConfig, document: SalesDocument): boolean {
   return document.loadedAt <= resolved.cutoff && document.businessDay !== resolved.missingDay;
 }
 
-/** Toda la venta cargada al corte, por partes y siempre en el mismo orden. */
+/** All the sales loaded at the cutoff, in parts and always in the same order. */
 export function* salesDocuments(context: SalesContext): Generator<readonly SalesDocument[]> {
   const { firstDay, lastDay } = context.resolved;
   for (let day = firstDay; day <= lastDay; day += 1) {

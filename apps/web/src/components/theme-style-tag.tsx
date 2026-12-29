@@ -3,8 +3,8 @@
 import { nonceForRender } from "@/lib/csp-nonce";
 
 /**
- * La etiqueta del tema. Va del lado del navegador porque al navegar sin recargar la página el
- * nonce que vale es el del documento, no el de la petición que trajo la pantalla nueva.
+ * The theme tag. It goes on the browser side because on navigating without reloading the page the
+ * nonce that holds is that of the document, not that of the request that brought the new screen.
  */
 export function ThemeStyleTag({ css, nonce }: { css: string; nonce: string | undefined }) {
   return (

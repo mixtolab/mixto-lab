@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Un cuadro chico que se abre desde su botón, para lo que no cabe en un menú: campos de texto,
- * números o fechas. Se cierra con Escape o con un clic afuera y devuelve el foco al botón.
+ * A small box that opens from its button, for what does not fit in a menu: text, number or date
+ * fields. It closes with Escape or a click outside and returns focus to the button.
  */
 import * as Radix from "@radix-ui/react-popover";
 import type { ReactElement, ReactNode } from "react";
@@ -17,16 +17,16 @@ export function Popover({
   align = "start",
   menu = false,
 }: {
-  /** Un solo botón. */
+  /** A single button. */
   trigger: ReactElement;
-  /** El nombre del cuadro, ya traducido. */
+  /** The name of the box, already translated. */
   label: string;
   children: ReactNode;
-  /** Abierto o no, cuando lo decide quien lo usa (por ejemplo, para cerrarlo al elegir). */
+  /** Open or not, when whoever uses it decides (for example, to close it on choosing). */
   open?: boolean | undefined;
   onOpenChange?: ((open: boolean) => void) | undefined;
   align?: "start" | "end";
-  /** El cuadro es una lista de opciones: lleva el relleno de un menú. */
+  /** The box is a list of options: it takes the padding of a menu. */
   menu?: boolean;
 }) {
   return (

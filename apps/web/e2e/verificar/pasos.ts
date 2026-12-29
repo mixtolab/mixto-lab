@@ -1,5 +1,5 @@
 /**
- * Lo que se le pide a la orden `manejar` de la habilidad `verificar-mixto` (ADR 0148): una lista
+ * Lo que se le pide a la orden `manejar` de la habilidad `verify-mixto` (ADR 0148): una lista
  * de pasos separados por `+`, cada uno con su acción y sus datos `clave=valor`. Aquí se leen y se
  * resuelven los textos; no toca el navegador.
  *

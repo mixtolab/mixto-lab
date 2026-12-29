@@ -1,18 +1,18 @@
 /**
- * Un eje de tiempo solo recibe instantes que no se puedan leer de dos maneras (ADR 0164). La
- * librería lee un texto sin zona (`2026-03-05`) en la hora local del navegador y, con una
- * diferencia como `+05:30`, se come los minutos (`parseDate`): formateado en la zona del espacio,
- * el día o la hora saldrían corridos, y distinto en cada máquina. Valen un número (milisegundos),
- * un `Date` y un texto ISO terminado en `Z`. Una fecha sin hora va en un eje de categoría con la
- * forma `date`, que se escribe como viene. Y la forma de un eje de tiempo lleva la hora: un eje
- * señala instantes (el puntero, los bordes y las marcas finas del zoom), y una forma de solo fecha
- * diría lo mismo de dos horas distintas. Dónde caen las marcas lo calcula la capa en la zona del
- * espacio (ADR 0169), así que una opción no las fija.
+ * A time axis only receives instants that cannot be read two ways (ADR 0164). The library reads a
+ * text without zone (`2026-03-05`) in the browser's local time and, with an offset like `+05:30`,
+ * it eats the minutes (`parseDate`): formatted in the workspace's zone, the day or the hour would
+ * come out shifted, and different on each machine. A number (milliseconds), a `Date` and an ISO
+ * text ending in `Z` are good. A date without time goes on a category axis with the `date` shape,
+ * which is written as it comes. And the shape of a time axis carries the time: an axis points at
+ * instants (the pointer, the edges and the fine marks of the zoom), and a date-only shape would say
+ * the same of two different times. Where the marks fall is calculated by the layer in the
+ * workspace's zone (ADR 0169), so an option does not fix them.
  */
 import { type ChartOption, ChartOptionError } from "./option";
 
 const INSTANT_TEXT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?Z$/;
-/** Lo que la librería entiende como «sin dato» o como el borde de los datos. */
+/** What the library understands as "no data" or as the edge of the data. */
 const NOT_A_TIME = new Set(["-", "", "dataMin", "dataMax"]);
 
 type Dict = Record<string, unknown>;
@@ -34,7 +34,7 @@ function checkInstant(value: unknown, path: string): void {
   );
 }
 
-/** Lanza `ChartOptionError` si algo de un eje de tiempo se podría leer corrido. */
+/** Throws `ChartOptionError` if something of a time axis could be read shifted. */
 export function checkTimeAxes(option: ChartOption): void {
   const times = new Set<string>();
   for (const dim of ["xAxis", "yAxis"] as const) {

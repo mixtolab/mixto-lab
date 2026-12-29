@@ -1,6 +1,6 @@
 /**
- * Un widget que pregunta a un modelo de datos (ADR 0246): qué se puede elegir en cada ranura y qué
- * queda escrito. Aquí no se elige cómo se suma nada: eso lo dice la métrica del modelo.
+ * A widget that asks a data model (ADR 0246): what can be chosen in each slot and what is left
+ * written. Nothing about how anything is summed is chosen here: the model metric says that.
  */
 import type {
   EditorModel,
@@ -10,20 +10,20 @@ import type {
   EditorWidgetType,
 } from "./model";
 
-/** Lo que una pregunta acepta de cortes distintos (el contrato de la página). */
+/** What a question accepts of different cutoffs (the page contract). */
 const MAX_CUTS = 10;
 
 export interface ModelChoice {
   readonly model: EditorModel;
-  /** Por ranura, los nombres de las métricas y los cortes elegidos. */
+  /** Per slot, the names of the chosen metrics and cutoffs. */
   readonly picks: Readonly<Record<string, readonly string[]>>;
-  /** Por corte de fecha, cada cuánto; vacío es la fecha tal cual. */
+  /** Per date cutoff, how often; empty is the date as is. */
   readonly levels: Readonly<Record<string, string>>;
-  /** En qué moneda ver los montos; vacío, cada uno en la suya. */
+  /** In which currency to see amounts; empty, each in its own. */
   readonly currency: string;
 }
 
-/** Los niveles de una fecha que dan un valor de un tipo que la ranura acepta. */
+/** The levels of a date that give a value of a type the slot accepts. */
 export function levelsFor(
   slot: Pick<EditorSlot, "types">,
   field: EditorModelField,
@@ -31,11 +31,11 @@ export function levelsFor(
   return field.levels.filter((level) => slot.types.includes(level.type));
 }
 
-/** La fecha tal cual, sin nivel, sirve en la ranura. */
+/** The date as is, without a level, serves in the slot. */
 export const rawFits = (slot: Pick<EditorSlot, "types">, field: EditorModelField): boolean =>
   !field.levelRequired && slot.types.includes(field.type);
 
-/** Las métricas y los cortes que una ranura acepta. */
+/** The metrics and cutoffs a slot accepts. */
 export function modelFieldsFor(slot: EditorSlot, model: EditorModel): readonly EditorModelField[] {
   return model.fields.filter(
     (field) =>
@@ -44,7 +44,7 @@ export function modelFieldsFor(slot: EditorSlot, model: EditorModel): readonly E
   );
 }
 
-/** El nivel con que entra una fecha: el que haga falta, por mes si se puede. */
+/** The level a date enters with: whatever is needed, by month if possible. */
 export function levelOf(
   slot: Pick<EditorSlot, "types">,
   field: EditorModelField,
@@ -68,8 +68,8 @@ function cutsIn(choice: ModelChoice): ReadonlySet<string> {
 }
 
 /**
- * Lo que se propone para una ranura: lo primero que sirve y todavía no está. Un corte no se repite
- * en toda la pregunta (es una sola columna); una métrica, no en la misma ranura.
+ * What is proposed for a slot: the first that serves and is not there yet. A cutoff is not repeated
+ * in the whole question (it is a single column); a metric, not in the same slot.
  */
 export function nextModelPick(slot: EditorSlot, choice: ModelChoice): string | null {
   const picks = choice.picks[slot.name] ?? [];
@@ -83,8 +83,8 @@ export function nextModelPick(slot: EditorSlot, choice: ModelChoice): string | n
 }
 
 /**
- * Lo que se propone al elegir un modelo: un campo en cada ranura obligatoria. Una tabla parte con un
- * corte y una métrica.
+ * What is proposed on choosing a model: one field in each required slot. A table starts with a
+ * cutoff and a metric.
  */
 export function initialModelChoice(type: EditorWidgetType, model: EditorModel): ModelChoice {
   const picks: Record<string, string[]> = {};
@@ -105,7 +105,7 @@ export function initialModelChoice(type: EditorWidgetType, model: EditorModel): 
   return choice();
 }
 
-/** Las ranuras obligatorias que todavía no tienen los campos que piden. */
+/** The required slots that do not yet have the fields they ask for. */
 export function missingModelSlots(
   type: EditorWidgetType,
   choice: ModelChoice,
@@ -118,20 +118,23 @@ export function missingModelSlots(
 const measureNames = (model: EditorModel) =>
   new Set(model.fields.filter((f) => f.role === "measure").map((f) => f.name));
 
-/** Una pregunta a un modelo lleva al menos una métrica. */
+/** A question to a model carries at least one metric. */
 export function hasMeasure(choice: ModelChoice): boolean {
   const names = measureNames(choice.model);
   return Object.values(choice.picks).some((list) => list.some((name) => names.has(name)));
 }
 
-/** Alguna métrica elegida es un monto en la moneda de cada fila, y el modelo sabe convertirlo. */
+/**
+ * Some chosen metric is an amount in the currency of each row, and the model knows how to convert
+ * it.
+ */
 export function offersCurrency(choice: ModelChoice): boolean {
   if (choice.model.currencies.length === 0) return false;
   const picked = new Set(Object.values(choice.picks).flat());
   return choice.model.fields.some((field) => field.money && picked.has(field.name));
 }
 
-/** La parte `modelData` de un widget, con el alias que la página le da al modelo. */
+/** The `modelData` part of a widget, with the alias the page gives the model. */
 export function modelDataFor(type: EditorWidgetType, choice: ModelChoice, alias: string) {
   const fields = new Map(choice.model.fields.map((field) => [field.name, field]));
   const slots: Record<string, string[]> = {};

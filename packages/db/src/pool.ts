@@ -1,66 +1,76 @@
 /**
- * El pool de la base con plazos (ADR 0088), y el corte que llega al servidor (ADR 0134).
+ * The database pool with deadlines (ADR 0088), and the cancellation that reaches the server (ADR
+ * 0134).
  *
- * - **Pedir una conexión tiene plazo** (`connectTimeoutMs`): tomar una libre o abrir una nueva. Con
- *   el pool lleno, pasado el plazo falla con un error, en vez de esperar para siempre.
- * - **Cada sentencia tiene plazo.** Al vencer, quien la pidió recibe su error en ese momento, y la
- *   conexión **se retira**: nunca vuelve al pool. Lo que se pida después por esa conexión (el
- *   `rollback` de una transacción, por ejemplo) falla con el mismo error, sin llegar a la base.
- * - **El retiro le pide al servidor que corte la sentencia** (ADR 0134): con el pedido de corte
- *   del protocolo, por un socket aparte, entregado antes de cerrar la conexión y con su propio plazo
- *   (`cancelTimeoutMs`). Después se despide con el aviso de cierre y espera a que el servidor cierre
- *   su lado, también con plazo (`closeTimeoutMs`). Nada de eso puede fallar hacia quien llama.
- * - **El lugar de una conexión que se retira sigue tomado hasta que el servidor la soltó.** Así el
- *   servidor nunca tiene más conexiones de este pool que el tope, salvo que venza uno de los dos
- *   plazos del retiro (ver el ADR 0134).
- * - **Una conexión con plazo le pasa a `pg` una sentencia a la vez**, y recién cuando `pg` puede
- *   mandarla: `pg` nunca guarda una en su propia fila. Las demás esperan aquí, y si la conexión
- *   vence fallan sin llegar a la base: después del corte no sale nada más por ella.
- * - **La sesión de cada conexión le dice al servidor que suelte a un cliente que se fue**
- *   (`idle_in_transaction_session_timeout` y `tcp_keepalives_*`), para cuando el pedido de corte
- *   no llega (ADR 0134).
- * - **Cada conexión manda señales de vida** (`keepAlive`): una cuya red murió sin aviso termina con
- *   error cuando el sistema la da por muerta, también mientras corre algo largo.
+ * - **Asking for a connection has a deadline** (`connectTimeoutMs`): taking a free one or opening a
+ *   new one. With the pool full, past the deadline it fails with an error, instead of waiting
+ *   forever.
+ * - **Each statement has a deadline.** When it runs out, whoever asked for it receives their error
+ *   at that moment, and the connection **is retired**: it never goes back to the pool. What is asked
+ *   of that connection afterwards (the `rollback` of a transaction, for example) fails with the same
+ *   error, without reaching the database.
+ * - **The retirement asks the server to cancel the statement** (ADR 0134): with the protocol's
+ *   cancel request, over a separate socket, delivered before closing the connection and with its own
+ *   deadline (`cancelTimeoutMs`). Then it says goodbye with the close notice and waits for the
+ *   server to close its side, also with a deadline (`closeTimeoutMs`). None of that can fail towards
+ *   the caller.
+ * - **The slot of a connection being retired stays taken until the server released it.** That way
+ *   the server never has more connections from this pool than the cap, unless one of the two
+ *   retirement deadlines runs out (see ADR 0134).
+ * - **A connection with a deadline passes `pg` one statement at a time**, and only when `pg` can
+ *   send it: `pg` never keeps one in its own queue. The others wait here, and if the connection
+ *   expires they fail without reaching the database: after the cancellation nothing else goes out
+ *   through it.
+ * - **The session of each connection tells the server to release a client that left**
+ *   (`idle_in_transaction_session_timeout` and `tcp_keepalives_*`), for when the cancel request does
+ *   not arrive (ADR 0134).
+ * - **Each connection sends keepalives** (`keepAlive`): one whose network died without notice ends
+ *   with an error when the system gives it up for dead, also while something long is running.
  *
- * El plazo de una sentencia depende de quién la pide. Lo corto (lo que pide una petición) usa
- * `queryTimeoutMs`. Lo largo (el almacén, los trabajos de la cola) corre dentro de
- * `withQueryDeadline("long", …)` y usa `longQueryTimeoutMs`. Las migraciones corren sin plazo de
- * sentencia (`"none"`): su turno espera sin plazo a propósito (ADR 0054).
+ * The deadline of a statement depends on who asks for it. The short work (what a request asks for)
+ * uses `queryTimeoutMs`. The long work (the store, the queue jobs) runs inside
+ * `withQueryDeadline("long", …)` and uses `longQueryTimeoutMs`. Migrations run without a statement
+ * deadline (`"none"`): their turn waits without a deadline on purpose (ADR 0054).
  *
- * Por qué no el `query_timeout` de `pg`: al vencer, falla la consulta pero deja la conexión como
- * estaba, con la consulta todavía en vuelo. Si es la de una transacción, el `rollback` queda detrás
- * de ella y también vence; la conexión vuelve al pool con la transacción abierta, y el `commit` de
- * quien la toma después confirma también lo que la primera dio por fallido (reproducido, ADR 0088).
+ * Why not `pg`'s `query_timeout`: when it runs out, it fails the query but leaves the connection as
+ * it was, with the query still in flight. If it is that of a transaction, the `rollback` stays
+ * behind it and also expires; the connection goes back to the pool with the transaction open, and
+ * the `commit` of whoever takes it next also commits what the first one gave up as failed
+ * (reproduced, ADR 0088).
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Socket } from "node:net";
 import { AppError } from "@mixto/core";
 import { Client, type ClientConfig, DatabaseError, Pool, type PoolConfig } from "pg";
 
-/** Qué plazo lleva cada sentencia: el de lo corto, el de lo largo, o ninguno. */
+/**
+ * Which deadline each statement carries: that of the short work, that of the long work, or none.
+ */
 export type QueryDeadline = "short" | "long" | "none";
 
 export interface PoolTimeouts {
-  /** Cuánto se espera por una conexión, en milisegundos. Sin él, sin plazo. */
+  /** How long to wait for a connection, in milliseconds. Without it, no deadline. */
   readonly connectTimeoutMs?: number | undefined;
-  /** El plazo de cada sentencia de lo corto, en milisegundos. Sin él, sin plazo. */
+  /** The deadline of each statement of the short work, in milliseconds. Without it, no deadline. */
   readonly queryTimeoutMs?: number | undefined;
-  /** El plazo de cada sentencia de lo largo, en milisegundos. Sin él, sin plazo. */
+  /** The deadline of each statement of the long work, in milliseconds. Without it, no deadline. */
   readonly longQueryTimeoutMs?: number | undefined;
-  /** Cuánto sin tráfico antes del primer aviso de vida, en milisegundos. Sin él, el del sistema. */
+  /**
+   * How long without traffic before the first keepalive, in milliseconds. Without it, the system's.
+   */
   readonly keepAliveInitialDelayMs?: number | undefined;
   /**
-   * Cuánto se espera, a lo más, a entregar el pedido de corte de una sentencia vencida. Ese rato la
-   * conexión guarda su lugar. Sin él, `DEFAULT_CANCEL_TIMEOUT_MS`.
+   * How long to wait, at most, to deliver the cancel request of an expired statement. During that
+   * while the connection keeps its slot. Without it, `DEFAULT_CANCEL_TIMEOUT_MS`.
    */
   readonly cancelTimeoutMs?: number | undefined;
   /**
-   * Cuánto se espera, a lo más, a que el servidor suelte una conexión vencida, después del pedido de
-   * corte. Pasado el plazo, se corta el socket. Sin él, `DEFAULT_CLOSE_TIMEOUT_MS`.
+   * How long to wait, at most, for the server to release an expired connection, after the cancel
+   * request. Past the deadline, the socket is cut. Without it, `DEFAULT_CLOSE_TIMEOUT_MS`.
    */
   readonly closeTimeoutMs?: number | undefined;
   /**
-   * El `idle_in_transaction_session_timeout` de la sesión de cada conexión. Sin él,
+   * The `idle_in_transaction_session_timeout` of the session of each connection. Without it,
    * `DEFAULT_IDLE_IN_TRANSACTION_TIMEOUT_MS`.
    */
   readonly idleInTransactionTimeoutMs?: number | undefined;
@@ -68,27 +78,27 @@ export interface PoolTimeouts {
 
 export interface TimedPoolOptions extends PoolTimeouts {
   /**
-   * Qué hacer cuando el corte no llegó al servidor: el pedido no se pudo entregar, o se dio por
-   * entregado y el servidor no soltó la conexión dentro del plazo del cierre. En los dos casos, lo
-   * que corría puede seguir en el servidor. Por defecto, nada.
+   * What to do when the cancellation did not reach the server: the request could not be delivered,
+   * or it was taken as delivered and the server did not release the connection within the close
+   * deadline. In both cases, what was running may continue on the server. By default, nothing.
    */
   readonly onCancelFailed?: ((sourceMessage: string) => void) | undefined;
 }
 
-/** El motivo del error de una sentencia que no respondió dentro de su plazo. */
+/** The reason of the error of a statement that did not respond within its deadline. */
 export const STATEMENT_TIMEOUT_REASON = "database_statement_timeout";
 
-/** Lo que se espera, a lo más, a entregar un pedido de corte (como el pool de lectura, ADR 0069). */
+/** What is waited, at most, to deliver a cancel request (like the read pool, ADR 0069). */
 export const DEFAULT_CANCEL_TIMEOUT_MS = 5_000;
-/** Lo que se espera, a lo más, a que el servidor suelte una conexión vencida (ADR 0134). */
+/** What is waited, at most, for the server to release an expired connection (ADR 0134). */
 export const DEFAULT_CLOSE_TIMEOUT_MS = 2_000;
-/** Cuánto puede quedar quieta una transacción antes de que el servidor la corte (ADR 0134). */
+/** How long a transaction may stay still before the server cuts it (ADR 0134). */
 export const DEFAULT_IDLE_IN_TRANSACTION_TIMEOUT_MS = 60_000;
 
 /**
- * Las señales de vida del servidor hacia la app, en segundos: la primera a los 30 s sin tráfico,
- * después cada 10 s, y a los 3 avisos sin respuesta da al cliente por muerto. Son las mismas que
- * pone la transacción de migrar (ADR 0054).
+ * The keepalives from the server to the app, in seconds: the first after 30 s without traffic, then
+ * every 10 s, and after 3 unanswered probes it gives the client up for dead. They are the same ones
+ * the migration transaction sets (ADR 0054).
  */
 const SERVER_KEEPALIVES: readonly (readonly [string, string])[] = [
   ["tcp_keepalives_idle", "30"],
@@ -96,20 +106,23 @@ const SERVER_KEEPALIVES: readonly (readonly [string, string])[] = [
   ["tcp_keepalives_count", "3"],
 ];
 
-/** Un ajuste que esta base no admite (por la plataforma o la versión): se sigue sin él. */
+/**
+ * A setting that this database does not admit (because of the platform or the version): it carries
+ * on without it.
+ */
 const SETTING_NOT_SUPPORTED = new Set(["22023", "42704"]);
 
-/** El código del pedido de corte en el protocolo de Postgres. */
+/** The code of the cancel request in the Postgres protocol. */
 const CANCEL_REQUEST_CODE = 80_877_102;
 
-/** El mayor plazo que admite un reloj de Node: un número mayor se toma como 1 ms. */
+/** The longest delay a Node timer admits: a larger number is taken as 1 ms. */
 const MAX_TIMER_MS = 2_147_483_647;
 
 /**
- * El alcance va en el objeto global, con una llave de `Symbol.for`: la app corre este módulo más
- * de una vez en el mismo proceso (ver `AppError`), y quien abre el alcance (un trabajo, el almacén)
- * puede tener otra copia que la del pool. Con dos alcances distintos, el pool no vería el que se
- * abrió y lo largo caería al plazo de lo corto.
+ * The scope goes on the global object, with a `Symbol.for` key: the app runs this module more than
+ * once in the same process (see `AppError`), and whoever opens the scope (a job, the store) may
+ * have a different copy than the pool's. With two different scopes, the pool would not see the one
+ * that was opened and the long work would fall to the deadline of the short work.
  */
 const SCOPE_KEY = Symbol.for("mixto.db.queryDeadline");
 
@@ -125,12 +138,14 @@ function deadlineScope(): AsyncLocalStorage<QueryDeadline> {
 }
 
 /**
- * Corre `work` con otro plazo para cada sentencia que pida, directa o indirectamente, a un pool
- * de `createDatabase`. Lo de adentro hereda el alcance aunque pase por varias llamadas y esperas.
- * Un alcance de adentro manda sobre el de afuera. Fuera de todo alcance, el plazo es el corto.
+ * Runs `work` with a different deadline for each statement it asks, directly or indirectly, of a
+ * `createDatabase` pool. What is inside inherits the scope even if it goes through several calls
+ * and waits. An inner scope rules over the outer one. Outside any scope, the deadline is the short
+ * one.
  *
- * `work` se espera adentro del alcance: drizzle arma una consulta sin correrla hasta que alguien la
- * espera, y si la espera fuera quien llama, correría fuera del alcance, con el plazo corto.
+ * `work` is awaited inside the scope: drizzle builds a query without running it until someone
+ * awaits it, and if the one awaiting were the caller, it would run outside the scope, with the
+ * short deadline.
  */
 export function withQueryDeadline<T>(
   deadline: QueryDeadline,
@@ -139,7 +154,7 @@ export function withQueryDeadline<T>(
   return deadlineScope().run(deadline, async () => await work());
 }
 
-/** El plazo que llevaría una sentencia pedida aquí. */
+/** The deadline that a statement asked here would carry. */
 export function currentQueryDeadline(): QueryDeadline {
   return deadlineScope().getStore() ?? "short";
 }
@@ -151,8 +166,8 @@ function statementTimeout(limitMs: number): AppError {
 }
 
 /**
- * Cierto si el error es el de una sentencia que venció su plazo, también envuelto: drizzle pone el
- * del controlador en `cause`.
+ * True if the error is that of a statement that exceeded its deadline, also when wrapped: drizzle
+ * puts the driver's one in `cause`.
  */
 export function isStatementTimeout(error: unknown): boolean {
   let current: unknown = error;
@@ -184,7 +199,7 @@ function sqlStateOf(error: unknown): string | undefined {
   return typeof error.code === "string" ? error.code : undefined;
 }
 
-/** Algo que se cumple una vez, desde afuera. */
+/** Something that is fulfilled once, from outside. */
 function signal(): { readonly promise: Promise<void>; readonly resolve: () => void } {
   let resolve: () => void = () => {};
   const promise = new Promise<void>((done) => {
@@ -193,25 +208,25 @@ function signal(): { readonly promise: Promise<void>; readonly resolve: () => vo
   return { promise, resolve };
 }
 
-/** Lo que cada conexión de un pool sabe del pool que la abrió. */
+/** What each connection of a pool knows about the pool that opened it. */
 interface ClientSettings {
   readonly cancelTimeoutMs: number;
   readonly closeTimeoutMs: number;
   readonly onCancelFailed: (sourceMessage: string) => void;
-  /** Los ajustes de la sesión, por nombre, como texto. */
+  /** The session settings, by name, as text. */
   readonly session: readonly (readonly [string, string])[];
 }
 
 /**
- * Una sentencia de una conexión con plazo: espera su turno, sale a la base, y termina cuando `pg`
- * contesta, cuando vence su plazo, o cuando vence la conexión.
+ * A statement of a connection with a deadline: it waits its turn, goes out to the database, and
+ * ends when `pg` answers, when its deadline runs out, or when the connection expires.
  */
 interface Turn {
-  /** Le pasa la sentencia a `pg`. */
+  /** Passes the statement to `pg`. */
   start(): void;
-  /** Termina para quien la pidió con este error, sin esperar a la base. */
+  /** Ends it for whoever asked for it with this error, without waiting for the database. */
   fail(error: AppError): void;
-  /** Se cumple cuando `pg` contestó la sentencia, o cuando ya no la va a mandar. */
+  /** Fulfilled when `pg` answered the statement, or when it is no longer going to send it. */
   readonly answered: Promise<void>;
 }
 
@@ -225,22 +240,26 @@ const WAITING = Symbol("waiting");
 const SETTINGS = Symbol("settings");
 
 /**
- * Una conexión del pool. Lleva el plazo de quien la pidió, que el pool le pone al entregarla.
+ * A connection of the pool. It carries the deadline of whoever asked for it, which the pool puts on
+ * it when handing it over.
  *
- * Escucha siempre su aviso de error. Mientras está prestada el pool no lo escucha, y un aviso sin
- * nadie que lo reciba tumba el proceso: pasaba ya en main con una transacción de drizzle cuya
- * conexión se cortaba, y el `keepAlive` lo haría más frecuente. La falla llega igual a la sentencia
- * en curso, y la conexión, que ya no sirve, no vuelve al pool. El retiro también termina con ese
- * aviso: la conexión se cierra sin que `pg` lo haya pedido (ver `closeAfterCancel`).
+ * It always listens for its error event. While it is lent out the pool does not listen to it, and
+ * an event with no one to receive it brings down the process: it already happened on main with a
+ * drizzle transaction whose connection was cut, and `keepAlive` would make it more frequent. The
+ * failure reaches the statement in progress all the same, and the connection, which is no longer
+ * usable, does not go back to the pool. The retirement also ends with that event: the connection is
+ * closed without `pg` having asked for it (see `closeAfterCancel`).
  */
 class TimedClient extends Client {
   [LIMIT]: number | null = null;
   [EXPIRED]: AppError | undefined = undefined;
-  /** El retiro de una conexión vencida: se cumple cuando el servidor la soltó. Nunca falla. */
+  /**
+   * The retirement of an expired connection: fulfilled when the server released it. It never fails.
+   */
   [RETIRED]: Promise<void> | undefined = undefined;
-  /** La sentencia que `pg` tiene en curso, si es de una conexión con plazo. */
+  /** The statement `pg` has in progress, if it is of a connection with a deadline. */
   [CURRENT]: Turn | undefined = undefined;
-  /** Las que esperan su turno, en orden. */
+  /** Those waiting their turn, in order. */
   readonly [WAITING]: Turn[] = [];
   readonly [SETTINGS]: ClientSettings;
 
@@ -252,10 +271,11 @@ class TimedClient extends Client {
 }
 
 /**
- * La clase de conexión de un pool: la de arriba, con lo que ese pool le dice a cada una.
+ * The connection class of a pool: the one above, with what that pool tells each one.
  *
- * Su nombre no lleva "Pool": drizzle toma por pool todo lo que tenga eso en el nombre de su clase,
- * y en una transacción sobre una conexión suelta le pediría otra conexión (`connect`).
+ * Its name does not carry "Pool": drizzle takes as a pool anything that has that in its class name,
+ * and in a transaction on a standalone connection it would ask it for another connection
+ * (`connect`).
  */
 function clientClassFor(settings: ClientSettings) {
   return class SettledClient extends TimedClient {
@@ -266,9 +286,9 @@ function clientClassFor(settings: ClientSettings) {
 }
 
 /**
- * El pedido de corte del protocolo de Postgres: su largo, su código, el proceso del servidor y la
- * clave que el servidor le dio a esa conexión al abrirla. No abre una sesión: no pide clave de
- * rol ni ocupa un lugar del servidor, y el servidor lo atiende aunque esté lleno.
+ * The cancel request of the Postgres protocol: its length, its code, the server process and the key
+ * the server gave that connection when opening it. It does not open a session: it does not ask for
+ * a role password or take a server slot, and the server handles it even when full.
  */
 function cancelRequest(processId: number, secretKey: number): Buffer {
   const packet = Buffer.alloc(16);
@@ -279,23 +299,23 @@ function cancelRequest(processId: number, secretKey: number): Buffer {
   return packet;
 }
 
-/** Un entero de 32 bits con signo, como los que da el servidor al abrir la conexión. */
+/** A signed 32-bit integer, like the ones the server gives when opening the connection. */
 function int32Of(value: unknown): number | undefined {
   return typeof value === "number" && (value | 0) === value ? value : undefined;
 }
 
 /**
- * Le pide al servidor que corte lo que corre en la conexión, por un socket aparte y con el número
- * de proceso y la clave que el servidor le dio al abrirla: es lo que hace un cliente de Postgres al
- * cancelar, y lo mismo que el pool de lectura del almacén (ADR 0069, punto 4).
+ * Asks the server to cancel what is running on the connection, over a separate socket and with the
+ * process number and the key the server gave it when opening it: it is what a Postgres client does
+ * when cancelling, and the same as the store's read pool (ADR 0069, point 4).
  *
- * Termina cuando el pedido quedó entregado: el servidor no contesta nada, pero cierra ese socket
- * cuando ya lo atendió, y un intermediario de conexiones, cuando ya lo pasó. Por eso se manda y se
- * espera ese cierre, sin cerrar antes de este lado. También termina si no se puede entregar o si
- * vence su plazo: lo avisa y sigue. Nunca falla.
+ * It ends when the request was delivered: the server answers nothing, but closes that socket once
+ * it has handled it, and a connection broker, once it has passed it on. That is why it is sent and
+ * that close is awaited, without closing this side first. It also ends if it cannot be delivered or
+ * if its deadline runs out: it reports it and carries on. It never fails.
  *
- * `pg` guarda el proceso y la clave en `processID` y `secretKey`, que `@types/pg` no declara: se
- * leen con `Reflect.get` y se revisan.
+ * `pg` stores the process and the key in `processID` and `secretKey`, which `@types/pg` does not
+ * declare: they are read with `Reflect.get` and checked.
  */
 function deliverCancel(client: TimedClient): Promise<void> {
   const { cancelTimeoutMs, onCancelFailed } = client[SETTINGS];
@@ -330,8 +350,8 @@ function deliverCancel(client: TimedClient): Promise<void> {
     socket.once("connect", () => socket.write(cancelRequest(processId, secretKey)));
     try {
       const { host, port } = client;
-      // Igual que abre la conexión `pg`: una dirección que empieza con `/` es la carpeta del
-      // archivo de conexión local del servidor.
+      // The same way `pg` opens the connection: an address that starts with `/` is the folder of
+      // the server's local connection file.
       if (host.startsWith("/")) socket.connect(`${host}/.s.PGSQL.${port}`);
       else socket.connect(port, host);
     } catch (error) {
@@ -341,19 +361,21 @@ function deliverCancel(client: TimedClient): Promise<void> {
 }
 
 /**
- * Cierra una conexión vencida cuando ya se pidió el corte, y termina cuando el servidor la soltó.
+ * Closes an expired connection once the cancellation has been asked for, and ends when the server
+ * released it.
  *
- * Espera a que la base conteste la sentencia que estaba en curso (con el error del corte, o con su
- * resultado si terminó antes), y entonces se despide con el aviso de cierre: `end` de `pg`, que sin
- * una sentencia en curso manda el aviso y espera a que el servidor cierre su lado. El servidor
- * cierra ese socket recién cuando su proceso ya se fue (medido, ADR 0134): ese cierre es el que dice
- * que el lugar ya no está tomado en el servidor.
+ * It waits for the database to answer the statement that was in progress (with the cancellation
+ * error, or with its result if it finished first), and then says goodbye with the close notice:
+ * `pg`'s `end`, which without a statement in progress sends the notice and waits for the server to
+ * close its side. The server closes that socket only when its process is already gone (measured, ADR
+ * 0134): that close is the one that says the slot is no longer taken on the server.
  *
- * Si nada de eso pasa dentro de `closeTimeoutMs` (el pedido no llegó y la sentencia sigue, o la red
- * no contesta), se corta el socket y se avisa: lo que corría puede seguir en el servidor. El aviso
- * va aquí, y no solo al entregar el pedido, porque el protocolo no confirma la entrega: un
- * intermediario que cierra el socket del pedido sin pasarlo se ve igual que uno que lo pasó. Lo que
- * sí se sabe es si el servidor soltó la conexión. Termina siempre.
+ * If none of that happens within `closeTimeoutMs` (the request did not arrive and the statement goes
+ * on, or the network does not answer), the socket is cut and it is reported: what was running may
+ * continue on the server. The report goes here, and not only when delivering the request, because
+ * the protocol does not confirm delivery: a broker that closes the request's socket without passing
+ * it on looks the same as one that passed it on. What is known is whether the server released the
+ * connection. It always ends.
  */
 function closeAfterCancel(client: TimedClient, inFlight: Promise<void>): Promise<void> {
   const stream = client.connection.stream;
@@ -374,22 +396,25 @@ function closeAfterCancel(client: TimedClient, inFlight: Promise<void>): Promise
   });
 }
 
-/** Retira una conexión vencida: pide el corte, y con el pedido ya entregado la cierra. */
+/**
+ * Retires an expired connection: asks for the cancellation, and with the request already delivered
+ * closes it.
+ */
 async function retire(client: TimedClient, inFlight: Promise<void>): Promise<void> {
   try {
     await deliverCancel(client);
     await closeAfterCancel(client, inFlight);
   } catch {
-    // Ninguno de los dos falla; si algo inesperado lo hiciera, la conexión igual se cierra y su
-    // lugar vuelve.
+    // Neither of the two fails; if something unexpected made them, the connection is closed all the
+    // same and its slot comes back.
     client.connection.stream.destroy();
   }
 }
 
 /**
- * Vence la conexión: lo que espera su turno y lo que está en curso fallan con el mismo error, que
- * queda para lo que se le pida después, y empieza el retiro. Quien pidió la sentencia recibe el
- * error ahora, sin esperar el retiro.
+ * Expires the connection: what waits its turn and what is in progress fail with the same error,
+ * which stays for what is asked of it afterwards, and the retirement starts. Whoever asked for the
+ * statement receives the error now, without waiting for the retirement.
  */
 function expire(client: TimedClient, limitMs: number): AppError {
   const known = client[EXPIRED];
@@ -405,7 +430,10 @@ function expire(client: TimedClient, limitMs: number): AppError {
   return error;
 }
 
-/** La sentencia sale a la base si `pg` no tiene otra de esta conexión en curso; si no, espera. */
+/**
+ * The statement goes out to the database if `pg` has no other of this connection in progress; if
+ * not, it waits.
+ */
 function enterTurn(client: TimedClient, turn: Turn): void {
   if (client[CURRENT] === undefined) {
     client[CURRENT] = turn;
@@ -415,7 +443,7 @@ function enterTurn(client: TimedClient, turn: Turn): void {
   client[WAITING].push(turn);
 }
 
-/** La sentencia en curso terminó y `pg` puede mandar otra: sale la que sigue. */
+/** The statement in progress ended and `pg` can send another: the next one goes out. */
 function leaveTurn(client: TimedClient, turn: Turn): void {
   if (client[CURRENT] !== turn) return;
   const next = client[WAITING].shift();
@@ -424,18 +452,21 @@ function leaveTurn(client: TimedClient, turn: Turn): void {
 }
 
 /**
- * La base contestó la sentencia en curso con un error: la que sigue sale cuando `pg` puede mandarla.
+ * The database answered the statement in progress with an error: the next one goes out when `pg` can
+ * send it.
  *
- * `pg` contesta el error de la base apenas llega, antes del aviso de que la base está lista para
- * otra sentencia. Lo que se le pida en ese rato no sale: `pg` lo guarda en su propia fila y lo manda
- * cuando llega el aviso. Si la conexión vence mientras tanto, esa sentencia saldría **detrás** del
- * corte, que es lo que la fila de este archivo existe para impedir (ADR 0134, punto 3, "Cambios de
- * la revisión"). Por eso la que sigue espera aquí, donde vencer la conexión la hace fallar sin
- * llegar a la base, hasta que `pg` avisa que no tiene nada en curso ni en su fila (`drain`: llegó
- * el aviso de la base) o que la conexión terminó (`end`): por una conexión terminada ya no sale
- * nada, y la que sigue falla al tiro.
+ * `pg` answers the database error as soon as it arrives, before the notice that the database is
+ * ready for another statement. What is asked of it in that while does not go out: `pg` keeps it in
+ * its own queue and sends it when the notice arrives. If the connection expires meanwhile, that
+ * statement would go out **behind** the cancellation, which is what the queue in this file exists to
+ * prevent (ADR 0134, point 3, "Cambios de la revisión"). That is why the next one waits here, where
+ * expiring the connection makes it fail without reaching the database, until `pg` reports that it
+ * has nothing in progress or in its queue (`drain`: the database's notice arrived) or that the
+ * connection ended (`end`): nothing goes out through an ended connection any more, and the next one
+ * fails right away.
  *
- * Si ninguno de los dos llega (la red se trabó justo ahí), las que esperan vencen a su plazo.
+ * If neither of the two arrives (the network got stuck right there), those waiting expire at their
+ * deadline.
  */
 function leaveWhenReady(client: TimedClient, turn: Turn): void {
   const leave = (): void => {
@@ -447,7 +478,7 @@ function leaveWhenReady(client: TimedClient, turn: Turn): void {
   client.once("end", leave);
 }
 
-/** Corre una sentencia con el plazo de la conexión, y contesta una vez por `done`. */
+/** Runs a statement with the connection's deadline, and answers once through `done`. */
 function runTimed(
   client: TimedClient,
   limitMs: number,
@@ -469,8 +500,8 @@ function runTimed(
     start: () => {
       const answer: Answer = (error, result) => {
         answered.resolve();
-        // Un error de la base (`DatabaseError`) llega antes de su aviso de lista. Cualquier otra
-        // respuesta deja a `pg` en condiciones de mandar la que sigue, o sin conexión.
+        // A database error (`DatabaseError`) arrives before its ready notice. Any other answer
+        // leaves `pg` in a position to send the next one, or without a connection.
         if (error instanceof DatabaseError) leaveWhenReady(client, turn);
         else leaveTurn(client, turn);
         finish(error, result);
@@ -490,7 +521,7 @@ function runTimed(
   enterTurn(client, turn);
 }
 
-/** Lo que `pg` recibe como sentencia que lleva la conexión entre varias idas y vueltas. */
+/** What `pg` receives as a statement that holds the connection across several round trips. */
 function isSubmittable(value: unknown): boolean {
   return (
     typeof value === "object" &&
@@ -510,12 +541,12 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
 }
 
 /**
- * `query` con el plazo de la conexión. Recibe lo mismo que el de `pg`: con promesa o con la función
- * de vuelta, que es como lo llama `pool.query`.
+ * `query` with the connection's deadline. It receives the same as `pg`'s: with a promise or with the
+ * callback, which is how `pool.query` calls it.
  *
- * `pg` declara `query` (y `connect`, abajo) con muchas firmas. Reemplazarlos como método de la clase
- * obliga a repetirlas todas; se ponen en el prototipo con una sola función que reenvía lo que
- * recibe.
+ * `pg` declares `query` (and `connect`, below) with many signatures. Replacing them as a class
+ * method forces repeating them all; they are put on the prototype with a single function that
+ * forwards what it receives.
  */
 function timedQuery(this: TimedClient, ...args: unknown[]): unknown {
   const [config, values, third] = args;
@@ -531,8 +562,9 @@ function timedQuery(this: TimedClient, ...args: unknown[]): unknown {
   }
   const limitMs = this[LIMIT];
   if (limitMs === null) return Reflect.apply(Client.prototype.query, this, args);
-  // Un cursor o un flujo de filas lleva la conexión entre varias idas y vueltas, y este plazo no
-  // lo cubre. Nada de la app los usa en este pool: se rechazan en vez de quedar sin plazo.
+  // A cursor or a row stream holds the connection across several round trips, and this deadline
+  // does not cover it. Nothing in the app uses them on this pool: they are rejected instead of
+  // being left without a deadline.
   if (isSubmittable(config)) {
     throw new TypeError("Cursors and streams are not supported on a pool with deadlines");
   }
@@ -555,7 +587,10 @@ Object.defineProperty(TimedClient.prototype, "query", {
   configurable: true,
 });
 
-/** Una sentencia por `pg`, sin plazo: para preparar la sesión al abrir la conexión. */
+/**
+ * A statement through `pg`, without a deadline: for preparing the session when opening the
+ * connection.
+ */
 function rawQuery(client: TimedClient, text: string, values: readonly string[]): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     Reflect.apply(Client.prototype.query, client, [
@@ -570,10 +605,10 @@ function rawQuery(client: TimedClient, text: string, values: readonly string[]):
 }
 
 /**
- * Pone los ajustes de la sesión, para toda la vida de la conexión. Van con una sentencia después de
- * abrirla, y no como parámetros del arranque: un intermediario de conexiones rechaza los
- * parámetros de arranque que no conoce, y la app puede entrar por uno (`docs/installation.md`). Si
- * la base no admite alguno, se pone uno por uno y se sigue sin ese.
+ * Sets the session settings, for the whole life of the connection. They go with a statement after
+ * opening it, and not as startup parameters: a connection broker rejects the startup parameters it
+ * does not know, and the app may come in through one (`docs/installation.md`). If the database does
+ * not admit one of them, they are set one by one and it carries on without that one.
  */
 async function prepareSession(client: TimedClient): Promise<void> {
   const settings = client[SETTINGS].session;
@@ -598,9 +633,10 @@ async function prepareSession(client: TimedClient): Promise<void> {
 }
 
 /**
- * `connect` de la conexión: abre como `pg` y prepara la sesión antes de entregarla. Así lo cubre el
- * plazo de pedir una conexión, que `pg-pool` corre hasta que esto contesta. Si preparar falla, la
- * conexión se cierra aquí: `pg-pool` solo la saca de su lista.
+ * The connection's `connect`: it opens like `pg` and prepares the session before handing it over.
+ * That way it is covered by the deadline for asking for a connection, which `pg-pool` runs until
+ * this answers. If preparing fails, the connection is closed here: `pg-pool` only takes it off its
+ * list.
  */
 function connectWithSession(this: TimedClient, ...args: unknown[]): unknown {
   const opened = new Promise<void>((resolve, reject) => {
@@ -612,8 +648,8 @@ function connectWithSession(this: TimedClient, ...args: unknown[]): unknown {
     ]);
   }).then(() =>
     prepareSession(this).catch((error: unknown) => {
-      // `end` y no cortar el socket: así `pg` sabe que el cierre es suyo y no lo avisa como una
-      // caída, que `pg-pool` anotaría como error del pool.
+      // `end` and not cutting the socket: that way `pg` knows the close is its own and does not
+      // report it as a drop, which `pg-pool` would note as a pool error.
       void Reflect.apply(Client.prototype.end, this, []);
       throw error;
     }),
@@ -637,7 +673,10 @@ Object.defineProperty(TimedClient.prototype, "connect", {
 
 const LIMITS = Symbol("limits");
 
-/** El pool de `createDatabase`: entrega cada conexión con el plazo de quien la pide. */
+/**
+ * The `createDatabase` pool: it hands over each connection with the deadline of whoever asks for
+ * it.
+ */
 export class TimedPool extends Pool {
   readonly [LIMITS]: Readonly<Record<QueryDeadline, number | null>>;
 
@@ -661,7 +700,7 @@ export class TimedPool extends Pool {
       ...config,
       Client: clientClassFor(settings),
       keepAlive: true,
-      // 0 deja el del sistema.
+      // 0 leaves the system's.
       keepAliveInitialDelayMillis: keepAliveDelayMs ?? 0,
       ...(connectTimeoutMs === undefined ? {} : { connectionTimeoutMillis: connectTimeoutMs }),
     });
@@ -674,13 +713,13 @@ export class TimedPool extends Pool {
 }
 
 /**
- * Hace que soltar una conexión vencida la devuelva al pool recién cuando terminó su retiro. Hasta
- * entonces `pg-pool` la sigue contando entre las suyas, y no abre otra en su lugar: el servidor no
- * pasa del tope. `pg-pool` le pone a la conexión su `release` en cada préstamo, así que se envuelve
- * en cada uno.
+ * Makes releasing an expired connection return it to the pool only when its retirement has
+ * finished. Until then `pg-pool` keeps counting it among its own, and does not open another in its
+ * place: the server does not go over the cap. `pg-pool` puts its `release` on the connection on
+ * each loan, so it is wrapped on each one.
  *
- * Se suelta con el error del plazo aunque quien la suelte no pase ninguno (drizzle no pasa): así
- * `pg-pool` la descarta. Soltarla dos veces sigue siendo un error, como en `pg-pool`.
+ * It is released with the deadline error even if whoever releases it passes none (drizzle does
+ * not): that way `pg-pool` discards it. Releasing it twice is still an error, as in `pg-pool`.
  */
 function holdSlotWhileRetiring(client: TimedClient): void {
   const release: unknown = Reflect.get(client, "release");
@@ -702,9 +741,10 @@ function holdSlotWhileRetiring(client: TimedClient): void {
 }
 
 /**
- * `connect` que mira el alcance de quien pide **al pedir**, no al entregar. `pool.query` de
- * `pg-pool` le pasa la conexión a la sentencia desde la función de vuelta de `connect`, y esa puede
- * correr en el alcance de otro: el de quien soltó la conexión que se entrega.
+ * `connect` that looks at the scope of whoever asks **when asking**, not when handing over.
+ * `pg-pool`'s `pool.query` passes the connection to the statement from the callback of `connect`,
+ * and that one may run in the scope of another: that of whoever released the connection being
+ * handed over.
  */
 function timedConnect(this: TimedPool, ...args: unknown[]): unknown {
   const limitMs = this[LIMITS][currentQueryDeadline()];

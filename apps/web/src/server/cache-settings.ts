@@ -1,13 +1,13 @@
 /**
- * Elegir la política de caché (tarea 10 de F1, ADR 0041): la de un dataset y la que traen por
- * defecto las conexiones. Leer cuál rige (la del dataset, si no la de su conexión, si no la de la
- * instalación) y cambiar la propia. Cada cambio queda en la auditoría como un cambio del dataset
- * o de la conexión, con su antes y su después.
+ * Choosing the cache policy (F1 task 10, ADR 0041): that of a dataset and the one connections bring
+ * by default. Reading which one rules (that of the dataset, if not that of its connection, if not
+ * that of the installation) and changing one's own. Each change stays in the audit as a change of
+ * the dataset or of the connection, with its before and after.
  *
- * Cambiar la política no invalida nada: lo guardado se mide siempre con la política de hoy, así
- * que acortarla vence de inmediato lo que ya no valdría, y poner "sin caché" deja de servirlo.
- * Invalidar a mano (por dataset, por conexión o todo) es `invalidateQueryCache`; sus rutas y su
- * auditoría llegan con la tarea 19.
+ * Changing the policy invalidates nothing: what is saved is always measured with today's policy, so
+ * shortening it expires at once what would no longer hold, and setting "no cache" stops serving it.
+ * Invalidating by hand (by dataset, by connection or all) is `invalidateQueryCache`; its routes and
+ * its audit arrive with task 19.
  */
 
 import type { ConnectorRegistry } from "@mixto/connectors";
@@ -36,42 +36,44 @@ import { and, eq, isNull } from "drizzle-orm";
 import { assertManager } from "./connections";
 import { checkPrewarm } from "./prewarm-rule";
 
-/** Lo más que se entrega lo vencido: siete días (lo mismo que dice la base). */
+/** The longest the expired is delivered: seven days (the same as the database says). */
 export const STALE_MAX_SECONDS = 604_800;
 
 export interface CacheSettingsDeps {
   db: Database;
-  /** La política por defecto de la instalación. */
+  /** The default policy of the installation. */
   installation: CachePolicy;
   /**
-   * Para decir si "servir lo vencido" vale con la fuente del dataset (ADR 0111): una fuente que
-   * lanza trabajos y corre en serverless no guarda lo que refresca la cola, así que ahí la opción
-   * no se enciende. Sin esto no se restringe: el motor lo vuelve a comprobar al servir.
+   * To say whether "serve the expired" holds with the dataset's source (ADR 0111): a source that
+   * launches jobs and runs on serverless does not save what the queue refreshes, so there the
+   * option is not turned on. Without this it is not restricted: the engine checks it again on
+   * serving.
    */
   staleRefresh?: { registry: ConnectorRegistry; asyncSourcesStore: boolean };
 }
 
 export interface CacheSettings {
-  /** La propia: `null` si hereda. */
+  /** Its own: `null` if it inherits. */
   own: CachePolicy | null;
-  /** Lo que rige hoy, y de dónde sale. */
+  /** What rules today, and where it comes from. */
   effective: { policy: CachePolicy; source: CachePolicySource };
-  /** Solo en un dataset: la política por defecto de su conexión, si tiene una. */
+  /** Only in a dataset: the default policy of its connection, if it has one. */
   connection?: CachePolicy | null;
-  /** La de la instalación, para mostrar qué hereda quien no tiene propia. */
+  /** That of the installation, to show what whoever has none of their own inherits. */
   installation: CachePolicy;
   /**
-   * Solo en un dataset: el precalentado (ADR 0043). `blocked` son los parámetros obligatorios sin
-   * valor por defecto de la versión publicada: mientras haya alguno no se precalienta (ADR 0116),
-   * esté o no encendido, y `active` queda en falso.
+   * Only in a dataset: the prewarming (ADR 0043). `blocked` are the required parameters without a
+   * default value of the published version: while there is any it is not prewarmed (ADR 0116),
+   * whether turned on or not, and `active` stays false.
    */
   prewarm?: { enabled: boolean; byUserId: string | null; active: boolean; blocked: string[] };
   /**
-   * Solo en un dataset: "servir y refrescar" (ADR 0111). `seconds` es hasta cuándo después de
-   * vencido se entrega lo guardado (`null`: nunca). `available` dice si la fuente del dataset lo
-   * permite; `applies`, si la política que rige hoy vence por tiempo (con "manual" o "sin caché"
-   * la opción no hace nada). `unconfirmedReads`: la conexión tiene umbral de aviso (ADR 0090), y
-   * los refrescos corren sin pedir la confirmación; la pantalla lo avisa al encender la opción.
+   * Only in a dataset: "serve and refresh" (ADR 0111). `seconds` is until when after expiring what
+   * is saved is delivered (`null`: never). `available` says whether the dataset's source allows it;
+   * `applies`, whether the policy that rules today expires by time (with "manual" or "no cache" the
+   * option does nothing). `unconfirmedReads`: the connection has a warning threshold (ADR 0090),
+   * and refreshes run without asking for confirmation; the screen warns of it on turning on the
+   * option.
    */
   stale?: {
     seconds: number | null;
@@ -116,7 +118,7 @@ async function datasetRow(db: DatabaseExecutor, workspaceId: string, datasetId: 
   return row;
 }
 
-/** Si la fuente de este conector deja entregar lo vencido en esta instalación. */
+/** Whether this connector's source lets the expired be delivered in this installation. */
 function staleAvailable(deps: Pick<CacheSettingsDeps, "staleRefresh">, connectorId: string) {
   const refresh = deps.staleRefresh;
   if (refresh === undefined) return true;
@@ -158,8 +160,8 @@ export async function getDatasetCacheSettings(
 }
 
 /**
- * Si el precalentado está encendido, si quien lo encendió todavía puede hacerlo correr y qué le
- * falta a la versión publicada para que corra (la regla del ADR 0116, la misma que usa la tarea).
+ * Whether prewarming is turned on, whether whoever turned it on can still make it run and what the
+ * published version lacks for it to run (the rule of ADR 0116, the same one the task uses).
  */
 async function prewarmOf(
   db: DatabaseExecutor,
@@ -182,13 +184,13 @@ async function prewarmOf(
 }
 
 /**
- * Enciende o apaga el precalentado de un dataset (ADR 0043). Encendido, la cola recalcula la
- * versión publicada con los permisos de quien lo enciende; apagado, deja de hacerlo. Cada cambio
- * deja un `dataset.prewarm_changed` con su antes y su después. Pedirlo es `query.edit`.
+ * Turns a dataset's prewarming on or off (ADR 0043). On, the queue recalculates the published
+ * version with the permissions of whoever turns it on; off, it stops doing so. Each change leaves a
+ * `dataset.prewarm_changed` with its before and after. Asking for it is `query.edit`.
  *
- * Encenderlo con un parámetro obligatorio sin valor por defecto en la versión publicada se rechaza
- * (`prewarm_needs_values`, con los nombres): la regla es del servidor y no depende de la pantalla
- * (ADR 0116). Apagarlo siempre se puede.
+ * Turning it on with a required parameter without a default value in the published version is
+ * rejected (`prewarm_needs_values`, with the names): the rule is the server's and does not depend
+ * on the screen (ADR 0116). Turning it off can always be done.
  */
 export async function setDatasetPrewarm(
   deps: CacheSettingsDeps,
@@ -206,7 +208,8 @@ export async function setDatasetPrewarm(
       .for("update");
     if (!row) throw new AppError("not_found", "Dataset not found");
     const wasEnabled = row.prewarmUserId !== null;
-    // Encenderlo estando encendido por otra persona pasa a quien lo pide: corre con sus permisos.
+    // Turning it on while it is turned on by another person passes to whoever asks: it runs with
+    // their permissions.
     const sameUser = row.prewarmUserId === actor.userId;
     if (enabled === wasEnabled && (!enabled || sameUser)) return;
     if (enabled) {
@@ -237,11 +240,12 @@ export async function setDatasetPrewarm(
 }
 
 /**
- * Enciende o apaga "servir y refrescar" (ADR 0111): con un número de segundos, el dataset entrega lo
- * guardado ya vencido, marcado como tal, hasta ese tiempo después de su vencimiento, mientras la
- * cola lo recalcula. `null` lo apaga: lo vencido nunca se entrega. Pedirlo es `query.edit`. Va a
- * la auditoría como un cambio del dataset, con su antes y su después. Encenderlo con una fuente
- * que lanza trabajos y un proceso en serverless se rechaza: ahí el refresco no guardaría nada.
+ * Turns "serve and refresh" on or off (ADR 0111): with a number of seconds, the dataset delivers
+ * what is saved already expired, marked as such, until that time after its expiry, while the queue
+ * recalculates it. `null` turns it off: the expired is never delivered. Asking for it is
+ * `query.edit`. It goes to the audit as a change of the dataset, with its before and after. Turning
+ * it on with a source that launches jobs and a process on serverless is rejected: there the refresh
+ * would save nothing.
  */
 export async function setDatasetStale(
   deps: CacheSettingsDeps,
@@ -294,14 +298,14 @@ export async function setDatasetStale(
   return getDatasetCacheSettings(deps, actor, target);
 }
 
-/** Cambia la política propia de un dataset. `null` la quita: vuelve a heredar. */
+/** Changes the own policy of a dataset. `null` removes it: it inherits again. */
 export async function setDatasetCachePolicy(
   deps: CacheSettingsDeps,
   actor: Actor,
   target: { workspaceId: string; datasetId: string },
   input: CachePolicy | null,
 ): Promise<CacheSettings> {
-  // Lo que llega de afuera se revisa aquí, no solo en la base: el motivo dice el campo.
+  // What arrives from outside is checked here, not only in the database: the reason says the field.
   const policy = input === null ? null : parseCachePolicy(input);
   await deps.db.transaction(async (tx) => {
     await assertEditor(tx, actor, target.workspaceId, target.datasetId);
@@ -358,7 +362,7 @@ export async function getConnectionCacheSettings(
   };
 }
 
-/** Cambia la política por defecto de una conexión. `null` la quita. */
+/** Changes the default policy of a connection. `null` removes it. */
 export async function setConnectionCachePolicy(
   deps: CacheSettingsDeps,
   actor: Actor,

@@ -1,10 +1,10 @@
 /**
- * ¿Puede escribir la credencial? Se lee de lo que dice `SHOW GRANTS`, que incluye lo de los roles
- * activos y, en MariaDB, lo dado a todos (`PUBLIC`).
+ * Can the credential write? It is read from what `SHOW GRANTS` says, which includes that of the
+ * active roles and, in MariaDB, what is given to everyone (`PUBLIC`).
  */
 import type { WriteAccess } from "@mixto/connectors";
 
-/** Los privilegios que no dejan cambiar nada que quede guardado. */
+/** The privileges that do not let anything that stays stored be changed. */
 const READ_PRIVILEGES = new Set([
   "USAGE",
   "SELECT",
@@ -21,7 +21,7 @@ const READ_PRIVILEGES = new Set([
   "SLAVE MONITOR",
 ]);
 
-/** Los privilegios de una línea `GRANT … ON …`, sin las listas de columnas. */
+/** The privileges of a `GRANT … ON …` line, without the column lists. */
 function privilegesOf(list: string): string[] {
   return list
     .replace(/\([^)]*\)/g, "")
@@ -30,7 +30,7 @@ function privilegesOf(list: string): string[] {
     .filter((privilege) => privilege !== "");
 }
 
-/** El nombre de un rol sin comillas ni servidor: `` `lector`@`%` `` es `lector`. */
+/** The name of a role without quotes or server: `` `lector`@`%` `` is `lector`. */
 function roleName(written: string): string {
   return written
     .trim()
@@ -38,15 +38,16 @@ function roleName(written: string): string {
     .replace(/^[`'"]|[`'"]$/g, "");
 }
 
-/** Los roles activos que dice `CURRENT_ROLE()`: `NONE`, nada, o nombres separados por comas. */
+/** The active roles `CURRENT_ROLE()` says: `NONE`, nothing, or names separated by commas. */
 export function activeRoles(current: string | null): ReadonlySet<string> {
   if (current === null || current === "" || current === "NONE") return new Set();
   return new Set(current.split(",").map(roleName));
 }
 
 /**
- * `detected` si alguna línea da un privilegio que escribe; `unknown` si hay algo que no se pudo
- * mirar (un rol que no está activo, una línea que no se entiende); si no, `not_detected`.
+ * `detected` if some line gives a privilege that writes; `unknown` if there is something that could
+ * not be looked at (a role that is not active, a line that is not understood); otherwise,
+ * `not_detected`.
  */
 export function writeAccessOf(grants: readonly string[], active: ReadonlySet<string>): WriteAccess {
   let unknown = false;

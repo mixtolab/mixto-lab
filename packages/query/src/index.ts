@@ -1,11 +1,10 @@
 /**
- * Motor de consultas. El analizador (tarea 8 de F1, ADR 0030): parámetros, bloques opcionales,
- * variables de contexto y el armado de la consulta para la fuente. Y la ejecución (tarea 9,
- * ADR 0031): el filtro de solo lectura, los límites y la normalización del resultado. Y la puerta
- * de acceso a datos (tarea 25, ADR 0032): qué filas y qué columnas recibe quien pide. Y el motor
- * de forma (tarea 6 de F2, ADR 0160): lo que se le hace a un resultado antes de dibujarlo. Y la comparación
- * de período (tarea 7 de F2, ADR 0162). Y lo que
- * se agrupa en la fuente cuando el resultado no cabe (tarea 38 de F2, ADR 0226).
+ * Query engine. The analyzer (F1 task 8, ADR 0030): parameters, optional blocks, context variables and
+ * building the query for the source. And the execution (task 9, ADR 0031): the read-only filter, the limits
+ * and the normalization of the result. And the data access gate (task 25, ADR 0032): which rows and which
+ * columns whoever asks receives. And the shape engine (F2 task 6, ADR 0160): what is done to a result
+ * before drawing it. And the period comparison (F2 task 7, ADR 0162). And what is grouped at the source
+ * when the result does not fit (F2 task 38, ADR 0226).
  */
 export * from "./access";
 export * from "./cache-expiry";
@@ -28,5 +27,5 @@ export * from "./source-shape";
 export * from "./stream";
 export * from "./template";
 
-/** Nombre del paquete, usado por la prueba de humo. */
+/** Package name, used by the smoke test. */
 export const PACKAGE_NAME = "@mixto/query";

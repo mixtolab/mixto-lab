@@ -1,6 +1,6 @@
 /**
- * Las opciones del indicador con viñeta, leídas en el navegador sin Zod. Las listas son las mismas
- * que usa el esquema de `index.ts`; `options.test.ts` comprueba que los dos dan lo mismo.
+ * The bullet indicator options, read in the browser without Zod. The lists are the same ones the
+ * schema of `index.ts` uses; `options.test.ts` checks that both give the same.
  */
 import {
   ACCENTS,
@@ -17,19 +17,19 @@ import {
 import { MAX_RANGES } from "./scale";
 
 export interface BulletOptions extends ValueForm {
-  /** La meta escrita a mano, para cuando la ranura `goal` no trae valor. */
+  /** The goal written by hand, for when the `goal` slot brings no value. */
   readonly goal: number | null;
-  /** Los límites de los rangos escritos a mano, para cuando la ranura `ranges` no trae ninguno. */
+  /** The limits of the ranges written by hand, for when the `ranges` slot brings none. */
   readonly ranges: readonly number[];
-  /** Qué dirección es buena: ordena el tono de los rangos y dice cuándo la meta se cumple. */
+  /** Which direction is good: it orders the tone of the ranges and says when the goal is met. */
   readonly goodWhen: GoodWhen;
-  /** El color de la barra del valor, de la paleta del tema. */
+  /** The color of the value bar, from the theme palette. */
   readonly accent: Accent;
-  /** Pintar la barra con el color de «bien» del tema cuando la meta se cumple. */
+  /** Paint the bar with the theme's «good» color when the goal is met. */
   readonly highlightReached: boolean;
-  /** Mostrar debajo del dibujo cuánto lleva de la meta. */
+  /** Show below the drawing how much of the goal it has. */
   readonly showGoal: boolean;
-  /** Mostrar debajo del dibujo dónde empieza y dónde termina la escala. */
+  /** Show below the drawing where the scale starts and where it ends. */
   readonly showScale: boolean;
 }
 
@@ -47,14 +47,17 @@ export const DEFAULT_OPTIONS: BulletOptions = {
 const finite = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
 
-/** Una lista de hasta `MAX_RANGES` números, o la de fábrica si trae otra cosa. */
+/** A list of up to `MAX_RANGES` numbers, or the factory one if it brings something else. */
 function rangesOf(value: unknown): readonly number[] {
   return Array.isArray(value) && value.length <= MAX_RANGES && value.every(finite)
     ? value
     : DEFAULT_OPTIONS.ranges;
 }
 
-/** Las opciones que el visor entrega ya validadas, con su valor de fábrica si algo faltara. */
+/**
+ * The options the viewer delivers already validated, with their factory value if something were
+ * missing.
+ */
 export function readOptions(options: unknown): BulletOptions {
   const goal = option(options, "goal");
   return {

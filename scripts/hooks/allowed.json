@@ -1,0 +1,5 @@
+{
+  "$comment": "Emails that may go in a commit that leaves a clone with the guard on, besides the one chosen for that clone (ADR 0277): the hidden ones GitHub gives, the one of its merges and the agents'.",
+  "correos": ["noreply@github.com", "noreply@anthropic.com"],
+  "dominios": ["users.noreply.github.com"]
+}

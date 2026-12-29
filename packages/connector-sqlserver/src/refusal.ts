@@ -1,6 +1,6 @@
 /**
- * El aviso de que una cuenta puede escribir: dice qué se encontró, dónde y cómo se arregla. Con lo
- * que es suyo, propone pasarlo a otra dueña; si no, crear una cuenta que solo lea.
+ * The warning that an account can write: it says what was found, where and how it is fixed. With
+ * what is its own, it proposes passing it to another owner; if not, creating a read-only account.
  */
 import { SourceError, type SourceErrorHelp } from "@mixto/connectors";
 import type { Reason, Unseen, Unverified, Writing } from "./access";
@@ -8,10 +8,10 @@ import { OWNED_KINDS } from "./owned";
 
 const bracket = (name: string) => `[${name.replaceAll("]", "]]")}]`;
 
-/** Las órdenes que crean una cuenta de solo lectura en la base de la conexión. */
+/** The commands that create a read-only account in the connection's database. */
 export function readerAccountCommands(database: string): string {
   return [
-    // El servidor rechaza esta clave por simple: obliga a escribir una propia.
+    // The server rejects this password as too simple: it forces writing one's own.
     "create login mixto_reader with password = '<new-password>';",
     `use ${bracket(database)};`,
     "create user mixto_reader for login mixto_reader;",
@@ -19,7 +19,7 @@ export function readerAccountCommands(database: string): string {
   ].join("\n");
 }
 
-/** Cuántas cosas encontradas se nombran. */
+/** How many found things are named. */
 const NAMED = 10;
 
 const TEXT = {
@@ -68,8 +68,8 @@ const TEXT = {
 } as const;
 
 /**
- * El aviso de que no se puede saber si la cuenta escribe, porque se le negó ver sus permisos, algo
- * que podría ser suyo o las otras bases.
+ * The warning that it cannot be known whether the account writes, because it was denied seeing its
+ * permissions, something that could be its own or the other databases.
  */
 const UNSEEN_TEXT = {
   es: {
@@ -133,7 +133,7 @@ export function unverifiedHelp(
   return { text: { es: say("es"), en: say("en") }, code };
 }
 
-/** La orden que le quita la dueña, o `null` si no la hay. */
+/** The command that takes away the ownership, or `null` if there is none. */
 function handOver(reason: Reason): string | null {
   if (!("owned" in reason)) return null;
   const kind = OWNED_KINDS[reason.owned];
@@ -142,7 +142,7 @@ function handOver(reason: Reason): string | null {
     .filter((part) => part !== null)
     .map(bracket)
     .join(".");
-  // Lo que vive en un esquema vuelve a la dueña del esquema; lo demás, a la dueña de la base.
+  // What lives in a schema goes back to the schema owner; the rest, to the database owner.
   const owner =
     reason.newOwner !== null ? bracket(reason.newOwner) : kind.inSchema ? "schema owner" : "[dbo]";
   return `alter authorization on ${kind.securable}::${name} to ${owner};`;
@@ -189,7 +189,7 @@ export function writerHelp(connection: string, writing: Writing): SourceErrorHel
   return { text: { es: say("es"), en: say("en") }, code };
 }
 
-/** Por qué no se consulta con esta cuenta: puede escribir, o no se puede saber si escribe. */
+/** Why this account is not queried with: it can write, or it cannot be known whether it writes. */
 export function accountError(
   connection: string,
   user: string,

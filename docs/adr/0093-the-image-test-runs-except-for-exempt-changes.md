@@ -1,7 +1,7 @@
 # 0093. La prueba de la imagen corre salvo que todo lo cambiado se sepa exento
 
 Fecha: 2026-11-21. Estado: aceptada, revisada (frontera F1-2; ver "Cambios de la revisión", al final). Arreglo (nivel N2, grave 1 de la
-revisión de la frontera F1-2). Corrige el ADR 0087. Toca `scripts/imagen-afectada.mjs` y su prueba.
+revisión de la frontera F1-2). Corrige el ADR 0087. Toca `scripts/image-affected.mjs` y su prueba.
 
 ## Contexto
 
@@ -16,7 +16,7 @@ sus migraciones (`Can't find meta/_journal.json file`), y el guion decía `no`.
 ## Decisión
 
 **Camino 1 del issue: la lista al revés.** La prueba corre siempre, salvo que _todo_ lo que cambió
-esté en la lista de exentos, que vive solo en `scripts/imagen-afectada.mjs`:
+esté en la lista de exentos, que vive solo en `scripts/image-affected.mjs`:
 
 - documentos: `docs/` y cualquier `*.md`;
 - pruebas y recorridos: `*.test.*`, `*.spec.*`, `apps/web/e2e/`;
@@ -27,7 +27,7 @@ esté en la lista de exentos, que vive solo en `scripts/imagen-afectada.mjs`:
 
 Todo lo demás —cualquier `packages/*/src`, `build-ops.mjs`, `next.config.ts`, `ci.yml`, un archivo de
 un tipo que nadie previó— corre la prueba. El guion sigue diciendo `si` ante la duda; `ci.yml` y el
-control local siguen llamándolo igual (`node scripts/imagen-afectada.mjs <base> <punta>`).
+control local siguen llamándolo igual (`node scripts/image-affected.mjs <base> <punta>`).
 
 **Por qué este y no el camino 2** (cubrir en `pnpm test` lo que solo ve la imagen y dejar la lista
 corta): el camino 2 sigue siendo una lista de lo que afecta; cada pieza que la imagen arme mañana
@@ -51,7 +51,7 @@ más; con la lista directa, con una imagen rota en main.
 ## Para las tareas que siguen
 
 - Agregar un exento es una decisión: se escribe en `EXENTOS` con su motivo, su prueba en
-  `scripts/imagen-afectada.test.mjs`, y se dice por qué ese archivo no entra a lo que la imagen arma.
+  `scripts/image-affected.test.mjs`, y se dice por qué ese archivo no entra a lo que la imagen arma.
 - Un `build:*` o un `COPY` nuevo en el Dockerfile no exige tocar el guion: ya corre.
 - El control local (`~/.mixto/ci-local.sh`) no cambia: se llama igual.
 - Pendiente propuesto (no hecho): una prueba en `pnpm test` que arme `migrate.mjs` y migre una base
@@ -67,7 +67,7 @@ resueltos").
 **El grave, arreglado: sin cambios, el guion decía `no`.** Si `git` no mostraba ningún archivo
 entre la base y la punta, `decidir([])` respondía `no` y la prueba se saltaba. Eso pasa cuando de
 verdad no cambió nada, pero también cuando quien llama pasa dos veces el mismo commit o la base y
-la punta al revés: con un cambio real en `packages/db/src/`, `imagen-afectada.mjs <punta> <base>`
+la punta al revés: con un cambio real en `packages/db/src/`, `image-affected.mjs <punta> <base>`
 decía `no`. El guion promete que ante la duda corre, y ahí solo cumplía si lo llamaban bien. Venía
 de otro cambio, y esta revisión lo había dejado pasar en la frontera. Ahora, sin archivos cambiados, dice
 `si` y da el motivo. Cinco pruebas lo fijan, con commits de verdad y por la línea de comandos; sin

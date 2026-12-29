@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; id: string }> };
 
-/** Las tablas cargadas desde la conexión y los archivos que esperan, con los topes de la instalación. */
+/** The tables loaded from the connection and the files that are waiting, with the installation caps. */
 export async function GET(request: Request, { params }: Params) {
   const { slug, id } = await params;
   return handleApi(request, slug, async (ctx) =>
@@ -21,7 +21,7 @@ export async function GET(request: Request, { params }: Params) {
   );
 }
 
-/** Anuncia un archivo: responde con el tamaño de cada trozo y cuántos son. */
+/** Announces a file: answers with the size of each chunk and how many there are. */
 export async function POST(request: Request, { params }: Params) {
   const { slug, id } = await params;
   return handleApi(request, slug, async (ctx) => {

@@ -4,12 +4,12 @@ import { handleApi, readBody, respond } from "@/server/api";
 import { dataModelDtoOf, getDataModelDeps } from "@/server/data-model-api";
 import { createDataModel, listDataModels } from "@/server/data-models";
 
-// Cada petición lee la base y la sesión: nunca se guarda una respuesta.
+// Each request reads the database and the session: a response is never saved.
 export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string }> };
 
-/** Los modelos de datos del espacio. */
+/** The data models of the workspace. */
 export async function GET(request: Request, { params }: Params) {
   const { slug } = await params;
   return handleApi(request, slug, async (ctx) => {
@@ -18,7 +18,7 @@ export async function GET(request: Request, { params }: Params) {
   });
 }
 
-/** Crea un modelo vacío. */
+/** Creates an empty model. */
 export async function POST(request: Request, { params }: Params) {
   const { slug } = await params;
   return handleApi(request, slug, async (ctx) => {

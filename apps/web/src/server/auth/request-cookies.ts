@@ -1,8 +1,8 @@
 /**
- * La cabecera `cookie` de una petición, armada con las cookies que el marco tiene a mano. El marco
- * guarda cada valor ya decodificado; aquí se vuelve a codificar igual que al ponerlo
- * (`encodeURIComponent`), para que la librería lo lea tal como lo mandaría el navegador. Una cookie
- * sin valor es una que se acaba de quitar: no va.
+ * The `cookie` header of a request, built with the cookies the framework has at hand. The framework
+ * keeps each value already decoded; here it is encoded again the same as when setting it
+ * (`encodeURIComponent`), so that the library reads it as the browser would send it. A cookie
+ * without a value is one that was just removed: it does not go.
  */
 export function cookieHeader(list: readonly { name: string; value: string }[]): string {
   return list

@@ -1,4 +1,4 @@
-/** Punto de entrada del comando `reset-link`. La lógica y su explicación están en `./reset-link`. */
+/** Entry point of the `reset-link` command. The logic and its explanation are in `./reset-link`. */
 import { runResetLinkCommand } from "./reset-link";
 
 process.exitCode = await runResetLinkCommand(process.argv.slice(2), process.env, {

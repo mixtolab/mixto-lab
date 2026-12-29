@@ -1,6 +1,6 @@
 /**
- * A qué pestaña lleva una tecla. Las flechas dan la vuelta y las pestañas deshabilitadas se
- * saltan. `null` si la tecla no es de las pestañas o no hay ninguna que se pueda elegir.
+ * Which tab a key leads to. The arrows wrap around and disabled tabs are skipped. `null` if the key
+ * is not of the tabs or there is none that can be chosen.
  */
 export function nextTab(key: string, current: number, enabled: readonly boolean[]): number | null {
   const count = enabled.length;

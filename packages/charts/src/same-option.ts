@@ -1,7 +1,7 @@
 /**
- * Volver a dar los mismos datos no redibuja. La librería arma el gráfico de cero con cada opción
- * nueva, y con eso se van el aviso abierto y lo que la persona eligió en la leyenda. Una pantalla
- * que se pide de nuevo arma otra vez la misma opción (ADR 0142).
+ * Giving the same data again does not redraw. The library builds the chart from scratch with each
+ * new option, and with that the open tooltip and what the person chose in the legend go away. A
+ * screen that is asked for again builds the same option again (ADR 0142).
  */
 
 function isPlain(value: unknown): value is Record<string, unknown> {
@@ -11,9 +11,9 @@ function isPlain(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Una copia de la opción como está ahora, para comparar con la que llegue después: quien cambie su
- * objeto por dentro y lo vuelva a dar también redibuja. Las funciones y lo que no es un objeto
- * simple quedan por referencia.
+ * A copy of the option as it is now, to compare with the one that arrives later: whoever changes
+ * their object inside and gives it again also redraws. Functions and what is not a simple object
+ * stay by reference.
  */
 export function snapshot(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(snapshot);
@@ -22,8 +22,8 @@ export function snapshot(value: unknown): unknown {
 }
 
 /**
- * Si las dos dicen lo mismo. Ante la duda, no: una función nueva o un objeto de otra clase (una
- * fecha, un arreglo con tipo) cuenta como cambio, que a lo sumo redibuja de más.
+ * Whether the two say the same. When in doubt, no: a new function or an object of another class (a
+ * date, a typed array) counts as a change, which at most redraws too much.
  */
 export function sameOption(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;

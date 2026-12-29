@@ -1,12 +1,11 @@
 /**
- * Lo único de la app que abre los secretos de una conexión. Sella al guardar, abre al usar, y
- * entrega el conector siempre envuelto con `guardConnector`, para que nada de lo que devuelva
- * traiga un secreto.
+ * The only thing in the app that opens a connection's secrets. It seals on saving, opens on using,
+ * and delivers the connector always wrapped with `guardConnector`, so that nothing it returns
+ * brings a secret.
  *
- * No lo importa ninguna ruta ni pantalla: lo usan el servicio de conexiones (`connections.ts`)
- * y, en las tareas que siguen, el catálogo y el motor de consultas. Una prueba
- * (`connection-boundary.test.ts`) lo hace cumplir: así ninguna ruta puede devolver un secreto,
- * porque ninguna llega a tenerlo.
+ * No route or screen imports it: the connection service (`connections.ts`) uses it and, in the
+ * following tasks, the catalog and the query engine. A test (`connection-boundary.test.ts`)
+ * enforces it: that way no route can return a secret, because none gets to have it.
  */
 
 import { createHash } from "node:crypto";
@@ -35,7 +34,7 @@ import {
 } from "@mixto/db";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 
-/** Una conexión guardada, como la lee quien la abre. */
+/** A saved connection, as whoever opens it reads it. */
 export interface StoredConnection {
   id: string;
   workspaceId: string;
@@ -45,30 +44,30 @@ export interface StoredConnection {
 }
 
 /**
- * Por qué no se pudieron leer los datos guardados:
- * - `unknown_connector`: el conector de la conexión no está instalado.
- * - `unreadable_secrets`: algún secreto no abre (se selló con una llave que ya no está, o se
- *   alteró). Hay que escribirlo de nuevo.
- * - Los motivos de `readStoredConfig`: versión más nueva, campos que no calzan, conversión rota.
+ * Why the saved data could not be read:
+ * - `unknown_connector`: the connection's connector is not installed.
+ * - `unreadable_secrets`: some secret does not open (it was sealed with a key that is no longer
+ *   there, or it was altered). It has to be typed again.
+ * - The reasons of `readStoredConfig`: newer version, fields that do not fit, broken conversion.
  */
 export type ConnectionProblem = "unknown_connector" | "unreadable_secrets" | SettingsErrorReason;
 
-/** Lo guardado, abierto: los valores de hoy, o lo que se pudo leer y por qué no más. */
+/** What is saved, opened: today's values, or what could be read and why no more. */
 export interface OpenedConfig {
-  /** Los valores en la versión de hoy del conector. Con un problema, lo guardado tal cual. */
+  /** The values in today's version of the connector. With a problem, what is saved as is. */
   values: FieldValues;
   problem: ConnectionProblem | null;
-  /** Los campos que tienen un secreto guardado, abra o no. */
+  /** The fields that have a saved secret, whether it opens or not. */
   stored: readonly string[];
   /**
-   * Los valores de los secretos guardados que abrieron, estén donde estén hoy. Son para
-   * `guardConnector`: una conversión pudo dejar uno en un campo que hoy es legible.
+   * The values of the saved secrets that opened, wherever they are today. They are for
+   * `guardConnector`: a conversion may have left one in a field that today is readable.
    *
    * An address without the form its field declares is here too: nobody knows what it carries, so it is
    * treated as a secret in everything that comes out (ADR 0295).
    */
   secrets: readonly string[];
-  /** Oculta los secretos abiertos. Para todo lo que salga de aquí. */
+  /** Hides the opened secrets. For everything that goes out from here. */
   redactor: SecretRedactor;
 }
 
@@ -76,7 +75,7 @@ function isFieldValue(value: unknown): value is FieldValue {
   return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
 }
 
-/** Los valores legibles guardados, tal cual. Lo que no es un valor de campo se ignora. */
+/** The saved readable values, as is. What is not a field value is ignored. */
 export function storedPlain(config: unknown): Record<string, FieldValue> {
   const out: Record<string, FieldValue> = {};
   if (config === null || typeof config !== "object" || Array.isArray(config)) return out;
@@ -84,7 +83,7 @@ export function storedPlain(config: unknown): Record<string, FieldValue> {
   return out;
 }
 
-/** Sella los secretos de una conexión y reemplaza los que tenía. Va dentro de la transacción. */
+/** Seals the secrets of a connection and replaces those it had. It goes inside the transaction. */
 export async function replaceSecrets(
   tx: DatabaseExecutor,
   box: SecretBox,
@@ -101,7 +100,7 @@ export async function replaceSecrets(
   if (rows.length > 0) await tx.insert(connectionSecret).values(rows);
 }
 
-/** Los campos con un secreto guardado, por conexión. Nunca los valores. */
+/** The fields with a saved secret, per connection. Never the values. */
 export async function storedSecretFields(
   db: DatabaseExecutor,
   connectionIds: readonly string[],
@@ -119,11 +118,11 @@ export async function storedSecretFields(
 }
 
 /**
- * Una huella de los secretos guardados de una conexión, sin abrirlos: el SHA-256 de su texto
- * sellado, campo por campo. Solo sale la huella, nunca el texto sellado. Cambia cada vez que se
- * escribe un secreto, aunque sea el mismo (el sellado lleva un número al azar), y al rotar la
- * llave maestra. `null` si la conexión no tiene ninguno. La usa la llave de la caché de
- * resultados (ADR 0041): otra credencial, otra llave.
+ * A fingerprint of the saved secrets of a connection, without opening them: the SHA-256 of their
+ * sealed text, field by field. Only the fingerprint comes out, never the sealed text. It changes
+ * each time a secret is written, even if it is the same (the sealing carries a random number), and
+ * on rotating the master key. `null` if the connection has none. The key of the result cache uses
+ * it (ADR 0041): another credential, another key.
  */
 export async function sealedSecretsStamp(
   db: DatabaseExecutor,
@@ -145,7 +144,7 @@ export async function sealedSecretsStamp(
     .digest("hex");
 }
 
-/** Abre los secretos guardados. Los que no abren quedan fuera y se nombran. */
+/** Opens the saved secrets. Those that do not open are left out and named. */
 async function openSecrets(
   db: DatabaseExecutor,
   box: SecretBox,
@@ -175,9 +174,9 @@ async function openSecrets(
 }
 
 /**
- * Los datos completos de una conexión guardada, secretos incluidos, en la versión de hoy del
- * conector. Si no se pueden leer enteros, devuelve lo que hay y por qué; nunca lanza un error
- * que traiga un secreto.
+ * The complete data of a saved connection, secrets included, in today's version of the connector.
+ * If it cannot be read whole, it returns what there is and why; it never throws an error that
+ * brings a secret.
  */
 export async function openStoredConfig(
   db: DatabaseExecutor,
@@ -201,14 +200,14 @@ export async function openStoredConfig(
     });
     return { ...opened, values, problem: null };
   } catch (error) {
-    // La conversión recibe los secretos: su error, y su causa, pueden traerlos.
+    // The conversion receives the secrets: its error, and its cause, may bring them.
     const reason = settingsErrorReason(error);
     if (reason === null) throw redactor.error(error);
     return { ...opened, values: raw, problem: reason };
   }
 }
 
-/** Lo que necesita quien abre una conexión guardada. */
+/** What whoever opens a saved connection needs. */
 export interface VaultDeps {
   db: DatabaseExecutor;
   box: SecretBox;
@@ -218,8 +217,8 @@ export interface VaultDeps {
 }
 
 /**
- * Abre una sesión sobre una conexión guardada, con el conector envuelto. No pregunta permisos:
- * quien la pide ya decidió (el motor pregunta por la consulta, no por la conexión).
+ * Opens a session over a saved connection, with the connector wrapped. It asks no permissions:
+ * whoever asks for it already decided (the engine asks about the query, not about the connection).
  */
 export async function openConnectionSession(
   deps: VaultDeps,
@@ -238,7 +237,7 @@ export async function openConnectionSession(
       and(
         eq(connection.id, target.connectionId),
         eq(connection.workspaceId, target.workspaceId),
-        // Una conexión que se está quitando (ADR 0056) ya no abre sesiones.
+        // A connection that is being removed (ADR 0056) no longer opens sessions.
         isNull(connection.deletingAt),
       ),
     );

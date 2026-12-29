@@ -9,11 +9,11 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ slug: string; id: string }> };
 
 /**
- * Carga un recurso de la fuente en una tabla del almacén, con las opciones y los tipos que la
- * persona confirmó (ADR 0091). Una tabla que ya existe se reemplaza, de una vez, solo si el cuerpo
- * dice cuál (`replaces`); si no, responde `conflict` con motivo `table_exists`. La respuesta va
- * contando el avance, una línea de JSON por vez, y termina con `done` (la tabla) o `error`. Si
- * quien pide corta la petición, la carga se cancela y la tabla anterior queda.
+ * Loads a resource of the source into a table of the store, with the options and types the person
+ * confirmed (ADR 0091). A table that already exists is replaced, at once, only if the body says
+ * which (`replaces`); if not, it answers `conflict` with reason `table_exists`. The response goes
+ * on counting the progress, one line of JSON at a time, and ends with `done` (the table) or
+ * `error`. If whoever asks cuts the request, the load is cancelled and the previous table stays.
  */
 export async function POST(request: Request, { params }: Params) {
   const { slug, id } = await params;

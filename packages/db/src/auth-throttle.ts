@@ -1,33 +1,35 @@
 /**
- * Cuenta de intentos por clave, con bloqueo temporal. Hay dos clases de llave en la misma tabla, y
- * cada una guarda `last_attempt_at` con su propio sentido. Solo este archivo lee esa columna:
+ * Count of attempts per key, with temporary blocking. There are two kinds of key in the same table,
+ * and each one stores `last_attempt_at` with its own meaning. Only this file reads that column:
  *
- * - **Serie de fallos** (`countAttempt`, `releaseAttempt`, `clearAttempts`, `throttleState`): la
- *   entrada con contraseña y la recuperación. `last_attempt_at` es la hora del último intento;
- *   la serie sigue mientras cada intento llegue antes de `windowMs` del anterior. Quien llama
- *   cuenta el intento antes de comprobar la contraseña. Si resultó bueno, borra la cuenta
- *   (`clearAttempts`) o descuenta solo ese intento (`releaseAttempt`). Así, varios intentos
- *   lanzados a la vez no pasan del máximo: cada uno espera su turno sobre la fila de su clave.
- * - **Ventana fija** (`countInWindow`, `releaseInWindow`): "a lo más N por ventana", sin importar
- *   cuánto se espacien. `last_attempt_at` es el INICIO de la ventana (la primera petición que la
- *   abrió) y no se mueve mientras dure. La clave se guarda con el prefijo `w:`, que ninguna llave
- *   de serie lleva: las dos clases no se pueden mezclar por error.
+ * - **Series of failures** (`countAttempt`, `releaseAttempt`, `clearAttempts`, `throttleState`):
+ *   sign-in with password and recovery. `last_attempt_at` is the time of the last attempt; the
+ *   series goes on as long as each attempt arrives within `windowMs` of the previous one. The
+ *   caller counts the attempt before checking the password. If it turned out good, it clears the
+ *   count (`clearAttempts`) or discounts only that attempt (`releaseAttempt`). That way, several
+ *   attempts launched at once do not go over the maximum: each one waits its turn on the row of its
+ *   key.
+ * - **Fixed window** (`countInWindow`, `releaseInWindow`): "at most N per window", no matter how
+ *   spread out they are. `last_attempt_at` is the START of the window (the first request that
+ *   opened it) and does not move while it lasts. The key is stored with the prefix `w:`, which no
+ *   series key carries: the two kinds cannot be mixed by mistake.
  *
- * Cada clase se mide con un solo reloj, también al limpiar. La serie, con la hora del proceso que
- * cuenta (así viene de la entrada con contraseña). La ventana, con la hora de la base: ni contar,
- * ni decir cuánto falta, ni borrar las viejas mira el reloj del proceso, así que un proceso con
- * la hora corrida no puede acortar ni borrar la ventana de nadie (`pruneWindows`).
+ * Each kind is measured with a single clock, also when cleaning. The series, with the time of the
+ * process that counts (that is how it comes from the sign-in with password). The window, with the
+ * database time: neither counting, nor saying how much is left, nor deleting the old ones looks at
+ * the process clock, so a process with its time off cannot shorten or delete anyone's window
+ * (`pruneWindows`).
  */
 import { and, eq, isNull, lt, not, or, sql } from "drizzle-orm";
 import type { Database, DatabaseExecutor } from "./client";
 import { authThrottle } from "./schema";
 
 export interface ThrottlePolicy {
-  /** Fallos seguidos que se permiten. Al llegar a este número, el siguiente se bloquea. */
+  /** Failures in a row that are allowed. On reaching this number, the next one is blocked. */
   maxFailures: number;
-  /** Dos fallos separados por más de este tiempo no cuentan como seguidos. */
+  /** Two failures more than this time apart do not count as in a row. */
   windowMs: number;
-  /** Cuánto dura el bloqueo. */
+  /** How long the block lasts. */
   lockMs: number;
 }
 
@@ -35,7 +37,7 @@ export type ThrottleState = { blocked: false } | { blocked: true; until: Date };
 
 const OPEN: ThrottleState = { blocked: false };
 
-/** Dice si la clave está bloqueada ahora, sin contar nada. */
+/** Says whether the key is blocked now, without counting anything. */
 export async function throttleState(
   db: DatabaseExecutor,
   key: string,
@@ -50,8 +52,8 @@ export async function throttleState(
 }
 
 /**
- * Cuenta un intento como fallo. Si la clave ya estaba bloqueada, no cuenta nada y lo dice. Si
- * con este intento se llega al máximo, deja la clave bloqueada para los que sigan.
+ * Counts an attempt as a failure. If the key was already blocked, it counts nothing and says so. If
+ * with this attempt the maximum is reached, it leaves the key blocked for those that follow.
  */
 export async function countAttempt(
   db: Database,
@@ -60,9 +62,9 @@ export async function countAttempt(
   now: Date = new Date(),
 ): Promise<ThrottleState> {
   return db.transaction(async (tx) => {
-    // Una sola instrucción crea la fila o toma la que ya existe, con su candado. En dos pasos
-    // (crear y después tomar) quedaría una rendija: otro intento con la misma clave, que
-    // resultó bueno, podría borrar la fila entremedio.
+    // A single statement creates the row or takes the one that already exists, with its lock. In
+    // two steps (create and then take) there would be a gap: another attempt with the same key,
+    // which turned out good, could delete the row in between.
     const [row] = await tx
       .insert(authThrottle)
       .values({ key, failures: 0, lastAttemptAt: now })
@@ -73,7 +75,7 @@ export async function countAttempt(
     if (row.blockedUntil && row.blockedUntil > now) {
       return { blocked: true, until: row.blockedUntil };
     }
-    // Empieza una serie nueva si el bloqueo ya venció o si el último fallo quedó lejos.
+    // Starts a new series if the block already expired or if the last failure is far back.
     const stale =
       row.blockedUntil !== null || now.getTime() - row.lastAttemptAt.getTime() > policy.windowMs;
     const failures = (stale ? 0 : row.failures) + 1;
@@ -91,10 +93,10 @@ export async function countAttempt(
 }
 
 /**
- * Descuenta un intento que `countAttempt` ya contó y que al final no fue un fallo. Si con ese
- * intento se había llegado al máximo, levanta el bloqueo: los fallos de verdad no alcanzaron.
- * Sirve para las claves que comparten varias personas (una dirección de origen), donde un
- * intento bueno no puede borrar los fallos de los demás.
+ * Discounts an attempt that `countAttempt` already counted and that in the end was not a failure.
+ * If the maximum had been reached with that attempt, it lifts the block: the real failures were not
+ * enough. It serves for the keys that several people share (a source address), where a good attempt
+ * cannot erase the failures of the others.
  */
 export async function releaseAttempt(
   db: DatabaseExecutor,
@@ -110,21 +112,21 @@ export async function releaseAttempt(
     .where(eq(authThrottle.key, key));
 }
 
-/** Olvida los fallos de una clave. Se llama cuando el intento resultó bueno. */
+/** Forgets the failures of a key. It is called when the attempt turned out good. */
 export async function clearAttempts(db: DatabaseExecutor, key: string): Promise<void> {
   await db.delete(authThrottle).where(eq(authThrottle.key, key));
 }
 
 /**
- * Borra las filas que ya no sirven y devuelve cuántas borró. `before` no puede ser más nuevo que
- * la ventana más larga de quienes cuentan, de cualquiera de las dos clases.
+ * Deletes the rows that are no longer useful and returns how many it deleted. `before` cannot be
+ * newer than the longest window of those who count, of either of the two kinds.
  *
- * - **Series de fallos:** sin bloqueo vigente y sin intentos desde `before`, con la hora de quien
- *   llama. Una fila más vieja que su ventana ya no suma a ninguna serie, así que borrarla no
- *   cambia nada.
- * - **Ventanas fijas:** las que empezaron hace más que la distancia entre `before` y `now`, medida
- *   con la hora de la base y no con la de quien llama (`pruneWindows`). La distancia no depende de
- *   qué hora marque el proceso; el instante sí, y por eso no se usa.
+ * - **Series of failures:** without a current block and without attempts since `before`, with the
+ *   caller's time. A row older than its window no longer adds to any series, so deleting it changes
+ *   nothing.
+ * - **Fixed windows:** those that started longer ago than the distance between `before` and `now`,
+ *   measured with the database time and not with the caller's (`pruneWindows`). The distance does
+ *   not depend on what time the process shows; the instant does, and that is why it is not used.
  */
 export async function pruneThrottle(
   db: DatabaseExecutor,
@@ -145,35 +147,41 @@ export async function pruneThrottle(
   return removed.length + windows;
 }
 
-// ── Ventana fija ───────────────────────────────────────────────────────────────────────
+// ── Fixed window ───────────────────────────────────────────────────────────────────────
 
 export interface WindowPolicy {
-  /** Peticiones que caben en una ventana. La siguiente se rechaza hasta que la ventana cierre. */
+  /** Requests that fit in a window. The next one is rejected until the window closes. */
   max: number;
-  /** Duración de la ventana, desde la primera petición que la abrió. */
+  /** Duration of the window, from the first request that opened it. */
   windowMs: number;
 }
 
 export type WindowCount =
-  /** Cabía: `windowStartedAt` identifica la ventana en que se contó (para descontarla). */
+  /**
+   * It fitted: `windowStartedAt` identifies the window in which it was counted (to discount it).
+   */
   | { blocked: false; windowStartedAt: Date }
   /**
-   * No cabía: nada se contó, y el cupo vuelve cuando cierra la ventana (`until`). `retryAfterMs`
-   * es cuánto falta, restado en la base con la misma hora con que se contó: quien avisa cuánto
-   * esperar no tiene que comparar `until` con su propio reloj.
+   * It did not fit: nothing was counted, and the quota comes back when the window closes (`until`).
+   * `retryAfterMs` is how much is left, subtracted in the database with the same time it was
+   * counted with: whoever tells how long to wait does not have to compare `until` with their own
+   * clock.
    */
   | { blocked: true; until: Date; retryAfterMs: number };
 
-/** El prefijo de las llaves de ventana tal como se guardan. Ninguna llave de serie lo lleva. */
+/** The prefix of window keys as they are stored. No series key carries it. */
 const WINDOW_KEY_PREFIX = "w:";
 
-/** La clave tal como se guarda: nunca choca con una de serie de fallos. */
+/** The key as it is stored: it never collides with one of a series of failures. */
 const windowRowKey = (key: string): string => `${WINDOW_KEY_PREFIX}${key}`;
 
-/** La fila es de una ventana fija, no de una serie de fallos. */
+/** The row is of a fixed window, not of a series of failures. */
 const isWindowRow = sql`left(${authThrottle.key}, ${WINDOW_KEY_PREFIX.length}) = ${WINDOW_KEY_PREFIX}`;
 
-/** La hora de la base, al milisegundo (el mismo valor que viaja a JavaScript sin perder nada). */
+/**
+ * The database time, to the millisecond (the same value that travels to JavaScript without losing
+ * anything).
+ */
 const databaseNow = sql`date_trunc('milliseconds', now())`;
 
 const nowOf = (now: Date | undefined) =>
@@ -182,15 +190,16 @@ const nowOf = (now: Date | undefined) =>
 const millisecondsOf = (ms: number) => sql`(${ms}::double precision * interval '1 millisecond')`;
 
 /**
- * Cuenta una petición en la ventana de su clave. Una sola instrucción crea la fila o toma la que
- * existe con su candado, así que peticiones a la vez, de cualquier instancia, no pasan del máximo.
+ * Counts a request in the window of its key. A single statement creates the row or takes the one
+ * that exists with its lock, so requests at once, from any instance, do not go over the maximum.
  *
- * - Si la ventana venció (o es la primera), empieza otra con esta petición.
- * - Si cabe, suma una.
- * - Si no cabe, deja marcado que se pasó (`failures` queda en `max + 1`) y no cuenta nada más:
- *   rechazar no alarga el bloqueo, que termina solo cuando la ventana cierra.
+ * - If the window expired (or it is the first one), it starts another with this request.
+ * - If it fits, it adds one.
+ * - If it does not fit, it leaves marked that it went over (`failures` stays at `max + 1`) and
+ *   counts nothing else: rejecting does not lengthen the block, which ends only when the window
+ *   closes.
  *
- * Sin `now`, la hora es la de la base: todas las instancias miden con el mismo reloj.
+ * Without `now`, the time is that of the database: all instances measure with the same clock.
  */
 export async function countInWindow(
   db: DatabaseExecutor,
@@ -213,7 +222,7 @@ export async function countInWindow(
     .returning({
       failures: authThrottle.failures,
       startedAt: authThrottle.lastAttemptAt,
-      // Lo que falta para que cierre la ventana, con la hora con que se acaba de contar.
+      // What is left until the window closes, with the time it has just been counted with.
       remainingMs:
         sql<number>`extract(epoch from (${authThrottle.lastAttemptAt} + ${millisecondsOf(policy.windowMs)} - ${at})) * 1000`.mapWith(
           Number,
@@ -231,9 +240,10 @@ export async function countInWindow(
 }
 
 /**
- * Descuenta una petición que `countInWindow` ya contó y que al final no debía gastar cupo (no
- * llegó a hacerse, o resultó bien donde solo se cuentan los fallos). Solo descuenta si la fila
- * sigue en la misma ventana: si cerró entre medio, esa petición ya no cuenta en la nueva.
+ * Discounts a request that `countInWindow` already counted and that in the end should not use up
+ * quota (it did not get to be made, or it turned out well where only failures are counted). It only
+ * discounts if the row is still in the same window: if it closed in between, that request no longer
+ * counts in the new one.
  */
 export async function releaseInWindow(
   db: DatabaseExecutor,
@@ -244,8 +254,8 @@ export async function releaseInWindow(
   await db
     .update(authThrottle)
     .set({
-      // Pasado el máximo, `max + 1` solo marca que hubo rechazos: al irse una petición contada,
-      // quedan `max - 1` contadas y esa marca ya no corresponde.
+      // Past the maximum, `max + 1` only marks that there were rejections: when a counted request
+      // leaves, `max - 1` remain counted and that mark no longer applies.
       failures: sql`case when ${authThrottle.failures} > ${policy.max} then ${policy.max - 1} else greatest(${authThrottle.failures} - 1, 0) end`,
     })
     .where(
@@ -254,13 +264,13 @@ export async function releaseInWindow(
 }
 
 /**
- * Borra las ventanas que empezaron hace más de `olderThanMs` y devuelve cuántas borró.
- * `olderThanMs` no puede ser menor que la ventana más larga: una ventana más vieja que eso ya
- * cerró y no cuenta para nadie.
+ * Deletes the windows that started more than `olderThanMs` ago and returns how many it deleted.
+ * `olderThanMs` cannot be less than the longest window: a window older than that has already closed
+ * and counts for no one.
  *
- * Sin `now`, la hora es la de la base, la misma con que `countInWindow` abre y cierra las
- * ventanas: el reloj de quien limpia no entra en la cuenta. `now` se inyecta solo en las pruebas,
- * junto con el de `countInWindow`.
+ * Without `now`, the time is that of the database, the same one with which `countInWindow` opens
+ * and closes the windows: the clock of whoever cleans does not come into the count. `now` is
+ * injected only in tests, together with that of `countInWindow`.
  */
 export async function pruneWindows(
   db: DatabaseExecutor,

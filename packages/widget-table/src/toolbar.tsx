@@ -1,6 +1,6 @@
 /**
- * Las herramientas de quien mira (ADR 0241 y 0243): las fichas de filtro por columna y el
- * aviso de las filas elegidas. No guardan nada: la tabla les pasa lo que hay y recibe el cambio.
+ * The tools of whoever looks (ADR 0241 and 0243): the filter chips per column and the notice of the
+ * chosen rows. They keep nothing: the table passes them what there is and receives the change.
  */
 import { buttonClass, chipClass, Icon, Popover, TextField } from "@mixto/ui";
 import { CheckMenu } from "@mixto/widgets-kit/check-menu";
@@ -10,7 +10,7 @@ import type { TableColumn } from "./cell";
 import { choiceKey, distinctValues, type Filter, filterKind, isActive } from "./filter";
 import { isMissing } from "./rows";
 
-/** El texto y el aspecto de la ficha de un filtro: su columna y, si hay algo elegido, qué. */
+/** The text and look of a filter's chip: its column and, if something is chosen, what. */
 function chip(text: string, active: boolean) {
   return {
     className: chipClass(active),
@@ -23,7 +23,7 @@ function chip(text: string, active: boolean) {
   };
 }
 
-/** Un filtro de campos (texto, rango, fechas) en un cuadro que se abre desde su ficha. */
+/** A filter of fields (text, range, dates) in a box that opens from its chip. */
 function FieldsChip({
   name,
   text,
@@ -60,7 +60,7 @@ function ColumnControl({
   col: TableColumn;
   rows: readonly (readonly unknown[])[];
   filter: Filter | undefined;
-  /** Un número como lo escribe el espacio, con los decimales que trae. */
+  /** A number as the workspace writes it, with the decimals it brings. */
   writeTyped: (value: number) => string;
   onChange: (filter: Filter) => void;
 }) {
@@ -99,7 +99,8 @@ function ColumnControl({
   }
   if (kind === "range") {
     const range = filter?.kind === "range" ? filter : { kind, min: "", max: "" };
-    // Lo escrito en el filtro, con el formato del espacio y no con el del idioma (ADR 0229).
+    // What was typed in the filter, with the workspace format and not that of the language (ADR
+    // 0229).
     const [from, to] = [writeTyped(Number(range.min)), writeTyped(Number(range.max))];
     const text = !active
       ? col.label
@@ -170,7 +171,7 @@ function ColumnControl({
   );
 }
 
-/** Los filtros por columna: una ficha cada uno, que se abre al tocarla. */
+/** The filters per column: one chip each, which opens on being touched. */
 export function FilterRow({
   id,
   cols,
@@ -221,7 +222,7 @@ export function SelectionBar({
   onOnly,
   onClear,
 }: {
-  /** Cuántas filas hay elegidas, ya escrito. */
+  /** How many rows are chosen, already written. */
   text: string;
   only: boolean;
   onOnly: () => void;

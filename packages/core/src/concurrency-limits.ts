@@ -1,11 +1,11 @@
 /**
- * Los topes por persona y los del almacén de lectura (tarea 24 de F1, ADR 0114), tal como los usa la
- * app. Las variables se declaran y se validan en `config.ts`, con las demás: un valor raro (0,
- * negativo, una letra) detiene el arranque con la variable y el motivo, nunca se cambia por otro en
- * silencio. Aquí se derivan los valores que dependen de otra variable.
+ * The per-person caps and those of the materialization store (F1 task 24, ADR 0114), as the app uses
+ * them. The variables are declared and validated in `config.ts`, with the others: an odd value (0,
+ * negative, a letter) stops the startup with the variable and the reason, it is never silently
+ * changed for another. Here the values that depend on another variable are derived.
  *
- * Un tope por persona o por espacio mayor que el total no es un error: manda el menor, porque una
- * conexión puede bajar su propio tope.
+ * A per-person or per-workspace cap higher than the total is not an error: the lower one wins,
+ * because a connection can lower its own cap.
  */
 import type { AppConfig } from "./config";
 
@@ -13,20 +13,20 @@ export interface ConcurrencyLimits {
   maxPerPerson: number;
   queuePerPerson: number;
   jobsPerPerson: number;
-  /** Conexiones de lectura del almacén por instancia. */
+  /** Read connections to the store per instance. */
   materializationPoolMax: number;
-  /** Conexiones de lectura del almacén que puede tener un espacio. */
+  /** Read connections to the store that one workspace can have. */
   materializationPoolMaxPerSpace: number;
 }
 
-/** El tope por espacio cuando no se pidió uno: la mitad del total hacia arriba, mínimo uno. */
+/** The per-workspace cap when none was asked for: half of the total rounded up, minimum one. */
 export function defaultPoolMaxPerSpace(poolMax: number): number {
   return Math.max(1, Math.ceil(poolMax / 2));
 }
 
 /**
- * Los topes de una configuración ya validada. El del almacén, sin valor, es el del pool de la base
- * (`DATABASE_POOL_MAX`); el de un espacio, sin valor, la mitad del anterior.
+ * The caps of an already validated configuration. The store's, without a value, is that of the
+ * database pool (`DATABASE_POOL_MAX`); a workspace's, without a value, half of the previous one.
  */
 export function concurrencyLimitsOf(
   config: Pick<
@@ -45,7 +45,7 @@ export function concurrencyLimitsOf(
     queuePerPerson: config.QUERY_QUEUE_PER_PERSON,
     jobsPerPerson: config.QUERY_JOBS_PER_PERSON,
     materializationPoolMax: poolMax,
-    // Un tope por espacio mayor que el total no es un error: manda el menor.
+    // A per-workspace cap higher than the total is not an error: the lower one wins.
     materializationPoolMaxPerSpace: Math.min(
       poolMax,
       config.MATERIALIZATION_POOL_MAX_PER_SPACE ?? defaultPoolMaxPerSpace(poolMax),

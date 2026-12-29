@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * El catálogo de estados (D5) con sus textos en el idioma de la persona. Quien muestra un dato usa
- * este componente y dice solo qué estado es; no dibuja uno propio.
+ * The state catalog (D5) with its texts in the person's language. Whoever shows a piece of data
+ * uses this component and only says which state it is; they do not draw one of their own.
  */
 import { DataState, type DataStateKind } from "@mixto/ui";
 import { useTranslations } from "next-intl";
@@ -18,14 +18,23 @@ export function AppDataState({
   fill,
 }: {
   kind: DataStateKind;
-  /** Con esto, el estado de error ofrece intentar de nuevo. */
+  /** With this, the error state offers to try again. */
   onRetry?: () => void;
-  /** Otro título, ya traducido, cuando el común diría algo que no pasó (el error de un widget). */
+  /**
+   * Another title, already translated, when the common one would say something that did not happen
+   * (the error of a widget).
+   */
   title?: string;
-  /** Un texto más preciso que el común, ya traducido (la acción que sugiere una clase de error). */
+  /**
+   * A more precise text than the common one, already translated (the action an error class
+   * suggests).
+   */
   body?: string;
   action?: ReactNode;
-  /** Ocupa el espacio que le da quien lo contiene, sin pedir el suyo (la celda de un widget). */
+  /**
+   * It takes up the space whoever contains it gives, without asking for its own (the cell of a
+   * widget).
+   */
   fill?: boolean;
 }) {
   const t = useTranslations("dataStates");

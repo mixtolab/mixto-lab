@@ -1,8 +1,8 @@
 /**
- * Lo que el editor de fórmulas sabe del texto mientras se escribe (F3 tarea 27): qué se está escribiendo
- * donde está el cursor, qué se puede poner ahí, dentro de qué función está y en qué parte de ella, y dónde
- * está lo que no se entiende. No muestra nada: eso es del componente. Lee el texto con la misma escritura
- * de `parseFormula`, pero sin rendirse: el texto a medio escribir es lo normal aquí.
+ * What the formula editor knows of the text while it is typed (F3 task 27): what is being typed where the
+ * cursor is, what can be put there, inside which function it is and in which part of it, and where what is
+ * not understood is. It shows nothing: that belongs to the component. It reads the text with the same
+ * writing as `parseFormula`, but without giving up: half-written text is the normal thing here.
  */
 import {
   FORMULA_NAMES,
@@ -13,16 +13,16 @@ import {
   parseFormula,
 } from "@mixto/core/formula";
 
-/** Algo con nombre que la fórmula puede usar, escrito como ella lo escribe. */
+/** Something with a name the formula can use, written as the formula writes it. */
 export interface FormulaName {
-  /** Lo que se escribe: `[venta]`, `[ventas].[monto]`, `@meta`, `COUNTROWS([ventas])`. */
+  /** What is typed: `[venta]`, `[ventas].[monto]`, `@meta`, `COUNTROWS([ventas])`. */
   readonly insert: string;
-  /** Cómo lo llama la persona. */
+  /** What the person calls it. */
   readonly label: string;
   readonly kind: "measure" | "column" | "variable" | "table";
 }
 
-/** Una pieza del texto. Las que no se cerraron (`[ven`, `"tex`) llegan igual, con `open`. */
+/** A piece of the text. Those not closed (`[ven`, `"tex`) arrive too, with `open`. */
 export interface FormulaPiece {
   readonly kind: "number" | "text" | "name" | "variable" | "word" | "sign" | "space" | "unknown";
   readonly from: number;
@@ -30,7 +30,7 @@ export interface FormulaPiece {
   readonly open?: boolean;
 }
 
-/** Corta el texto en piezas, hasta el final, sin fallar nunca. */
+/** Cuts the text into pieces, to the end, without ever failing. */
 export function piecesOf(text: string): FormulaPiece[] {
   const pieces: FormulaPiece[] = [];
   let at = 0;
@@ -50,8 +50,8 @@ export function piecesOf(text: string): FormulaPiece[] {
       add("name", closed ? at + closed[0].length : text.length, closed === null);
     } else if (char === "@") add("variable", at + (/^@[A-Za-z0-9_]*/.exec(rest)?.[0].length ?? 1));
     else if (/\d/.test(char)) add("number", at + (/^\d+(?:\.\d*)?/.exec(rest)?.[0].length ?? 1));
-    // Una palabra va con sus tildes y eñes: la fórmula no las acepta fuera de un corchete, pero lo que se
-    // escribe es la palabra entera, y una sugerencia la reemplaza entera.
+    // A word goes with its accents and eñes: the formula does not accept them outside a bracket, but what
+    // is typed is the whole word, and a suggestion replaces it whole.
     else if (/\p{L}/u.test(char))
       add("word", at + (/^\p{L}[\p{L}\p{N}_]*/u.exec(rest)?.[0].length ?? 1));
     else if (/^(?:<>|<=|>=)/.test(rest)) add("sign", at + 2);
@@ -61,7 +61,7 @@ export function piecesOf(text: string): FormulaPiece[] {
   return pieces;
 }
 
-/** Lo que se está escribiendo donde está el cursor, y lo que se ofrece en su lugar. */
+/** What is being typed where the cursor is, and what is offered in its place. */
 export interface FormulaSuggestions {
   readonly from: number;
   readonly to: number;
@@ -75,14 +75,14 @@ const fold = (text: string) =>
     .replace(/\p{Diacritic}/gu, "")
     .toLowerCase();
 
-/** Las funciones que se escriben con su nombre, en el orden del catálogo. */
+/** The functions that are written with their name, in the catalog order. */
 export const WRITTEN_FUNCTIONS: readonly FormulaFunction[] = [...FORMULA_NAMES.values()];
 
 /**
- * Qué se puede escribir en `at`. Dentro de un nombre entre corchetes, los nombres; tras una `@`, las
- * variables; en una palabra, las funciones que empiezan así y los nombres que la contienen. Dentro de un
- * texto entre comillas, nada. `explicit` es cuando la persona lo pidió (Ctrl+Espacio): sin nada escrito,
- * se ofrece todo.
+ * What can be typed at `at`. Inside a name in brackets, the names; after an `@`, the variables; in a
+ * word, the functions that start that way and the names that contain it. Inside a text in quotes,
+ * nothing. `explicit` is when the person asked for it (Ctrl+Space): with nothing typed, everything is
+ * offered.
  */
 export function suggestionsAt(
   text: string,
@@ -91,13 +91,13 @@ export function suggestionsAt(
   explicit = false,
 ): FormulaSuggestions | null {
   const pieces = piecesOf(text);
-  // La pieza que termina en el cursor, o lo contiene.
+  // The piece that ends at the cursor, or contains it.
   const index = pieces.findIndex((one) => one.from < at && at <= one.to);
   const piece = index === -1 ? undefined : pieces[index];
   const none = { from: at, to: at };
   if (piece?.kind === "text" && (piece.open || at < piece.to)) return null;
   if (piece?.kind === "name" && (piece.open || at < piece.to)) {
-    // `[ventas].[mon`: lo escrito es la tabla y la columna, y se cambia entero.
+    // `[ventas].[mon`: what is typed is the table and the column, and it is changed whole.
     const dot = pieces[index - 1];
     const table = pieces[index - 2];
     const start =
@@ -139,18 +139,18 @@ export function suggestionsAt(
   return { ...none, functions: WRITTEN_FUNCTIONS, names };
 }
 
-/** La función dentro de la que está el cursor y en cuál de sus partes, contadas desde 0. */
+/** The function the cursor is inside and in which of its parts, counted from 0. */
 export interface FormulaCallAt {
   readonly fn: FormulaFunction;
   readonly argument: number;
-  /** Dónde está su nombre. */
+  /** Where its name is. */
   readonly from: number;
   readonly to: number;
 }
 
 /**
- * La función más adentro que contiene `at`: entre su paréntesis o sobre su nombre. Sin cerrar también
- * vale, porque es lo que se está escribiendo.
+ * The innermost function that contains `at`: between its parentheses or over its name. Unclosed
+ * counts too, because it is what is being typed.
  */
 export function callAt(text: string, at: number): FormulaCallAt | null {
   const pieces = piecesOf(text).filter((one) => one.kind !== "space");
@@ -158,7 +158,7 @@ export function callAt(text: string, at: number): FormulaCallAt | null {
   let previous: FormulaPiece | undefined;
   for (const piece of pieces) {
     if (piece.from >= at) {
-      // El cursor sobre el nombre de una función, antes de abrirla.
+      // The cursor over the name of a function, before opening it.
       if (piece.kind === "word" && piece.from === at) return known(text, piece, 0);
       break;
     }
@@ -192,7 +192,10 @@ function known(text: string, word: FormulaPiece, argument: number): FormulaCallA
   return fn ? { fn, argument, from: word.from, to: word.to } : null;
 }
 
-/** Un problema de la fórmula y dónde está en el texto. Sin lugar, es de la fórmula entera. */
+/**
+ * A problem of the formula and where it is in the text. Without a place, it belongs to the whole
+ * formula.
+ */
 export interface FormulaTextProblem {
   readonly reason: FormulaProblemReason | (string & {});
   readonly params: Readonly<Record<string, unknown>>;
@@ -200,7 +203,7 @@ export interface FormulaTextProblem {
   readonly to: number;
 }
 
-/** Lo que tiene mal una fórmula ya leída, cada problema con su ruta dentro de ella (`/args/0`). */
+/** What is wrong with an already read formula, each problem with its path inside it (`/args/0`). */
 export type FormulaCheck = (formula: FormulaNode) => readonly {
   readonly path: string;
   readonly reason: string;
@@ -208,9 +211,9 @@ export type FormulaCheck = (formula: FormulaNode) => readonly {
 }[];
 
 /**
- * Revisa el texto: primero que se entienda, y después lo que diga `check` de la fórmula leída, con su
- * ruta (`/args/0/args/1`) puesta en el lugar donde se escribió. Un texto vacío no tiene problema: todavía
- * no se ha escrito nada.
+ * Checks the text: first that it is understood, and then what `check` says of the read formula, with its
+ * path (`/args/0/args/1`) put in the place where it was written. An empty text has no problem: nothing
+ * has been written yet.
  */
 export function problemOf(
   text: string,
@@ -225,7 +228,7 @@ export function problemOf(
     return { reason, params, from, to: Math.min(from + 1, text.length) };
   }
   const found = check?.(parsed.formula) ?? [];
-  // El primero que tenga lugar en el texto; si ninguno lo tiene, el primero, sobre todo el texto.
+  // The first one that has a place in the text; if none has one, the first, over the whole text.
   const placed = found.find((one) => parsed.spans.has(one.path)) ?? found[0];
   if (placed === undefined) return null;
   const span = parsed.spans.get(placed.path) ?? [0, text.length];

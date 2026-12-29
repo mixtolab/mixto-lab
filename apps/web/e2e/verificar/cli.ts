@@ -1,7 +1,7 @@
 /**
- * Las órdenes de la habilidad `verificar-mixto` (ADR 0148): levantar una instancia propia de
+ * Las órdenes de la habilidad `verify-mixto` (ADR 0148): levantar una instancia propia de
  * Mixto Lab desde una base vacía, manejarla como una persona y dejarlo todo como estaba. Se llaman
- * con `.claude/skills/verificar-mixto/verificar <orden>`; la habilidad dice cómo se usan.
+ * con `.claude/skills/verify-mixto/verify <orden>`; la habilidad dice cómo se usan.
  *
  * La instancia no es ninguna de las de los recorridos: tiene un puerto que da el sistema y una
  * base con el nombre de la copia, así que convive con una corrida de recorridos y con las
@@ -56,7 +56,7 @@ import { manejar } from "./manejar";
 import { leerPasos, type Mensajes } from "./pasos";
 import { conPlazo, conTurno } from "./turno";
 
-const USO = `Uso: .claude/skills/verificar-mixto/verificar <orden>
+const USO = `Uso: .claude/skills/verify-mixto/verify <orden>
   construir                  arma la app de esta rama (pesa: dentro del turno de la máquina)
   arrancar                   instancia propia, desde una base vacía
   diagnostico                solo lectura: ¿es la de esta copia y la de esta rama?

@@ -1,10 +1,10 @@
 "use client";
 
 /**
- * Un campo de fecha propio (ADR 0292): un botón que dice la fecha con el formato del espacio y abre
- * la hoja del mes (`Calendar`). Se usa como un `<input type="date">`: `value` o `defaultValue` en
- * `aaaa-mm-dd`, `name`, `required`, `min`, `max` y `onChange`, que llega con el campo del navegador
- * como siempre. Ese campo sigue en la página, escondido, y guarda el valor (`native-value.ts`).
+ * Our own date field (ADR 0292): a button that says the date with the workspace format and opens
+ * the month sheet (`Calendar`). It is used like an `<input type="date">`: `value` or `defaultValue`
+ * in `yyyy-mm-dd`, `name`, `required`, `min`, `max` and `onChange`, which arrives with the browser
+ * field as always. That field stays on the page, hidden, and keeps the value (`native-value.ts`).
  */
 import { calendarWriter } from "@mixto/core/format";
 import * as Radix from "@radix-ui/react-popover";
@@ -23,17 +23,19 @@ import { Icon } from "./icons";
 import { hiddenNativeClass, popupName, useFocusOnButton, useNativeValue } from "./native-value";
 
 export interface DateInputLabels extends CalendarLabels {
-  /** El botón que deja el campo vacío. Sin él, no se ofrece (tampoco si es obligatorio). */
+  /**
+   * The button that leaves the field empty. Without it, it is not offered (nor if it is required).
+   */
   readonly clear?: string | undefined;
 }
 
 export type DateInputProps = Omit<ComponentProps<"input">, "type" | "size" | "style"> & {
-  /** Cómo se escribe la fecha y se nombran mes y días: el formato del espacio (ADR 0229). */
+  /** How the date is written and months and days are named: the workspace format (ADR 0229). */
   locale: string;
-  /** El día en que empieza la semana, de 1 (lunes) a 7 (domingo). */
+  /** The day the week starts, from 1 (Monday) to 7 (Sunday). */
   weekStart: number;
   labels: DateInputLabels;
-  /** Hoy en la zona del espacio, para marcarlo en la hoja. */
+  /** Today in the workspace zone, to mark it on the sheet. */
   today?: string | undefined;
   size?: ControlSize;
 };
@@ -103,8 +105,8 @@ export function DateInput({
             ref={button}
             type="button"
             id={id}
-            // Un cuadro combinado y no un botón: así el lector de pantalla dice la fecha elegida
-            // como su valor, y no la tapa el nombre que le da la etiqueta.
+            // A combobox and not a button: that way the screen reader says the chosen date as its
+            // value, and the name the label gives it does not cover it.
             role="combobox"
             aria-haspopup="dialog"
             aria-expanded={open}

@@ -1,18 +1,18 @@
 /**
- * El SQL que agrupa, filtra, ordena y corta en la fuente (ADR 0226). Envuelve la consulta ya
- * armada de un dataset, sin leerla ni cambiarla:
+ * The SQL that groups, filters, orders and cuts at the source (ADR 0226). It wraps the already
+ * built query of a dataset, without reading or changing it:
  *
- *   select <claves>, <cuentas> from (select <columnas> from (<consulta>) as d where <filtros>)
+ * select <keys>, <counts> from (select <columns> from (<query>) as d where <filters>)
  *
- * Lo que entra a la consulta escrita aquí:
- * - Nombres de columnas, siempre citados por el dialecto (`quoteIdentifier`). Por fuera de la capa
- *   que los nombra, todo lleva un nombre propio (`k0`, `v0`, `m0`), así ninguna columna choca.
- * - Valores, siempre como parámetros, después de los de la consulta.
- * - La decisión de acceso de quien pide (ADR 0032), antes de agrupar: las filas que no le tocan no
- *   entran en ninguna cuenta, una columna vacía no se lee y una oculta no se puede nombrar.
+ * What goes into the query written here:
+ * - Column names, always quoted by the dialect (`quoteIdentifier`). Outside the layer that names
+ *   them, everything carries a name of its own (`k0`, `v0`, `m0`), so no column clashes.
+ * - Values, always as parameters, after those of the query.
+ * - The access decision of whoever asks (ADR 0032), before grouping: the rows that do not belong to
+ *   them go into no count, an empty column is not read and a hidden one cannot be named.
  *
- * Cada valor se lee como lo entregaría el conector: un `NaN`, un infinito, un `null` de JSON o una
- * fecha fuera de los años 0001 a 9999 es nulo, y el texto se compara letra por letra
+ * Each value is read as the connector would deliver it: a `NaN`, an infinity, a JSON `null` or a
+ * date outside years 0001 to 9999 is null, and text is compared letter by letter
  * (`dialect.grouping`).
  */
 import {
@@ -35,24 +35,25 @@ import { type SourceShapeCause, shapeError } from "./shape";
 import type { PushdownFormulas } from "./source-formulas";
 import { dialectProfile, lex } from "./template";
 
-/** Una columna del resultado del dataset, como la recibe quien pide. */
+/** A column of the dataset result, as whoever asks receives it. */
 export interface SourceColumnRef {
   readonly name: string;
   readonly type: CommonType;
   /**
-   * La consulta de origen ya la entrega como el conector: se nombra tal cual. Leerla otra vez da lo
-   * mismo, y en una fuente que copia la expresión en cada lugar que la nombra se paga por fila.
+   * The source query already delivers it like the connector: it is named as is. Reading it again
+   * gives the same, and in a source that copies the expression in each place that names it, it is
+   * paid per row.
    */
   readonly clean?: true;
 }
 
-/** Un valor con el tipo con que viaja a la fuente. */
+/** A value with the type it travels to the source with. */
 export interface SourceValue {
   readonly type: CommonType;
   readonly value: CommonValue;
 }
 
-/** Una condición sobre las columnas del resultado, con sus valores ya revisados. */
+/** A condition over the result columns, with its values already checked. */
 export type SourceCondition =
   | { readonly kind: "all" | "any"; readonly of: readonly SourceCondition[] }
   | { readonly kind: "not"; readonly of: SourceCondition }
@@ -69,13 +70,13 @@ export type SourceCondition =
       readonly values: readonly SourceValue[];
     };
 
-/** Una cuenta por grupo. `column` es `null` solo para contar filas. */
+/** A count per group. `column` is `null` only for counting rows. */
 export interface SourceMeasure {
   readonly agg: "count_rows" | "count" | "count_distinct" | "sum" | "avg" | "min" | "max";
   readonly column: SourceColumnRef | null;
 }
 
-/** Por qué salida se ordena: la posición de una clave o de una medida. */
+/** By which output it is ordered: the position of a key or of a measure. */
 export interface SourceOrder {
   readonly output: "key" | "measure" | "field";
   readonly index: number;
@@ -83,8 +84,8 @@ export interface SourceOrder {
 }
 
 /**
- * Lo que se le pide a la fuente sobre la consulta del dataset. Es solo datos: entra en la llave
- * de la caché tal como está.
+ * What is asked of the source over the dataset query. It is only data: it goes into the cache key
+ * as is.
  */
 export interface PushdownQuery {
   readonly filters: readonly SourceCondition[];
@@ -95,19 +96,19 @@ export interface PushdownQuery {
         readonly keys: readonly SourceColumnRef[];
         readonly measures: readonly SourceMeasure[];
       };
-  /** El orden, pedido solo cuando hay que cortar en la fuente. */
+  /** The order, asked only when there is a need to cut at the source. */
   readonly order?: readonly SourceOrder[] | undefined;
   /**
-   * Los primeros `top` según `order`. Suma al final de cada fila cuántas había antes de cortar.
+   * The first `top` by `order`. It adds at the end of each row how many there were before cutting.
    */
   readonly top?: number | undefined;
   /**
-   * `order` es todo el orden pedido: un empate se rompe por el orden de llegada, como en el motor
-   * de forma, y salen exactamente `top`. Si no, salen además todos los que empaten con el último
-   * y decide el motor.
+   * `order` is all the order asked for: a tie is broken by arrival order, as in the shape engine,
+   * and exactly `top` come out. If not, all those tied with the last also come out and the engine
+   * decides.
    */
   readonly orderComplete?: boolean | undefined;
-  /** Los grupos que quedan fuera de la cuenta (la fila del resto): sus claves y sus valores. */
+  /** The groups that are left out of the count (the rest row): their keys and their values. */
   readonly exclude?:
     | {
         readonly keys: readonly SourceColumnRef[];
@@ -115,44 +116,44 @@ export interface PushdownQuery {
       }
     | undefined;
   /**
-   * Agrupando, cuántas filas tiene que haber detrás de lo que se entrega (`ShapeMinimum`, ADR 0271).
-   * Se aplica antes de ordenar y de cortar, como en el motor de forma.
+   * When grouping, how many rows there have to be behind what is delivered (`ShapeMinimum`, ADR
+   * 0271). It is applied before ordering and cutting, as in the shape engine.
    */
   readonly minimum?:
     | {
         readonly rows: number;
-        /** Las medidas que van en nulo si salen de menos valores, por su posición. */
+        /** The measures that go null if they come from fewer values, by their position. */
         readonly values: readonly number[];
-        /** Con una medida que no se puede dar, no sale el grupo entero. */
+        /** With a measure that cannot be given, the whole group does not come out. */
         readonly whole: boolean;
         /**
-         * En vez de los grupos, una sola fila con lo que falta: cuántos no salen y, por cada una de
-         * `values`, a cuántos de los que salen les falta esa medida.
+         * Instead of the groups, a single row with what is missing: how many do not come out and,
+         * for each of `values`, how many of those that come out lack that measure.
          */
         readonly countsBelow?: true | undefined;
       }
     | undefined;
-  /** Devolver en el orden en que la consulta entrega las filas. */
+  /** Return in the order the query delivers the rows. */
   readonly keepOrder: boolean;
   /**
-   * Las columnas del resultado que son números aproximados. Las políticas de fila no traen tipo,
-   * y una fuente que los redondea al escribirlos (`textRoundsFloats`) no las puede aplicar aquí.
+   * The result columns that are approximate numbers. Row policies bring no type, and a source that
+   * rounds them on writing them (`textRoundsFloats`) cannot apply them here.
    */
   readonly floats?: readonly string[] | undefined;
-  /** Lo que piden las fórmulas de un widget: las escribe `compileShapeQuery`, no `compilePushdown`. */
+  /** What a widget's formulas ask for: `compileShapeQuery` writes them, not `compilePushdown`. */
   readonly formulas?: PushdownFormulas | undefined;
 }
 
-// ── El error ───────────────────────────────────────────────────────────────────────────
+// ── The error ───────────────────────────────────────────────────────────────────────────
 
-/** El resultado venía cortado y no se pudo calcular en la fuente. */
+/** The result came cut and could not be calculated at the source. */
 export function cannotShapeInSource(cause: SourceShapeCause): AppError {
   return shapeError("truncated_input", { cause });
 }
 
-// ── La consulta de origen ──────────────────────────────────────────────────────────────
+// ── The source query ──────────────────────────────────────────────────────────────
 
-/** El punto y coma final, con lo que lo siga, fuera: dentro de un paréntesis no puede ir. */
+/** The final semicolon, with what follows it, out: it cannot go inside a parenthesis. */
 export function withoutSeparator(sql: string, dialect: SqlDialect): string {
   const { hidden } = lex(sql, dialect, dialectProfile(dialect));
   let end = sql.length;
@@ -160,7 +161,7 @@ export function withoutSeparator(sql: string, dialect: SqlDialect): string {
   while (end > 0) {
     const start = hidden[range];
     const stop = hidden[range + 1];
-    // Un comentario o un texto que termina aquí. Un texto no puede ir después del último `;`.
+    // A comment or a text that ends here. A text cannot go after the last `;`.
     if (start !== undefined && stop !== undefined && stop >= end) {
       const opening = sql.slice(start, start + 2);
       if (opening !== "--" && opening !== "/*" && !opening.startsWith("#")) return sql;
@@ -176,7 +177,7 @@ export function withoutSeparator(sql: string, dialect: SqlDialect): string {
   return sql;
 }
 
-/** El mismo texto sin los textos citados ni los comentarios, con cada cosa en su lugar. */
+/** The same text without the quoted texts or the comments, with each thing in its place. */
 function visibleCode(
   sql: string,
   dialect: SqlDialect,
@@ -194,18 +195,19 @@ function visibleCode(
   return code + sql.slice(copied);
 }
 
-/** Con una de estas palabras abre un paréntesis que es una consulta, no una función. */
+/** With one of these words a parenthesis opens that is a query, not a function. */
 const OPENS_QUERY: ReadonlySet<string> = new Set(["select", "with", "values", "table"]);
 
 /**
- * Si el texto de la consulta pide un orden para sus filas: un `order by` suyo o de una consulta
- * que lleva dentro. El de una ventana o el de una función que junta valores no ordena filas.
+ * Whether the query text asks for an order for its rows: an `order by` of its own or of a query it
+ * carries inside. That of a window or of a function that joins values does not order rows.
  */
 export function asksForOrder(sql: string, dialect: SqlDialect): boolean {
-  // Por cada paréntesis abierto, si es una consulta; `null` mientras no se lee su primera palabra.
+  // For each open parenthesis, whether it is a query; `null` while its first word has not been
+  // read.
   const open: (boolean | null)[] = [];
   let previous = "";
-  // Un `/*! ... */` la fuente lo puede ejecutar: se lee como consulta.
+  // A `/*! ... */` the source can execute: it is read as a query.
   const code = visibleCode(sql, dialect, { executableComments: true });
   for (const [token] of code.matchAll(/[()]|[\p{L}\p{N}_$]+/gu)) {
     if (token === ")") open.pop();
@@ -219,11 +221,13 @@ export function asksForOrder(sql: string, dialect: SqlDialect): boolean {
 }
 
 /**
- * Cuántas consultas quedan una dentro de otra en el texto, sin contar la de afuera. Lo que un `with`
- * nombra se cuenta donde está escrito, no donde se usa: si por eso la fuente cuenta más, la rechaza ella.
+ * How many queries are one inside another in the text, not counting the outer one. What a `with` names is
+ * counted where it is written, not where it is used: if because of that the source counts more, it
+ * rejects it.
  */
 export function nestedSelectsIn(sql: string, dialect: SqlDialect): number {
-  // Por cada paréntesis abierto, si es una consulta; `null` mientras no se lee su primera palabra.
+  // For each open parenthesis, whether it is a query; `null` while its first word has not been
+  // read.
   const open: (boolean | null)[] = [];
   let depth = 0;
   let deepest = 0;
@@ -246,14 +250,14 @@ export function nestedSelectsIn(sql: string, dialect: SqlDialect): number {
   return deepest;
 }
 
-/** Con una de estas palabras fuera de paréntesis, el orden cambia qué filas salen. */
+/** With one of these words outside parentheses, the order changes which rows come out. */
 const ORDER_PICKS_ROWS: ReadonlySet<string> = new Set(["limit", "offset", "fetch", "top"]);
 
 /**
- * La consulta sin su `order by` final, cuando quitarlo no cambia qué filas entrega: ordenar
- * millones de filas para después agruparlas cuesta varias veces lo que cuesta agruparlas. Ante la
- * duda (un tope, `distinct on`, un parámetro o un paréntesis en el orden) queda como está: una
- * función escrita en el orden puede multiplicar las filas (`unnest`).
+ * The query without its final `order by`, when removing it does not change which rows it delivers:
+ * ordering millions of rows to group them afterwards costs several times what grouping them costs.
+ * When in doubt (a cap, `distinct on`, a parameter or a parenthesis in the order) it stays as it
+ * is: a function written in the order can multiply the rows (`unnest`).
  */
 export function withoutOrder(sql: string, dialect: SqlDialect): string {
   const code = visibleCode(sql, dialect);
@@ -282,16 +286,16 @@ export function withoutOrder(sql: string, dialect: SqlDialect): string {
   return sql.slice(0, cut);
 }
 
-/** Una consulta lista para ir dentro de otra, y lo suyo que tiene que quedar afuera. */
+/** A query ready to go inside another, and what of its own has to stay outside. */
 export interface Subquery {
-  /** Va antes del `SELECT` de más afuera: el `with` de la consulta, donde no puede ir adentro. */
+  /** Goes before the outermost `SELECT`: the query's `with`, where it cannot go inside. */
   readonly head: string;
   readonly body: string;
-  /** Va al final de todo: su `option (…)`. */
+  /** Goes at the end of everything: its `option (…)`. */
   readonly tail: string;
 }
 
-/** Las palabras y los signos que no están dentro de ningún paréntesis, con su lugar. */
+/** The words and signs that are not inside any parenthesis, with their place. */
 function topLevel(code: string): { readonly word: string; readonly at: number }[] {
   const found: { word: string; at: number }[] = [];
   let depth = 0;
@@ -304,12 +308,13 @@ function topLevel(code: string): { readonly word: string; readonly at: number }[
   return found;
 }
 
-/** Dónde empieza lo que sigue a un `with`: después del último paréntesis que no lleva coma. */
+/** Where what follows a `with` starts: after the last parenthesis without a comma. */
 function afterWith(words: ReturnType<typeof topLevel>): number {
   if (words[0]?.word !== "with") return 0;
   for (let i = 1; i < words.length; i += 1) {
     const next = words[i + 1];
-    // `with a (x) as (…), b as (…) select`: un paréntesis que cierra y no le sigue nada de la lista.
+    // `with a (x) as (…), b as (…) select`: a parenthesis that closes and is followed by nothing of
+    // the list.
     if (words[i]?.word === ")" && next !== undefined && next.word !== "," && next.word !== "as") {
       return next.at;
     }
@@ -320,8 +325,8 @@ function afterWith(words: ReturnType<typeof topLevel>): number {
 const JOINS_QUERIES: ReadonlySet<string> = new Set(["union", "except", "intersect"]);
 
 /**
- * La consulta del autor para ir dentro de otra. Con `keepOrder`, su orden queda escrito; sin él, se quita
- * si quitarlo no cambia qué filas entrega (`withoutOrder`).
+ * The author's query to go inside another. With `keepOrder`, its order stays written; without it, it is
+ * removed if removing it does not change which rows it delivers (`withoutOrder`).
  */
 export function asSubquery(sql: string, dialect: SqlDialect, keepOrder: boolean): Subquery {
   const separated = withoutSeparator(sql, dialect);
@@ -331,7 +336,7 @@ export function asSubquery(sql: string, dialect: SqlDialect, keepOrder: boolean)
   }
   const words = topLevel(visibleCode(separated, dialect));
   const start = afterWith(words);
-  // `option` es una palabra reservada: sin comillas y seguida de un paréntesis, es la cláusula.
+  // `option` is a reserved word: unquoted and followed by a parenthesis, it is the clause.
   const hint = words.findLastIndex(
     ({ word }, i) => word === "option" && words[i + 1]?.word === "(",
   );
@@ -341,12 +346,12 @@ export function asSubquery(sql: string, dialect: SqlDialect, keepOrder: boolean)
   return {
     head: separated.slice(0, start),
     body: withOffset(body, dialect),
-    // El salto: un comentario `--` al final de la consulta no se lo lleva.
+    // The line break: a `--` comment at the end of the query does not take it away.
     tail: hint === -1 ? "" : `\n${separated.slice(end)}`,
   };
 }
 
-/** Un `order by` que no corta filas, con un corte que las deja todas. */
+/** An `order by` that cuts no rows, with a cut that leaves them all. */
 function withOffset(sql: string, dialect: SqlDialect): string {
   const words = topLevel(visibleCode(sql, dialect));
   const order = words.findLastIndex(
@@ -357,14 +362,14 @@ function withOffset(sql: string, dialect: SqlDialect): string {
   const cuts = after.some(
     (word, i) => word === "offset" && after.slice(i + 1).some((one) => /^rows?$/.test(one)),
   );
-  // Un `top` corta las filas de su `select`, no las de una unión.
+  // A `top` cuts the rows of its `select`, not those of a union.
   const before = words.slice(0, order).map(({ word }) => word);
   const joins = before.some((word) => JOINS_QUERIES.has(word));
   if (cuts || (!joins && before.includes("top"))) return sql;
   return `${sql}\nOFFSET 0 ROWS`;
 }
 
-// ── El texto ───────────────────────────────────────────────────────────────────────────
+// ── The text ───────────────────────────────────────────────────────────────────────────
 
 interface Access {
   readonly masked: ReadonlySet<string>;
@@ -378,7 +383,7 @@ class Writer {
     readonly dialect: SqlDialect,
     private readonly access: Access,
     inner: readonly QueryParam[],
-    /** Cómo se llama la consulta de la que salen las columnas. */
+    /** What the query the columns come from is called. */
     private readonly source = "d",
   ) {
     this.params = [...inner];
@@ -388,7 +393,9 @@ class Writer {
     return this.params;
   }
 
-  /** Si le llega vacía a quien pide: entonces no se lee. Una columna oculta no existe. */
+  /**
+   * Whether it arrives empty for whoever asks: then it is not read. A hidden column does not exist.
+   */
   isMasked(column: SourceColumnRef): boolean {
     if (this.access.hidden.has(column.name)) {
       throw shapeError("unknown_field", { field: column.name });
@@ -396,22 +403,25 @@ class Writer {
     return this.access.masked.has(column.name);
   }
 
-  /** Si la fuente no escribe este número como el conector: no se compara ni se suma ahí. */
+  /**
+   * Whether the source does not write this number like the connector: it is not compared or added
+   * there.
+   */
   rounds(column: SourceColumnRef): boolean {
     return column.type === "float" && this.dialect.grouping?.textRoundsFloats === true;
   }
 
-  /** El valor de una columna que quien pide puede ver. */
+  /** The value of a column whoever asks can see. */
   value(column: SourceColumnRef): string {
-    // Una columna que llega vacía no se compara ni se cuenta: quien llama la aparta antes.
+    // A column that arrives empty is not compared or counted: the caller sets it apart before.
     if (this.isMasked(column)) throw shapeError("field_masked", { field: column.name });
     return this.read(column);
   }
 
   /**
-   * El valor que una política de fila compara. Un número se lee por su texto, como en la puerta:
-   * no toda columna que el conector entrega como número se puede restar o comparar con uno (un
-   * `oid` no). `NaN` e infinito no son iguales a ningún valor permitido, que siempre es finito.
+   * The value a row policy compares. A number is read by its text, as at the gate: not every column
+   * the connector delivers as a number can be subtracted or compared with one (an `oid` cannot).
+   * `NaN` and infinity are not equal to any allowed value, which is always finite.
    */
   private compared(column: SourceColumnRef): string {
     if (column.type !== "decimal" || this.dialect.grouping?.plainValues === true) {
@@ -421,7 +431,7 @@ class Writer {
     return `CAST(${columnValueSql(this.dialect, "text", this.quoted(column))} AS ${type})`;
   }
 
-  /** El valor de la columna como lo entregaría el conector. No mira permisos. */
+  /** The value of the column as the connector would deliver it. It does not look at permissions. */
   private read(column: SourceColumnRef): string {
     const quoted = this.quoted(column);
     return column.clean === true ? quoted : columnValueSql(this.dialect, column.type, quoted);
@@ -431,12 +441,14 @@ class Writer {
     return `${this.source}.${quoteIdentifier(this.dialect, column.name)}`;
   }
 
-  /** Una marca con su valor, escrita para compararla con una columna de su tipo (`comparedSql`). */
+  /**
+   * A placeholder with its value, written to compare it with a column of its type (`comparedSql`).
+   */
   comparedParam(value: SourceValue): string {
     return comparedSql(this.dialect, value.type, this.param(value));
   }
 
-  /** Una marca con su valor, después de los de la consulta. */
+  /** A placeholder with its value, after those of the query. */
   param({ type, value }: SourceValue): string {
     const position = this.params.length + 1;
     assertParamCount(this.dialect, position);
@@ -447,12 +459,12 @@ class Writer {
   }
 
   /**
-   * `policy` es una política de fila: la pone el espacio, no quien pide, y vale también sobre una
-   * columna que a quien pide le llega vacía o no ve.
+   * `policy` is a row policy: the workspace puts it, not whoever asks, and it holds also over a column
+   * that arrives empty for whoever asks or that they do not see.
    *
-   * Lo que devuelve va en un `WHERE`, donde nulo es lo mismo que falso: una comparación se escribe tal
-   * cual, y la fuente sabe cuántas filas deja y qué índice sirve. Dentro de un `not` no es lo mismo: ahí
-   * (`negated`) cada comparación se vuelve cierta o falsa antes de darla vuelta.
+   * What it returns goes in a `WHERE`, where null is the same as false: a comparison is written as is,
+   * and the source knows how many rows it leaves and which index serves. Inside a `not` it is not the
+   * same: there (`negated`) each comparison becomes true or false before turning it around.
    */
   condition(
     node: SourceCondition,
@@ -481,7 +493,7 @@ class Writer {
           const written = comparedSql(this.dialect, column.type, `(${value(column)})`);
           return test(`${written} ${op} ${this.comparedParam(to)}`);
         }
-        // Una fecha fuera de los años que el conector entrega es nula: no cumple ninguna.
+        // A date outside the years the connector delivers is null: it meets none.
         const compared = `${dated.quoted} ${op} ${this.param(to)}`;
         if (op === "=" || this.dialect.grouping?.plainValues === true) return test(compared);
         const bound = op.startsWith("<") ? `>= ${dated.first}` : `<= ${dated.last}`;
@@ -499,8 +511,9 @@ class Writer {
   }
 
   /**
-   * Una columna de fecha para compararla sin envolverla, que es como la fuente usa su índice y lo que
-   * sabe de sus valores. `null` si no es una fecha, o si ya viene limpia y no hay límites que mirar.
+   * A date column to compare it without wrapping it, which is how the source uses its index and what
+   * it knows of its values. `null` if it is not a date, or if it already comes clean and there are no
+   * limits to look at.
    */
   private plainDate(
     column: SourceColumnRef,
@@ -519,26 +532,27 @@ class Writer {
   }
 
   /**
-   * Lo que deja fuera los grupos ya contados. Con una clave, una lista. Con más, o si la clave no se
-   * compara tal cual (`distinctText`: con diez textos, seis veces más lento), un `left join` por
-   * cada combinación de claves nulas y quedarse con lo que no calzó: la fuente lo resuelve con un hash,
-   * y comparar cada fila contra cada grupo costaría filas × límite. No es un `not exists`: MariaDB
-   * recuerda lo que dio una subconsulta para cada valor de la columna de afuera y lo busca con el orden
-   * de esa columna, así que «ab» recibía la respuesta de «AB» (ADR 0267).
+   * What leaves out the already counted groups. With one key, a list. With more, or if the key is not
+   * compared as is (`distinctText`: with ten texts, six times slower), a `left join` for each
+   * combination of null keys and keeping what did not match: the source solves it with a hash, and
+   * comparing each row against each group would cost rows × limit. It is not a `not exists`: MariaDB
+   * remembers what a subquery gave for each value of the outer column and looks it up with the order of
+   * that column, so "ab" received the answer for "AB" (ADR 0267).
    *
-   * Se escribe en dos tiempos porque los valores se numeran en el orden del texto: primero los
-   * `joins`, y `conditions` se llama recién después de escribir las demás condiciones.
+   * It is written in two stages because the values are numbered in the order of the text: first the
+   * `joins`, and `conditions` is only called after writing the other conditions.
    */
   without({ keys, values }: NonNullable<PushdownQuery["exclude"]>): {
     readonly joins: readonly string[];
     readonly conditions: () => readonly string[];
   } {
     if (values.length === 0) return { joins: [], conditions: () => [] };
-    // Una clave que llega vacía es la misma en todos los grupos: no distingue ninguno.
+    // A key that arrives empty is the same in all the groups: it tells none apart.
     const told = keys.flatMap((column, at) => (this.isMasked(column) ? [] : [{ column, at }]));
     const [only, ...more] = told;
     if (only === undefined) return { joins: [], conditions: () => ["1 = 0"] };
-    // Donde comparar pide escribir algo más que la columna, una lista lo calcula una vez por cada valor.
+    // Where comparing asks to write something more than the column, a list calculates it once for each
+    // value.
     const plain = comparedSql(this.dialect, only.column.type, "") === "";
     if (more.length === 0 && plain) {
       const listed = values.flatMap((group) => group[only.at] ?? []);
@@ -575,8 +589,8 @@ class Writer {
         conditions.push(`NOT (${empty.join(" AND ")})`);
         continue;
       }
-      // Una tabla de valores escrita con `union all`: no todas las fuentes aceptan `values`
-      // como subconsulta, ni nombrar sus columnas desde fuera.
+      // A table of values written with `union all`: not all sources accept `values` as a subquery,
+      // or naming its columns from outside.
       const rows = groups.map((group, row) => {
         const cells = compared.flatMap(({ at }) => group[at] ?? []);
         const named = cells.map((cell, i) => `${this.param(cell)}${row === 0 ? ` AS c${i}` : ""}`);
@@ -591,22 +605,23 @@ class Writer {
       joins.push(
         `LEFT JOIN (${rows.join(" UNION ALL ")}) AS ${name} ON ${[...equal, ...empty].join(" AND ")}`,
       );
-      // Ningún valor comparado es nulo: si lo es, la fila no calzó con ningún grupo.
+      // No compared value is null: if it is, the row did not match any group.
       conditions.push(`${name}.c0 IS NULL`);
     }
     return { joins, conditions: () => conditions };
   }
 
   /**
-   * Falsa, y no nula, con un valor nulo: así `NOT` la da vuelta bien. El valor se escribe una sola
-   * vez, que con millones de filas leer un texto letra por letra dos veces se nota.
+   * False, and not null, with a null value: that way `NOT` turns it around properly. The value is
+   * written only once, since with millions of rows reading a text letter by letter twice is
+   * noticeable.
    */
   private test(comparison: string): string {
     return `CASE WHEN ${comparison} THEN 1 ELSE 0 END = 1`;
   }
 }
 
-/** La condición de las políticas de fila de quien pide. */
+/** The condition of the row policies of whoever asks. */
 function accessConditions(access: AccessDecision): SourceCondition[] {
   if (access.rows.kind === "all") return [];
   if (access.rows.kind === "none") return [{ kind: "any", of: [] }];
@@ -621,8 +636,8 @@ function accessConditions(access: AccessDecision): SourceCondition[] {
 }
 
 /**
- * Las condiciones de `filters` sobre las columnas de `from`, para un `WHERE`, con sus valores después de
- * los que ya hay en `params`. No sabe de permisos: quien la llama compara solo columnas que puede leer.
+ * The conditions of `filters` over the columns of `from`, for a `WHERE`, with their values after those
+ * already in `params`. It knows nothing of permissions: the caller compares only columns it can read.
  */
 export function conditionsSql(
   filters: readonly SourceCondition[],
@@ -636,15 +651,15 @@ export function conditionsSql(
   return written;
 }
 
-/** La consulta del autor entera, con su orden y una condición: las filas salen como sin ella. */
+/** The author's whole query, with its order and a condition: the rows come out as without it. */
 const rowsWhere = (source: CompiledQuery, dialect: SqlDialect, condition: string): string => {
   const { head, body, tail } = asSubquery(source.sql, dialect, true);
   return `${head}SELECT d.*\nFROM (\n${body}\n) AS d\nWHERE ${condition}${tail}`;
 };
 
 /**
- * Las filas que le tocan a quien pide y que cumplen `filters`, sin nada más. Todas, si ninguna política
- * las limita y no hay filtros.
+ * The rows that belong to whoever asks and that meet `filters`, with nothing else. All of them, if no
+ * policy limits them and there are no filters.
  */
 export function accessibleRows(
   source: CompiledQuery,
@@ -670,20 +685,21 @@ export function accessibleRows(
   };
 }
 
-// ── La política de fila en la primera lectura ──────────────────────────────────────────
+// ── The row policy in the first read ──────────────────────────────────────────
 
-/** La consulta del dataset con las políticas de fila de quien pide puestas en la fuente. */
+/** The dataset query with the row policies of whoever asks placed at the source. */
 export interface RowPrefilter {
-  /** La consulta del dataset sin ninguna fila: solo dice qué columnas trae. */
+  /** The dataset query without any row: it only says which columns it brings. */
   readonly probe: CompiledQuery;
-  /** La consulta filtrada, o `null` si con estas columnas no se puede escribir igual. */
+  /** The filtered query, or `null` if with these columns it cannot be written the same. */
   narrow(columns: readonly ColumnInfo[]): CompiledQuery | null;
 }
 
 /**
- * Para que no viajen a la app las filas que quien pide no recibe (ADR 0226). No reemplaza a la
- * puerta de acceso, que vuelve a mirar cada fila que llega: solo ahorra lo que la puerta iba a
- * descartar. `null` si no hay nada que filtrar o la fuente no lo sabe escribir.
+ * So that rows whoever asks does not receive do not travel to the app (ADR 0226). It does not
+ * replace the access gate, which looks again at each row that arrives: it only saves what the gate
+ * was going to discard. `null` if there is nothing to filter or the source does not know how to
+ * write it.
  */
 export function rowPrefilter(
   source: CompiledQuery,
@@ -692,7 +708,7 @@ export function rowPrefilter(
 ): RowPrefilter | null {
   if (dialect.grouping === undefined || dialect.parameters.style === "inline") return null;
   if (access.rows.kind !== "filtered") return null;
-  // Donde filtrar por fuera pierde el orden que pide la consulta, filtra la puerta.
+  // Where filtering outside loses the order the query asks for, the gate filters.
   if (dialect.grouping.filteringLosesOrder && asksForOrder(source.sql, dialect)) return null;
   const { filters } = access.rows;
   const values = filters.reduce((sum, filter) => sum + filter.values.length, 0);
@@ -700,7 +716,7 @@ export function rowPrefilter(
   return {
     probe: { sql: rowsWhere(source, dialect, "1 = 0"), params: source.params },
     narrow(columns) {
-      // Una columna que falta, repetida o de otro tipo queda para la puerta, que la explica.
+      // A missing, repeated or differently typed column is left for the gate, which explains it.
       const writable = filters.every((filter) => {
         const found = columns.filter((column) => column.name === filter.column);
         return found.length === 1 && COMPARABLE[filter.type].includes(found[0]?.type ?? "binary");
@@ -712,12 +728,12 @@ export function rowPrefilter(
 }
 
 /**
- * Las columnas que trae cada fila de la respuesta, en este orden:
- * - `rows`: una por campo de `fields`.
- * - `groups`: una por clave; por cada medida, una, salvo `avg`, que trae su suma y su cuenta.
- * - Con `top`, al final, cuántas filas había antes de cortar.
+ * The columns each row of the response brings, in this order:
+ * - `rows`: one per field of `fields`.
+ * - `groups`: one per key; per measure, one, except `avg`, which brings its sum and its count.
+ * - With `top`, at the end, how many rows there were before cutting.
  *
- * Una clave o un campo que le llega vacío a quien pide sale como nulo sin leerlo.
+ * A key or a field that arrives empty for whoever asks comes out as null without being read.
  */
 export function compilePushdown(
   query: PushdownQuery,
@@ -726,7 +742,7 @@ export function compilePushdown(
   access: AccessDecision | null,
 ): CompiledQuery {
   const compiled = writePushdown(query, source, dialect, access);
-  // Con el texto terminado: lo que ponen la consulta del autor, las fórmulas y las capas de aquí.
+  // With the text finished: what the author's query, the formulas and the layers here put.
   const { nestedSelects } = dialect;
   if (nestedSelects !== undefined && nestedSelectsIn(compiled.sql, dialect) > nestedSelects) {
     throw cannotShapeInSource("too_nested");
@@ -734,7 +750,7 @@ export function compilePushdown(
   return compiled;
 }
 
-/** Una política sobre un número que la fuente redondea dejaría otras filas que el motor. */
+/** A policy over a number the source rounds would leave other rows than the engine. */
 export function assertPoliciesFit(
   { floats }: Pick<PushdownQuery, "floats">,
   dialect: SqlDialect,
@@ -765,18 +781,19 @@ function writePushdown(
     source.params,
   );
   const { select, keepOrder } = query;
-  // Numerar las filas no sigue el orden de la consulta en todas las fuentes: ahí, una respuesta
-  // que depende de ese orden no se puede dar. Sin orden pedido, cualquiera vale.
+  // Numbering the rows does not follow the query's order in all sources: there, a response that
+  // depends on that order cannot be given. Without a requested order, any is good.
   if (keepOrder && dialect.grouping.losesQueryOrder && asksForOrder(source.sql, dialect)) {
     throw cannotShapeInSource("query_order_not_kept");
   }
-  // El orden de la consulta solo importa cuando la respuesta lo tiene que respetar.
+  // The query's order only matters when the response has to respect it.
   const { head, body: inner, tail } = asSubquery(source.sql, dialect, keepOrder);
   const { countFunction: count = "COUNT", rowNumberOrder, integerTotals } = dialect.grouping;
   const ordering = rowNumberOrder === undefined ? "" : `ORDER BY ${rowNumberOrder}`;
 
-  // La capa que nombra las columnas del autor. Los valores de sus marcas van después de `FROM`,
-  // en el `WHERE`: también en un dialecto de marcas `?`, el orden de la lista es el del texto.
+  // The layer that names the author's columns. The values of its placeholders go after `FROM`, in
+  // the `WHERE`: also in a dialect with `?` placeholders, the order of the list is that of the
+  // text.
   const keys = select.kind === "rows" ? select.fields : select.keys;
   const emptyKey = keys.map((column) => writer.isMasked(column));
   const measures = select.kind === "groups" ? select.measures : [];
@@ -786,12 +803,12 @@ function writePushdown(
   const inside: string[] = [];
   keys.forEach((column, at) => {
     if (!emptyKey[at]) inside.push(`${writer.value(column)} AS k${at}`);
-    // Al agrupar, una clave vacía se escribe recién afuera: no separa ningún grupo.
+    // When grouping, an empty key is only written outside: it separates no group.
     else if (select.kind === "rows") inside.push(`NULL AS k${at}`);
   });
   measures.forEach((measure, at) => {
-    // Sumar sería sobre el valor sin redondear; y el menor o el mayor, MySQL los devuelve con
-    // más cifras que la columna, que no son las que ve el motor.
+    // Adding would be over the unrounded value; and the minimum or maximum, MySQL returns them with
+    // more digits than the column, which are not those the engine sees.
     const computes = ["sum", "avg", "min", "max"].includes(measure.agg);
     if (computes && measure.column !== null && !emptyMeasure[at] && writer.rounds(measure.column)) {
       throw cannotShapeInSource("measure_not_in_source");
@@ -801,11 +818,12 @@ function writePushdown(
     }
   });
   if (keepOrder) inside.push(`ROW_NUMBER() OVER (${ordering}) AS n`);
-  // Sin columnas que leer (solo se cuentan filas), la capa igual necesita una.
+  // Without columns to read (only rows are counted), the layer needs one all the same.
   const bare = keys.length === 0 && measures.length === 0;
   if (inside.length === 0 || (bare && select.kind === "rows")) inside.push("1 AS one");
 
-  // Los valores van en el orden del texto: en un dialecto de marcas `?` se reconocen por su lugar.
+  // The values go in the order of the text: in a dialect with `?` placeholders they are recognized
+  // by their place.
   const outside = query.exclude === undefined ? null : writer.without(query.exclude);
   const conditions = [
     ...(access === null ? [] : accessConditions(access)).map((node) =>
@@ -816,22 +834,22 @@ function writePushdown(
   ];
   const where = conditions.length === 0 ? "" : `\nWHERE ${conditions.join(" AND ")}`;
   const joined = (outside?.joins ?? []).map((join) => `\n${join}`).join("");
-  // El salto antes de cerrar el paréntesis: un comentario `--` al final no se lo lleva.
+  // The line break before closing the parenthesis: a `--` comment at the end does not take it away.
   const projected = `SELECT ${inside.join(", ")}\nFROM (\n${inner}\n) AS d${joined}${where}`;
 
   const outputs: string[] = bare ? ["one"] : keys.map((_, at) => `k${at}`);
   const { minimum } = query;
-  // Con un mínimo, el orden de llegada podría seguir un valor que no se entrega (ADR 0282).
+  // With a minimum, the arrival order could follow a value that is not delivered (ADR 0282).
   if (
     minimum !== undefined &&
     (select.kind !== "groups" || !Number.isSafeInteger(minimum.rows) || keepOrder)
   ) {
     throw new AppError("internal", "The minimum of the grouped query is not valid");
   }
-  // Una columna que llega vacía no tiene valores que esconder.
+  // A column that arrives empty has no values to hide.
   const guarded = new Set((minimum?.values ?? []).filter((at) => emptyMeasure[at] === false));
   const enough = (at: number) => `${count}(v${at}) >= ${minimum?.rows}`;
-  /** Cero no esconde nada: no hay ningún valor detrás. */
+  /** Zero hides nothing: there is no value behind it. */
   const tooFew = (at: number) => `NOT (${count}(v${at}) = 0 OR ${enough(at)})`;
   const missing = [...guarded].map(tooFew);
   let body = projected;
@@ -852,7 +870,7 @@ function writePushdown(
         min: () => `MIN(${value})`,
         max: () => `MAX(${value})`,
       };
-      // La suma y la cuenta: el promedio lo divide el motor, con sus mismos decimales.
+      // The sum and the count: the engine divides the average, with its same decimals.
       const parts =
         measure.agg === "avg"
           ? [
@@ -865,20 +883,22 @@ function writePushdown(
         const expression =
           guarded.has(at) && prefix !== "c" ? `CASE WHEN ${enough(at)} THEN ${whole} END` : whole;
         chosen.push(`${emptyMeasure[at] ? "NULL" : expression} AS ${prefix}${at}`);
-        // El promedio de la fuente (`a`) solo sirve para ordenar.
+        // The source average (`a`) only serves to order.
         if (prefix !== "a") outputs.push(`${prefix}${at}`);
       }
     });
-    // Sin nada que entregar, la respuesta igual es una fila.
+    // With nothing to deliver, the response is still one row.
     if (bare) chosen.push(`${count}(*) AS one`);
     if (keepOrder) chosen.push("MIN(n) AS n");
     const groupBy = keys.flatMap(({ type }, at) => {
       if (emptyKey[at]) return [];
       const name = `k${at}`;
-      // Donde la fuente junta textos distintos, lo que los separa va además del texto, que es el que sale.
+      // Where the source joins distinct texts, what separates them goes besides the text, which is the one
+      // that comes out.
       return [...new Set([name, comparedSql(dialect, type, name)])];
     });
-    // Sin claves hay siempre una fila; con claves que llegan todas vacías, ninguna si no hay filas.
+    // Without keys there is always one row; with keys that all arrive empty, none if there are no
+    // rows.
     const having = groupBy.length === 0 && keys.length > 0 ? [`${count}(*) > 0`] : [];
     const below = [`${count}(*) < ${minimum?.rows}`, ...(minimum?.whole ? missing : [])].join(
       " OR ",
@@ -910,10 +930,10 @@ function writePushdown(
     const measure = output === "measure" ? measures[index] : undefined;
     const name =
       output === "measure" ? `${measure?.agg === "avg" ? "a" : "m"}${index}` : `k${index}`;
-    // El nulo va al final en los dos sentidos, como en el motor de forma.
+    // Null goes at the end in both directions, as in the shape engine.
     return [`CASE WHEN ${name} IS NULL THEN 1 ELSE 0 END`, `${name} ${direction.toUpperCase()}`];
   });
-  // El orden de llegada solo entra en el corte si no queda nada más por desempatar.
+  // The arrival order only goes into the cut if nothing else is left to break ties.
   const ranking = keepOrder && (query.orderComplete === true || order.length === 0);
   const ranked = [...order, ...(ranking ? ["n"] : [])];
   if (keepOrder) order.push("n");
@@ -929,7 +949,7 @@ function writePushdown(
       `WHERE r <= ${query.top}\nORDER BY r${keepOrder ? ", n" : ""}${tail}`;
     return { sql, params: writer.values };
   }
-  // Sin cortar, agrupado solo importa el orden en que venían las filas: ordena el motor.
+  // Without cutting, grouped, only the order the rows came in matters: the engine orders.
   const sorting = select.kind === "rows" ? order : order.filter((one) => one === "n");
   const sorted = sorting.length === 0 ? "" : `\nORDER BY ${sorting.join(", ")}`;
   const sql = `${head}SELECT ${picked}\nFROM (\n${body}\n) AS g${sorted}${tail}`;

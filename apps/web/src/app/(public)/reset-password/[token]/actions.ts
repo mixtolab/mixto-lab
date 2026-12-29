@@ -36,8 +36,8 @@ function text(form: FormData, key: string): string {
 }
 
 /**
- * Cambia la contraseña con el enlace. Al terminar no deja a nadie dentro: la persona entra con
- * la contraseña nueva, como prueba de que la sabe.
+ * Changes the password with the link. On finishing it leaves nobody signed in: the person signs in
+ * with the new password, as proof that they know it.
  */
 export async function resetPasswordAction(
   token: string,
@@ -66,11 +66,11 @@ export async function resetPasswordAction(
     );
   } catch (error) {
     if (isAppError(error) && error.code === "not_found") {
-      // El enlace ya no sirve: la página lo explica al recargar.
+      // The link no longer serves: the page explains it on reloading.
       redirect(`${RESET_PASSWORD_PATH}/${encodeURIComponent(token)}`);
     }
-    // La contraseña es de las comunes o se arma con el correo o el nombre: se dice cuál, y el
-    // enlace sigue sirviendo.
+    // The password is one of the common ones or is built with the email or the name: which is said,
+    // and the link goes on serving.
     const password = passwordErrorKey(error);
     if (password) return { errors: { password } };
     logger.error("auth.password_reset.complete_failed", { error });
@@ -80,7 +80,8 @@ export async function resetPasswordAction(
   logger.info("auth.password_reset.completed", { userId: done.userId, origin: done.origin });
   const mailer = getMailer();
   if (mailer) {
-    // Aviso a la casilla de la cuenta, por si no fue su dueño. Si falla, el cambio ya quedó.
+    // Notice to the account's mailbox, in case it was not its owner. If it fails, the change is
+    // already done.
     after(async () => {
       try {
         await mailer.send(

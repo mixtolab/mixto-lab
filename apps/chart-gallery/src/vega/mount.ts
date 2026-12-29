@@ -5,13 +5,13 @@ import { compile, expressionInterpreter, Handler, parse, View, Warn } from "./li
 import { type VegaLongOptions, vegaSpec } from "./specs";
 
 export interface VegaExtras extends VegaLongOptions {
-  /** Sin intérprete: Vega compila sus expresiones con `Function`. */
+  /** Without interpreter: Vega compiles its expressions with `Function`. */
   compiledExpressions?: boolean;
 }
 
 /**
- * El aviso cuelga del cuerpo de la página, fuera del gráfico: sus colores se le ponen con los
- * tokens del gráfico que lo abrió, que en el de tema oscuro no son los de la página.
+ * The tooltip hangs from the page body, outside the chart: its colors are put on it with the tokens
+ * of the chart that opened it, which in the dark theme one are not those of the page.
  */
 function paintTooltip({ tokens }: ChartContext) {
   const style = document.getElementById("vg-tooltip-element")?.style;
@@ -45,7 +45,7 @@ export async function mountVega(
   });
   await view.runAsync();
 
-  // El ancho "container" solo se recalcula con el tamaño de la ventana.
+  // The "container" width is only recalculated with the window size.
   let width = element.clientWidth;
   const observer = new ResizeObserver(() => {
     if (element.clientWidth === width) return;

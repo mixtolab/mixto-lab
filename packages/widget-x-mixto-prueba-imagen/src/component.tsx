@@ -2,8 +2,9 @@ import type { WidgetViewProps } from "@mixto/widgets";
 import type { ReactNode } from "react";
 
 /**
- * Una imagen por fila, de la columna `photo`, y la escrita en `logo`. Todas por `images.src`: el
- * navegador solo llama al propio origen (ADR 0212). La marca la buscan las pruebas.
+ * One image per row, from the `photo` column, and the one written in `logo`. All through
+ * `images.src`: the browser only calls its own origin (ADR 0212). The mark is looked for by the
+ * tests.
  */
 export default function TestImage({ data, options, images }: WidgetViewProps<ReactNode>) {
   if (!data || !images) return null;
@@ -15,7 +16,7 @@ export default function TestImage({ data, options, images }: WidgetViewProps<Rea
         <img data-mx-image="logo" src={images.src("logo")} alt="" className="size-8" />
       ) : null}
       {data.main.rows.map((_, i) => {
-        // La dirección del propio origen nombra la fila: sirve de llave.
+        // The own-origin address names the row: it serves as key.
         const src = images.src("photo", i);
         return <img key={src} data-mx-image="photo" src={src} alt="" className="size-8" />;
       })}

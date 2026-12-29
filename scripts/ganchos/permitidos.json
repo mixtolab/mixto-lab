@@ -1,5 +1,0 @@
-{
-  "$comment": "Correos que pueden ir en un commit que sale de un clon con el freno puesto, además del que se eligió para ese clon (ADR 0277): los ocultos que da GitHub, el de sus fusiones y el de los agentes.",
-  "correos": ["noreply@github.com", "noreply@anthropic.com"],
-  "dominios": ["users.noreply.github.com"]
-}

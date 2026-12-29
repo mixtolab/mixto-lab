@@ -1,7 +1,7 @@
 /**
- * Lo que la app guarda de un modelo además de su documento (F5a tarea 3, ADR 0239): los topes de
- * sus textos y de qué partes del documento depende una medida, para saber si su marca de
- * verificada sigue valiendo.
+ * What the app stores about a model besides its document (F5a task 3, ADR 0239): the caps of its
+ * texts and which parts of the document a measure depends on, to know whether its verified mark
+ * still holds.
  */
 import type { DataModel, DataModelMeasure } from "./data-model";
 import { isFormulaMeasure } from "./data-model-formulas";
@@ -15,8 +15,8 @@ const own = <T>(map: Readonly<Record<string, T>>, name: string): T | undefined =
   Object.hasOwn(map, name) ? map[name] : undefined;
 
 /**
- * La medida y las que usa su fórmula, las de esas también: si cambia cualquiera, la cifra puede ser
- * otra. `null` si el modelo no tiene esa medida.
+ * The measure and those its formula uses, and theirs too: if any of them changes, the figure can be
+ * another. `null` if the model does not have that measure.
  */
 function measuresBehind(
   model: DataModel,
@@ -36,9 +36,9 @@ function measuresBehind(
 }
 
 /**
- * Si la cifra de la medida puede ser un monto que se convierte. El documento no basta para saberlo:
- * una que no dice moneda toma la de la columna del dataset (ADR 0237, punto 8), así que todo lo
- * que no cuenta puede depender de las tasas, y una fórmula también.
+ * Whether the measure's figure can be an amount that gets converted. The document is not enough to
+ * know: one that says no currency takes that of the dataset column (ADR 0237, point 8), so
+ * everything that does not count can depend on the rates, and a formula too.
  */
 const mayConvert = (measure: DataModelMeasure): boolean =>
   isFormulaMeasure(measure) ||
@@ -46,7 +46,7 @@ const mayConvert = (measure: DataModelMeasure): boolean =>
     measure.value.agg !== "count" &&
     measure.value.agg !== "count_distinct");
 
-/** Los cortes de los `TOTAL` de una fórmula: dimensiones del modelo, que se nombran sin tabla. */
+/** The cuts of a formula's `TOTAL`s: model dimensions, which are named without a table. */
 const cutsOf = (measure: DataModelMeasure): string[] =>
   isFormulaMeasure(measure)
     ? namesIn(measure.value.formula).columns.flatMap(({ table, name }) =>
@@ -54,7 +54,7 @@ const cutsOf = (measure: DataModelMeasure): string[] =>
       )
     : [];
 
-/** Las tablas que nombra una medida ella misma. */
+/** The tables that a measure itself names. */
 function namedTables(model: DataModel, measure: DataModelMeasure): string[] {
   if (!isFormulaMeasure(measure)) return [measure.table];
   const { formula, currency } = measure.value;
@@ -68,9 +68,9 @@ function namedTables(model: DataModel, measure: DataModelMeasure): string[] {
 }
 
 /**
- * Las tablas de las que puede depender el valor de una medida: las que nombra ella o las medidas que
- * usa, las que se alcanzan desde ellas por las relaciones (todas, no solo las marcadas por defecto),
- * el calendario y, si puede ser un monto, las tasas. `null` si el modelo no tiene esa medida.
+ * The tables that a measure's value can depend on: the ones it or the measures it uses name, those
+ * reached from them through the relationships (all of them, not only those marked as default), the
+ * calendar and, if it can be an amount, the rates. `null` if the model does not have that measure.
  */
 export function dataModelMeasureTables(model: DataModel, measure: string): string[] | null {
   const behind = measuresBehind(model, measure);
@@ -82,7 +82,7 @@ export function dataModelMeasureTables(model: DataModel, measure: string): strin
   while (grew) {
     grew = false;
     for (const { from, to, cardinality } of relations) {
-      // Una `one_to_one` se recorre también al revés.
+      // A `one_to_one` is also traversed backwards.
       const back = cardinality === "one_to_one" && reached.has(to) ? from : null;
       const next = reached.has(from) && !reached.has(to) ? to : back;
       if (next !== null && !reached.has(next)) {
@@ -97,22 +97,22 @@ export function dataModelMeasureTables(model: DataModel, measure: string): strin
 }
 
 /**
- * Lo del espacio de trabajo que puede cambiar la cifra sin que cambien el modelo ni sus datasets:
- * la zona horaria y el primer día de la semana los reciben las consultas de los datasets, y la
- * moneda es la de un monto que no dice la suya. El idioma y los formatos solo cambian cómo se
- * ordena y se muestra, y no entran.
+ * What in the workspace can change the figure without the model or its datasets changing: the time
+ * zone and the first day of the week are received by the dataset queries, and the currency is that
+ * of an amount that does not say its own. The language and the formats only change how it is sorted
+ * and shown, and do not go in.
  */
 export interface DataModelMeasureSettings {
   readonly timezone: string;
   readonly weekStart: number;
-  /** Solo si la cifra puede ser un monto. */
+  /** Only if the figure can be an amount. */
   readonly currency?: string | undefined;
 }
 
 /**
- * Los ajustes del espacio con que se calcula una medida, para guardarlos con su marca. Peca de
- * amplia, como `dataModelMeasureBasis`: no mira si las consultas usan la zona o la semana. `null`
- * si el modelo no tiene esa medida.
+ * The workspace settings with which a measure is computed, to store them with its mark. It errs on
+ * the side of too much, like `dataModelMeasureBasis`: it does not look at whether the queries use
+ * the zone or the week. `null` if the model does not have that measure.
  */
 export function dataModelMeasureSettings(
   model: DataModel,
@@ -126,9 +126,10 @@ export function dataModelMeasureSettings(
 }
 
 /**
- * Las partes del documento que dicen cuánto vale una medida. Dos modelos con la misma base
- * calculan lo mismo con los mismos datos; si cambia algo de ella, una marca de verificada deja de
- * valer. Peca de amplia a propósito: entra todo lo que la medida alcanza, lo use hoy o no.
+ * The parts of the document that say what a measure is worth. Two models with the same basis
+ * compute the same with the same data; if something in it changes, a verified mark stops holding.
+ * It errs on the side of too much on purpose: everything the measure reaches goes in, whether it
+ * uses it today or not.
  */
 export function dataModelMeasureBasis(model: DataModel, measure: string) {
   const tables = dataModelMeasureTables(model, measure);
@@ -155,9 +156,9 @@ export function dataModelMeasureBasis(model: DataModel, measure: string) {
 }
 
 /**
- * Qué tabla queda abierta, sobre qué dataset y para qué atributo (ADR 0225, punto 4.5). Van los
- * dos: apuntar el mismo nombre a otro dataset abre otra cosa, y abrir otra tabla del mismo dataset
- * también, porque lo que la limita son sus relaciones.
+ * Which table is left open, on which dataset and for which attribute (ADR 0225, point 4.5). Both
+ * go: pointing the same name at another dataset opens another thing, and opening another table of
+ * the same dataset does too, because what limits it is its relationships.
  */
 export function dataModelOpened(model: DataModel): string[] {
   const opened = model.openTables.map((one) =>

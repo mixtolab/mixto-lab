@@ -1,13 +1,12 @@
 /**
- * Las tablas de los datos de referencia: una sola lista, que usan el generador y todos los
- * destinos. `personal` marca las columnas con datos de personas (inventadas), las que sirven
- * para probar el enmascarado.
+ * The tables of the reference data: a single list, used by the generator and all the destinations.
+ * `personal` marks the columns with data of (made-up) people, which serve to test masking.
  */
 
 /**
- * `decimal` tiene los decimales de la moneda base y `numeric`, los que traiga cada valor (otra
- * moneda, un tipo de cambio). `decimal`, `numeric` y `date` viajan como texto en su forma única, para no pasar por coma flotante ni por
- * la zona del equipo; `datetime` es un instante en UTC.
+ * `decimal` has the decimals of the base currency and `numeric`, those each value brings (another currency,
+ * an exchange rate). `decimal`, `numeric` and `date` travel as text in their single shape, so as not to pass
+ * through floating point or the machine's zone; `datetime` is an instant in UTC.
  */
 export type ColumnType =
   | "text"
@@ -31,11 +30,11 @@ export interface Column {
 export interface Table {
   readonly name: string;
   readonly columns: readonly Column[];
-  /** Vacía cuando la tabla trae filas repetidas a propósito. */
+  /** Empty when the table brings repeated rows on purpose. */
   readonly primaryKey: readonly string[];
 }
 
-/** `nombre:tipo`, con `?` si admite nulo y `!` si es un dato personal. */
+/** `name:type`, with `?` if it admits null and `!` if it is personal data. */
 function table(name: string, primaryKey: string, columns: string): Table {
   return {
     name,
@@ -126,7 +125,7 @@ export const TABLES = {
     "mes cadena marca",
     "mes:date cadena:text marca:text importe:decimal unidades:integer cargado_en:datetime",
   ),
-  // Sin llave: trae cargas repetidas a propósito.
+  // Without a key: it brings repeated loads on purpose.
   trafico: table(
     "trafico",
     "",
@@ -153,7 +152,7 @@ export const TABLES = {
     "correo atributo valor",
     "correo:text! atributo:text valor:text",
   ),
-  // La venta en el exterior (ADR 0219): otras horas locales y otras monedas.
+  // Sales abroad (ADR 0219): other local times and other currencies.
   monedas: table("monedas", "codigo", "codigo:text nombre:text decimales:integer"),
   sucursales_exterior: table(
     "sucursales_exterior",

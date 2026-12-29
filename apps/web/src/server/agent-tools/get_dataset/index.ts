@@ -27,7 +27,7 @@ const parameter = z.strictObject({
   type: z.enum(["text", "number", "boolean", "date", "date_range", "list", "choice"]),
   itemType: z.enum(["text", "number"]).nullable(),
   label: z.string().nullable(),
-  /** La página tiene que entregarlo: es obligatorio y el dataset no trae un valor. */
+  /** The page has to deliver it: it is required and the dataset brings no value. */
   needsValue: z.boolean(),
   choices: z.array(z.strictObject({ value: z.string(), label: z.string().nullable() })),
 });
@@ -50,7 +50,7 @@ export const tool = defineTool<AgentToolServices>()({
     name: z.string(),
     description: z.string().nullable(),
     published: z.boolean(),
-    /** Lo eligió quien administra la conexión (ADR 0271). */
+    /** Chosen by whoever administers the connection (ADR 0271). */
     agentsReceive: z
       .enum(AGENT_OUTPUT_LEVELS)
       .describe(

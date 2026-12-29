@@ -1,35 +1,37 @@
 /**
- * Cuántas imágenes trae el servidor a la vez (ADR 0212). Cada descarga sale a la red hasta
- * `IMAGE_TIMEOUT_MS` y guarda hasta `IMAGE_MAX_BYTES` en memoria: sin tope, una página con muchas
- * direcciones distintas, o muchas filas pedidas en paralelo, lanzaría todas a la vez.
+ * How many images the server fetches at once (ADR 0212). Each download goes out to the network for
+ * up to `IMAGE_TIMEOUT_MS` and keeps up to `IMAGE_MAX_BYTES` in memory: without a cap, a page with
+ * many different addresses, or many rows asked for in parallel, would launch them all at once.
  *
- * Lo que promete, dentro de un proceso:
+ * What it promises, inside a process:
  *
- * - **Una sola descarga por imagen.** Dos pedidos de la misma llave (el espacio y la dirección) que
- *   llegan a la vez esperan la misma descarga. El que se suma no ocupa lugar: no sale a la red.
- * - **Topes.** A lo más `perPerson` descargas de una misma persona y `perProcess` en total. La que
- *   no cabe espera su turno en fila, a lo más `waitMs`; el turno va a la primera de la fila cuya
- *   persona tiene lugar. Con la fila llena (`waitingPerPerson`, `waitingPerProcess`), o pasado
- *   `waitMs`, falla con `rate_limited`: no se pierde nada, el navegador puede pedirla otra vez.
- * - **Se corta cuando nadie la espera.** Cada pedido que se va (su señal) deja de esperar; el último
- *   corta la descarga, esté en la fila o en la red, y la llave queda libre para una nueva.
+ * - **A single download per image.** Two requests for the same key (the workspace and the address)
+ *   that arrive at once wait for the same download. The one that joins takes no slot: it does not go
+ *   out to the network.
+ * - **Caps.** At most `perPerson` downloads of the same person and `perProcess` in total. The one
+ *   that does not fit waits its turn in a queue, at most `waitMs`; the turn goes to the first in the
+ *   queue whose person has a slot. With the queue full (`waitingPerPerson`, `waitingPerProcess`), or
+ *   past `waitMs`, it fails with `rate_limited`: nothing is lost, the browser can ask for it again.
+ * - **It is cut when nobody waits for it.** Each request that leaves (its signal) stops waiting; the
+ *   last one cuts the download, whether it is in the queue or on the network, and the key is left
+ *   free for a new one.
  *
- * Los topes son de cada proceso: con varios procesos, cada uno tiene los suyos. Por persona es por
- * quien pide (`userId`); la descarga que se comparte cuenta para quien la empezó.
+ * The caps are per process: with several processes, each has its own. Per person is by who asks
+ * (`userId`); the shared download counts for whoever started it.
  */
 import { AppError } from "@mixto/core";
 import { type FetchedImage, imageFailure } from "./image-fetch";
 
 export interface ImageFetchLimits {
-  /** Descargas de una persona a la vez. */
+  /** Downloads of one person at once. */
   readonly perPerson: number;
-  /** Descargas del proceso a la vez. Por la memoria: cada una guarda hasta 5 MiB (dos veces). */
+  /** Downloads of the process at once. Because of memory: each one keeps up to 5 MiB (twice). */
   readonly perProcess: number;
-  /** Descargas de una persona esperando turno. */
+  /** Downloads of one person waiting for a turn. */
   readonly waitingPerPerson: number;
-  /** Descargas del proceso esperando turno. */
+  /** Downloads of the process waiting for a turn. */
   readonly waitingPerProcess: number;
-  /** Lo más que una descarga espera su turno, en ms. */
+  /** The most a download waits for its turn, in ms. */
   readonly waitMs: number;
 }
 
@@ -41,7 +43,7 @@ export const IMAGE_FETCH_LIMITS: ImageFetchLimits = Object.freeze({
   waitMs: 15_000,
 });
 
-/** Quien pidió se fue antes de tener la imagen. Nadie recibe esta respuesta. */
+/** Whoever asked left before having the image. Nobody receives this answer. */
 const gone = () => imageFailure("timeout");
 
 const busy = () =>
@@ -57,9 +59,9 @@ interface Waiter {
 interface Shared {
   readonly promise: Promise<FetchedImage>;
   readonly controller: AbortController;
-  /** Cuántos pedidos con señal esperan esta descarga. */
+  /** How many requests with a signal wait for this download. */
   waiting: number;
-  /** Si algún pedido la espera sin señal: entonces no se corta nunca por abandono. */
+  /** Whether some request waits for it without a signal: then it is never cut for abandonment. */
   held: boolean;
 }
 
@@ -74,14 +76,15 @@ export class ImageFetches {
     this.#limits = limits;
   }
 
-  /** Cuántas corren, cuántas esperan turno y cuántas llaves hay en curso. */
+  /** How many are running, how many wait for a turn and how many keys are in course. */
   get state(): { readonly running: number; readonly queued: number; readonly shared: number } {
     return { running: this.#running, queued: this.#queue.length, shared: this.#shared.size };
   }
 
   /**
-   * La imagen de `key`: la descarga en curso si la hay, o una nueva con `task`, cuando tenga lugar.
-   * `task` recibe la señal de la descarga, que se corta cuando ya no la espera nadie.
+   * The image of `key`: the download in course if there is one, or a new one with `task`, when it
+   * has a slot. `task` receives the download's signal, which is cut when nobody waits for it
+   * anymore.
    */
   run(
     key: string,
@@ -102,7 +105,7 @@ export class ImageFetches {
       });
       const entry: Shared = { promise, controller, waiting: 0, held: false };
       this.#shared.set(key, entry);
-      // También deja atendido el rechazo de la descarga: cada pedido recibe el suyo aparte.
+      // It also leaves the rejection of the download handled: each request receives its own apart.
       const forget = () => this.#forget(key, entry);
       promise.then(forget, forget);
       shared = entry;
@@ -165,7 +168,7 @@ export class ImageFetches {
     };
   }
 
-  /** Da los lugares libres a la fila, en orden, saltando a quien ya está en su tope. */
+  /** Gives the free slots to the queue, in order, skipping whoever is already at their cap. */
   #next(): void {
     for (const waiter of [...this.#queue]) {
       if (this.#running >= this.#limits.perProcess) return;
@@ -206,8 +209,8 @@ export class ImageFetches {
         reject(gone());
       };
       signal.addEventListener("abort", onAbort, { once: true });
-      // A la cola, y se reparte otra vez: quien espera en la fila porque su persona está en su tope
-      // no le quita el lugar libre a otra persona que sí cabe.
+      // To the queue, and it is shared out again: whoever waits in the queue because their person
+      // is at their cap does not take the free slot from another person who does fit.
       this.#queue.push(waiter);
       this.#next();
     });
@@ -216,7 +219,7 @@ export class ImageFetches {
 
 const holder = globalThis as typeof globalThis & { __mixtoImageFetches?: ImageFetches };
 
-/** Los topes de las descargas de imágenes, uno por proceso. */
+/** The caps of the image downloads, one per process. */
 export function getImageFetches(): ImageFetches {
   if (holder.__mixtoImageFetches === undefined) holder.__mixtoImageFetches = new ImageFetches();
   return holder.__mixtoImageFetches;

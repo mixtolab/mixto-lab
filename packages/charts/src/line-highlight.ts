@@ -1,11 +1,11 @@
 /**
- * Una línea resaltada conserva su color. Para el trazo y el área de una línea la librería aclara
- * por su cuenta el color de la serie, y un tema no puede decirle cuál es: cada serie tiene el
- * suyo. Aquí se le entrega, antes de dibujar, el color que ella misma le asignó a cada serie, así
- * que no se repite su reparto de la paleta (ADR 0142). Lo resaltado se sigue viendo en el grosor.
+ * A highlighted line keeps its color. For the stroke and area of a line the library lightens the
+ * series color on its own, and a theme cannot tell it which it is: each series has its own. Here it
+ * is delivered, before drawing, the color it assigned to each series itself, so its handout of the
+ * palette is not repeated (ADR 0142). The highlight is still seen in the thickness.
  */
 
-/** Lo que se usa del modelo de la librería. */
+/** What is used of the library's model. */
 export interface LineModels {
   eachSeriesByType(
     type: "line",
@@ -21,7 +21,7 @@ export function keepLineColors(models: LineModels): void {
     const style = series.getData().getVisual("style");
     const color = style.stroke ?? style.fill;
     const emphasis = series.option.emphasis;
-    // Un objeto nuevo en cada nivel: el que está puede ser el mismo del tema, que comparten todas.
+    // A new object at each level: the one there may be the theme's own, which all share.
     series.option.emphasis = {
       ...emphasis,
       lineStyle: { ...emphasis?.lineStyle, color },

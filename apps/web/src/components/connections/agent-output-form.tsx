@@ -20,9 +20,9 @@ type Choice = AgentOutputLevel | typeof INHERIT;
 const CHOICES: readonly Choice[] = [INHERIT, ...AGENT_OUTPUT_LEVELS.toReversed()];
 
 /**
- * Qué recibe un agente de los datos de una conexión (ADR 0271). Lo elige quien la administra; sin
- * elegir el nivel, vale el de la instalación, que la opción nombra. Con «solo cifras resumidas»
- * elige también qué cuenta como resumida.
+ * What an agent receives of the data of a connection (ADR 0271). Whoever administers it chooses it;
+ * without choosing the level, that of the installation holds, which the option names. With «solo
+ * cifras resumidas» they also choose what counts as summarized.
  */
 export function AgentOutputForm({
   slug,
@@ -44,7 +44,7 @@ export function AgentOutputForm({
   const level = choice === INHERIT ? installation : choice;
 
   async function save() {
-    // Lo que no está a la vista no se manda: un número a medio escribir no frena otro nivel.
+    // What is not in view is not sent: a half-written number does not hold back another level.
     const summary =
       level === "aggregates"
         ? agentSummaryDto.safeParse({

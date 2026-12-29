@@ -1,27 +1,27 @@
 /**
- * La punta de una barra va redondeada y su base, recta sobre el eje (ADR 0198 y 0215). Un tema no
- * puede decirlo: no sabe si la barra crece hacia arriba o hacia el lado. Aquí cada serie de barras
- * recibe el radio de sus esquinas según hacia dónde crece.
+ * The tip of a bar is rounded and its base, straight on the axis (ADR 0198 and 0215). A theme
+ * cannot say it: it does not know whether the bar grows up or sideways. Here each series of bars
+ * receives the radius of its corners according to where it grows.
  *
- * En una pila, la punta es la de la última parte que crece hacia cada lado (`roundStackEnds`): las
- * de abajo van rectas, separadas por su borde.
+ * In a stack, the tip is that of the last part that grows toward each side (`roundStackEnds`):
+ * those below are straight, separated by their border.
  */
 import { chartScale } from "@mixto/core";
 
-/** Lo que se usa del modelo de la librería. */
+/** What is used of the library's model. */
 export interface BarShapeModels {
   eachSeriesByType(
     type: "bar",
     each: (series: {
       option: { stack?: unknown; itemStyle?: object };
-      /** El eje de las categorías: si es horizontal, las barras crecen hacia arriba. */
+      /** The category axis: if it is horizontal, the bars grow upwards. */
       getBaseAxis(): { isHorizontal(): boolean };
     }) => void,
   ): void;
 }
 
 const R = chartScale.barRadius;
-/** Las cuatro esquinas, desde arriba a la izquierda y en el sentido del reloj. */
+/** The four corners, from top left and clockwise. */
 const UP = [R, R, 0, 0];
 const SIDEWAYS = [0, R, R, 0];
 
@@ -30,7 +30,7 @@ export function roundBarEnds(models: BarShapeModels): void {
     const stacked = series.option.stack !== undefined && series.option.stack !== null;
     if (stacked) return;
     const borderRadius = series.getBaseAxis().isHorizontal() ? UP : SIDEWAYS;
-    // Un objeto nuevo: el que está puede ser el mismo del tema, que comparten todas las series.
+    // A new object: the one there may be the theme's own, which all the series share.
     series.option.itemStyle = { ...series.option.itemStyle, borderRadius };
   });
 }
@@ -40,7 +40,7 @@ type Dict = Record<string, unknown>;
 const isDict = (value: unknown): value is Dict =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-/** Hacia dónde crece una barra negativa: la punta está del otro lado. */
+/** Where a negative bar grows: the tip is on the other side. */
 const DOWN = [0, 0, R, R];
 const BACKWARDS = [R, 0, 0, R];
 
@@ -50,16 +50,17 @@ const amount = (item: unknown): number => {
 };
 
 /**
- * La punta de cada pila: en cada categoría, la última parte sobre cero lleva las esquinas de
- * arriba (o de la derecha) y la última bajo cero, las de abajo (o de la izquierda). Se decide con
- * la opción entera, antes de dibujar: la librería no sabe cuál parte quedó al final. Si la leyenda
- * de la librería apaga esa parte, la pila queda con la punta recta hasta que vuelve. Recibe la
- * opción que va a la librería y devuelve otra: la de quien la dio no se toca.
+ * The tip of each stack: in each category, the last part above zero takes the top corners (or the
+ * right ones) and the last below zero, the bottom ones (or the left ones). It is decided with the
+ * whole option, before drawing: the library does not know which part ended up last. If the
+ * library's legend turns that part off, the stack is left with a straight tip until it comes back.
+ * It receives the option that goes to the library and returns another one: that of whoever gave it
+ * is not touched.
  */
 export function roundStackEnds<O extends Dict>(option: O): O {
   if (!Array.isArray(option.series)) return option;
   const series = option.series.map((one: unknown) => (isDict(one) ? one : {}));
-  // Con las categorías en el eje vertical, las barras crecen hacia el lado.
+  // With the categories on the vertical axis, the bars grow sideways.
   const [categories] = Array.isArray(option.yAxis) ? option.yAxis : [option.yAxis];
   const horizontal = isDict(categories) && categories.type === "category";
   const stackOf = (one: Dict): string =>

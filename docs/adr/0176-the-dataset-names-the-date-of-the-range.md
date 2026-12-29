@@ -115,7 +115,7 @@ Revisión propia (26-nov-2026). Sin graves: no cambia el código.
   columna dicha. Un nombre en otras mayúsculas es otra columna: la forma busca el nombre exacto. Los
   totales se siguen comparando. Si se quita `assertRangeColumn`, 2 de 58 pruebas de
   `compare.test.ts` dan rojo, como dice el PR.
-- **En la app**, con `verificar-mixto`: la columna se elige en es y en, en escritorio y teléfono;
+- **En la app**, con `verify-mixto`: la columna se elige en es y en, en escritorio y teléfono;
   sin medir solo ofrece «Sin elegir»; una columna que la consulta deja de traer sale como problema
   y no deja guardar la versión mientras el resultado medido esté en pantalla.
 - **Queda abierto (menor).** Las columnas medidas viven en la pantalla hasta que se guarda el

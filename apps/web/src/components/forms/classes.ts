@@ -1,8 +1,7 @@
 /**
- * Clases de los campos y botones de las pantallas. Salen de las piezas base de `@mixto/ui`
- * (ADR 0161): aquí solo quedan los nombres que las pantallas ya usaban. No viven en `field.tsx`
- * (un componente de cliente) porque lo que un archivo de cliente exporta no se puede leer desde el
- * servidor.
+ * Classes of the fields and buttons of the screens. They come from the base pieces of `@mixto/ui`
+ * (ADR 0161): here only the names the screens already used remain. They do not live in `field.tsx`
+ * (a client component) because what a client file exports cannot be read from the server.
  */
 import { buttonClass } from "@mixto/ui";
 

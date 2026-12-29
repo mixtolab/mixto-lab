@@ -1,8 +1,8 @@
 /**
- * La puerta a la red de los conectores, una por proceso, con la regla de destinos de la
- * instalación (`CONNECTOR_PRIVATE_NETWORKS` y `CONNECTOR_BLOCKED_NETWORKS`) y la lista de sus
- * propios servicios, que no se alcanzan nunca (ADR 0121). Todo conector sale a la red por aquí:
- * los paquetes de conectores no abren conexiones por su cuenta.
+ * The network gateway of the connectors, one per process, with the installation's target rule
+ * (`CONNECTOR_PRIVATE_NETWORKS` and `CONNECTOR_BLOCKED_NETWORKS`) and the list of its own services,
+ * which are never reached (ADR 0121). Every connector goes out to the network through here: the
+ * connector packages open no connections on their own.
  */
 import type { ConnectorNetwork } from "@mixto/connectors";
 import {
@@ -30,8 +30,8 @@ import { getConfig } from "./config";
 type NetworkSettings = Pick<AppConfig, "CONNECTOR_PRIVATE_NETWORKS" | "CONNECTOR_BLOCKED_NETWORKS">;
 
 /**
- * La regla de destinos que dice la configuración. La configuración ya revisó la forma de las
- * variables; si aun así un rango no se puede leer, el error nombra la variable, como al arrancar.
+ * The target rule the configuration says. The configuration already checked the shape of the
+ * variables; if even so a range cannot be read, the error names the variable, as at startup.
  */
 export function connectorNetworkPolicy(config: NetworkSettings): NetworkPolicy {
   const result = networkPolicyFrom({
@@ -58,18 +58,18 @@ type InstallationSettings = Pick<
   | "CONNECTOR_INSTALLATION_ALLOW"
 >;
 
-/** El servidor y el puerto de una dirección http o https: el puerto escrito o el del protocolo. */
+/** The server and port of an http or https address: the written port or that of the protocol. */
 function webAddress(url: URL): ServiceAddress {
   const port = url.port === "" ? (url.protocol === "https:" ? 443 : 80) : Number(url.port);
   return { host: url.hostname, port };
 }
 
 /**
- * La lista de los servicios de la propia instalación, desde la configuración (ADR 0121). Cada
- * servidor se lee de quien conecta, no de una copia de su lógica: la base, del conductor de
- * Postgres (`readDatabaseTransport`, que junta `?host=`, `PGHOST` y `PGPORT`); el almacén, del
- * propio almacén (`s3RequestHost`, que en estilo `virtual` es `<contenedor>.<servidor>`). Si algo
- * no se puede leer, el arranque se detiene nombrando la variable.
+ * The list of the installation's own services, from the configuration (ADR 0121). Each server is
+ * read from whoever connects, not from a copy of their logic: the database, from the Postgres
+ * driver (`readDatabaseTransport`, which gathers `?host=`, `PGHOST` and `PGPORT`); the store, from
+ * the store itself (`s3RequestHost`, which in `virtual` style is `<bucket>.<server>`). If something
+ * cannot be read, the startup stops naming the variable.
  */
 export function connectorInstallation(config: InstallationSettings): Installation {
   const problems: ConfigProblem[] = [];
@@ -108,7 +108,7 @@ export function connectorInstallation(config: InstallationSettings): Installatio
   return result.installation;
 }
 
-/** Cómo se arma la puerta: la regla, la lista de la instalación y dónde avisa lo que falla. */
+/** How the gateway is built: the rule, the installation list and where what fails is warned. */
 export function connectorNetworkOptions(
   config: NetworkSettings & InstallationSettings,
   logger: Logger,
@@ -116,8 +116,8 @@ export function connectorNetworkOptions(
   return {
     policy: connectorNetworkPolicy(config),
     installation: connectorInstallation(config),
-    // Con un nombre de la lista que no resuelve se cae toda conexión a una red privada: quien
-    // administra tiene que saber cuál y de qué variable sale.
+    // With a name of the list that does not resolve, every connection to a private network fails:
+    // whoever administers has to know which and from which variable it comes.
     onInstallationUnresolved: (problem) =>
       logger.warn("connector.installation_unresolved", { ...problem }),
   };

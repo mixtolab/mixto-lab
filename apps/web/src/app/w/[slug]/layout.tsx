@@ -21,8 +21,8 @@ import { workspaceCompiledTheme } from "@/server/theme";
 import { workspacesOfUser } from "@/server/workspaces";
 
 /**
- * Todo lo que está dentro de un espacio de trabajo: su tema, su zona horaria, el formato de sus
- * datos y el armazón con las secciones que el rol de la persona permite.
+ * Everything inside a workspace: its theme, its time zone, the format of its data and the shell
+ * with the sections the person's role allows.
  */
 export default async function WorkspaceLayout({
   children,
@@ -58,7 +58,7 @@ export default async function WorkspaceLayout({
     <NextIntlClientProvider timeZone={ctx.workspace.timezone}>
       <FormatRegionProvider region={ctx.workspace.formatLocale}>
         <ThemeStyle theme={theme} />
-        {/* Salir es un envío normal a una ruta (ADR 0058); el menú de la cuenta lo dispara. */}
+        {/* Signing out is a normal submission to a route (ADR 0058); the account menu triggers it. */}
         <form id={SIGN_OUT_FORM_ID} method="post" action={SIGN_OUT_PATH} hidden />
         <AppShell
           workspace={current}

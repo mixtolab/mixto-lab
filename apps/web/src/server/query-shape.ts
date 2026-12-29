@@ -1,22 +1,22 @@
 /**
- * La entrada del motor de forma en la app (tarea 6 de F2, ADR 0160): un dataset publicado, sus
- * parámetros y las formas que se le piden. Es lo que va a usar la ruta de datos en lote (tarea 8).
+ * The entry of the shape engine in the app (F2 task 6, ADR 0160): a published dataset, its
+ * parameters and the shapes asked of it. It is what the batch data route (task 8) is going to use.
  *
- * Los datos salen de un solo lugar, `runQuery`: ahí se revisa quién pide, se toma su decisión de
- * acceso (ADR 0032) y se mira la caché con su llave (ADR 0041). Este archivo no arma llaves, no
- * lee la caché por su cuenta, no recibe de nadie el resultado ni su llave y no guarda nada. Por
- * eso una forma no puede ver datos de otro espacio, de otra conexión ni de otra persona: solo ve
- * lo que `runQuery` le entregó a quien pide, en esta misma llamada.
+ * The data come from a single place, `runQuery`: there it is checked who asks, their access
+ * decision is taken (ADR 0032) and the cache is looked at with its key (ADR 0041). This file builds
+ * no keys, does not read the cache on its own, receives from nobody the result or its key and saves
+ * nothing. That is why a shape cannot see data from another workspace, another connection or
+ * another person: it only sees what `runQuery` delivered to whoever asks, in this same call.
  *
- * Varias formas del mismo pedido salen de un solo resultado: a lo más una consulta a la fuente.
+ * Several shapes of the same request come from a single result: at most one query to the source.
  *
- * Un resultado que pasa el tope de filas no alcanza para agrupar, ordenar ni cortar. Las formas que
- * lo necesitan se calculan en la fuente (`shapeInSource`, ADR 0226): más consultas, cada una por
- * `runQuery` y por lo tanto con el mismo permiso, la misma decisión de acceso, caché e historial.
+ * A result that goes past the row cap is not enough to group, sort or cut. The shapes that need it
+ * are calculated in the source (`shapeInSource`, ADR 0226): more queries, each through `runQuery`
+ * and therefore with the same permission, the same access decision, cache and history.
  *
- * Las formas no corren en el hilo del proceso: una forma pesada lo dejaría casi 4 s sin atender a
- * nadie. Corren en un grupo fijo de hilos (`shape-runner.ts`, ADR 0175) con tope de
- * memoria y de tiempo, y se cortan si quien pide deja de esperar.
+ * Shapes do not run in the process thread: a heavy shape would leave it almost 4 s without serving
+ * anyone. They run in a fixed group of threads (`shape-runner.ts`, ADR 0175) with a cap on memory
+ * and time, and are cut if whoever asks stops waiting.
  */
 import {
   type Actor,
@@ -50,51 +50,56 @@ import type { AlignedComparison } from "./shape-protocol";
 import { type ShapeRunner, shapeRunner } from "./shape-runner";
 
 /**
- * Cuántas formas entran en un pedido: todos los widgets de una página, cada uno con su forma
- * principal y sus adicionales (los topes del documento).
+ * How many shapes fit in a request: all the widgets of a page, each with its main shape and its
+ * additional ones (the document caps).
  */
 export const SHAPED_RESULTS_MAX = PAGE_MAX_WIDGETS * (1 + PAGE_MAX_EXTRA_RESULTS);
 
-/** Las columnas del resultado como las recibe quien pide: sin las ocultas y con `masked`. */
+/** The result columns as whoever asks receives them: without the hidden ones and with `masked`. */
 export type ShapesFor = (columns: QueryRunResponse["columns"]) => ReadonlyMap<string, ShapeRequest>;
 
 export interface ShapedQueryRequest {
-  /** Un dataset del espacio. Corre su versión publicada. */
+  /** A workspace dataset. Its published version runs. */
   datasetId: string;
-  /** Los valores de sus parámetros, sin revisar. */
+  /** The values of its parameters, unchecked. */
   params: unknown;
   /**
-   * Nombre de quien pide cada forma → la forma. Quien las arma según las columnas que llegan da una
-   * función: así salen del mismo resultado, sin pedirlo antes para conocerlo.
+   * Name of whoever asks for each shape → the shape. Whoever builds them according to the columns
+   * that arrive gives a function: that way they come from the same result, without asking for it
+   * before to know it.
    */
   results: ReadonlyMap<string, ShapeRequest> | ShapesFor;
-  /** Las variables ya resueltas que nombran los filtros y el selector de métrica. */
+  /** The already resolved variables the filters and the metric selector name. */
   variables: ShapeContext["variables"];
   fields?: ShapeContext["fields"];
-  /** De qué tipo es cada variable, si alguna fórmula nombra una (`variableTypesOf`, ADR 0274). */
+  /** Of what type each variable is, if some formula names one (`variableTypesOf`, ADR 0274). */
   variableTypes?: ShapeFormulaContext["variables"] | undefined;
-  /** El día de hoy con que se resolvieron las variables. Sin él, el de ahora en la zona del espacio. */
+  /**
+   * Today's day with which the variables were resolved. Without it, that of now in the workspace zone.
+   */
   today?: string | undefined;
   signal?: AbortSignal | undefined;
-  /** Los límites que quien pide quiere bajar (`QueryRunRequest.limits`). */
+  /** The limits whoever asks wants to lower (`QueryRunRequest.limits`). */
   limits?: QueryRunRequest["limits"];
   /**
-   * Lo pide un agente, y esto es lo que se le va a entregar (`QueryRunRequest.agentAnswer`, ADR
-   * 0271). Sin él, lo pide una página.
+   * An agent asks for it, and this is what is going to be delivered to it
+   * (`QueryRunRequest.agentAnswer`, ADR 0271). Without it, a page asks for it.
    */
   agent?: { answer: AgentAnswer } | undefined;
-  /** La página publicada desde la que se mira (`QueryRunRequest.page`, ADR 0183). */
+  /** The published page it is looked at from (`QueryRunRequest.page`, ADR 0183). */
   page?: QueryRunRequest["page"];
-  /** Quien corre las formas. Sin él, el grupo de hilos del proceso; las pruebas pasan uno propio. */
+  /** Who runs the shapes. Without it, the thread group of the process; tests pass their own. */
   runner?: ShapeRunner | undefined;
 }
 
-/** Una forma que no se pudo aplicar no deja sin datos a las demás. */
+/** A shape that could not be applied does not leave the others without data. */
 export type ShapeOutcome =
   | {
       readonly ok: true;
       readonly result: ShapedResult;
-      /** Solo en las formas que se comparan (ADR 0264): lo alineado, o por qué no hay. */
+      /**
+       * Only in the shapes that are compared (ADR 0264): what was aligned, or why there is nothing.
+       */
       readonly compared?:
         | { readonly ok: true; readonly aligned: AlignedComparison }
         | { readonly ok: false; readonly error: AppError }
@@ -103,12 +108,12 @@ export type ShapeOutcome =
   | { readonly ok: false; readonly error: AppError };
 
 export interface ShapedQueryResponse {
-  /** De dónde salió el resultado y qué edad tiene: lo mismo para todas sus formas. */
+  /** Where the result came from and how old it is: the same for all its shapes. */
   run: Omit<QueryRunResponse, "columns" | "rows">;
   results: ReadonlyMap<string, ShapeOutcome>;
   /**
-   * El ajuste de formato de las columnas del resultado, de la versión publicada que corrió
-   * (`QueryRunRequest.onColumnSettings`, ADR 0183). Vacío si ninguna tiene.
+   * The format setting of the result columns, from the published version that ran
+   * (`QueryRunRequest.onColumnSettings`, ADR 0183). Empty if none has one.
    */
   columnSettings: readonly ColumnSettings[];
 }
@@ -132,7 +137,7 @@ export async function runShapedQuery(
     ...(request.limits === undefined ? {} : { limits: request.limits }),
     ...(request.page === undefined ? {} : { page: request.page }),
   });
-  // Después de `runQuery`, que es quien revisa que quien pide sea del espacio.
+  // After `runQuery`, which is what checks that whoever asks is of the workspace.
   const [settings] = await deps.db
     .select({
       timezone: workspace.timezone,
@@ -156,7 +161,7 @@ export async function runShapedQuery(
     ...(request.fields === undefined ? {} : { fields: request.fields }),
   };
   if (!result.truncated) {
-    // Sin `await`: las filas no quedan en esta función mientras las formas corren (ADR 0189).
+    // Without `await`: the rows do not stay in this function while the shapes run (ADR 0189).
     return shapeAll(
       request,
       shapesOf(request, result),
@@ -186,13 +191,13 @@ function shapesOf(
   return shapes;
 }
 
-/** Quién pide, para cada consulta de este pedido. */
+/** Who is asking, for each query of this request. */
 const askedBy = ({ agent }: ShapedQueryRequest): Pick<QueryRunRequest, "origin" | "agentAnswer"> =>
   agent === undefined ? { origin: "page" } : { origin: "agent", agentAnswer: agent.answer };
 
 /**
- * Con el resultado cortado: las formas que no necesitan todas las filas corren como siempre; las
- * demás se calculan en la fuente, una por una (cada consulta ocupa un lugar en la conexión).
+ * With the result cut: the shapes that do not need all the rows run as always; the rest are
+ * calculated in the source, one by one (each query occupies a slot in the connection).
  */
 async function shapeTruncated(
   deps: QueryRunDeps,
@@ -251,8 +256,9 @@ async function shapeTruncated(
       });
       results.set(name, { ok: true, result: await apply(prepared.input, prepared.request) });
     } catch (error) {
-      // Que una forma no se pueda calcular no deja sin datos a las demás. Lo que es de la petición
-      // entera (dejar de esperar, perder el permiso) sale como siempre y se anota donde siempre.
+      // That one shape cannot be calculated does not leave the others without data. What belongs to
+      // the whole request (stopping waiting, losing the permission) comes out as always and is
+      // noted where always.
       if (!isAppError(error) || !OF_ONE_SHAPE.has(error.code)) throw error;
       results.set(name, { ok: false, error });
     }
@@ -260,10 +266,13 @@ async function shapeTruncated(
   return { ...response, results };
 }
 
-/** Las fallas que son de una forma: que no se pueda calcular, o que la fuente falle con ella. */
+/**
+ * The failures that belong to one shape: that it cannot be calculated, or that the source fails
+ * with it.
+ */
 const OF_ONE_SHAPE: ReadonlySet<string> = new Set(["validation_failed", "source_error"]);
 
-/** Si el motor de forma no puede aplicarla a una parte de las filas, o le faltaría dar con algunas. */
+/** Whether the shape engine cannot apply it to a part of the rows, or would miss finding some. */
 function needsAllRows({ shape }: ShapeRequest): boolean {
   if (shape === undefined) return false;
   return (
@@ -271,19 +280,21 @@ function needsAllRows({ shape }: ShapeRequest): boolean {
     shape.measures !== undefined ||
     shape.sort !== undefined ||
     shape.limit !== undefined ||
-    // Un filtro sobre una parte dejaría fuera filas que sí cumplen.
+    // A filter over a part would leave out rows that do match.
     shape.filters !== undefined ||
-    // La fórmula de una forma que no agrupa sale de su fila, o de ella y las anteriores.
+    // The formula of a shape that does not group comes from its row, or from it and the previous
+    // ones.
     (shape.calculated ?? []).some((c) => c.op === "share")
   );
 }
 
 /**
- * Las formas corren en un hilo aparte (ADR 0175): el proceso sigue atendiendo mientras tanto, quien
- * dejó de esperar (su señal) termina el hilo, y los hilos se reparten por persona. No es `async`:
- * el grupo pasa las filas a su tabla por columnas antes de devolver la promesa (`ShapeRunner.run`),
- * y lo que espera la promesa solo guarda de qué corrida salió (`run`), no las filas. Así las filas
- * se sueltan mientras las formas corren, también las que esperan su turno (ADR 0189).
+ * Shapes run in a separate thread (ADR 0175): the process keeps serving meanwhile, whoever stopped
+ * waiting (their signal) terminates the thread, and the threads are shared out per person. It is
+ * not `async`: the group passes the rows to its column table before returning the promise
+ * (`ShapeRunner.run`), and what awaits the promise only keeps which run it came from (`run`), not
+ * the rows. That way the rows are released while the shapes run, also those waiting for their turn
+ * (ADR 0189).
  */
 function shapeAll(
   request: ShapedQueryRequest,

@@ -1,29 +1,29 @@
-// El caso de este conector para la prueba de la imagen del modo servidor
-// (`deploy/server/image-connectors.test.mjs`). Corre dentro de la imagen real: comprueba que
-// el conector carga, abre una conexión cifrada y lee de un MySQL de verdad con lo que la imagen
-// instaló (`mysql2` incluido). Qué tiene que probar un caso: `docs/connectors/guide.md`.
+// This connector's case for the server mode image test (`deploy/server/image-connectors.test.mjs`).
+// It runs inside the real image: it checks that the connector loads, opens an encrypted connection
+// and reads from a real MySQL with what the image installed (`mysql2` included). What a case has to
+// test: `docs/connectors/guide.md`.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 
-/** El `id` del manifiesto del conector. */
+/** The `id` of the connector manifest. */
 export const connectorId = "mysql";
 
 const rootPassword = randomBytes(16).toString("hex");
 const password = randomBytes(16).toString("hex");
 export const DATABASE = "prueba";
 
-/** El MySQL de la fuente: la prueba de la imagen lo levanta en su red. */
+/** The source's MySQL: the image test brings it up on its network. */
 export const servicio = {
   imagen: "mysql:8.4",
   entorno: { MYSQL_ROOT_PASSWORD: rootPassword, MYSQL_DATABASE: DATABASE },
-  // Por TCP: mientras la imagen prepara la base solo atiende por el socket local.
+  // Over TCP: while the image prepares the database it only serves through the local socket.
   listo: ["mysql", "-h", "127.0.0.1", "-uroot", `-p${rootPassword}`, "-e", "SELECT 1"],
 };
 
 /**
- * Lo mismo para los dos tipos de conexión del paquete: con el cliente `mysql` de la fuente se
- * carga una tabla y una cuenta que solo lee, y por la API de la app se prueba, se guarda y se lee.
- * `caso-mariadb.mjs` lo corre contra un MariaDB.
+ * The same for the two connection types of the package: with the source's `mysql` client a table
+ * and a read-only account are loaded, and through the app's API it is tested, saved and read.
+ * `caso-mariadb.mjs` runs it against a MariaDB.
  */
 export async function probar(ctx, { id, cliente, clave, sslMode, nombre }) {
   const source = ctx.servicio(id);
@@ -79,7 +79,7 @@ export const run = (ctx) =>
     id: connectorId,
     cliente: "mysql",
     clave: rootPassword,
-    // La imagen de MySQL trae un certificado propio: se cifra sin verificarlo.
+    // The MySQL image brings its own certificate: it is encrypted without verifying it.
     sslMode: "require",
     nombre: "MySQL de prueba",
   });

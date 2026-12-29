@@ -1,18 +1,18 @@
 /**
- * Recuperar la contraseña. Hay dos caminos y los dos terminan en el mismo enlace, que sirve una
- * sola vez y vence a los 30 minutos:
+ * Recovering the password. There are two ways and both end in the same link, which serves a single
+ * time and expires after 30 minutes:
  *
- * - Con correo configurado, la persona pide el enlace en la pantalla de entrada y le llega por
- *   correo. La respuesta es la misma exista o no la cuenta, y tarda lo mismo: buscar la cuenta,
- *   crear el enlace y mandar el correo ocurre después de responder.
- * - Sin correo, un administrador genera el enlace desde Miembros y lo entrega por su cuenta.
- * - Cuando nadie puede generarlo desde la pantalla (la única propietaria sin correo, o quien
- *   perdió su casilla), quien opera la instalación lo genera con el comando de consola.
+ * - With email configured, the person asks for the link on the sign-in screen and it reaches them
+ *   by email. The answer is the same whether the account exists or not, and takes the same: looking
+ *   up the account, creating the link and sending the email happens after answering.
+ * - Without email, an administrator generates the link from Members and delivers it on their own.
+ * - When nobody can generate it from the screen (the only owner without email, or whoever lost
+ *   their mailbox), whoever operates the installation generates it with the console command.
  *
- * En la base se guarda solo el hash del token. Cada persona tiene a lo más un enlace: pedir otro
- * reemplaza al anterior. Al usarlo cambia la contraseña, se borra el enlace y se cierran todas
- * las sesiones de la persona, en una sola transacción. Cada paso deja su fila de auditoría en
- * los espacios de la persona; en las filas nunca va el token ni su hash.
+ * Only the hash of the token is stored in the database. Each person has at most one link: asking
+ * for another replaces the previous one. On using it, it changes the password, the link is deleted
+ * and all the person's sessions are closed, in a single transaction. Each step leaves its audit row
+ * in the person's workspaces; the rows never carry the token or its hash.
  */
 import { createHash, randomBytes } from "node:crypto";
 import {
@@ -57,17 +57,17 @@ function hashToken(token: string): string {
   return createHash("sha256").update(token, "utf8").digest("hex");
 }
 
-/** 32 bytes al azar: nadie adivina un enlace probando. */
+/** 32 random bytes: nobody guesses a link by trying. */
 function newToken(): string {
   return randomBytes(32).toString("base64url");
 }
 
-/** La dirección completa del enlace. Sale de la configuración, nunca de la petición. */
+/** The full address of the link. It comes from the configuration, never from the request. */
 export function resetLink(appUrl: string, token: string): string {
   return new URL(`${RESET_PASSWORD_PATH}/${token}`, appUrl).toString();
 }
 
-/** Claves de la cuenta de pedidos. Van aparte de las de la entrada: no se mezclan. */
+/** Keys of the request count. They go apart from those of sign-in: they do not mix. */
 export function resetRequestEmailKey(email: string): string {
   return `pr:${emailKey(email)}`;
 }
@@ -84,8 +84,8 @@ export interface Membership {
 }
 
 /**
- * Los espacios vigentes de una persona, del más antiguo al más nuevo. Lo que le pasa a su cuenta
- * deja su fila de auditoría en cada uno.
+ * The current workspaces of a person, from the oldest to the newest. What happens to their account
+ * leaves its audit row in each one.
  */
 export async function membershipsOf(db: DatabaseExecutor, userId: string): Promise<Membership[]> {
   return db
@@ -101,7 +101,10 @@ export async function membershipsOf(db: DatabaseExecutor, userId: string): Promi
     .orderBy(asc(member.createdAt), asc(member.id));
 }
 
-/** Deja el enlace nuevo de la persona en lugar del que tuviera. Devuelve el token, que no se guarda. */
+/**
+ * Leaves the new link of the person in place of the one they had. Returns the token, which is not
+ * stored.
+ */
 async function replaceReset(
   tx: DatabaseExecutor,
   values: {
@@ -124,12 +127,12 @@ async function replaceReset(
   return token;
 }
 
-// ── Camino con correo ──────────────────────────────────────────────────────────────────
+// ── Way with email ──────────────────────────────────────────────────────────────────
 
 export interface ResetMail {
   to: string;
   name: string;
-  /** Idioma de la cuenta o, si no eligió, el de su primer espacio. */
+  /** Language of the account or, if they did not choose, that of their first workspace. */
   locale: string | null;
   link: string;
   expiresAt: Date;
@@ -138,21 +141,21 @@ export interface ResetMail {
 export interface ResetRequestDeps {
   db: Database;
   logger: Logger;
-  /** Dirección pública de la app, de la configuración. */
+  /** Public address of the app, from the configuration. */
   appUrl: string;
-  /** Manda el correo con el enlace. Nulo: la instalación no tiene correo. */
+  /** Sends the email with the link. Null: the installation has no email. */
   sendResetMail: ((mail: ResetMail) => Promise<void>) | null;
   now?: () => Date;
 }
 
 export type ResetRequestResult =
-  /** La instalación no manda correo: este camino no existe. */
+  /** The installation does not send email: this way does not exist. */
   | { status: "unavailable" }
   | { status: "blocked"; retryAfterSeconds: number }
   /**
-   * Pedido recibido. `deliver` hace el resto (buscar la cuenta, crear el enlace, mandar el
-   * correo) y nunca lanza. Quien llama lo corre después de responder, para que la respuesta
-   * tarde lo mismo exista o no la cuenta.
+   * Request received. `deliver` does the rest (look up the account, create the link, send the
+   * email) and never throws. The caller runs it after answering, so that the response takes the
+   * same whether the account exists or not.
    */
   | { status: "accepted"; deliver: () => Promise<void> };
 
@@ -160,9 +163,9 @@ const retryAfter = (state: ThrottleState & { blocked: true }, now: Date): number
   Math.max(1, Math.ceil((state.until.getTime() - now.getTime()) / 1000));
 
 /**
- * Recibe un pedido de recuperación. Cuenta el pedido contra el tope del correo y el de la
- * dirección de origen antes de mirar si la cuenta existe: el tope se aplica igual a un correo
- * sin cuenta, así que tampoco delata nada.
+ * Receives a recovery request. It counts the request against the cap of the email and that of the
+ * origin address before looking at whether the account exists: the cap applies the same to an email
+ * without an account, so it gives nothing away either.
  */
 export async function requestPasswordReset(
   deps: ResetRequestDeps,
@@ -188,7 +191,7 @@ export async function requestPasswordReset(
     now,
   );
   if (state.blocked) {
-    // A la dirección no se le carga un pedido que no llegó a hacerse.
+    // The address is not charged with a request that did not get to be made.
     if (input.address) {
       await releaseAttempt(
         db,
@@ -204,8 +207,8 @@ export async function requestPasswordReset(
     try {
       await deliverResetMail({ ...deps, sendResetMail }, { email, address: input.address, now });
     } catch (error) {
-      // El correo no salió o la base falló. Lo sabe quien opera; a quien pidió no se le dice,
-      // porque solo le pasaría a un correo con cuenta.
+      // The email did not go out or the database failed. Whoever operates knows; whoever asked is
+      // not told, because it would only happen to an email with an account.
       logger.error("auth.password_reset.delivery_failed", { error });
     }
   };
@@ -232,7 +235,8 @@ async function deliverResetMail(
       workspaceId: null,
       expiresAt,
     });
-    // No se sabe quién lo pidió: la fila va sin autor. Dice de quién es la cuenta.
+    // It is not known who asked for it: the row goes without an author. It says whose account it
+    // is.
     for (const m of memberships) {
       await recordAudit(tx, {
         workspaceId: m.workspaceId,
@@ -261,26 +265,31 @@ async function deliverResetMail(
   logger.info("auth.password_reset.mail_sent", { userId: created.found.id });
 }
 
-// ── Camino sin correo: lo genera un administrador ──────────────────────────────────────
+// ── Way without email: an administrator generates it ──────────────────────────────────────
 
-/** Motivo propio de este camino: la persona también está en un espacio que el actor no administra. */
+/**
+ * Reason of its own for this way: the person is also in a workspace the actor does not administer.
+ */
 export const OTHER_WORKSPACE_REASON = "member_of_other_workspace";
-/** La instalación tiene correo: la persona pide su enlace sola y este camino queda cerrado. */
+/**
+ * The installation has email: the person asks for their link on their own and this way stays
+ * closed.
+ */
 export const MAIL_CONFIGURED_REASON = "mail_configured";
 /**
- * La persona puede entrar con el proveedor de identidad, sin la contraseña. No le hace falta el
- * enlace y, sobre todo, no notaría que alguien más le cambió la contraseña: seguiría entrando
- * como siempre mientras otra persona guarda una contraseña de su cuenta.
+ * The person can sign in with the identity provider, without the password. They do not need the
+ * link and, above all, they would not notice that someone else changed their password: they would
+ * keep signing in as always while another person keeps a password of their account.
  */
 export const PROVIDER_SIGN_IN_REASON = "signs_in_with_provider";
 
-/** Lo que la instalación tiene configurado y cambia las reglas del enlace de un administrador. */
+/** What the installation has configured and changes the rules of an administrator's link. */
 export interface ResetSetup {
-  /** La instalación ofrece entrar con un proveedor de identidad. */
+  /** The installation offers signing in with an identity provider. */
   providerConfigured: boolean;
 }
 
-/** Sin decir nada se supone lo más estricto: que hay proveedor. */
+/** Without saying anything the strictest is assumed: that there is a provider. */
 const STRICT_SETUP: ResetSetup = { providerConfigured: true };
 
 type ResetAccessDecision =
@@ -291,13 +300,14 @@ type ResetAccessDecision =
     };
 
 /**
- * ¿Puede esta persona reponerle el acceso a esta otra? Tiene que poder en el espacio desde el
- * que lo pide y, además, en todos los demás espacios de la otra persona. La cuenta es una sola
- * para toda la instalación: quien elige su contraseña entra a todos sus espacios. Sin esta
- * regla, administrar un espacio serviría para entrar a otro.
+ * Can this person restore this other one's access? They have to be able to in the workspace they
+ * ask from and, besides, in all the other workspaces of the other person. There is a single account
+ * for the whole installation: whoever chooses its password enters all their workspaces. Without
+ * this rule, administering one workspace would serve to get into another.
  *
- * Recibe los hechos ya leídos: los actores de quien pide y los de la otra persona, uno por
- * espacio. Devuelve nulo si la otra persona no es miembro del espacio desde el que se pide.
+ * It receives the facts already read: the actors of whoever asks and those of the other person, one
+ * per workspace. Returns null if the other person is not a member of the workspace it is asked
+ * from.
  */
 function decideResetAccess(
   workspaceId: string,
@@ -305,8 +315,8 @@ function decideResetAccess(
   targetActors: readonly MemberRef[],
 ): ResetAccessDecision | null {
   const actorIn = (id: string) => actorActors.find((a) => a.workspaceId === id);
-  // Primero el permiso: quien no administra miembros recibe "sin permiso", no una pista de
-  // quién es miembro.
+  // The permission first: whoever does not administer members receives "no permission", not a hint
+  // of who is a member.
   const base = decide(actorIn(workspaceId), "member.manage", { type: "workspace", workspaceId });
   if (!base.allowed) return base;
   const here = targetActors.find((t) => t.workspaceId === workspaceId);
@@ -328,9 +338,9 @@ function decideResetAccess(
 }
 
 /**
- * De estas personas, cuáles pueden entrar con el proveedor de identidad sin saber su contraseña:
- * las que ya tienen una identidad enlazada y las que tienen el correo comprobado (a esas el
- * proveedor las enlaza sin pedir la contraseña, ADR 0015). Sin proveedor configurado, nadie.
+ * Of these people, which can sign in with the identity provider without knowing their password:
+ * those that already have a linked identity and those that have a checked email (the provider links
+ * those without asking for the password, ADR 0015). Without a configured provider, none.
  */
 async function usersWithProviderSignIn(
   db: DatabaseExecutor,
@@ -358,7 +368,7 @@ async function usersWithProviderSignIn(
   return new Set(rows.map((row) => row.id));
 }
 
-/** Lee los hechos y decide. Nulo: la otra persona no es miembro de ese espacio. */
+/** Reads the facts and decides. Null: the other person is not a member of that workspace. */
 async function readResetAccess(
   db: DatabaseExecutor,
   input: { actorUserId: string; workspaceId: string; targetUserId: string },
@@ -376,8 +386,8 @@ async function readResetAccess(
 }
 
 /**
- * De estas personas de un espacio, a cuáles puede este actor generarles un enlace. Es para que
- * la pantalla muestre el botón solo donde sirve; la acción vuelve a decidir en el servidor.
+ * Of these people of a workspace, for which this actor can generate a link. It is so that the
+ * screen shows the button only where it serves; the action decides again on the server.
  */
 export async function listResettableMembers(
   db: DatabaseExecutor,
@@ -404,7 +414,7 @@ export async function listResettableMembers(
 }
 
 export interface CreatedResetLink {
-  /** El token va solo en el enlace; no se guarda ni se vuelve a mostrar. */
+  /** The token goes only in the link; it is not saved or shown again. */
   token: string;
   email: string;
   name: string;
@@ -413,18 +423,19 @@ export interface CreatedResetLink {
 
 export interface OperatorResetLink extends CreatedResetLink {
   userId: string;
-  /** En cuántos espacios quedó la fila de auditoría. */
+  /** In how many workspaces the audit row was left. */
   workspaces: number;
   /**
-   * La persona tiene una identidad del proveedor enlazada: entra sin contraseña y no notaría
-   * que alguien le puso una. El comando igual genera el enlace, y se lo avisa a quien opera.
+   * The person has a linked provider identity: they sign in without a password and would not notice
+   * that someone set one on them. The command generates the link all the same, and warns whoever
+   * operates.
    */
   signsInWithProvider: boolean;
 }
 
 /**
- * Un administrador genera el enlace de un miembro. Solo existe en una instalación sin correo.
- * Reemplaza el enlace anterior de esa persona, si tenía uno.
+ * An administrator generates a member's link. It only exists in an installation without email. It
+ * replaces that person's previous link, if they had one.
  */
 export async function createResetLinkAsAdmin(
   db: Database,
@@ -439,9 +450,9 @@ export async function createResetLinkAsAdmin(
     });
   const notFound = () => new AppError("not_found", "Member not found");
   return db.transaction(async (tx) => {
-    // Se decide con lo que dice la base ahora, no con el actor que traía la petición. El
-    // identificador de la otra persona se revisa después del permiso: a quien no administra
-    // miembros se le responde lo mismo, exista o no.
+    // It is decided with what the database says now, not with the actor the request brought. The
+    // other person's identifier is checked after the permission: whoever does not administer
+    // members is answered the same, whether it exists or not.
     const decision = await readResetAccess(
       tx,
       { actorUserId: actor.userId, workspaceId: input.workspaceId, targetUserId: input.userId },
@@ -478,22 +489,22 @@ export async function createResetLinkAsAdmin(
   });
 }
 
-// ── Camino de quien opera la instalación: el comando de consola ────────────────────────
+// ── Way of whoever operates the installation: the console command ────────────────────────
 
 /**
- * Quien opera la instalación genera el enlace de una persona por su correo. Es la salida cuando
- * nadie puede generarlo desde la pantalla: la única propietaria de una instalación sin correo,
- * quien está en espacios sin un administrador en común, o quien perdió su casilla en una
- * instalación con correo. Sirve con o sin correo configurado.
+ * Whoever operates the installation generates a person's link by their email. It is the way out
+ * when nobody can generate it from the screen: the only owner of an installation without email,
+ * whoever is in workspaces without an administrator in common, or whoever lost their mailbox in an
+ * installation with email. It serves with or without email configured.
  *
- * Quien opera ya tiene la base y las llaves: este camino no le da nada que no tuviera. Por eso
- * no pasa por las reglas de los administradores. Reemplaza el enlace anterior de la persona y
- * deja una fila de auditoría sin autor en cada uno de sus espacios. Devuelve nulo si no hay
- * cuenta con ese correo.
+ * Whoever operates already has the database and the keys: this way gives them nothing they did not
+ * have. That is why it does not go through the administrators' rules. It replaces the person's
+ * previous link and leaves an audit row without an author in each of their workspaces. Returns null
+ * if there is no account with that email.
  *
- * El vencimiento se cuenta con el reloj de la base, no con el de la máquina donde corre el
- * comando: esa máquina puede ser cualquiera (en serverless, la de quien opera) y un reloj
- * corrido dejaría un enlace que vive de más o que nace vencido. `now` es solo para las pruebas.
+ * The expiry is counted with the database's clock, not with that of the machine where the command
+ * runs: that machine can be any one (on serverless, the operator's) and a skewed clock would leave
+ * a link that lives too long or is born expired. `now` is only for tests.
  */
 export async function createResetLinkAsOperator(
   db: Database,
@@ -546,9 +557,9 @@ export async function createResetLinkAsOperator(
   });
 }
 
-/** La hora de la base: la misma para todo el que genera un enlace, corra donde corra. */
+/** The database's time: the same for everyone who generates a link, wherever they run. */
 async function databaseNow(db: DatabaseExecutor): Promise<Date> {
-  // En milisegundos: un número se lee igual con cualquier formato de fecha de la conexión.
+  // In milliseconds: a number is read the same with any date format of the connection.
   const result = await db.execute<{ ms: unknown }>(
     sql`select (extract(epoch from now()) * 1000)::float8 as ms`,
   );
@@ -557,7 +568,7 @@ async function databaseNow(db: DatabaseExecutor): Promise<Date> {
   return new Date(Math.floor(ms));
 }
 
-// ── Usar el enlace ─────────────────────────────────────────────────────────────────────
+// ── Using the link ─────────────────────────────────────────────────────────────────────
 
 interface ResetRow {
   id: string;
@@ -569,13 +580,13 @@ interface ResetRow {
 }
 
 /**
- * ¿El enlace sigue valiendo? Uno hecho por un administrador vale mientras esa persona todavía
- * pueda reponerle el acceso a su dueño: si la quitaron o le bajaron el rol, o si el dueño ya
- * puede entrar con el proveedor de identidad, el enlace que quedó hecho ya no sirve. Los que
- * llegaron por correo o salieron del comando de quien opera valen hasta que vencen: no hay
- * permiso de nadie que volver a comprobar.
+ * Does the link still hold? One made by an administrator holds while that person can still restore
+ * its owner's access: if they were removed or had their role lowered, or if the owner can already
+ * sign in with the identity provider, the link that was made no longer serves. Those that arrived
+ * by email or came from the command of whoever operates hold until they expire: there is nobody's
+ * permission to check again.
  *
- * Cada origen se nombra: uno nuevo no vale hasta que alguien decida aquí su regla.
+ * Each origin is named: a new one does not hold until someone decides its rule here.
  */
 async function resetStillValid(
   db: DatabaseExecutor,
@@ -595,11 +606,11 @@ async function resetStillValid(
         { actorUserId: row.createdBy, workspaceId: row.workspaceId, targetUserId: row.userId },
         setup,
       );
-      // Nulo: la persona ya no es miembro del espacio desde el que se generó.
+      // Null: the person is no longer a member of the workspace it was generated from.
       return decision?.allowed === true;
     }
     default:
-      // Una fila que dejó una versión más nueva, vista después de volver a esta: no vale.
+      // A row left by a newer version, seen after going back to this one: it does not hold.
       row.origin satisfies never;
       return false;
   }
@@ -614,17 +625,17 @@ const resetColumns = {
   expiresAt: passwordReset.expiresAt,
 };
 
-/** Un token que no tiene la forma de los que se generan no es de ningún enlace. */
+/** A token that does not have the shape of those generated belongs to no link. */
 function looksLikeToken(token: string): boolean {
   return /^[A-Za-z0-9_-]{20,200}$/.test(token);
 }
 
 export interface PasswordResetView {
-  /** De quién es la cuenta, para que la persona vea qué contraseña está cambiando. */
+  /** Whose account it is, so that the person sees which password they are changing. */
   email: string;
 }
 
-/** El correo y el nombre de la cuenta de un enlace vigente, o nulo. */
+/** The email and name of the account of a current link, or null. */
 async function validResetOwner(
   db: DatabaseExecutor,
   token: string,
@@ -642,8 +653,8 @@ async function validResetOwner(
 }
 
 /**
- * Busca un enlace vigente por su token. Usado, vencido, reemplazado o inexistente: nada.
- * `setup` dice si la instalación tiene proveedor de identidad; sin decirlo se supone que sí.
+ * Looks up a current link by its token. Used, expired, replaced or nonexistent: nothing. `setup`
+ * says whether the installation has an identity provider; without saying it, it is assumed it does.
  */
 export async function findPasswordReset(
   db: DatabaseExecutor,
@@ -665,15 +676,15 @@ export interface CompletedReset {
 }
 
 /**
- * Cambia la contraseña con un enlace. Todo ocurre en una transacción que bloquea la fila del
- * enlace: usado desde dos pestañas a la vez, sirve una sola vez. Cambia la contraseña, borra el
- * enlace, cierra todas las sesiones de la persona y olvida sus intentos fallidos de entrada.
- * Una entrada con la contraseña de antes que corra justo al mismo tiempo tampoco queda dentro.
+ * Changes the password with a link. Everything happens in a transaction that locks the link row:
+ * used from two tabs at once, it serves a single time. It changes the password, deletes the link,
+ * closes all the person's sessions and forgets their failed sign-in attempts. A sign-in with the
+ * earlier password running just at the same time is not left inside either.
  *
- * Lanza `validation_failed` si la contraseña no cumple (el enlace sigue sirviendo) y
- * `not_found` si el enlace ya no vale. El largo y la lista de comunes se miran antes que el
- * enlace; que no se arme con el correo o el nombre de la cuenta, cuando el enlace ya dijo de quién
- * es.
+ * Throws `validation_failed` if the password does not comply (the link keeps serving) and
+ * `not_found` if the link no longer holds. The length and the common list are looked at before the
+ * link; that it is not built from the email or the account name, once the link has said whose it
+ * is.
  */
 export async function completePasswordReset(
   db: Database,
@@ -693,12 +704,12 @@ async function applyPasswordReset(
   setup: ResetSetup,
 ): Promise<CompletedReset> {
   const invalid = () => new AppError("not_found", "Password reset link not valid");
-  // Transformar la contraseña cuesta: se hace solo si el enlace existe, y antes de abrir la
-  // transacción para no tener la fila tomada mientras tanto.
+  // Transforming the password costs: it is done only if the link exists, and before opening the
+  // transaction so as not to keep the row taken meanwhile.
   const owner = await validResetOwner(db, input.token, now, setup);
   if (!owner) throw invalid();
   assertPasswordAllowed(input.password, owner);
-  // Quien llega aquí trae un enlace válido: con la fila llena espera su turno (ADR 0133).
+  // Whoever gets here brings a valid link: with the queue full they wait their turn (ADR 0133).
   const passwordHash = await hashPassword(input.password, { whenFull: "wait" });
 
   return db.transaction(async (tx) => {
@@ -714,16 +725,16 @@ async function applyPasswordReset(
       .where(eq(user.id, row.userId));
     if (!owner) throw invalid();
 
-    // El orden importa: primero se toca la fila de la cuenta y después se borran las sesiones.
-    // Una entrada con la contraseña de antes que esté a medio comprobar espera sobre esa fila y
-    // se anula sola al ver que la contraseña cambió (ver `signIn` en `./service`).
+    // The order matters: first the account row is touched and then the sessions are deleted. A
+    // sign-in with the earlier password that is halfway through being checked waits on that row and
+    // cancels itself on seeing the password changed (see `signIn` in `./service`).
     const changed = await tx
       .update(account)
       .set({ password: passwordHash })
       .where(and(eq(account.userId, owner.id), eq(account.providerId, CREDENTIAL_PROVIDER)))
       .returning({ id: account.id });
     if (changed.length === 0) {
-      // La cuenta no tenía contraseña (entraba solo con el proveedor de identidad): ahora tiene.
+      // The account had no password (it only signed in with the identity provider): now it has.
       await tx.insert(account).values({
         userId: owner.id,
         providerId: CREDENTIAL_PROVIDER,
@@ -732,10 +743,10 @@ async function applyPasswordReset(
       });
     }
     await tx.delete(passwordReset).where(eq(passwordReset.id, row.id));
-    // Quien abrió un enlace que llegó por correo demostró que esa casilla es suya. Va antes de
-    // tomar las sesiones: la fila de la persona es el turno de sus entradas (`activateSession`,
-    // ADR 0112), que la toman primero y después las sesiones. Con el orden al revés, este cambio
-    // y una entrada de la misma persona se esperarían el uno al otro.
+    // Whoever opened a link that arrived by email proved that mailbox is theirs. It goes before
+    // taking the sessions: the person's row is the turn of their sign-ins (`activateSession`, ADR
+    // 0112), which take it first and then the sessions. With the order reversed, this change and a
+    // sign-in of the same person would wait for each other.
     if (row.origin === "email") {
       await tx
         .update(user)
@@ -743,15 +754,15 @@ async function applyPasswordReset(
         .where(and(eq(user.id, owner.id), eq(user.emailVerified, false)));
     }
     const closed = await closeSessions(tx, owner.id);
-    // Si la cuenta estaba frenada por intentos fallidos, la contraseña nueva entra de inmediato.
+    // If the account was held back by failed attempts, the new password gets in immediately.
     await clearAttempts(tx, emailKey(owner.email));
 
     const memberships = await membershipsOf(tx, owner.id);
     for (const m of memberships) {
       await recordAudit(tx, {
         workspaceId: m.workspaceId,
-        // Quien tiene el enlace actúa como el dueño de la cuenta. `origin` y `linkCreatedBy`
-        // dicen por dónde le llegó.
+        // Whoever has the link acts as the owner of the account. `origin` and `linkCreatedBy` say
+        // which way it reached them.
         actorId: owner.id,
         action: "password_reset.completed",
         entityType: "user",

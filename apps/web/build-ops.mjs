@@ -1,8 +1,8 @@
 /**
- * Arma los comandos de consola de quien opera en archivos sueltos, con todo lo que usan
- * adentro: la imagen los corre con `node ops/<comando>.mjs`, sin el código ni sus dependencias.
+ * Builds the console commands of whoever operates into loose files, with everything they use
+ * inside: the image runs them with `node ops/<command>.mjs`, without the code or its dependencies.
  *
- *   node build-ops.mjs [carpeta]     (por defecto, dist)
+ * node build-ops.mjs [folder] (by default, dist)
  */
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -22,7 +22,7 @@ await build({
   format: "esm",
   target: "node24",
   logLevel: "warning",
-  // Algunas dependencias usan `require`, que un módulo ESM no trae.
+  // Some dependencies use `require`, which an ESM module does not bring.
   banner: {
     js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",
   },

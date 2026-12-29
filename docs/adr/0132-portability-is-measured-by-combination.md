@@ -15,7 +15,7 @@ medición al cierre. No toca rutas sensibles. Sigue al [ADR 0124](0124-how-each-
 4. **Con Redis, cada instalación usa su propia base numerada** de `FLOWS_REDIS_URL` (la 1 para la
    primera, la 2 para la segunda...). Las instalaciones corren a la vez; así no comparten llaves ni
    se borran una a otra. La 11 la usa `arranque-redis.spec.ts` y no se pisa.
-5. **Lo que llega a la app lo prueba** `scripts/recorridos-por-combinacion.test.mjs` (modo × adaptador,
+5. **Lo que llega a la app lo prueba** `scripts/e2e-by-combination.test.mjs` (modo × adaptador,
    la base de Redis de cada instalación, los rechazos), no solo el plan del guion.
 
 ## Qué se supone, y qué pasa si falla
@@ -32,4 +32,4 @@ medición al cierre. No toca rutas sensibles. Sigue al [ADR 0124](0124-how-each-
   Su base de Redis sale de su puerto (puerto − 3100 + 1); si el puerto se sale del rango de las bases
   del servidor, hay que revisarlo.
 - Un adaptador de caché nuevo se suma a `CACHE_DRIVERS` (`env.ts`) y a `DRIVERS`
-  (`scripts/recorridos-por-combinacion.mjs`), con su celda en el registro interno.
+  (`scripts/e2e-by-combination.mjs`), con su celda en el registro interno.

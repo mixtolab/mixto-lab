@@ -30,7 +30,7 @@ export function NewPageForm({ slug }: { slug: string }) {
   const [folder, setFolder] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
-  // La dirección sigue al nombre hasta que la persona la escribe.
+  // The address follows the name until the person writes it.
   const slugValue = address ?? slugFromName(name);
 
   async function create() {

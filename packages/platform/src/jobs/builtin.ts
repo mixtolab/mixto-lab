@@ -1,13 +1,12 @@
 /**
- * Tareas de la instalación que existen desde F0:
- * - `heartbeat` (latido), cada minuto: prueba que el programador llama y que la base responde.
- *   Su rastro son sus corridas en `job_run`.
- * - `housekeeping` (limpieza), cada hora: borra lo que ya no sirve para que las tablas no
- *   crezcan sin fin.
+ * Installation tasks that exist since F0:
+ * - `heartbeat`, every minute: it proves that the scheduler calls and that the database responds.
+ *   Its trace is its runs in `job_run`.
+ * - `housekeeping` (cleanup), every hour: it deletes what is no longer useful so that the tables do
+ *   not grow endlessly.
  *
- * Cada llamada además deja lista la comprobación de la llave maestra (`ensureKeyCheck`) y, si la
- * llave es la correcta, vuelve a sellar un lote de secretos guardados con una llave anterior
- * (`resealConnectionSecrets`).
+ * Each call also leaves the check of the master key ready (`ensureKeyCheck`) and, if the key is the
+ * right one, seals again a batch of secrets stored with a previous key (`resealConnectionSecrets`).
  */
 import {
   type Logger,
@@ -39,7 +38,7 @@ import { databaseNow, type JobDefinition, runDueJobs, type TickResult } from "./
 export const HEARTBEAT = "heartbeat";
 export const HOUSEKEEPING = "housekeeping";
 
-/** Tipo y programación de cada tarea de la instalación. */
+/** Kind and schedule of each installation task. */
 export const INSTALLATION_JOBS: readonly { kind: string; schedule: string }[] = [
   { kind: HEARTBEAT, schedule: "every 1m" },
   { kind: HOUSEKEEPING, schedule: "every 1h" },
@@ -48,33 +47,36 @@ export const INSTALLATION_JOBS: readonly { kind: string; schedule: string }[] = 
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
 
-/** Cuánto se guarda cada cosa antes de que la limpieza la borre. */
+/** How long each thing is kept before cleanup deletes it. */
 export const RETENTION = {
   succeededRunsMs: 7 * DAY,
   failedRunsMs: 30 * DAY,
-  /** Invitaciones no aceptadas, contado desde que vencieron. */
+  /** Unaccepted invitations, counted from when they expired. */
   expiredInvitationsMs: 30 * DAY,
-  /** Llaves de agentes que ya no valen, contado desde que vencieron o se revocaron (ADR 0259). */
+  /**
+   * Agent keys that are no longer valid, counted from when they expired or were revoked (ADR 0259).
+   */
   endedAgentGrantsMs: 30 * DAY,
-  /** Restos de escrituras de archivos cortadas. Una escritura dura segundos. */
+  /** Leftovers of interrupted file writes. A write lasts seconds. */
   tempFilesMs: DAY,
   /**
-   * Sesiones que nacieron pendientes y no quedaron vigentes (ADR 0112): una entrada que se cortó
-   * entre escribir la fila y activarla. Contado desde que se escribió. Una entrada activa su fila
-   * dentro de la misma petición; un año (la vida máxima más larga que se puede configurar) es un
-   * margen que ninguna petición alcanza. Eso se supone: si una activación llegara después de esta
-   * limpieza, no encuentra su fila y la entrada se rechaza, sin perder nada.
+   * Sessions that were born pending and did not become current (ADR 0112): a sign-in that was cut
+   * between writing the row and activating it. Counted from when it was written. A sign-in
+   * activates its row within the same request; a year (the longest maximum life that can be
+   * configured) is a margin that no request reaches. That is assumed: if an activation arrived
+   * after this cleanup, it does not find its row and the sign-in is rejected, without losing
+   * anything.
    */
   pendingSessionsMs: SESSION_MAX_AGE_HOURS_LIMIT * HOUR,
   /**
-   * Cuentas de intentos (`auth_throttle`) sin bloqueo vigente, contado desde su último intento.
-   * Tiene que ser más largo que la ventana más larga de quienes cuentan (hoy, una hora): pasado
-   * ese tiempo la fila ya no suma a ninguna serie. La app comprueba esa relación en sus pruebas.
+   * Attempt counts (`auth_throttle`) without a current block, counted from their last attempt. It
+   * has to be longer than the longest window of those who count (today, one hour): past that time
+   * the row no longer adds to any series. The app checks that relation in its tests.
    */
   throttleMs: 2 * HOUR,
   /**
-   * El historial de ejecuciones (`query_run`), contado desde que se anotó cada una. Es el valor
-   * por defecto; la instalación lo cambia con `QUERY_RUN_RETENTION_DAYS` (ADR 0043).
+   * The run history (`query_run`), counted from when each one was noted. It is the default value;
+   * the installation changes it with `QUERY_RUN_RETENTION_DAYS` (ADR 0043).
    */
   queryRunsMs: 90 * DAY,
 } as const;
@@ -96,11 +98,11 @@ export interface HousekeepingResult {
   runs: number;
   cacheEntries: number;
   tempFiles: number;
-  /** Archivos de resultados grandes de la caché que ya no tienen su entrada (ADR 0041). */
+  /** Files of large cache results that no longer have their entry (ADR 0041). */
   resultFiles: number;
-  /** Filas del historial de ejecuciones que pasaron su retención (ADR 0043). */
+  /** Run history rows that went past their retention (ADR 0043). */
   queryRuns: number;
-  /** Notas de llamadas de agentes que pasaron su retención (ADR 0281). */
+  /** Notes of agent calls that went past their retention (ADR 0281). */
   agentCalls: number;
 }
 
@@ -136,12 +138,13 @@ export async function housekeeping(
       ),
     )
     .returning({ id: invitation.id });
-  // Un enlace para cambiar la contraseña vencido no sirve para nada: se borra apenas vence.
+  // An expired link to change the password is good for nothing: it is deleted as soon as it
+  // expires.
   const passwordResets = await db
     .delete(passwordReset)
     .where(lt(passwordReset.expiresAt, now))
     .returning({ id: passwordReset.id });
-  // `least` salta los nulos: el fin es la revocación o el vencimiento, lo que pasó primero.
+  // `least` skips nulls: the end is the revocation or the expiry, whichever happened first.
   const agentGrants = await db
     .delete(agentGrant)
     .where(
@@ -151,8 +154,8 @@ export async function housekeeping(
       ),
     )
     .returning({ id: agentGrant.id });
-  // Las pantallas públicas (entrar, pedir la recuperación) dejan una fila por cada correo y
-  // dirección que prueban, exista o no la cuenta. Sin esto la tabla crecería sin tope.
+  // The public screens (signing in, asking for recovery) leave a row for each email and address
+  // they try, whether the account exists or not. Without this the table would grow without a cap.
   const throttles = await pruneThrottle(db, before(RETENTION.throttleMs), now);
   const succeeded = await db
     .delete(jobRun)
@@ -167,12 +170,12 @@ export async function housekeeping(
   const cacheEntries = cache ? await cache.prune() : 0;
   const tempFiles = files?.prune ? await files.prune(before(RETENTION.tempFilesMs)) : 0;
   const resultFiles = cache && files ? await pruneResultFiles(cache, files) : 0;
-  // La señal de corte llega hasta los lotes: una corrida que el programador dio por fallida deja
-  // de borrar (ADR 0135).
+  // The abort signal reaches the batches: a run that the scheduler gave up as failed stops deleting
+  // (ADR 0135).
   const pruneOptions = { ...(logger ? { logger } : {}), ...(signal ? { signal } : {}) };
   const queryRuns = await pruneQueryRuns(db, now, queryRunsMs, pruneOptions);
   const agentCalls = await pruneAgentActivity(db, now);
-  // Los días que ya terminaron dejan su fila de auditoría (una por día y por espacio, ADR 0116).
+  // The days that already ended leave their audit row (one per day and per workspace, ADR 0116).
   await closePruneDays(db, now, pruneOptions);
   return {
     sessions: sessions.length,
@@ -204,7 +207,7 @@ export function housekeepingJob(
   };
 }
 
-/** Una tarea que suma la app a las de la instalación, con su programación (ADR 0043). */
+/** A task that the app adds to the installation's, with its schedule (ADR 0043). */
 export interface AppJob {
   schedule: string;
   definition: JobDefinition;
@@ -213,16 +216,16 @@ export interface AppJob {
 export interface InstallationJobsOptions {
   cache?: Cache;
   files?: FileStore;
-  /** Cuánto se guarda el historial de ejecuciones. Por defecto, `RETENTION.queryRunsMs`. */
+  /** How long the run history is kept. By default, `RETENTION.queryRunsMs`. */
   queryRunsMs?: number;
   /**
-   * Tareas de la app (el precalentado, la limpieza de subidas). Corren por la misma cola que las
-   * de la instalación: `job` y `job_run`, con su toma exclusiva y su tiempo máximo.
+   * App tasks (prewarming, upload cleanup). They run through the same queue as the installation's:
+   * `job` and `job_run`, with their exclusive take and their maximum time.
    */
   appJobs?: readonly AppJob[];
 }
 
-/** Las definiciones de las tareas de la instalación, listas para el punto de entrada. */
+/** The definitions of the installation tasks, ready for the entry point. */
 export function installationJobs(options: InstallationJobsOptions = {}): JobDefinition[] {
   return [
     heartbeatJob,
@@ -232,8 +235,8 @@ export function installationJobs(options: InstallationJobsOptions = {}): JobDefi
 }
 
 /**
- * Deja creadas las tareas de la instalación que falten. Se puede llamar en cada llamada al
- * punto de entrada: si ya existen no hace nada, y dos llamadas a la vez dejan una sola fila.
+ * Leaves created the installation tasks that are missing. It can be called on each call to the
+ * entry point: if they already exist it does nothing, and two calls at once leave a single row.
  */
 export async function ensureInstallationJobs(
   db: Database,
@@ -253,9 +256,9 @@ export async function ensureInstallationJobs(
 }
 
 export interface TickOptions extends InstallationJobsOptions {
-  /** La caja de los secretos guardados. Con ella, cada llamada deja lista la comprobación. */
+  /** The stored secrets box. With it, each call leaves the check ready. */
   secretBox?: SecretBox;
-  /** Hora de la llamada. Sin ella se usa la de la base. */
+  /** Time of the call. Without it, that of the database is used. */
   now?: Date;
   logger?: Logger;
 }
@@ -263,7 +266,7 @@ export interface TickOptions extends InstallationJobsOptions {
 async function resealBatch(db: Database, box: SecretBox, logger?: Logger): Promise<void> {
   try {
     const result = await resealConnectionSecrets(db, box, { origin: "tick" });
-    // Otra instancia tiene el turno del lote: lo hará ella, o la siguiente llamada.
+    // Another instance has the turn of the batch: it will do it, or the next call.
     if (result.busy) return;
     if (result.resealed > 0) logger?.info("secrets.resealed", { ...result });
     if (result.failed > 0) logger?.warn("secrets.reseal_failed", { ...result });
@@ -272,17 +275,17 @@ async function resealBatch(db: Database, box: SecretBox, logger?: Logger): Promi
   }
 }
 
-/** Lo que hace cada llamada al punto de entrada de tareas. */
+/** What each call to the tasks entry point does. */
 export async function tick(db: Database, options: TickOptions = {}): Promise<TickResult> {
   const now = options.now ?? (await databaseNow(db));
   await ensureInstallationJobs(db, now, options.appJobs);
   if (options.secretBox) {
     const keyCheck = await ensureKeyCheck(db, options.secretBox);
-    // La llave de la instalación no abre lo que guardó: se avisa en cada llamada, sin
-    // detener las tareas. La guía de restauración dice qué hacer.
+    // The installation key does not open what it stored: it is reported on each call, without
+    // stopping the tasks. The restore guide says what to do.
     if (keyCheck === "mismatch") options.logger?.error("secrets.key_mismatch");
-    // Con la llave correcta, un lote de lo que quedó sellado con una llave anterior pasa a la
-    // de hoy. Una falla aquí no detiene las tareas.
+    // With the right key, a batch of what was left sealed with a previous key moves to today's. A
+    // failure here does not stop the tasks.
     else await resealBatch(db, options.secretBox, options.logger);
   }
   const run = { now, ...(options.logger ? { logger: options.logger } : {}) };

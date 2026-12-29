@@ -1,4 +1,4 @@
-/** Lo que necesitan las rutas de reglas de comparación además del servicio. */
+/** What the comparison rule routes need besides the service. */
 import type { StoredComparisonRule } from "./comparison-rules";
 import { getDb } from "./db";
 

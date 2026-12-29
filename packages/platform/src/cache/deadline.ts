@@ -1,24 +1,26 @@
 /**
- * Plazo por operación para la caché (ADR 0083, "Cambios de la revisión").
+ * Deadline per operation for the cache (ADR 0083, "Cambios de la revisión").
  *
- * El contrato `Cache` no tiene cómo cancelar una operación, y un adaptador puede quedarse sin
- * responder (la red se cortó sin aviso, la fila está tomada por otro). Quien espera esa respuesta
- * sin plazo se queda esperando para siempre. Aquí se pone el plazo del lado de quien espera, con
- * un reloj de este proceso: no depende de que la operación ni nadie más responda.
+ * The `Cache` contract has no way to cancel an operation, and an adapter may end up without
+ * answering (the network was cut without notice, the row is held by someone else). Whoever waits
+ * for that answer without a deadline waits forever. Here the deadline is put on the side of whoever
+ * waits, with a clock of this process: it does not depend on the operation or anyone else
+ * answering.
  *
- * La operación no se cancela: deja de esperarse. Puede llegar a la caché después, y quien la
- * lanzó ya no se entera. Tampoco suelta lo que el adaptador tenga tomado (una conexión, por
- * ejemplo): eso lo tiene que cortar el adaptador con su propio plazo.
+ * The operation is not cancelled: it stops being awaited. It may reach the cache later, and whoever
+ * launched it no longer finds out. Nor does it release what the adapter has taken (a connection,
+ * for example): the adapter has to cut that with its own deadline.
  */
 import { AppError } from "@mixto/core";
 import type { Cache, CacheSetOptions, JsonValue } from "./types";
 
-/** Lo más que se espera, por defecto, a una operación de la caché de la instalación. */
+/** The most waited, by default, for an operation of the installation's cache. */
 export const CACHE_OPERATION_MS = 10_000;
 
 /**
- * Espera `work`, pero no más que `limitMs`. Pasado el plazo falla con un error `internal`, igual
- * que si el almacenamiento hubiera dado un error. Si `work` responde antes, entrega lo suyo.
+ * Waits for `work`, but no longer than `limitMs`. Past the deadline it fails with an `internal`
+ * error, the same as if the storage had given an error. If `work` answers earlier, it delivers its
+ * result.
  */
 export function withDeadline<T>(work: Promise<T>, limitMs: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -43,14 +45,15 @@ export function withDeadline<T>(work: Promise<T>, limitMs: number): Promise<T> {
 }
 
 /**
- * La misma caché, con plazo en cada operación sobre una clave. `prune` no lleva plazo: borra de
- * una vez todo lo vencido y tarda lo que haya que borrar; la llama la limpieza, no una petición.
+ * The same cache, with a deadline on each operation on a key. `prune` carries no deadline: it
+ * deletes everything expired in one go and takes as long as there is to delete; cleanup calls it,
+ * not a request.
  *
- * Es para quien usa la caché directo desde una petición (leer o cambiar una entrada). **No se le
- * pasa a `createResultCache`**, que pone sus propios plazos y necesita ver la respuesta de
- * verdad de cada operación: con ella cuenta las renovaciones que siguen sin responder (su tope)
- * y suelta el reclamo que llegó tarde. Detrás de este plazo una operación colgada parecería
- * terminada mientras sigue ocupando su conexión.
+ * It is for whoever uses the cache directly from a request (reading or changing an entry). **It is
+ * not passed to `createResultCache`**, which sets its own deadlines and needs to see the real
+ * answer of each operation: with it, it counts the renewals that are still unanswered (its cap) and
+ * releases the claim that arrived late. Behind this deadline a hung operation would look finished
+ * while it still takes up its connection.
  */
 export function createDeadlineCache(cache: Cache, operationMs: number = CACHE_OPERATION_MS): Cache {
   return {

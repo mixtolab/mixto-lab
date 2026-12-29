@@ -7,8 +7,8 @@ import { echartsTheme } from "./theme";
 
 export interface EChartsExtras extends LongOptions {
   /**
-   * El aviso como HTML, el de fábrica de la librería. La galería no lo usa: escribe atributos
-   * `style` que la política de contenido de la app bloquea, y queda sin formato.
+   * The tooltip as HTML, the library's factory one. The gallery does not use it: it writes `style`
+   * attributes that the app content policy blocks, and it is left without format.
    */
   htmlTooltip?: boolean;
 }
@@ -48,7 +48,7 @@ export async function mountECharts(
     chart,
     async toPNG() {
       if (renderer === "canvas") return chart.getDataURL({ type: "png", pixelRatio: 2 });
-      // Con el dibujo vectorial la librería solo entrega SVG: el PNG sale de otro lienzo.
+      // With vector drawing the library only delivers SVG: the PNG comes from another canvas.
       const copy = document.createElement("div");
       copy.style.cssText = `position:absolute;left:-10000px;width:${chart.getWidth()}px;height:${chart.getHeight()}px`;
       document.body.append(copy);

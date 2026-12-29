@@ -1,8 +1,8 @@
 /**
- * El formato regional con que escribe **este** motor. El guardado lo validó el servidor, y un
- * navegador puede no traer datos de ese idioma (Chromium no trae `is-IS`): armar el formateador
- * con él falla y se lleva la pantalla. Entonces se escribe como en el idioma del espacio, que todos
- * traen (ADR 0229).
+ * The regional format **this** engine writes with. The saved one was validated by the server, and a
+ * browser may not carry data for that language (Chromium does not carry `is-IS`): building the
+ * formatter with it fails and takes down the screen. Then it is written as in the workspace
+ * language, which all carry (ADR 0229).
  */
 export function engineLocale(formatLocale: string, spaceLocale: string): string {
   return Intl.NumberFormat.supportedLocalesOf([formatLocale]).length > 0

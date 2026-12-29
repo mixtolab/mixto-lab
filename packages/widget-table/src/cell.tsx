@@ -1,7 +1,7 @@
 /**
- * Lo que va dentro de una celda (ADR 0191): el valor escrito por la función de formato, y según
- * la columna, su barra, su variación, su enlace o su minigráfico. El tono de una regla no lo dice
- * solo el color: lleva su palabra para quien no lo ve.
+ * What goes inside a cell (ADR 0191): the value written by the format function, and depending on
+ * the column, its bar, its change, its link or its sparkline. The tone of a rule is not said by
+ * color alone: it carries its word for whoever does not see it.
  */
 import { Checkbox, Icon, type IconName } from "@mixto/ui";
 import type { WidgetColumn } from "@mixto/widgets";
@@ -15,28 +15,30 @@ import type { ReactNode } from "react";
 import type { ColumnOptions, MarkTone, RuleTone } from "./options";
 import { type ColumnStats, markOf, ruleTone, safeLink } from "./rows";
 
-/** Una columna lista para dibujar: su campo, sus ajustes y cómo escribe sus valores. */
+/** A column ready to draw: its field, its settings and how it writes its values. */
 export interface TableColumn {
-  /** Llave estable: el campo y cuántas veces va en la ranura. */
+  /** Stable key: the field and how many times it goes in the slot. */
   readonly id: string;
-  /** Su lugar en las columnas del resultado. */
+  /** Its place in the result columns. */
   readonly at: number;
   readonly column: WidgetColumn;
   readonly own: ColumnOptions;
   readonly label: string;
-  /** Va a la derecha, con cifras tabulares. */
+  /** It goes on the right, with tabular figures. */
   readonly end: boolean;
   readonly write: (value: unknown) => string;
   readonly stats: ColumnStats;
-  /** El lugar en el resultado de su medida de comparación, o -1. */
+  /** The place in the result of its comparison measure, or -1. */
   readonly againstAt: number;
-  /** La columna de esa medida: dice en qué moneda o unidad está. */
+  /** The column of that measure: it says in which currency or unit it is. */
   readonly againstColumn: WidgetColumn | undefined;
-  /** Lo que valía en el otro período la fila de ese lugar; `null` si la columna no se compara. */
+  /**
+   * What the row of that place was worth in the other period; `null` if the column is not compared.
+   */
   readonly previous: ((index: number) => unknown) | null;
 }
 
-/** Los textos de la pantalla que las celdas necesitan, ya traducidos. */
+/** The screen texts the cells need, already translated. */
 export interface CellTexts {
   readonly delta: Parameters<typeof Delta>[0]["labels"];
   readonly tones: Parameters<typeof Delta>[0]["tones"];
@@ -46,16 +48,16 @@ export interface CellTexts {
 
 export interface CellContext {
   readonly texts: CellTexts;
-  /** El período con que se compara todavía no termina: la variación va sin juicio (ADR 0264). */
+  /** The period compared with is not over yet: the change goes without judgment (ADR 0264). */
   readonly pending: boolean;
   readonly change: Writers["change"];
   readonly progress: Writers["progress"];
-  /** ¿Las dos columnas están en la misma moneda o unidad? */
+  /** Are the two columns in the same currency or unit? */
   readonly comparable: Writers["comparable"];
   readonly abbreviate: Abbreviate;
-  /** Los valores del minigráfico de cada fila, por su llave. */
+  /** The sparkline values of each row, by its key. */
   readonly trends: ReadonlyMap<string, readonly number[]> | null;
-  /** El lugar en el resultado de la columna que identifica la fila para el minigráfico, o -1. */
+  /** The place in the result of the column that identifies the row for the sparkline, or -1. */
   readonly trendKeyAt: number;
 }
 
@@ -77,8 +79,8 @@ const MARK_TEXT: Readonly<Record<MarkTone, string>> = {
 };
 
 /**
- * El valor como estado: un ícono o punto del color de su tono y la palabra, que es la que lo dice.
- * El color acompaña; quien no lo ve oye además el tono.
+ * The value as a status: an icon or dot in the color of its tone and the word, which is what says
+ * it. The color goes along; whoever does not see it also hears the tone.
  */
 function Status({ col, value, texts }: { col: TableColumn; value: unknown; texts: CellTexts }) {
   const { tone, icon } = markOf(col.own, value);
@@ -101,7 +103,7 @@ function Status({ col, value, texts }: { col: TableColumn; value: unknown; texts
   );
 }
 
-/** El valor escrito, con el tono de su regla si cumple alguna. */
+/** The written value, with the tone of its rule if it meets any. */
 function Value({ col, value, texts }: { col: TableColumn; value: unknown; texts: CellTexts }) {
   const tone = ruleTone(col.own.rules, value);
   if (tone === null) return <>{col.write(value)}</>;
@@ -113,7 +115,7 @@ function Value({ col, value, texts }: { col: TableColumn; value: unknown; texts:
   );
 }
 
-/** La cifra y, a su lado, cuánto cambió frente al otro período. */
+/** The figure and, at its side, how much it changed against the other period. */
 function Compared({
   col,
   value,
@@ -150,11 +152,11 @@ function Compared({
   );
 }
 
-/** El contenido de la celda de `col` en la fila `row`. */
+/** The content of the cell of `col` in the row `row`. */
 export function CellContent(props: {
   col: TableColumn;
   row: readonly unknown[];
-  /** El lugar de la fila en el resultado: por él se encuentra su valor del otro período. */
+  /** The place of the row in the result: its value of the other period is found by it. */
   index: number;
   context: CellContext;
   still?: boolean;
@@ -179,7 +181,7 @@ function Drawn({
   col: TableColumn;
   row: readonly unknown[];
   context: CellContext;
-  /** Sin nada que tome el foco: para la fila que solo fija el ancho de la columna. */
+  /** With nothing that takes focus: for the row that only fixes the column width. */
   still?: boolean;
 }): ReactNode {
   const value = row[col.at];
@@ -209,7 +211,7 @@ function Drawn({
     case "status":
       return <Status col={col} value={value} texts={texts} />;
     case "progress": {
-      // Contra una meta en otra moneda o unidad no hay avance: se dice (ADR 0223).
+      // Against a goal in another currency or unit there is no progress: it is said (ADR 0223).
       if (!context.comparable(col.column, col.againstColumn))
         return (
           <span className="inline-flex items-center gap-2 align-middle">
@@ -217,13 +219,13 @@ function Drawn({
             <span className="text-muted-foreground">{texts.delta.missing}</span>
           </span>
         );
-      // Contra su medida de comparación; sin ella, contra el 100 % que diga la columna. Una
-      // comparación elegida que no está en el resultado no se reemplaza por ese 100 %.
+      // Against its comparison measure; without it, against the 100 % the column says. A chosen
+      // comparison that is not in the result is not replaced by that 100 %.
       const whole = col.own.against === null ? (col.own.full ?? 1) : toNumber(row[col.againstAt]);
       const ratio = goalProgress(toNumber(value), whole);
       if (ratio === null) return <Value col={col} value={value} texts={texts} />;
       const { shown, text } = context.progress(ratio);
-      // Las reglas de un avance comparan lo avanzado (1 = 100 %), no el valor.
+      // The rules of a progress compare what was advanced (1 = 100 %), not the value.
       const tone = ruleTone(col.own.rules, shown);
       return (
         <span className="inline-flex items-center gap-2 align-middle" data-tone={tone ?? undefined}>
@@ -264,7 +266,7 @@ function Drawn({
     }
     case "link": {
       const href = safeLink(value);
-      // Lo que no es una dirección http o https se escribe como texto: nunca se vuelve enlace.
+      // What is not an http or https address is written as text: it never becomes a link.
       if (href === null || still) return col.write(value);
       return (
         <a
@@ -304,7 +306,7 @@ function Drawn({
   }
 }
 
-/** La casilla de una fila, con su nombre solo para quien no la ve. */
+/** The checkbox of a row, with its name only for whoever does not see it. */
 export function RowCheck({
   label,
   checked,
@@ -323,17 +325,18 @@ export function RowCheck({
       checked={checked}
       indeterminate={indeterminate}
       onChange={onChange}
-      // Más baja que un control suelto: la casilla no puede estirar la fila, que mide lo del tema.
+      // Lower than a loose control: the checkbox cannot stretch the row, which measures what the
+      // theme says.
       className="shrink-0 [&>label]:min-h-8"
     />
   );
 }
 
-/** Lo que la tabla sabe de las filas elegidas. */
+/** What the table knows of the chosen rows. */
 export interface Selection {
   readonly rows: ReadonlySet<number>;
   readonly onToggle: (row: number) => void;
-  /** Todas las que se ven, algunas o ninguna. */
+  /** All those seen, some or none. */
   readonly all: "all" | "some" | "none";
   readonly onToggleAll: () => void;
   readonly labels: { readonly all: string; readonly row: (name: string) => string };

@@ -1,10 +1,10 @@
 /**
- * La pregunta a un modelo de datos y su respuesta (F5a tarea 1, ADR 0225 punto 2). Es la misma
- * forma para la pantalla, la API y las herramientas de un agente. No es un documento guardado: no
- * lleva versión, y lo que se omite queda dicho al leerla (`by: []`, `currency: null`).
+ * The question to a data model and its answer (F5a task 1, ADR 0225 point 2). It is the same shape
+ * for the screen, the API and an agent's tools. It is not a saved document: it carries no version,
+ * and what is omitted is made explicit when it is read (`by: []`, `currency: null`).
  *
- * Los filtros, el orden y el límite se llaman igual y valen igual que en la forma de un widget (ADR
- * 0151 y 0160), con los valores ya resueltos: aquí no hay variables de página.
+ * Filters, order and limit have the same names and work the same as in a widget's shape (ADR 0151
+ * and 0160), with the values already resolved: there are no page variables here.
  */
 import { z } from "zod";
 import { type DataModel, dataModelCurrencySchema, dataModelTimeLevels } from "./data-model";
@@ -31,13 +31,13 @@ import {
 export const DATA_MODEL_QUESTION_MAX_MEASURES = 50;
 export const DATA_MODEL_QUESTION_MAX_BY = 10;
 export const DATA_MODEL_QUESTION_MAX_FILTERS = 50;
-/** Valores de `in`: los mismos que una lista elegida en una página (`SHAPE_LIST_MAX`). */
+/** Values of `in`: the same as a list chosen on a page (`SHAPE_LIST_MAX`). */
 export const DATA_MODEL_QUESTION_LIST_MAX = 10_000;
 const MAX_RELATIONS = 50;
 const MAX_SORT = 10;
 const MAX_LIMIT = 100_000;
 
-// ── La pregunta ────────────────────────────────────────────────────────────────────────
+// ── The question ───────────────────────────────────────────────────────────────────────
 
 const scalar = z.union([z.string().max(1000), z.number(), z.boolean()]);
 const filterSchema = z.discriminatedUnion("op", [
@@ -56,27 +56,29 @@ const filterSchema = z.discriminatedUnion("op", [
 ]);
 
 export const dataModelQuestionSchema = z.strictObject({
-  /** El id del modelo. Responde su versión publicada. */
+  /** The model's id. Its published version answers. */
   model: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
   measures: z.array(nameSchema).min(1).max(DATA_MODEL_QUESTION_MAX_MEASURES),
-  /** Por qué se corta. `level` va en una fecha: obligatorio en la común, opcional en otra. */
+  /**
+   * What it is cut by. `level` goes on a date: mandatory on the common one, optional on another.
+   */
   by: z
     .array(z.strictObject({ dimension: nameSchema, level: nameSchema.optional() }))
     .max(DATA_MODEL_QUESTION_MAX_BY)
     .default([]),
-  /** Se cumplen todos. Filtran las filas de cada tabla antes de calcular. */
+  /** All of them have to hold. They filter the rows of each table before computing. */
   filters: z.array(filterSchema).max(DATA_MODEL_QUESTION_MAX_FILTERS).default([]),
-  /** Relaciones y otras fechas que se usan en vez de la que vale por defecto. */
+  /** Relationships and other dates that are used instead of the default one. */
   relations: z.array(nameSchema).max(MAX_RELATIONS).default([]),
-  /** En qué moneda se quiere ver. `null`: cada una en la suya, por separado. */
+  /** In which currency it is to be seen. `null`: each one in its own, separately. */
   currency: dataModelCurrencySchema.nullable().default(null),
-  /** Contra qué período se compara: lo mismo que en un widget, incluida una regla del espacio. */
+  /** Against which period it is compared: the same as in a widget, including a workspace rule. */
   compare: comparisonSchema.nullable().default(null),
   sort: z
     .array(z.strictObject({ field: nameSchema, direction: z.enum(["asc", "desc"]) }))
     .max(MAX_SORT)
     .default([]),
-  /** Los N primeros; con `rest`, lo demás se calcula junto en una fila. */
+  /** The first N; with `rest`, the others are computed together in one row. */
   limit: z
     .strictObject({ count: z.number().int().min(1).max(MAX_LIMIT), rest: z.boolean() })
     .nullable()
@@ -85,25 +87,27 @@ export const dataModelQuestionSchema = z.strictObject({
 export type DataModelQuestion = z.output<typeof dataModelQuestionSchema>;
 
 export const DATA_MODEL_QUESTION_REASONS = [
-  /** El modelo no tiene una medida, dimensión, nivel o relación con ese nombre. `params.name`. */
+  /** The model has no measure, dimension, level or relationship with that name. `params.name`. */
   "unknown_name",
-  /** La misma medida, dimensión, relación u orden, dos veces. */
+  /** The same measure, dimension, relationship or order, twice. */
   "repeated",
-  /** La fecha común se corta siempre por un nivel. */
+  /** The common date is always cut by a level. */
   "level_required",
-  /** Un nivel de tiempo en una dimensión que no es una fecha. */
+  /** A time level on a dimension that is not a date. */
   "level_not_allowed",
-  /** Un filtro sobre una medida: los filtros van antes de calcular. */
+  /** A filter on a measure: filters go before computing. */
   "filter_on_measure",
-  /** El orden nombra algo que la pregunta no pide. */
+  /** The order names something the question does not ask for. */
   "not_in_question",
-  /** El orden es por una medida con un acumulado, y el acumulado depende del orden. */
+  /** The order is by a measure with a running total, and the running total depends on the order. */
   "sort_by_running",
-  /** Dos relaciones pedidas para el mismo tramo, o dos fechas de una tabla. `params.relation`. */
+  /**
+   * Two relationships requested for the same stretch, or two dates of one table. `params.relation`.
+   */
   "conflicting_relations",
-  /** Una comparación en un modelo sin `time`: no hay fecha que mover. */
+  /** A comparison in a model without `time`: there is no date to move. */
   "time_required",
-  /** Un texto con U+0000 o medio par sustituto: ninguna base lo guarda ni lo compara. */
+  /** A text with U+0000 or a lone surrogate: no database stores or compares it. */
   "unstorable_text",
 ] as const;
 export type DataModelQuestionProblem = DocumentProblem<
@@ -115,9 +119,9 @@ export type DataModelQuestionValidation =
   | { readonly ok: false; readonly problems: readonly DataModelQuestionProblem[] };
 
 /**
- * Lee una pregunta y la revisa contra su modelo: que todo lo que nombra exista y se pueda pedir así.
- * Si las tablas alcanzan a responderla (el detalle, los caminos, los permisos) lo dice el
- * compilador, con `DATA_MODEL_ERROR_CODES` y los avisos.
+ * Reads a question and checks it against its model: that everything it names exists and can be asked
+ * for like that. Whether the tables are enough to answer it (the detail, the paths, the permissions)
+ * is said by the compiler, with `DATA_MODEL_ERROR_CODES` and the notices.
  */
 export function validateDataModelQuestion(
   raw: unknown,
@@ -143,7 +147,7 @@ export function validateDataModelQuestion(
       seen.add(name);
     });
   };
-  // `Map` y no el objeto: `constructor` es un nombre válido.
+  // `Map` and not the object: `constructor` is a valid name.
   const measures = new Map(Object.entries(model.measures));
   const dimensions = new Map(Object.entries(model.dimensions));
   const common = model.time?.dimension;
@@ -188,7 +192,10 @@ export function validateDataModelQuestion(
   });
 
   noRepeats(question.relations, "relations");
-  /** Qué tramo ocupa cada relación pedida: de una tabla a otra, o la fecha de una tabla. */
+  /**
+   * Which stretch each requested relationship occupies: from one table to another, or the date of a
+   * table.
+   */
   const spans = new Map(
     Object.entries(model.relations).map(([name, { from, to }]) => [name, `${from} ${to}`]),
   );
@@ -224,62 +231,69 @@ export function validateDataModelQuestion(
   return { ok: true, question };
 }
 
-// ── La respuesta ───────────────────────────────────────────────────────────────────────
+// ── The answer ─────────────────────────────────────────────────────────────────────────
 
-/** Por qué no se pudo responder. Códigos estables: la pantalla los traduce y un agente los lee. */
+/**
+ * Why it could not be answered. Stable codes: the screen translates them and an agent reads them.
+ */
 export const DATA_MODEL_ERROR_CODES = [
   "unknown_name",
-  /** Se llega a una tabla por más de un camino y ninguno manda. */
+  /** A table is reached by more than one path and none of them rules. */
   "ambiguous_path",
   "many_to_many",
-  /** La llave de destino se repite en los datos, o dos vigencias se pisan. */
+  /** The target key repeats in the data, or two validity periods overlap. */
   "relation_key_not_unique",
   /**
-   * La tabla no da para ese corte o ese filtro: es más fino que sus datos, parte sus períodos, o es
-   * por una dimensión a la que no llega.
+   * The table is not enough for that cut or filter: it is finer than its data, it splits its
+   * periods, or it is by a dimension it does not reach.
    */
   "grain_not_available",
-  /** Un acumulado o una participación en el tiempo sobre fotos: sumaría días. */
+  /** A running total or a share over time on snapshots: it would add up days. */
   "not_additive_over_time",
-  /** Los valores de una fecha traen zona y se declaró `local`, o no la traen y se declaró `instant`. */
+  /**
+   * The values of a date carry a zone and `local` was declared, or they do not carry it and `instant`
+   * was declared.
+   */
   "date_type_mismatch",
   "mixed_units",
   /**
-   * La fórmula usa algo que todavía no se calcula aquí, o que la fuente de sus datos no sabe hacer.
-   * `name`: qué (ADR 0251).
+   * The formula uses something that is not computed here yet, or that the source of its data cannot
+   * do. `name`: what (ADR 0251).
    */
   "formula_not_available",
-  /** Una fórmula, o todas las de la pregunta juntas, piden más de lo que se puede pedir de una vez. */
+  /** One formula, or all of the question's together, ask for more than can be asked for at once. */
   "formula_too_large",
-  /** La fórmula usa el período de comparación y la pregunta no compara con ninguno. */
+  /** The formula uses the comparison period and the question does not compare with any. */
   "comparison_required",
-  /** Cruza conexiones y falta la copia de alguna tabla. */
+  /** It crosses connections and the copy of some table is missing. */
   "needs_saved_copy",
-  /** La política de un dataset no calza con lo que entrega (ADR 0032). */
+  /** The policy of a dataset does not fit what it delivers (ADR 0032). */
   "access_policy_not_applicable",
 ] as const;
 export type DataModelErrorCode = (typeof DATA_MODEL_ERROR_CODES)[number];
 
-/** Un monto o una cantidad: exacto, como viaja un `decimal`. */
+/** An amount or a quantity: exact, the way a `decimal` travels. */
 type Amount = string | null;
 
-/** Un aviso sobre una medida. `compared`: habla de sus filas en el período con que se compara. */
+/**
+ * A notice about a measure. `compared`: it speaks of its rows in the period being compared with.
+ */
 type MeasureNotice =
-  /** De qué día es la foto. `period`: el período del corte, si se cortó por tiempo. */
+  /** What day the snapshot is from. `period`: the period of the cut, if it was cut by time. */
   | {
       readonly code: "photo_date";
       readonly measure: string;
       readonly period: string | null;
       readonly date: string;
     }
-  /** Llaves que no están en la foto de ese día. */
+  /** Keys that are not in that day's snapshot. */
   | {
       readonly code: "photo_missing";
       readonly measure: string;
       readonly date: string;
       readonly keys: number;
     }
-  /** Cuánto quedó «sin dato» en ese corte. */
+  /** How much was left «without data» in that cut. */
   | {
       readonly code: "unmatched_rows";
       readonly measure: string;
@@ -287,14 +301,14 @@ type MeasureNotice =
       readonly rows: number;
       readonly amount: Amount;
     }
-  /** Filas convertidas con la tasa de un día anterior. */
+  /** Rows converted with the rate of an earlier day. */
   | {
       readonly code: "rate_fallback";
       readonly measure: string;
       readonly currency: string;
       readonly rows: number;
     }
-  /** Filas que quedaron fuera del total por falta de tasa, en su moneda. */
+  /** Rows left out of the total for lack of a rate, in their currency. */
   | {
       readonly code: "rate_missing";
       readonly measure: string;
@@ -302,12 +316,12 @@ type MeasureNotice =
       readonly rows: number;
       readonly amount: Amount;
     }
-  /** Filas que no dicen su moneda: no se suman, ni siquiera entre ellas. */
+  /** Rows that do not say their currency: they are not added up, not even among themselves. */
   | { readonly code: "currency_missing"; readonly measure: string; readonly rows: number }
   /**
-   * Una cuenta de la fórmula quedó vacía porque le faltaba una de sus partes y otra no (ADR 0228, punto
-   * 5.3). `rows`: por fila, antes de resumir, y en qué columnas faltaba el dato. `groups`: entre totales,
-   * en cuántas filas de la respuesta.
+   * A calculation of the formula was left empty because it was missing one of its parts and not another
+   * (ADR 0228, point 5.3). `rows`: per row, before summarizing, and in which columns the data was
+   * missing. `groups`: between totals, in how many rows of the answer.
    */
   | {
       readonly code: "empty_operands";
@@ -322,79 +336,83 @@ type MeasureNotice =
       readonly of: "groups";
       readonly count: number;
     }
-  /** La medida va vacía. */
+  /** The measure goes empty. */
   | {
       readonly code: "measure_not_available";
       readonly measure: string;
       readonly reason: DataModelErrorCode;
-      /** La dimensión o el filtro que la tabla no alcanza, o lo que la fórmula usa y no se puede. */
+      /**
+       * The dimension or filter that the table does not reach, or what the formula uses and cannot
+       * be done.
+       */
       readonly name: string | null;
     }
-  /** La persona no ve todo lo que hay detrás de esa medida, o no la ve. */
+  /** The person does not see everything behind that measure, or does not see it. */
   | { readonly code: "restricted"; readonly measure: string };
 
 /**
- * Lo que hay que saber para leer bien las cifras. Se calculan después de los permisos: ninguno
- * nombra una llave ni un monto que la persona no puede ver.
+ * What has to be known to read the figures well. They are computed after permissions: none names a
+ * key or an amount the person cannot see.
  */
 export type DataModelNotice =
   | (MeasureNotice & { readonly compared?: true })
-  /** Hay más filas de las que llegaron. */
+  /** There are more rows than the ones that arrived. */
   | { readonly code: "truncated" }
-  /** De cuándo es el dato de una tabla. */
+  /** How current the data of a table is. */
   | { readonly code: "source_freshness"; readonly table: string; readonly at: string };
 export type DataModelNoticeCode = DataModelNotice["code"];
 
 export interface DataModelAnswerColumn {
-  /** El nombre de la medida o de la dimensión. */
+  /** The name of the measure or the dimension. */
   readonly name: string;
   readonly role: "dimension" | "measure";
   /**
-   * Si la pregunta compara, cada medida trae tres columnas más, con su mismo nombre (ADR 0255): su cifra en el
-   * otro período, la diferencia y la variación, `diferencia / |comparación|` (0,25 es 25 % más). Lo que no es un
-   * número trae solo la primera.
+   * If the question compares, each measure brings three more columns, with its same name (ADR 0255): its
+   * figure in the other period, the difference and the change, `difference / |comparison|` (0.25 is 25 %
+   * more). Whatever is not a number brings only the first.
    */
   readonly part?: "comparison" | "difference" | "change";
   readonly type: DatasetColumnType;
-  /** El nivel con que se cortó una fecha. */
+  /** The level a date was cut with. */
   readonly level?: string;
   /**
-   * La moneda de **toda** la columna. Sin moneda elegida, una medida con varias llega en varias
-   * columnas del mismo nombre, una por moneda: nunca hay dos monedas en una columna.
+   * The currency of the **whole** column. Without a chosen currency, a measure with several arrives
+   * in several columns of the same name, one per currency: there are never two currencies in one
+   * column.
    */
   readonly currency?: string;
   /**
-   * Una fórmula que usa montos y no es uno (una participación, unidades por pedido) también llega en varias
-   * columnas sin moneda elegida. Esta es la de las filas de la columna, no la de la cifra.
+   * A formula that uses amounts and is not one (a share, units per order) also arrives in several columns
+   * without a chosen currency. This is that of the column's rows, not that of the figure.
    */
   readonly splitCurrency?: string;
   readonly unit?: string;
   /**
-   * Cómo se escribe la cifra: lo que dice el modelo y, en lo que no dice, lo que dice la columna del
-   * dataset de la que sale (ADR 0246). Sin ellos manda el tipo.
+   * How the figure is written: what the model says and, where it does not, what the dataset column
+   * it comes from says (ADR 0246). Without them the type rules.
    */
   readonly format?: DatasetColumnFormat;
   readonly decimals?: number;
-  /** Llega vacía porque la persona no puede ver ese dato (ADR 0032). */
+  /** It arrives empty because the person cannot see that data (ADR 0032). */
   readonly masked?: true;
 }
 
 interface DateRange {
-  /** Los dos incluidos. */
+  /** Both included. */
   readonly from: string;
   readonly to: string;
 }
 
-/** Contra qué se comparó la pregunta (ADR 0162 y 0255). */
+/** What the question was compared against (ADR 0162 and 0255). */
 export interface DataModelAnswerComparison {
   readonly current: DateRange;
-  /** `null`: ninguna fecha tiene con qué compararse. */
+  /** `null`: no date has anything to compare with. */
   readonly compared: DateRange | null;
-  /** El período de la pregunta todavía no termina: se compara contra uno entero. */
+  /** The question's period has not ended yet: it is compared against a whole one. */
   readonly inProgress: boolean;
   /**
-   * Las fechas de cada período que no se comparan con ninguna del otro: el 29 de febrero contra un año sin él.
-   * Cuentan en el total, y no en una fila por día o por semana.
+   * The dates of each period that are not compared with any of the other: 29 February against a year without
+   * it. They count in the total, and not in a row per day or per week.
    */
   readonly unpaired: {
     readonly current: readonly string[];
@@ -404,11 +422,11 @@ export interface DataModelAnswerComparison {
 
 export interface DataModelAnswer {
   readonly columns: readonly DataModelAnswerColumn[];
-  /** Por posición, como viaja cada tipo común. Un corte nulo es «sin dato». */
+  /** By position, the way each common type travels. A null cut is «without data». */
   readonly rows: readonly (readonly unknown[])[];
-  /** Qué fila es la del resto, o `null`: sus cortes van nulos y no son «sin dato». */
+  /** Which row is the rest one, or `null`: its cuts are null and are not «without data». */
   readonly restRow: number | null;
-  /** `null` si la pregunta no compara. */
+  /** `null` if the question does not compare. */
   readonly comparison: DataModelAnswerComparison | null;
   readonly notices: readonly DataModelNotice[];
 }

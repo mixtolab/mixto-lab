@@ -12,10 +12,11 @@ import { readHeatmap } from "./model";
 import { readOptions } from "./options";
 
 /**
- * El mapa de calor (ADR 0193): una medida en el cruce de dos dimensiones, con su color en la escala
- * secuencial del tema. Lo que no se dibuja (filas sin valor, cruces repetidos, columnas y filas
- * pasado el tope) se dice debajo. Los estados los dibuja el visor; todo texto sale de las claves
- * de idioma, todo número de la función de formato y todo color del tema (ADR 0173 y 0194).
+ * The heat map (ADR 0193): a measure at the crossing of two dimensions, with its color on the
+ * theme's sequential scale. What is not drawn (rows without value, repeated crossings, columns and
+ * rows past the cap) is said below. States are drawn by the viewer; every text comes from the
+ * language keys, every number from the format function and every color from the theme (ADR 0173 and
+ * 0194).
  */
 export default function Heatmap({
   data,
@@ -52,12 +53,12 @@ export default function Heatmap({
       { space: theme.space, letter: theme.font.size },
     );
   }, [model, write, shared, chosen, theme]);
-  // Con interacciones en `select`, una celda se elige con un clic (ADR 0195 y 0205): emite su fila
-  // y, como valor, el campo del valor.
+  // With interactions in `select`, a cell is chosen with a click (ADR 0195 and 0205): it emits its
+  // row and, as value, the value field.
   const field = data?.main.slots.value?.[0];
   const selection = pointSelection(interactions);
-  // El gráfico dice en su nombre accesible que se elige con un clic o un toque, no con el
-  // teclado (ADR 0205): el lector de pantalla lo lee al llegar.
+  // The chart says in its accessible name that it is chosen with a click or a tap, not with the
+  // keyboard (ADR 0205): the screen reader reads it on arriving.
   const chartLabel = (chart: string) => (selection ? shared("pickByPointer", { chart }) : chart);
   const onPick = chartPicks(selection, () => field);
   if (!model || !option) return null;

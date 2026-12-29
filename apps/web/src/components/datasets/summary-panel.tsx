@@ -18,14 +18,16 @@ const GRAINS: readonly Grain[] = ["hour", "day", "week", "month", "quarter", "ye
 const NUMBERS = new Set(["integer", "decimal", "float"]);
 const DATES = new Set(["date", "datetime"]);
 
-/** Con qué parte un corte nuevo: la zona y la semana del espacio. Se cambian en pantalla. */
+/**
+ * What a new cutoff starts with: the zone and week of the workspace. They are changed on screen.
+ */
 export interface CutDefaults {
   timezone: string;
   weekStart: number;
 }
 
 function cutOf(grain: Grain, from: DetailColumn, defaults: CutDefaults): DatasetSummaryCut {
-  // Una fecha sin hora ya es un día: no tiene zona.
+  // A date without time is already a day: it has no zone.
   const zone = from.type === "date" ? null : defaults.timezone;
   switch (grain) {
     case "week":
@@ -38,7 +40,7 @@ function cutOf(grain: Grain, from: DetailColumn, defaults: CutDefaults): Dataset
   }
 }
 
-/** La regla de una columna al elegir qué trae, con la primera columna del detalle que le sirve. */
+/** The rule of a column on choosing what it brings, with the first detail column that serves it. */
 function ruleOf(kind: Kind, column: DatasetColumn, detail: readonly DetailColumn[]): Rule | null {
   if (kind === "count") return { kind, column: column.name, source: null };
   const same = detail.find((from) => from.name === column.name);
@@ -49,7 +51,10 @@ function ruleOf(kind: Kind, column: DatasetColumn, detail: readonly DetailColumn
   return { kind, column: column.name, source };
 }
 
-/** «Resumen de»: qué dataset resume este, por qué columnas agrupa y qué cuenta trae cada una. */
+/**
+ * «Resumen de»: which dataset this one summarizes, by which columns it groups and which count each
+ * one brings.
+ */
 export function SummaryPanel({
   chain,
   datasetId,
@@ -85,7 +90,7 @@ export function SummaryPanel({
       columns: next.sort((a, b) => order.indexOf(a.column) - order.indexOf(b.column)),
     });
   };
-  // Recién elegido el detalle no hay nada declarado: eso se pide, no se marca como error.
+  // With the detail just chosen nothing is declared: that is asked for, not marked as an error.
   const pending = summary !== null && summary.columns.length === 0;
   const codes = pending ? [] : [...new Set(problems.map((p) => p.problem))];
 
@@ -169,7 +174,8 @@ export function SummaryPanel({
                         if (rule.kind === "count") {
                           setRule(column.name, { ...rule, source: source || null });
                         } else if (rule.kind === "group") {
-                          // El corte es de la columna elegida: con otra, se vuelve a elegir.
+                          // The cutoff belongs to the chosen column: with another, it is chosen
+                          // again.
                           setRule(column.name, { ...rule, source, cut: null });
                         } else {
                           setRule(column.name, { ...rule, source });

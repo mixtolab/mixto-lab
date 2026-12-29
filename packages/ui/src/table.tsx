@@ -1,6 +1,6 @@
 "use client";
 
-/** Primitivas de tabla: el `<table>` del navegador, con el aspecto del tema. */
+/** Table primitives: the browser's `<table>`, with the look of the theme. */
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "./cn";
 import { Icon } from "./icons";
@@ -8,14 +8,14 @@ import { Icon } from "./icons";
 export type SortDirection = "ascending" | "descending" | "none";
 
 /**
- * La tabla va en una caja que se desplaza de lado. La caja se puede enfocar y tiene nombre, para
- * que con teclado se llegue a las columnas que no caben.
+ * The table goes in a box that scrolls sideways. The box can be focused and has a name, so that the
+ * columns that do not fit are reached with the keyboard.
  */
 export function Table({ label, className, ...props }: ComponentProps<"table"> & { label: string }) {
   return (
     <section
       aria-label={label}
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: una caja con desplazamiento se opera con teclado
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: a box with scrolling is operated with the keyboard
       tabIndex={0}
       className="w-full min-w-0 overflow-x-auto rounded-theme border"
     >
@@ -58,7 +58,7 @@ export function TableRow({
   );
 }
 
-/** Un encabezado. Con `onSort` es un botón y dice cómo está ordenada la columna. */
+/** A header. With `onSort` it is a button and says how the column is sorted. */
 export function TableHeader({
   numeric,
   sort,
@@ -74,7 +74,7 @@ export function TableHeader({
   onSort?: () => void;
   /** Show the «unsorted» arrows only when the column is reached (hover, focus or touch). */
   quiet?: boolean;
-  /** Un control antes del nombre, fuera del botón de ordenar (la casilla de «todas»). */
+  /** A control before the name, outside the sort button (the «all» checkbox). */
   lead?: ReactNode;
 }) {
   const content = onSort ? (
@@ -109,7 +109,7 @@ export function TableHeader({
       )}
     >
       {lead ? (
-        // En una columna de números la casilla queda a la izquierda y el nombre sobre sus cifras.
+        // In a number column the checkbox stays on the left and the name over its figures.
         <span
           className={cn("items-center gap-2", numeric ? "flex justify-between" : "inline-flex")}
         >

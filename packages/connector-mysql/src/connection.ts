@@ -1,10 +1,11 @@
 /**
- * Abrir una conexión a MySQL o MariaDB por la puerta a la red del contexto, y cortar lo que corre.
+ * Opening a connection to MySQL or MariaDB through the context's network gateway, and cutting what
+ * runs.
  *
- * El conector nunca resuelve nombres ni abre sockets por su cuenta: pide el destino a
- * `context.network.endpoint` y a esa dirección, ya revisada, conecta la librería. El certificado
- * se comprueba contra lo que escribió la persona (`endpoint.serverName`), nunca contra la
- * dirección.
+ * The connector never resolves names or opens sockets on its own: it asks for the destination from
+ * `context.network.endpoint` and the library connects to that address, already checked. The
+ * certificate is checked against what the person wrote (`endpoint.serverName`), never against the
+ * address.
  */
 import { X509Certificate } from "node:crypto";
 import {
@@ -17,7 +18,7 @@ import mysql, { type Connection } from "mysql2";
 import { lostConnection, serverErrorOf, toSourceError } from "./errors";
 import type { SslMode } from "./manifest";
 
-/** Los datos de la conexión, ya validados contra el manifiesto. */
+/** The connection data, already validated against the manifest. */
 export interface MysqlSettings {
   readonly host: string;
   readonly port: number;
@@ -44,10 +45,10 @@ export function settingsOf(config: FieldValues): MysqlSettings {
   };
 }
 
-/** Cuánto se espera a que el servidor conteste al conectar. */
+/** How long is waited for the server to answer on connecting. */
 export const CONNECT_TIMEOUT_MS = 15_000;
 
-/** Como `AbortSignal.any`, pero para esperar una promesa: se deja de esperar al cancelar. */
+/** Like `AbortSignal.any`, but to wait for a promise: it stops being awaited on cancelling. */
 export async function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   let onAbort = () => {};
   const aborted = new Promise<never>((_, reject) => {
@@ -59,7 +60,7 @@ export async function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Pr
     return await Promise.race([aborted, work]);
   } finally {
     signal.removeEventListener("abort", onAbort);
-    // Si se dejó de esperar, lo que pase después con `work` ya no le importa a nadie.
+    // If it stopped being awaited, what happens later with `work` no longer matters to anyone.
     work.catch(() => {});
   }
 }
@@ -68,7 +69,7 @@ function isIpLiteral(host: string): boolean {
   return /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":");
 }
 
-/** ¿El certificado es de `serverName`? Devuelve por qué no, o `undefined` si lo es. */
+/** Is the certificate for `serverName`? Returns why not, or `undefined` if it is. */
 export function identityProblem(certificate: unknown, serverName: string): Error | undefined {
   const raw: unknown =
     certificate !== null && typeof certificate === "object"
@@ -85,13 +86,14 @@ export function identityProblem(certificate: unknown, serverName: string): Error
 }
 
 /**
- * Hace que la librería compruebe el nombre del certificado contra `serverName` antes de mandar la
- * credencial, y que anuncie ese nombre al servidor (SNI).
+ * Makes the library check the certificate name against `serverName` before sending the credential,
+ * and announce that name to the server (SNI).
  *
- * La librería toma el nombre de `config.host`, que aquí es la dirección que revisó la puerta a la
- * red: sin esto compararía el certificado con `localhost`. El enganche es sobre `startTLS`, que
- * corre entre el cifrado y la autenticación. Si una versión de la librería dejara de llamarlo, la
- * conexión falla (`checked`): nunca pasa sin revisar. Cubierto por `mysql.tls.test.ts`.
+ * The library takes the name from `config.host`, which here is the address the network gateway
+ * checked: without this it would compare the certificate with `localhost`. The hook is on
+ * `startTLS`, which runs between encryption and authentication. If a version of the library stopped
+ * calling it, the connection fails (`checked`): it never passes without checking. Covered by
+ * `mysql.tls.test.ts`.
  */
 function pinIdentity(connection: Connection, serverName: string): () => boolean {
   let checked = false;
@@ -118,25 +120,25 @@ function pinIdentity(connection: Connection, serverName: string): () => boolean 
   return () => checked;
 }
 
-/** Cierra sin esperar y sin fallar: para lo que ya no sirve. */
+/** Closes without waiting and without failing: for what is no longer good. */
 export function dispose(connection: Connection): void {
   try {
     connection.destroy();
   } catch {
-    // Ya estaba cerrada.
+    // It was already closed.
   }
 }
 
 function sslOf(mode: Exclude<SslMode, "disable">) {
   return {
     rejectUnauthorized: mode === "verify-full",
-    // El nombre lo comprueba `pinIdentity`: la librería lo haría contra la dirección.
+    // The name is checked by `pinIdentity`: the library would do it against the address.
     verifyIdentity: false,
     minVersion: "TLSv1.2",
   };
 }
 
-/** Conecta con la dirección que la puerta a la red revisó. Cada falla sale como error de la fuente. */
+/** Connects to the address the network gateway checked. Each failure comes out as a source error. */
 export async function connectDriver(
   settings: MysqlSettings,
   endpoint: NetworkEndpoint,
@@ -151,7 +153,7 @@ export async function connectDriver(
     password: settings.password,
     charset: "utf8mb4",
     timezone: "Z",
-    // Fechas, horas, enteros grandes y decimales llegan como texto, y las filas como listas.
+    // Dates, times, large integers and decimals arrive as text, and rows as lists.
     dateStrings: true,
     supportBigNumbers: true,
     bigNumberStrings: true,
@@ -159,24 +161,25 @@ export async function connectDriver(
     rowsAsArray: true,
     typeCast: (field, next) =>
       field.type === "GEOMETRY" || field.type === "VECTOR" ? field.buffer() : next(),
-    // Sin generar código a partir de lo que dice el servidor (nombres de columnas).
+    // Without generating code from what the server says (column names).
     disableEval: true,
-    // Una sentencia por pedido, y el servidor nunca le puede pedir un archivo a este equipo.
+    // One statement per request, and the server can never ask this machine for a file.
     multipleStatements: false,
     flags: ["-LOCAL_FILES"],
     ...(settings.sslMode === "disable" ? {} : { ssl: sslOf(settings.sslMode) }),
-    // Sin cifrado, MySQL 8 pide cifrar la contraseña con su clave pública, que viaja sin cifrar.
-    // Quien elige no cifrar ya la expone a quien esté en la red (ver la ayuda del campo).
+    // Without encryption, MySQL 8 asks to encrypt the password with its public key, which travels
+    // unencrypted. Whoever chooses not to encrypt already exposes it to whoever is on the network
+    // (see the field's help).
     allowPublicKeyRetrieval: settings.sslMode === "disable",
     connectTimeout: CONNECT_TIMEOUT_MS,
     connectAttributes: { program_name: "mixto" },
   });
-  // Una conexión ociosa que el servidor corta no debe tumbar el proceso: se nota al usarla.
+  // An idle connection the server cuts must not bring down the process: it is noticed on using it.
   connection.on("error", () => {});
   const checked =
     settings.sslMode === "verify-full" ? pinIdentity(connection, endpoint.serverName) : () => true;
-  // La dirección ya se usó para abrir el socket; de aquí en adelante `host` solo es el nombre que
-  // se anuncia al cifrar.
+  // The address was already used to open the socket; from here on `host` is only the name announced
+  // on encrypting.
   const config: unknown = Reflect.get(connection, "config");
   if (
     settings.sslMode !== "disable" &&
@@ -200,7 +203,7 @@ export async function connectDriver(
   return connection;
 }
 
-/** Una consulta propia del conector (nunca texto de una persona), con las filas como listas. */
+/** A query of the connector's own (never text from a person), with rows as lists. */
 export function ownQuery(
   connection: Connection,
   sql: string,
@@ -214,7 +217,7 @@ export function ownQuery(
   });
 }
 
-/** Como `ownQuery`, con los valores aparte: los une el servidor, no la librería. */
+/** Like `ownQuery`, with the values apart: the server joins them, not the library. */
 export function ownExecute(
   connection: Connection,
   sql: string,
@@ -228,20 +231,20 @@ export function ownExecute(
   });
 }
 
-/** Cuánto se espera, en total, a que el servidor reciba el pedido de corte. */
+/** How long is waited, in total, for the server to receive the cut request. */
 export const CANCEL_TIMEOUT_MS = 5000;
 
 /**
- * Qué pasó con un pedido de corte: el servidor lo aplicó (`killed`), seguro que no lo aplicó
- * porque no salió o lo rechazó (`not_applied`), o salió y no se sabe (`unknown`), y entonces
- * todavía podría caerle a lo que la conexión haga después.
+ * What happened with a cut request: the server applied it (`killed`), it surely did not apply it
+ * because it did not go out or it rejected it (`not_applied`), or it went out and it is not known
+ * (`unknown`), and then it could still fall on what the connection does afterwards.
  */
 export type KillOutcome = "killed" | "not_applied" | "unknown";
 
 /**
- * Le pide al servidor que corte lo que hace una conexión, desde otra conexión. `query` corta solo
- * la consulta y deja la conexión; `connection` cierra la conexión entera. La otra conexión puede
- * no abrirse (un tope de conexiones por usuario, el servidor lleno).
+ * Asks the server to cut what a connection is doing, from another connection. `query` cuts only the
+ * query and leaves the connection; `connection` closes the whole connection. The other connection
+ * may not open (a cap of connections per user, the server full).
  */
 export async function killRemote(
   settings: MysqlSettings,
@@ -266,7 +269,7 @@ export async function killRemote(
   }
 }
 
-/** Pide la dirección del servidor a la puerta a la red. */
+/** Asks the network gateway for the server address. */
 export async function resolveEndpoint(
   settings: MysqlSettings,
   context: ConnectorContext,
@@ -275,23 +278,23 @@ export async function resolveEndpoint(
   return context.network.endpoint({ host: settings.host, port: settings.port });
 }
 
-/** Lo que se sabe de una conexión recién abierta. */
+/** What is known of a freshly opened connection. */
 export interface ServerInfo {
   readonly mariadb: boolean;
-  /** Cómo se llama el servidor y su versión, para mostrar: `MariaDB 11.4.2`. */
+  /** The name of the server and its version, to show: `MariaDB 11.4.2`. */
   readonly version: string;
-  /** El número con que el servidor conoce la conexión, para cortarla. */
+  /** The number by which the server knows the connection, to cut it. */
   readonly connectionId: number;
-  /** El modo del servidor, sin lo que cambia cómo se lee una consulta o un valor. */
+  /** The server mode, without what changes how a query or a value is read. */
   readonly sqlMode: string;
 }
 
-/** Para qué servidor es un tipo de conexión. */
+/** Which server a connection type is for. */
 export type ServerKind = "mysql" | "mariadb";
 
 /**
- * Por qué no se puede usar este tipo de conexión con el servidor que contestó, o `undefined` si
- * calzan. Un servidor es MariaDB si su versión lo dice; el resto se trata como MySQL.
+ * Why this connection type cannot be used with the server that answered, or `undefined` if they
+ * match. A server is MariaDB if its version says so; the rest is treated as MySQL.
  */
 export function wrongServer(kind: ServerKind, info: ServerInfo): SourceError | undefined {
   if (info.mariadb === (kind === "mariadb")) return undefined;
@@ -303,8 +306,8 @@ export function wrongServer(kind: ServerKind, info: ServerInfo): SourceError | u
 }
 
 /**
- * Modos que cambian cómo se lee el texto de la consulta (las comillas, la barra invertida) o qué
- * valor llega, y los nombres compuestos que los traen. La sesión los quita del modo del servidor.
+ * Modes that change how the query text is read (the quotes, the backslash) or which value arrives,
+ * and the compound names that bring them. The session removes them from the server mode.
  */
 const UNWANTED_MODES = new Set([
   "ANSI_QUOTES",
@@ -328,12 +331,12 @@ export function sessionSqlMode(serverMode: string): string {
     .join(",");
 }
 
-/** El valor de `sql_select_limit` que no recorta nada. */
+/** The value of `sql_select_limit` that trims nothing. */
 export const NO_ROW_LIMIT = "18446744073709551615";
 
 /**
- * Lo primero que se le pregunta a una conexión nueva. Antes se quita el tope de filas global que
- * pueda traer el servidor: recortaría sin avisar el catálogo y los permisos.
+ * The first thing asked of a new connection. Before that, the global row cap the server may bring
+ * is removed: it would trim the catalog and the permissions without warning.
  */
 export async function serverInfo(connection: Connection): Promise<ServerInfo> {
   await ownQuery(connection, `SET @@SESSION.sql_select_limit = ${NO_ROW_LIMIT}`);

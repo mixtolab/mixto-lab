@@ -1,22 +1,22 @@
 /**
- * El conector de archivo remoto: un archivo con filas y columnas que vive en un lugar que eligió la
- * persona (un enlace, una carpeta en la nube, un almacén de objetos), leído con la misma lectura que
- * un archivo subido. Declara su manifiesto, prueba la conexión por pasos y abre sesiones que leen un
- * archivo. Lo propio de cada proveedor está en su adaptador (`providers/`); aquí queda el contrato.
+ * The remote file connector: a file with rows and columns that lives in a place the person chose (a link, a
+ * cloud folder, an object store), read with the same reading as an uploaded file. It declares its manifest,
+ * tests the connection step by step and opens sessions that read a file. What is particular to each provider
+ * is in its adapter (`providers/`); here the contract is left.
  *
- * Es solo lectura: nunca manda una petición que escriba, y solo lee dentro del lugar elegido (cada
- * adaptador revisa el nombre que pide un recurso antes de tocar la red).
+ * It is read-only: it never sends a request that writes, and only reads within the chosen place (each
+ * adapter checks the name a resource asks for before touching the network).
  *
- * El archivo no se copia: se baja mientras se lee y la lectura de `@mixto/source-kit` lo recorre
- * como recorre un archivo subido. Un archivo de texto o un JSON pasa antes la misma revisión de que
- * sea texto que pasa uno subido (`textChecked`), y si la lectura lo baja dos veces (para inferir los tipos),
- * las dos descargas tienen que dar los mismos bytes (`content.ts`). Un JSON se baja siempre dos
- * veces. Un libro de Excel se baja una
- * vez y se lee en memoria, con su tope, como uno subido (`@mixto/source-kit/workbook`).
+ * The file is not copied: it is downloaded while being read and the reading of `@mixto/source-kit` walks it
+ * as it walks an uploaded file. A text file or a JSON first goes through the same check that it is text that
+ * an uploaded one goes through (`textChecked`), and if the reading downloads it twice (to infer the types),
+ * the two downloads have to give the same bytes (`content.ts`). A JSON is always downloaded twice. An Excel
+ * workbook is downloaded once and read in memory, with its cap, like an uploaded one
+ * (`@mixto/source-kit/workbook`).
  *
- * Abrir una sesión se identifica ante el proveedor, igual que la prueba de conexión: así una
- * credencial mala o un servidor al que no se llega se ven al abrir y no en la primera lectura. Con
- * un enlace a una carpeta eso es pedir el archivo de prueba (`providers/link.ts`).
+ * Opening a session identifies itself to the provider, the same as the connection test: that way a bad
+ * credential or a server that cannot be reached show on opening and not on the first read. With a link to a
+ * folder that is requesting the test file (`providers/link.ts`).
  */
 import {
   type ConnectorContext,
@@ -41,15 +41,15 @@ import type { FileProvider, ProviderSession } from "./provider";
 import { PROVIDERS, providerOf } from "./providers";
 import { readFormatOf, resourceSettingsOf } from "./settings";
 
-/** Las clases de un error que quiere decir "no se llegó": el paso `connect`. */
+/** The classes of an error that means "it was not reached": the `connect` step. */
 const NOT_REACHED: readonly SourceErrorClass[] = ["unavailable", "timeout"];
 
 export interface RemoteFileOptions {
-  /** Los adaptadores que se conocen. Las pruebas ponen los suyos (con el reloj de la firma fijo). */
+  /** The adapters that are known. Tests put their own (with the signature clock fixed). */
   readonly providers?: readonly FileProvider[];
 }
 
-/** Revisa con la puerta a la red cada servidor al que va a llamar la sesión. */
+/** Checks with the network gateway each server the session is going to call. */
 async function resolveTargets(session: ProviderSession, context: ConnectorContext): Promise<void> {
   for (const target of session.targets) {
     await untilAborted(context.network.endpoint(target), context.signal);
@@ -63,16 +63,17 @@ export function createRemoteFileConnector(options: RemoteFileOptions = {}) {
 
   return defineConnector({
     manifest: REMOTE_FILE_MANIFEST,
-    // Versión 2: suma JSON a los formatos y sus opciones de lectura, con valor por defecto. Lo
-    // guardado con la 1 vale tal cual. La 3 lee la marca decimal y las fechas solas: lo anterior se
-    // sigue leyendo como antes. La 4 suma las opciones que dicen eso mismo.
+    // Version 2: adds JSON to the formats and its reading options, with a default value. What was
+    // stored with 1 holds as is. Version 3 reads the decimal mark and dates on its own: earlier
+    // ones keep being read as before. Version 4 adds the options that say that same thing.
     upgrades: { 1: {}, 2: { resource: readAsBefore }, 3: {} },
 
     async test(config, context): Promise<TestReport> {
       const steps: TestStepResult[] = [];
       const { signal } = context;
       const failed = (step: TestStep, error: unknown) => {
-        // Una prueba cancelada no es un paso que falló: sale con el motivo de quien la canceló.
+        // A cancelled test is not a step that failed: it comes out with the reason of whoever
+        // cancelled it.
         if (signal.aborted) throw error;
         steps.push(failedStep(step, error));
         return testReport(steps);
@@ -91,7 +92,7 @@ export function createRemoteFileConnector(options: RemoteFileOptions = {}) {
       try {
         identified = await session.authenticate(signal);
       } catch (error) {
-        // Un servidor que no contesta no es una credencial mala.
+        // A server that does not answer is not a bad credential.
         const unreached = error instanceof SourceError && NOT_REACHED.includes(error.errorClass);
         return failed(unreached ? "connect" : "authenticate", error);
       }
@@ -107,7 +108,7 @@ export function createRemoteFileConnector(options: RemoteFileOptions = {}) {
         return failed("read", error);
       }
 
-      // Lo que sigue no puede tumbar la prueba: la conexión ya se probó y se puede usar.
+      // What follows cannot bring down the test: the connection was already tested and can be used.
       try {
         const writeAccess = await session.checkWrite(signal);
         steps.push({
@@ -129,7 +130,7 @@ export function createRemoteFileConnector(options: RemoteFileOptions = {}) {
       await session.authenticate(context.signal);
 
       const cursors = new Set<ResultCursor>();
-      // Cerrar la sesión corta también la descarga que todavía está en curso.
+      // Closing the session also cuts the download still in progress.
       const closing = new AbortController();
       let open = true;
       return {
@@ -146,7 +147,8 @@ export function createRemoteFileConnector(options: RemoteFileOptions = {}) {
             );
           }
           const settings = resourceSettingsOf(request.options);
-          // Se revisa antes de pedir nada: un nombre que sale del lugar elegido no llega a la red.
+          // It is checked before asking anything: a name that leaves the chosen place does not
+          // reach the network.
           const target = session.targetOf(settings.file);
           const format = readFormatOf(settings.format, target.name);
           const signal = AbortSignal.any([call.signal, closing.signal]);
@@ -155,7 +157,7 @@ export function createRemoteFileConnector(options: RemoteFileOptions = {}) {
           );
           let opened: ResultCursor | undefined;
           opened = await readFile({
-            // Un texto pasa la misma revisión que una subida; un libro lo revisa su lector.
+            // A text goes through the same check as an upload; a workbook is checked by its reader.
             ...(format === "excel"
               ? { upload: content, kind: "workbook" as const }
               : { upload: textChecked(content), kind: format }),
@@ -163,7 +165,7 @@ export function createRemoteFileConnector(options: RemoteFileOptions = {}) {
             typeOverrides: request.typeOverrides ?? {},
             limits: request.limits,
             signal,
-            // Un resultado cerrado ya no hay que soltarlo al cerrar la sesión.
+            // A closed result no longer has to be released when closing the session.
             onClose: () => {
               if (opened) cursors.delete(opened);
             },
@@ -180,7 +182,7 @@ export function createRemoteFileConnector(options: RemoteFileOptions = {}) {
           if (!open) return;
           open = false;
           closing.abort(new AppError("internal", "The session is closed"));
-          // Cerrar la sesión suelta los resultados que hayan quedado abiertos.
+          // Closing the session releases the results that were left open.
           const left = [...cursors];
           cursors.clear();
           await Promise.all(left.map((cursor) => cursor.close().catch(() => undefined)));

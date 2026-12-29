@@ -20,7 +20,7 @@ export function LinkForm({ email }: { email: string }) {
   return (
     <div className="flex flex-col gap-3">
       <form action={action} className="flex flex-col gap-4">
-        {/* Para que el gestor de contraseñas del navegador sepa de qué cuenta se trata. */}
+        {/* So that the browser's password manager knows which account it is about. */}
         <input type="hidden" name="email" autoComplete="username" value={email} readOnly />
         <div className="flex flex-col gap-1.5">
           <label htmlFor="link-password" className="text-body font-emphasis">

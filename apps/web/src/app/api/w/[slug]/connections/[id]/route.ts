@@ -10,7 +10,7 @@ type Params = { params: Promise<{ slug: string; id: string }> };
 
 const detailResponse = z.object({ connection: connectionDetailDto });
 
-/** Una conexión con sus datos legibles de hoy. Los secretos: solo si están guardados. */
+/** A connection with its readable data of today. Secrets: only whether they are saved. */
 export async function GET(request: Request, { params }: Params) {
   const { slug, id } = await params;
   return handleApi(request, slug, async (ctx) => {
@@ -40,7 +40,7 @@ export async function PATCH(request: Request, { params }: Params) {
   });
 }
 
-/** Eliminar una conexión que usan datasets responde 409 con `in_use` y cuántos la usan. */
+/** Deleting a connection datasets use answers 409 with `in_use` and how many use it. */
 export async function DELETE(request: Request, { params }: Params) {
   const { slug, id } = await params;
   return handleApi(request, slug, async (ctx) => {

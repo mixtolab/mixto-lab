@@ -8,7 +8,7 @@ import { callApi } from "@/lib/api-client";
 import { type ConnectionTestReport, isTestReport, minutesToWait } from "@/lib/connector-form";
 import { TestResult, useSourceErrorText } from "./test-result";
 
-/** Prueba la conexión guardada, paso por paso, y deja anotado cuándo y cómo salió. */
+/** Tests the saved connection, step by step, and leaves noted when and how it went. */
 export function TestSaved({ slug, connectionId }: { slug: string; connectionId: string }) {
   const t = useTranslations("connections");
   const router = useRouter();
@@ -36,7 +36,7 @@ export function TestSaved({ slug, connectionId }: { slug: string; connectionId: 
       const body = result.body as { report?: unknown } | null;
       if (body && isTestReport(body.report)) setReport(body.report);
       else setFailure(t("errors.unexpected"));
-      // La fecha de la última prueba cambió.
+      // The date of the last test changed.
       router.refresh();
     } else if (!result.aborted) {
       const problem = result.problem;

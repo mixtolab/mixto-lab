@@ -1,12 +1,12 @@
 /**
- * La línea de comandos. Las direcciones con clave y las fichas entran por variables de entorno,
- * nunca como argumento: los argumentos de un proceso los ve cualquiera en el equipo.
+ * The command line. Addresses with a password and tokens come in through environment variables,
+ * never as an argument: the arguments of a process are seen by anyone on the machine.
  *
- *   pnpm --filter @mixto/reference-data generate resumen --config ruta.json
- *   pnpm --filter @mixto/reference-data generate csv|json|xlsx --config ruta.json --salida carpeta
- *     (con `--tablas a,b` solo esas)
- *   REFERENCE_DATA_DATABASE_URL=... pnpm ... generate postgres --config ruta.json --esquema nombre
- *   REFERENCE_DATA_API_TOKEN=... pnpm ... generate api --config ruta.json --puerto N
+ * pnpm --filter @mixto/reference-data generate resumen --config ruta.json pnpm --filter
+ * @mixto/reference-data generate csv|json|xlsx --config ruta.json --salida carpeta (with
+ * `--tablas a,b` only those) REFERENCE_DATA_DATABASE_URL=... pnpm ... generate postgres --config
+ * ruta.json --esquema nombre REFERENCE_DATA_API_TOKEN=... pnpm ... generate api --config ruta.json
+ * --puerto N
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -42,7 +42,7 @@ const print = (manifest: Manifest): void => {
 
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
-    // `pnpm run` deja un `--` suelto delante de los argumentos.
+    // `pnpm run` leaves a loose `--` in front of the arguments.
     args: process.argv.slice(2).filter((argument) => argument !== "--"),
     allowPositionals: true,
     options: {
@@ -53,7 +53,7 @@ async function main(): Promise<void> {
       tablas: { type: "string" },
     },
   });
-  // `pnpm --filter` corre dentro del paquete: las rutas se miden desde donde se pidió.
+  // `pnpm --filter` runs inside the package: paths are measured from where it was asked.
   const from = (path: string): string => resolve(process.env.INIT_CWD ?? process.cwd(), path);
   const config = parseConfigDocument(
     readFileSync(from(required(values.config, "--config")), "utf8"),

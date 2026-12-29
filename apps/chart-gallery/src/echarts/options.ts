@@ -1,6 +1,6 @@
 /**
- * Los doce gráficos en ECharts. Aquí no hay ningún color: todos llegan por el tema
- * (`theme.ts`), o son los de la librería cuando no se le pasa tema.
+ * The twelve charts in ECharts. There is no color here: all arrive through the theme (`theme.ts`),
+ * or are those of the library when no theme is passed to it.
  */
 import type { EChartsCoreOption } from "echarts/core";
 import type { ChartId } from "../charts";
@@ -9,7 +9,7 @@ import type { SeriesRow } from "../data";
 import { label } from "../i18n";
 
 export interface LongOptions {
-  /** Submuestreo propio de la librería. La cifra principal se mide sin él. */
+  /** The library's own downsampling. The main figure is measured without it. */
   sampling?: boolean;
 }
 
@@ -30,7 +30,7 @@ export function echartsOption(
   long: LongOptions = {},
 ): EChartsCoreOption {
   const { data, messages, compact } = context;
-  // En pantalla angosta la leyenda pasa a dos líneas: la grilla le deja el sitio a mano.
+  // On a narrow screen the legend takes two lines: the grid leaves it room by hand.
   const grid = { left: 8, right: 12, top: compact ? 56 : 40, bottom: 8, containLabel: true };
   const base = {
     animation: false,

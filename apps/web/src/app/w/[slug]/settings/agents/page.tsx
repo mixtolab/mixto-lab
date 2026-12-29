@@ -24,9 +24,9 @@ import { AgentsForm } from "./agents-form";
 import { AnalystForm } from "./analyst-form";
 
 /**
- * Agentes: el interruptor general, el tope de llamadas y lo que hizo cada autorización (F2b
- * tarea 12, ADR 0281). Pide `agent.configure`. Nunca muestra lo que mandó un agente ni los valores
- * que leyó: solo quién llamó, a qué, cómo terminó y de qué datasets salieron las filas.
+ * Agents: the general switch, the call cap and what each authorization did (F2b task 12, ADR 0281).
+ * It asks for `agent.configure`. It never shows what an agent sent or the values it read: only who
+ * called, what, how it ended and from which datasets the rows came.
  */
 export default async function AgentsSettings({
   params,
@@ -58,7 +58,7 @@ export default async function AgentsSettings({
   const outcomeLabel = (outcome: AgentCallOutcome | null) =>
     outcome === null ? t("outcomes.unfinished") : t(`outcomes.${outcome}`);
 
-  /** El color del punto de un resultado: lo bueno, lo que se frenó o rechazó y lo que falló. */
+  /** The color of the dot of an outcome: the good, what was stopped or rejected and what failed. */
   const outcomeTone = (outcome: AgentCallOutcome | null) =>
     outcome === "ok"
       ? "success"

@@ -1,18 +1,18 @@
 /// <reference path="./lang.d.ts" />
 /**
- * El aviso dibujado como texto (`richText`) no recibe la letra del tema: la librería arma su texto
- * y los estilos de sus partes sin `fontFamily`, y cae en `sans-serif`; los espacios que siguen al
- * marcador de color de cada serie, además, caen en 12 px. Aquí se le agrega donde se
- * arma, que es el único camino por el que pasa todo aviso.
+ * The tooltip drawn as text (`richText`) does not receive the theme font: the library builds its
+ * text and the styles of its parts without `fontFamily`, and falls into `sans-serif`; the spaces
+ * following the color marker of each series, besides, fall into 12 px. Here it is added where it is
+ * built, which is the only path every tooltip goes through.
  *
- * En el mismo lugar se le quita el toque: el aviso va dibujado en el lienzo, sobre los puntos, y
- * su tamaño depende de la letra. Con la letra del sistema (ADR 0213) llegó a tapar el punto de al
- * lado, y un toque sobre ese punto elegía la categoría en vez del punto. Lo cuida el recorrido
- * `series-clic-telefono`.
+ * In the same place its touch is removed: the tooltip is drawn on the canvas, over the points, and
+ * its size depends on the font. With the system font (ADR 0213) it came to cover the next point,
+ * and a touch on that point picked the category instead of the point. The `series-clic-telefono`
+ * walkthrough looks after it.
  *
- * Toca una pieza interna de la versión exacta que fija `package.json` (6.1.0). Si otra versión la
- * cambia, `drawn.test.ts` da rojo: la letra del aviso deja de ser la del tema, o este archivo no
- * encuentra el método y falla al cargar. No hay datos en juego (ADR 0142).
+ * It touches an internal piece of the exact version `package.json` fixes (6.1.0). If another
+ * version changes it, `drawn.test.ts` goes red: the tooltip font stops being the theme's, or this
+ * file does not find the method and fails on loading. No data is at stake (ADR 0142).
  */
 import TooltipRichContent from "echarts/lib/component/tooltip/TooltipRichContent.js";
 
@@ -27,11 +27,12 @@ prototype.setContent = function (content, markup, tooltipModel, ...rest) {
   const size = tooltipModel.get(["textStyle", "fontSize"]);
   for (const style of Object.values(markup.richTextStyles)) style.fontFamily = family;
   original.call(this, content, markup, tooltipModel, ...rest);
-  // El texto base: los espacios que siguen al marcador de color van fuera de toda parte.
+  // The base text: the spaces following the color marker go outside every part.
   this.el?.setStyle("fontFamily", family);
   this.el?.setStyle("fontSize", size);
-  // El aviso va dibujado en el mismo lienzo que el gráfico, encima de todo. Si recibiera el toque,
-  // un punto que quedó debajo no se podría elegir: el clic caería en el aviso y se elegiría la
-  // categoría (ADR 0205). No hay nada que tocar en él, así que deja pasar el toque.
+  // The tooltip is drawn on the same canvas as the chart, on top of everything. If it received
+  // touch, a point left underneath could not be picked: the click would fall on the tooltip and the
+  // category would be picked (ADR 0205). There is nothing to touch in it, so it lets the touch
+  // through.
   if (this.el) this.el.silent = true;
 };

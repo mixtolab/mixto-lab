@@ -1,7 +1,7 @@
 /**
- * Arma un resultado por lotes a partir de algo que se puede recorrer. Es la forma corta de
- * cumplir `ResultCursor` desde un conector: una función generadora entrega los lotes y su
- * `finally` suelta lo que tenga tomado.
+ * Builds a result in batches from something that can be walked. It is the short way to meet
+ * `ResultCursor` from a connector: a generator function delivers the batches and its `finally`
+ * releases what it has taken.
  */
 import type { ResultCursor, SourceStats } from "./connector";
 import type { ColumnInfo, Row } from "./values";
@@ -9,9 +9,9 @@ import type { ColumnInfo, Row } from "./values";
 type Batches = Iterable<readonly Row[]> | AsyncIterable<readonly Row[]>;
 
 export interface CursorOptions {
-  /** Lo que la fuente informó hasta el momento. */
+  /** What the source reported so far. */
   readonly stats?: () => SourceStats;
-  /** Se llama una sola vez, al cerrar. */
+  /** It is called only once, on closing. */
   readonly onClose?: () => void | Promise<void>;
 }
 
@@ -40,7 +40,7 @@ export function cursorFromBatches(
           finished = true;
           break;
         }
-        // Un lote vacío no dice nada: se pide el siguiente.
+        // An empty batch says nothing: the next one is requested.
         if (step.value.length > 0) return step.value;
       }
       return null;
@@ -54,7 +54,7 @@ export function cursorFromBatches(
       if (closed) return;
       closed = true;
       try {
-        // Avisa a quien entrega los lotes que ya no se va a leer más.
+        // Tells whoever delivers the batches that no more will be read.
         if (!finished) await iterator.return?.();
       } finally {
         await options.onClose?.();

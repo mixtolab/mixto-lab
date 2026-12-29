@@ -18,9 +18,9 @@
 ^apps/web/src/proxy\.ts$
 ^\.pnpmfile\.cjs$
 ^scripts/connectors-installed\.cjs$
-^scripts/generar-conectores\.mjs$
-^scripts/imagen-[^/]*\.mjs$
-^deploy/llamado-directo\.
+^scripts/generate-connectors\.mjs$
+^scripts/image-[^/]*\.mjs$
+^deploy/direct-call\.
 ^apps/web/tsconfig\.json$
 ^tsconfig\.base\.json$
 ^apps/web/next\.config\.ts$
@@ -42,5 +42,5 @@
 ^apps/web/src/server/(model-query|page-models)[^/]*\.ts$
 ^apps/web/src/app/api/w/\[slug\]/models/
 ^apps/web/src/server/(image-fetch|page-images)([.-][^/]*)?\.ts$
-^scripts/widgets-de-prueba-en-armado\.mjs$
+^scripts/test-widgets-in-build\.mjs$
 ^apps/web/e2e/(origen-de-imagenes|serve)\.ts$

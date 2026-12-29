@@ -363,6 +363,13 @@ async function collect(parts: AsyncIterable<WidgetDataPart>): Promise<WidgetData
   return out;
 }
 
+/**
+ * Everything the parts say, without the time they were read: an amount like `15.00` also shows up in
+ * a time (`18:23:15.007`), and then a test that looks for it fails with nothing leaked.
+ */
+const textOf = (parts: Map<string, WidgetDataPart>) =>
+  JSON.stringify([...parts.values()], (key, value) => (key === "asOf" ? undefined : value));
+
 const rowsOf = (part: WidgetDataPart | undefined) =>
   part?.status === "ok" ? part.data.main.rows : part?.status;
 
@@ -1409,7 +1416,7 @@ describe("el acceso por columna vale por la ruta (connection-boundary, SHAPED_CA
       columns: [expect.objectContaining({ name: "region" })],
       rows: [["norte"], ["sur"], ["norte"]],
     });
-    const everything = JSON.stringify([...hidden.values()]);
+    const everything = textOf(hidden);
     for (const amount of ["120.00", "80.50", "15.00", "215.50", "monto"]) {
       expect(everything).not.toContain(amount);
     }
@@ -1477,7 +1484,7 @@ describe("what the analyst reads of a page (ADR 0300)", () => {
     expect(main((await read(ana)).get("total"))).toMatchObject({ rows: [["215.50"]] });
     const asAgent = await read(ana, "agent");
     expect(main(asAgent.get("total"))).toMatchObject({ rows: [[null]] });
-    const everything = JSON.stringify([...asAgent.values()]);
+    const everything = textOf(asAgent);
     for (const amount of ["120.00", "80.50", "15.00", "215.50"]) {
       expect(everything).not.toContain(amount);
     }
@@ -1537,7 +1544,7 @@ describe("what the analyst reads of a page (ADR 0300)", () => {
     });
     const asAgent = await read(beto, "agent");
     expect(main(asAgent.get("total"))).toMatchObject({ rows: [["135.00"]] });
-    const everything = JSON.stringify([...asAgent.values()]);
+    const everything = textOf(asAgent);
     expect(everything).toContain('"norte"');
     expect(everything).not.toContain('"sur"');
     expect(everything).not.toContain("80.50");

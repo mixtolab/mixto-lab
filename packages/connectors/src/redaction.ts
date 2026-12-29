@@ -1,30 +1,28 @@
 /**
- * Quitar los secretos de una conexión, por su valor, de todo lo que sale de un conector y no son
- * datos de la fuente: errores, registro y diagnóstico de la prueba.
+ * Removing the secrets of a connection, by their value, from everything that leaves a connector and
+ * is not source data: errors, log and test diagnosis.
  *
- * El registro de la app ya oculta los campos con nombre de secreto y, en un texto, lo que
- * reconoce por su forma: la contraseña de una dirección, una cabecera (`Authorization: ...`) o un
- * nombre de secreto con su valor (`password=...`). Eso no alcanza: no sabe dónde termina un valor
- * sin comillas que trae un espacio, y una fuente o un conector puede escribir la contraseña sin
- * nombre delante. Aquí se busca el valor mismo de cada secreto de la conexión, y sus formas de
- * siempre:
- * - tal cual, y sin los espacios de sus extremos;
- * - escrito para una dirección, con cualquier mezcla de signos escritos con `%` (cada programa
- *   escribe así unos signos y deja otros), o para un formulario (`+` por espacio);
- * - escrito dentro de un texto JSON (`\"` por `"`) o citado con barras invertidas;
- * - con las comillas simples dobladas, como dentro de un texto SQL;
- * - si el secreto tiene varias líneas (una llave), cada línea larga por separado;
- * - si el secreto es un documento JSON (el archivo de una cuenta de servicio), además cada
- *   texto de varias líneas que traiga adentro: la llave, ya sin las barras del archivo;
- * - lo que queda de él cuando `scrub` de `core` tapó solo una parte (pasa con una contraseña
- *   con arroba y barra escrita tal cual en una dirección, o con un espacio detrás de
- *   `password=`);
- * - y su principio, cuando el mensaje de la fuente se cortó justo en medio.
+ * The app log already hides fields with a secret name and, in a text, what it recognizes by its
+ * form: the password of an address, a header (`Authorization: ...`) or a secret name with its value
+ * (`password=...`). That is not enough: it does not know where an unquoted value that brings a
+ * space ends, and a source or a connector may write the password without a name in front. Here the
+ * very value of each secret of the connection is looked for, and its usual forms:
+ * - as is, and without the spaces at its ends;
+ * - written for an address, with any mix of signs written with `%` (each program writes some signs
+ *   like that and leaves others), or for a form (`+` for space);
+ * - written inside a JSON text (`\"` for `"`) or quoted with backslashes;
+ * - with single quotes doubled, as inside a SQL text;
+ * - if the secret has several lines (a key), each long line apart;
+ * - if the secret is a JSON document (the file of a service account), also each text of several
+ *   lines it brings inside: the key, already without the file's slashes;
+ * - what is left of it when `scrub` of `core` covered only a part (it happens with a password with
+ *   an at sign and a slash written as is in an address, or with a space after `password=`);
+ * - and its beginning, when the source message was cut right in the middle.
  *
- * Nada de esto arma una expresión regular con el secreto: una que no cabe falla con un error
- * que trae escrito el secreto entero.
+ * None of this builds a regular expression with the secret: one that does not fit fails with an
+ * error that brings the whole secret written.
  *
- * Las filas, las columnas y el catálogo no se tocan: son datos de la fuente, no del conector.
+ * Rows, columns and catalog are not touched: they are source data, not the connector's.
  */
 import { AppError, isAppError, scrub } from "@mixto/core";
 import type {
@@ -44,60 +42,60 @@ import {
 } from "./errors";
 import { type FieldValues, secretKeysOf } from "./fields";
 
-/** Lo que queda en lugar de un secreto. Es la misma marca que deja `scrub` de `core`. */
+/** What is left in place of a secret. It is the same mark `scrub` of `core` leaves. */
 export const REDACTED_SECRET = "[redacted]";
 
-/** Una línea de un secreto de varias líneas se busca sola desde este largo. */
+/** A line of a multi-line secret is looked for on its own from this length. */
 export const MIN_SECRET_LINE_LENGTH = 16;
 
 const MAX_DEPTH = 8;
 const TRUNCATED = "[truncated]";
 const CIRCULAR = "[circular]";
-/** Con lo que termina un mensaje de la fuente que se cortó (`errors.ts`). */
+/** What a source message that was cut ends with (`errors.ts`). */
 const CLIPPED = "…";
 
 export interface SecretRedactor {
-  /** No hay nada que buscar: todo pasa igual. */
+  /** There is nothing to look for: everything passes as is. */
   readonly empty: boolean;
-  /** El texto con cada secreto, en cualquiera de sus formas, cambiado por la marca. */
+  /** The text with each secret, in any of its forms, changed for the mark. */
   text(text: string): string;
   /**
-   * Una copia del valor con los secretos cambiados en cada texto, a cualquier profundidad.
-   * Un error se vuelve a armar con `error`.
+   * A copy of the value with the secrets changed in each text, at any depth. An error is built
+   * again with `error`.
    */
   value(value: unknown): unknown;
   /**
-   * El mismo error, vuelto a armar sin los secretos: mensaje, mensaje de la fuente, detalles,
-   * traza y causa. Un `SourceError` sigue siendo un `SourceError` de la misma clase, y un
-   * `AppError` conserva su código. Los demás quedan como `Error` con el mismo nombre.
+   * The same error, built again without the secrets: message, source message, details, trace and
+   * cause. A `SourceError` is still a `SourceError` of the same class, and an `AppError` keeps its
+   * code. The rest stay as `Error` with the same name.
    */
   error(error: unknown): unknown;
-  /** Si el texto trae alguno de los secretos, en cualquiera de sus formas. */
+  /** Whether the text brings any of the secrets, in any of its forms. */
   finds(text: string): boolean;
 }
 
-/** Las maneras en que un mismo texto queda escrito al pasar por otro programa. */
+/** The ways a same text ends up written on going through another program. */
 function spellings(text: string): string[] {
   const out = [text];
   const encoded = (encode: () => string) => {
     try {
       out.push(encode());
     } catch {
-      // Un texto con medio carácter suelto no se puede escribir para una dirección. Tal cual
-      // igual se busca.
+      // A text with a loose half character cannot be written for an address. As is it is looked for
+      // all the same.
     }
   };
   encoded(() => encodeURIComponent(text));
   encoded(() => new URLSearchParams({ v: text }).toString().slice(2));
   const json = JSON.stringify(text).slice(1, -1);
-  // Quien cita con comilla simple escribe las barras igual que JSON, pero no toca la comilla
-  // doble, y a veces le pone barra a la simple.
+  // Whoever quotes with a single quote writes the backslashes the same as JSON, but does not touch
+  // the double quote, and sometimes puts a backslash on the single one.
   const bare = json.replaceAll('\\"', '"');
   out.push(json, bare, bare.replaceAll("'", "\\'"), text.replaceAll("'", "''"));
   return out;
 }
 
-/** Los textos de varias líneas que trae adentro un secreto con forma de documento JSON. */
+/** The multi-line texts a secret shaped like a JSON document brings inside. */
 function innerTexts(secret: string): string[] {
   const trimmed = secret.trim();
   if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return [];
@@ -119,7 +117,7 @@ function innerTexts(secret: string): string[] {
   return out;
 }
 
-/** Las partes de un secreto que se buscan por separado: él mismo, recortado, y sus líneas. */
+/** The parts of a secret that are looked for apart: itself, trimmed, and its lines. */
 function pieces(secret: string): string[] {
   const out = [secret, secret.trim()];
   if (/[\r\n]/.test(secret)) {
@@ -132,7 +130,7 @@ function pieces(secret: string): string[] {
   return out;
 }
 
-/** Las formas en que un secreto puede aparecer escrito. */
+/** The forms in which a secret may appear written. */
 export function secretForms(secret: string): string[] {
   const forms = new Set<string>();
   for (const piece of pieces(secret)) {
@@ -143,27 +141,27 @@ export function secretForms(secret: string): string[] {
 }
 
 /**
- * Cada lugar donde `scrub` reconoce un secreto: lo que va antes, lo que va después, y si deja
- * siempre un signo suyo justo después de la marca (la arroba de una dirección, la comilla que
- * cierra un valor citado).
+ * Each place where `scrub` recognizes a secret: what goes before, what goes after, and whether it
+ * always leaves a sign of its own right after the mark (the at sign of an address, the quote that
+ * closes a quoted value).
  */
 const SCRUB_PROBES: readonly { before: string; after: string; keeps: number }[] = [
-  // Dentro de una dirección tapa hasta la última arroba que alcanza sin cruzar una barra ni un
-  // espacio. De `P@ss/w0rd` queda `[redacted]@ss/w0rd`.
+  // Inside an address it covers up to the last at sign it reaches without crossing a slash or a
+  // space. Of `P@ss/w0rd` `[redacted]@ss/w0rd` is left.
   { before: "x://u:", after: "@h", keeps: 1 },
-  // En un parámetro con nombre de secreto tapa hasta el primer `&`, `#` o espacio. De `ab&cd`
-  // queda `[redacted]&cd`.
+  // In a parameter with a secret name it covers up to the first `&`, `#` or space. Of `ab&cd`
+  // `[redacted]&cd` is left.
   { before: "?key=", after: "", keeps: 0 },
-  // Un nombre y su valor sin comillas: hasta el primer espacio. De `ab cd` queda `[redacted] cd`.
+  // A name and its value without quotes: up to the first space. Of `ab cd` `[redacted] cd` is left.
   { before: "token=", after: "", keeps: 0 },
-  // El de una cabecera: hasta el final de la línea.
+  // That of a header: up to the end of the line.
   { before: "authorization: ", after: "", keeps: 0 },
-  // Con comillas: hasta la comilla que parece cerrarlo. De `ab", cd` queda `[redacted]", cd`.
+  // With quotes: up to the quote that seems to close it. Of `ab", cd` `[redacted]", cd` is left.
   { before: 'token="', after: '"', keeps: 1 },
   { before: "token='", after: "'", keeps: 1 },
   { before: "token=`", after: "`", keeps: 1 },
-  // Con comillas con barra, como en un JSON citado una vez (`\"`) o dos (`\\\"`): hasta la
-  // comilla con esas mismas barras. De `ab\", cd` queda `[redacted]\", cd`.
+  // With backslashed quotes, as in a JSON quoted once (`\"`) or twice (`\\\"`): up to the quote
+  // with those same backslashes. Of `ab\", cd` `[redacted]\", cd` is left.
   ...["\\", "\\\\\\"].flatMap((slashes) =>
     ['"', "'", "`"].map((quote) => ({
       before: `token=${slashes}${quote}`,
@@ -174,14 +172,14 @@ const SCRUB_PROBES: readonly { before: string; after: string; keeps: number }[] 
 ];
 
 /**
- * Lo que `scrub` deja de un secreto cuando tapa solo una parte, con la marca puesta. Se averigua
- * preguntándole a `scrub` por cada lugar donde reconoce un secreto, no copiando sus reglas: si
- * `scrub` cambia, esto sigue lo que hace. De cada resto, lo que no basta para reconocerlo en un
- * mensaje cortado son sus `lead` primeros caracteres: la marca y lo que `scrub` deja siempre tras
- * ella, cuando el resto empieza con la marca. Si antes de la marca va el principio del secreto
- * (una dirección con su clave, un `usuario=... password=...`), ese principio ya lo delata y no
- * se descuenta nada: descontarlo dejaba a la vista el principio de un secreto cortado justo en
- * la marca.
+ * What `scrub` leaves of a secret when it covers only a part, with the mark placed. It is found out
+ * by asking `scrub` for each place where it recognizes a secret, not by copying its rules: if
+ * `scrub` changes, this follows what it does. Of each leftover, what is not enough to recognize it
+ * in a cut message are its first `lead` characters: the mark and what `scrub` always leaves after
+ * it, when the leftover starts with the mark. If the beginning of the secret goes before the mark
+ * (an address with its password, a `user=... password=...`), that beginning already gives it away
+ * and nothing is discounted: discounting it left in sight the beginning of a secret cut right at
+ * the mark.
  */
 function scrubLeftovers(form: string): { text: string; lead: number }[] {
   const out: { text: string; lead: number }[] = [];
@@ -191,18 +189,18 @@ function scrubLeftovers(form: string): { text: string; lead: number }[] {
     const left = said.slice(before.length, said.length - after.length);
     const mark = left.indexOf(REDACTED_SECRET);
     const marked = mark + REDACTED_SECRET.length + keeps;
-    // Sin nada del secreto después de la marca no hay resto: `'[redacted]` es como queda
-    // cualquier valor citado, y buscarlo taparía otros.
+    // With nothing of the secret after the mark there is no leftover: `'[redacted]` is how any
+    // quoted value ends up, and looking for it would cover others.
     if (mark < 0 || left.length <= marked) continue;
     out.push({ text: left, lead: mark === 0 ? marked : 0 });
   }
   return out;
 }
 
-/** Un tramo del texto: desde dónde y hasta dónde, sin incluir el final. */
+/** A stretch of the text: from where and to where, without including the end. */
 type Span = readonly [start: number, end: number];
 
-/** Dónde aparece cada texto buscado. */
+/** Where each searched text appears. */
 function spansOf(input: string, needles: readonly string[]): Span[] {
   const spans: Span[] = [];
   for (const needle of needles) {
@@ -216,7 +214,7 @@ function spansOf(input: string, needles: readonly string[]): Span[] {
   return spans;
 }
 
-/** El texto con cada tramo cambiado por la marca. Los tramos que se pisan cuentan como uno. */
+/** The text with each stretch changed for the mark. Stretches that overlap count as one. */
 function coverSpans(input: string, spans: Span[]): string {
   if (spans.length === 0) return input;
   spans.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
@@ -243,7 +241,7 @@ function hexValue(code: number): number {
   return -1;
 }
 
-/** El byte escrito como `%XX` en esa posición, o -1. */
+/** The byte written as `%XX` at that position, or -1. */
 function percentByte(input: string, at: number): number {
   if (input.charCodeAt(at) !== 37 || at + 2 >= input.length) return -1;
   const high = hexValue(input.charCodeAt(at + 1));
@@ -251,7 +249,10 @@ function percentByte(input: string, at: number): number {
   return high < 0 || low < 0 ? -1 : high * 16 + low;
 }
 
-/** El carácter escrito con `%` que empieza en esa posición, y cuánto ocupa. Null si no hay. */
+/**
+ * The character written with `%` that starts at that position, and how much it takes up. Null if
+ * there is none.
+ */
 function percentChar(input: string, at: number): { char: string; length: number } | null {
   const first = percentByte(input, at);
   if (first < 0) return null;
@@ -270,8 +271,8 @@ function percentChar(input: string, at: number): { char: string; length: number 
 }
 
 /**
- * El texto con lo escrito con `%` vuelto a leer, y de qué tramo del original salió cada
- * carácter. Null si no había nada que leer. Con `plus`, además cada `+` se lee como espacio.
+ * The text with what was written with `%` read back, and from which stretch of the original each
+ * character came. Null if there was nothing to read. With `plus`, each `+` is also read as a space.
  */
 function percentDecoded(
   input: string,
@@ -290,7 +291,7 @@ function percentDecoded(
     const char = read === null ? input.charAt(at) : read.char;
     const length = read === null ? 1 : read.length;
     if (read !== null) found = true;
-    // Un carácter fuera del plano básico ocupa dos lugares: los dos salen del mismo tramo.
+    // A character outside the basic plane takes two places: both come from the same stretch.
     for (let i = 0; i < char.length; i += 1) {
       chars.push(char.charAt(i));
       starts.push(at);
@@ -310,7 +311,7 @@ function isPlainObject(value: object): boolean {
   return prototype === Object.prototype || prototype === null;
 }
 
-/** Un ocultador para estos secretos. Los vacíos se ignoran. */
+/** A redactor for these secrets. Empty ones are ignored. */
 export function secretRedactor(secrets: Iterable<string>): SecretRedactor {
   const forms = new Set<string>();
   for (const secret of secrets) {
@@ -318,13 +319,13 @@ export function secretRedactor(secrets: Iterable<string>): SecretRedactor {
       for (const form of secretForms(secret)) forms.add(form);
     }
   }
-  // Lo que deja `scrub` cuando pasó antes: la forma con una parte ya tapada, o su resto
-  // detrás de la marca.
+  // What `scrub` leaves when it passed before: the form with a part already covered, or its
+  // leftover after the mark.
   const leftovers = new Map<string, number>();
   for (const form of [...forms]) {
     forms.add(scrub(form));
     for (const { text, lead } of scrubLeftovers(form)) {
-      // Si dos lugares dejan el mismo resto, vale el `lead` más corto: tapa más.
+      // If two places leave the same leftover, the shorter `lead` holds: it covers more.
       leftovers.set(text, Math.min(lead, leftovers.get(text) ?? lead));
     }
   }
@@ -333,7 +334,10 @@ export function secretRedactor(secrets: Iterable<string>): SecretRedactor {
   const empty = needles.length === 0;
   const hasSpace = needles.some((needle) => needle.includes(" "));
 
-  /** Lo escrito con `%`, en cualquier mezcla: se lee, se busca y se devuelve el tramo original. */
+  /**
+   * What is written with `%`, in any mix: it is read, searched and the original stretch is
+   * returned.
+   */
   function percentSpans(input: string, plus: boolean): Span[] {
     const decoded = percentDecoded(input, plus);
     if (decoded === null) return [];
@@ -343,9 +347,10 @@ export function secretRedactor(secrets: Iterable<string>): SecretRedactor {
   }
 
   /**
-   * Todo se busca en el texto como llegó y se tapa de una sola vez. Tapar primero lo escrito tal
-   * cual y buscar después lo escrito con `%` rompía una llave: sus líneas largas quedaban
-   * tapadas una por una, el secreto entero ya no se reconocía y la línea corta quedaba a la vista.
+   * Everything is searched in the text as it arrived and covered in one go. Covering first what was
+   * written as is and searching afterwards what was written with `%` broke a key: its long lines
+   * were covered one by one, the whole secret was no longer recognized and the short line stayed in
+   * sight.
    */
   function cover(input: string): string {
     return coverSpans(input, [
@@ -356,8 +361,8 @@ export function secretRedactor(secrets: Iterable<string>): SecretRedactor {
   }
 
   /**
-   * Desde dónde el final del texto es el principio de un secreto: lo que queda cuando el
-   * mensaje se cortó en medio de uno. Null si el final no empieza ningún secreto.
+   * From where the end of the text is the beginning of a secret: what is left when the message was
+   * cut in the middle of one. Null if the end does not start any secret.
    */
   function cutSecretStart(body: string): number | null {
     let best: number | null = null;
@@ -422,7 +427,8 @@ export function secretRedactor(secrets: Iterable<string>): SecretRedactor {
       if (errorClass !== null && data !== null) {
         out = new SourceError(errorClass, text(data.message), {
           ...(data.sourceMessage === undefined ? {} : { sourceMessage: text(data.sourceMessage) }),
-          // La ayuda puede nombrar un dato de la conexión (la base): pasa por el mismo filtro.
+          // The help may name a piece of connection data (the database): it goes through the same
+          // filter.
           ...(data.help === undefined
             ? {}
             : {
@@ -442,7 +448,7 @@ export function secretRedactor(secrets: Iterable<string>): SecretRedactor {
       } else {
         out = new Error(text(error.message), cause);
         out.name = text(error.name);
-        // El código de un error de red o de un cliente dice qué pasó y no trae valores.
+        // The code of a network or client error says what happened and brings no values.
         const code: unknown = "code" in error ? error.code : undefined;
         if (typeof code === "string" || typeof code === "number") {
           Object.defineProperty(out, "code", {
@@ -467,7 +473,7 @@ export function secretRedactor(secrets: Iterable<string>): SecretRedactor {
   });
 }
 
-/** Los valores de los campos secretos de una conexión, según su manifiesto. */
+/** The values of the secret fields of a connection, according to its manifest. */
 export function secretValuesOf(connector: AnyConnector, config: FieldValues): string[] {
   const values: string[] = [];
   for (const key of secretKeysOf(connector.manifest.config.fields)) {
@@ -478,16 +484,16 @@ export function secretValuesOf(connector: AnyConnector, config: FieldValues): st
 }
 
 /**
- * El diagnóstico de una prueba sin los secretos de la conexión. Se copia entero, no campo por
- * campo: así tampoco pasa lo que un conector descuidado le haya sumado al informe o a un paso.
+ * The diagnosis of a test without the connection secrets. It is copied whole, not field by field:
+ * that way what a careless connector added to the report or to a step does not pass either.
  */
 export function redactTestReport(report: TestReport, redactor: SecretRedactor): TestReport {
   if (redactor.empty) return report;
-  // La copia de un dato llano tiene su misma forma: solo cambian los textos con un secreto.
+  // The copy of plain data has its same shape: only the texts with a secret change.
   return redactor.value(report) as TestReport;
 }
 
-/** Un registro que quita los secretos antes de escribir. */
+/** A log that removes the secrets before writing. */
 export function redactingLog(log: ConnectorLog, redactor: SecretRedactor): ConnectorLog {
   if (redactor.empty) return log;
   const fieldsOf = (fields: Record<string, unknown> | undefined) => {
@@ -527,12 +533,12 @@ function guardCursor(cursor: ResultCursor, redactor: SecretRedactor): ResultCurs
 }
 
 /**
- * El comprobante de un trabajo se guarda entre llamados, legible. El contrato dice que no lleva
- * secretos; si trae uno, es una falla del conector y no se deja pasar.
+ * The receipt of a job is kept between calls, readable. The contract says it carries no secrets; if
+ * it brings one, it is a failure of the connector and it is not let through.
  */
 function checkTicket(ticket: JobTicket, redactor: SecretRedactor): JobTicket {
-  // Se mira el comprobante escrito entero y además cada texto suyo por separado: escrito
-  // entero, un secreto con comillas queda con otra forma.
+  // The whole written receipt is looked at and also each text of it apart: written whole, a secret
+  // with quotes ends up with another form.
   const written = JSON.stringify(ticket) ?? "";
   if (redactor.finds(written) || JSON.stringify(redactor.value(ticket)) !== written) {
     throw new AppError("internal", "The connector put a connection secret in a job ticket", {
@@ -592,14 +598,14 @@ function guardedContext(context: ConnectorContext, redactor: SecretRedactor): Co
 }
 
 /**
- * El conector, envuelto para que ningún secreto de la conexión salga de él: cada llamado toma
- * los secretos de los datos que recibe y los quita de sus errores, de lo que escribe en el
- * registro, del diagnóstico de la prueba y de los errores de la sesión y de sus resultados.
- * Además rechaza un comprobante de trabajo que traiga un secreto.
+ * The connector, wrapped so that no secret of the connection comes out of it: each call takes the
+ * secrets of the data it receives and removes them from its errors, from what it writes in the log,
+ * from the test diagnosis and from the errors of the session and its results. It also rejects a job
+ * receipt that brings a secret.
  *
- * Quien llama a un conector con datos guardados lo hace siempre a través de esto, y le pasa en
- * `known` los secretos guardados que abrió: si una conversión de lo guardado movió uno a un
- * campo que hoy es legible, el manifiesto ya no lo marca, y sin esto saldría.
+ * Whoever calls a connector with stored data always does it through this, and passes it in `known`
+ * the stored secrets it opened: if a conversion of what was stored moved one to a field that today
+ * is readable, the manifest no longer marks it, and without this it would get out.
  */
 export function guardConnector(
   connector: AnyConnector,

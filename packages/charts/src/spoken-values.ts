@@ -1,11 +1,11 @@
 /**
- * Lo que la librería escribe como viene y sin dejar poner un formateador.
+ * What the library writes as it comes and without letting a formatter be put.
  *
- * El resumen para lector de pantalla (`aria-label`) lo arma la librería con los valores como
- * llegan (`value.join`), sin un formateador que ponerle: `1234567.5`, y en un eje de tiempo,
- * milisegundos. La capa registra una etapa justo antes y otra justo después de la suya: entre las
- * dos, los datos de cada serie entregan sus valores ya escritos. Entre ambas no corre nada más, y
- * la segunda deja todo como estaba.
+ * The screen reader summary (`aria-label`) is built by the library with the values as they arrive
+ * (`value.join`), without a formatter to put on it: `1234567.5`, and on a time axis, milliseconds.
+ * The layer registers a stage right before and another right after its own: between the two, the
+ * data of each series delivers its values already written. Between both nothing else runs, and the
+ * second one leaves everything as it was.
  */
 import { UNSPOKEN } from "./declared";
 import { SPOKEN, type Spoken } from "./value-format";
@@ -13,7 +13,10 @@ import { SPOKEN, type Spoken } from "./value-format";
 interface Data {
   getValues(index: number): unknown;
   getName(index: number): string;
-  /** El lugar del dato en la serie entera: con el gráfico acercado, el índice es entre los que se ven. */
+  /**
+   * The place of the data item in the whole series: with the chart zoomed in, the index is among those
+   * seen.
+   */
   getRawIndex(index: number): number;
 }
 
@@ -32,8 +35,8 @@ export interface SpokenModels {
 }
 
 /**
- * Una serie que solo sostiene a otra (`spacer`, ADR 0194) no es un dato: el resumen no la cuenta
- * ni la nombra. Mientras la librería lo arma, el modelo recorre solo las demás.
+ * A series that only holds up another (`spacer`, ADR 0194) is not data: the summary does not count
+ * it or name it. While the library builds it, the model walks only the others.
  */
 function hideUnspoken(models: SpokenModels): void {
   const hidden = new Set<SeriesLike>();
@@ -58,7 +61,7 @@ function hideUnspoken(models: SpokenModels): void {
   });
 }
 
-/** Los modelos que en este momento recorren solo las series que se nombran. */
+/** The models that at this moment walk only the series that are named. */
 const hiding = new WeakSet<SpokenModels>();
 
 export function writeSpokenValues(models: SpokenModels): void {
@@ -77,10 +80,10 @@ export function writeSpokenValues(models: SpokenModels): void {
 }
 
 /**
- * En el aviso de un dato, la librería pone de nombre la categoría como viene, tampoco con un
- * formateador que ponerle. Se envuelve el método con que cada serie arma ese aviso y se cambia
- * solo ese nombre; en el aviso por eje la categoría va en el encabezado, que escribe el puntero.
- * La serie es la misma entre un redibujo y otro: se envuelve una sola vez.
+ * In the tooltip of a data item, the library puts as name the category as it comes, with no
+ * formatter to put on it either. The method with which each series builds that tooltip is wrapped
+ * and only that name is changed; in the axis tooltip the category goes in the header, which the
+ * pointer writes. The series is the same between one redraw and another: it is wrapped only once.
  */
 export function writeTooltipNames(models: SpokenModels): void {
   models.eachSeries((series) => {
@@ -110,15 +113,15 @@ function rename(markup: unknown, name: string, spoken: Spoken): void {
 }
 
 export function restoreSpokenValues(models: SpokenModels): void {
-  // Primero el recorrido de siempre: lo que sigue restaura también las series que no se nombran.
-  // Los dos métodos son del prototipo: al borrar los propios vuelven los de siempre.
+  // First the usual walk: what follows also restores the series that are not named. The two methods
+  // are from the prototype: on deleting the own ones the usual ones come back.
   if (hiding.delete(models)) {
     const own: Partial<SpokenModels> = models;
     delete own.eachSeries;
     delete own.getSeriesCount;
   }
   models.eachSeries((series) => {
-    // Los dos métodos son del prototipo: al borrar los propios vuelven los de siempre.
+    // The two methods are from the prototype: on deleting the own ones the usual ones come back.
     const data: Partial<Data> = series.getData();
     for (const method of ["getValues", "getName"] as const) {
       if (Object.hasOwn(data, method)) delete data[method];

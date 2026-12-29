@@ -1,8 +1,8 @@
 /**
- * Las opciones de un gráfico describen datos y disposición. El estilo es de la capa: una opción
- * que trae un color, una letra o un tamaño de letra se rechaza al dibujarla (ADR 0142). Cómo se
- * escriben los valores, también: la opción no trae funciones ni plantillas, solo dice con
- * `valueFormat` qué forma de la función única usa cada eje, serie o escala (ADR 0164).
+ * The options of a chart describe data and layout. The style belongs to the layer: an option that
+ * brings a color, a font or a font size is rejected on drawing it (ADR 0142). How values are
+ * written, too: the option brings no functions or templates, it only says with `valueFormat` which
+ * shape of the single function each axis, series or scale uses (ADR 0164).
  */
 import {
   DATASET_COLUMN_MAX_DECIMALS,
@@ -17,7 +17,7 @@ import { isRow } from "./pick";
 import { checkTimeAxes } from "./time-axis";
 import { bindValues, type ChartValues } from "./value-format";
 
-/** Los tipos de serie que la capa registra. `lib.ts` los carga y la prueba del dibujo los recorre. */
+/** The series types the layer registers. `lib.ts` loads them and the drawing test walks them. */
 export const CHART_SERIES_TYPES = [
   "line",
   "bar",
@@ -33,12 +33,12 @@ export const CHART_SERIES_TYPES = [
 ] as const;
 export type ChartSeriesType = (typeof CHART_SERIES_TYPES)[number];
 
-/** Una opción de gráfico, con la forma de la librería menos todo lo que es estilo. */
+/** A chart option, with the shape of the library minus everything that is style. */
 export type ChartOption = Readonly<Record<string, unknown>> & {
   readonly series: ReadonlyArray<Readonly<Record<string, unknown>> & { type: ChartSeriesType }>;
 };
 
-/** Una opción que la capa no dibuja. `path` dice dónde está lo que sobra. */
+/** An option the layer does not draw. `path` says where what is too much is. */
 export class ChartOptionError extends Error {
   constructor(
     readonly path: string,
@@ -49,7 +49,7 @@ export class ChartOptionError extends Error {
   }
 }
 
-/** Por la forma del nombre: todo lo que la librería usa para colores, letras y sus tamaños. */
+/** By the shape of the name: everything the library uses for colors, fonts and their sizes. */
 const STYLE_KEY = /color|colour|style|font|shadow/i;
 const STYLE_KEYS = new Set([
   "rich",
@@ -62,17 +62,18 @@ const STYLE_KEYS = new Set([
   "renderMode",
   "className",
 ]);
-/** Otras formas de entregar opciones enteras, que se saltarían lo que la capa fija. */
+/** Other ways of delivering whole options, which would skip what the layer fixes. */
 const ROOT_KEYS = new Set(["baseOption", "media", "options", "timeline", "useUTC"]);
 /**
- * Todo lo que en la librería decide cómo se escribe un valor: `formatter`, `valueFormatter`,
- * `labelFormatter`, `pageFormatter`, `itemNameFormatter` y sus decimales (`precision`,
- * `labelPrecision`, `percentPrecision`). Da igual que sea una función o una plantilla de texto.
+ * Everything that in the library decides how a value is written: `formatter`, `valueFormatter`,
+ * `labelFormatter`, `pageFormatter`, `itemNameFormatter` and their decimals (`precision`,
+ * `labelPrecision`, `percentPrecision`). It does not matter whether it is a function or a text
+ * template.
  */
 const FORMATTING_KEY = /formatter|precision/i;
-/** Los únicos lugares donde una opción declara una forma. */
+/** The only places where an option declares a shape. */
 const DECLARATION = /^(?:(?:xAxis|yAxis|visualMap)(?:\[\d+\])?|series\[\d+\])\.valueFormat$/;
-/** Lo que una serie declara con un sí o un no, y `declared.ts` dibuja (ADR 0194). */
+/** What a series declares with a yes or a no, and `declared.ts` draws (ADR 0194). */
 const FLAG =
   /^series\[\d+\]\.(?:projected|compared|muted|goalLine|lastValue|spacer|shareStack|markArea\.filled)$/;
 const FLAG_KEYS = new Set([
@@ -86,52 +87,53 @@ const FLAG_KEYS = new Set([
   "filled",
 ]);
 /**
- * Lo que dice la etiqueta de cada marca de una serie (ADR 0204): su valor, su parte del todo o
- * solo su nombre. Es la única declaración que no es un sí o un no: son tres cosas distintas. La
- * misma declaración vale para todo módulo que la acepte; cada uno dice de qué todo es parte una
- * marca (`LABEL_SHOWS_BY_TYPE`).
+ * What the label of each mark of a series says (ADR 0204): its value, its share of the whole or
+ * only its name. It is the only declaration that is not a yes or a no: they are three different
+ * things. The same declaration holds for every module that accepts it; each one says of which whole
+ * a mark is part (`LABEL_SHOWS_BY_TYPE`).
  */
 export const LABEL_SHOWS = ["value", "share", "name"] as const;
 export type LabelShows = (typeof LABEL_SHOWS)[number];
 const LABEL_SHOWS_PATH = /^series\[\d+\]\.labelShows$/;
 /**
- * Qué acepta cada módulo. Un rectángulo es parte de la raíz del árbol; un tramo de una barra
- * apilada, de su pila en esa categoría (por eso pide `stack`). Una barra no tiene otro nombre que
- * su categoría, que ya está en el eje: no dice solo el nombre.
+ * What each module accepts. A rectangle is part of the root of the tree; a segment of a stacked
+ * bar, of its stack in that category (that is why it asks for `stack`). A bar has no name other
+ * than its category, which is already on the axis: it does not say only the name.
  */
 const LABEL_SHOWS_BY_TYPE: Partial<Record<ChartSeriesType, readonly LabelShows[]>> = {
   treemap: LABEL_SHOWS,
   bar: ["value", "share"],
 };
 /**
- * De dónde sale el valor fijo de una línea de referencia o de una anotación (`xAxis`, `yAxis`):
- * lo puso una persona (`entered`) o salió de una cuenta del widget, como un promedio
- * (`computed`). La capa no lo puede saber mirando el número, y de eso depende cómo lo escribe
- * (`value-format.ts`): lo puesto, como la persona lo puso; lo calculado, como el puntero. Una marca
- * que calcula la librería (`type: "average"`) no lo declara: es una cuenta.
+ * Where the fixed value of a reference line or an annotation (`xAxis`, `yAxis`) comes from: a
+ * person put it (`entered`) or it came from a calculation of the widget, like an average
+ * (`computed`). The layer cannot know it by looking at the number, and on that depends how it
+ * writes it (`value-format.ts`): what was put, as the person put it; what was calculated, like the
+ * pointer. A mark the library calculates (`type: "average"`) does not declare it: it is a
+ * calculation.
  */
 export const MARK_VALUE_IS = ["entered", "computed"] as const;
 export type MarkValueIs = (typeof MARK_VALUE_IS)[number];
 const MARK_VALUE_IS_PATH = /^series\[\d+\]\.(?:markLine|markPoint)\.data\[\d+\]\.valueIs$/;
 /**
- * La fila de un dato (`pick.ts`, ADR 0205): va en un dato de una serie, también en un nodo, un
- * flujo o un hijo de un árbol.
+ * The row of a piece of data (`pick.ts`, ADR 0205): it goes on a data item of a series, also on a
+ * node, a flow or a child of a tree.
  */
 const ROW = /^series\[\d+\]\.(?:data|nodes|links|edges)(?:\[\d+\](?:\.children)?)*\[\d+\]\.row$/;
-/** `colorBy` dice cómo se reparte la paleta (por serie o por dato); no es un color. */
+/** `colorBy` says how the palette is handed out (by series or by data item); it is not a color. */
 const ALLOWED = new Set(["colorBy"]);
-/** Una opción es un árbol corto: más hondo que esto es un objeto que se contiene a sí mismo. */
+/** An option is a short tree: deeper than this is an object that contains itself. */
 const MAX_DEPTH = 24;
 const NUMBER_KEYS = ["kind", "decimals", "compact"];
 
-/** Las claves de cada forma que se pueden dejar fuera. */
+/** The keys of each shape that may be left out. */
 const OPTIONAL_KEYS: Partial<Record<(typeof VALUE_FORMAT_KINDS)[number], readonly string[]>> = {
   number: ["signed", "short", "unit", "grouping"],
   percent: ["signed", "short"],
   currency: ["signed", "currency"],
 };
 
-/** Las claves de cada forma que van siempre. */
+/** The keys of each shape that always go. */
 const SHAPE_KEYS: Record<(typeof VALUE_FORMAT_KINDS)[number], readonly string[]> = {
   number: NUMBER_KEYS,
   percent: NUMBER_KEYS,
@@ -165,12 +167,12 @@ const SHAPE_VALUES: Record<string, (value: unknown) => boolean> = {
 
 const isCurrencyCode = (value: unknown) => typeof value === "string" && /^[A-Z]{3}$/.test(value);
 
-/** La unidad de un número es texto de quien edita el dataset; la de una duración, de una lista. */
+/** The unit of a number is text of whoever edits the dataset; that of a duration, from a list. */
 const isUnitText = (value: unknown) =>
   value === undefined ||
   (typeof value === "string" && value !== "" && value.length <= DATASET_COLUMN_UNIT_MAX_LENGTH);
 
-/** Una forma entera y sin claves de más: por ella no se puede colar nada a la librería. */
+/** A whole shape and without extra keys: through it nothing can be slipped into the library. */
 function checkShape(shape: unknown, path: string): void {
   if (!isRecord(shape) || !among(VALUE_FORMAT_KINDS, shape.kind)) {
     throw new ChartOptionError(path, "is not a value format");
@@ -198,24 +200,24 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Lugares donde las claves son nombres que trae el dato y no opciones de la librería: las filas
- * de un conjunto de datos, con las columnas de la fuente, y la selección de la leyenda, con los
- * nombres de las series. Ahí no se mira.
+ * Places where the keys are names the data brings and not library options: the rows of a dataset,
+ * with the source's columns, and the legend selection, with the series names. They are not looked
+ * at there.
  */
 const DATA_KEYED = /^(dataset(\[\d+\])?\.source|legend(\[\d+\])?\.selected)$/;
 
 /**
- * Las claves que eligen la figura de una marca: `symbol` (también la de una línea de referencia,
- * que va en lista, un extremo por cada lado), `itemSymbol` e `icon` (leyenda, manija del puntero).
+ * The keys that choose the figure of a mark: `symbol` (also that of a reference line, which goes as
+ * a list, one end for each side), `itemSymbol` and `icon` (legend, pointer handle).
  */
 const SYMBOL_KEY = /(?:symbol|icon)$/i;
-/** Las posiciones de la etiqueta de una línea de referencia que quedan fuera de la grilla. */
+/** The positions of a reference line's label that fall outside the grid. */
 const OUTSIDE_LINE = new Set(["start", "end"]);
 
 /**
- * Una figura es el nombre de una de la librería o un trazo (`path://`), y se pinta con el tema.
- * Una hueca lleva un relleno fijo de la librería, una imagen (`image://`) trae sus propios colores,
- * y una función podría devolver cualquiera de las dos (revisión, ADR 0194).
+ * A figure is the name of one of the library's or a path (`path://`), and it is painted with the
+ * theme. A hollow one carries a fixed fill of the library, an image (`image://`) brings its own
+ * colors, and a function could return either of the two (review, ADR 0194).
  */
 function checkSymbol(value: unknown, path: string): void {
   const shapes = Array.isArray(value) ? value : [value];
@@ -223,7 +225,7 @@ function checkSymbol(value: unknown, path: string): void {
     if (typeof shape === "function") {
       throw new ChartOptionError(path, "a symbol is named with text");
     }
-    // Un sí o un no (`showSymbol`) no elige figura.
+    // A yes or a no (`showSymbol`) chooses no figure.
     if (typeof shape !== "string") continue;
     if (shape.startsWith("empty")) {
       throw new ChartOptionError(path, "hollow symbols have a fixed fill");
@@ -251,8 +253,8 @@ function walk(value: unknown, path: string, depth: number): void {
       checkShape(inner, here);
       continue;
     }
-    // El clic elige la categoría que el aviso ubicó (`pick.ts`): el aviso tiene que seguir al
-    // cursor y al clic, y eso lo fija la capa.
+    // The click picks the category the tooltip placed (`pick.ts`): the tooltip has to follow the
+    // cursor and the click, and the layer fixes that.
     if (key === "triggerOn") {
       throw new ChartOptionError(here, "the layer opens the tooltip on move and on click");
     }
@@ -290,23 +292,23 @@ function walk(value: unknown, path: string, depth: number): void {
     if (FORMATTING_KEY.test(key)) {
       throw new ChartOptionError(here, "values are written by the layer: declare a valueFormat");
     }
-    // `areaStyle: {}` es como la librería pide rellenar bajo una línea; vacío no estila nada.
+    // `areaStyle: {}` is how the library asks to fill under a line; empty styles nothing.
     if (key === "areaStyle" && isRecord(inner) && Object.keys(inner).length === 0) continue;
     if (!ALLOWED.has(key) && (STYLE_KEY.test(key) || STYLE_KEYS.has(key))) {
       throw new ChartOptionError(here, "colors, fonts and text sizes come from the theme");
     }
-    // Fuera de la grilla nadie le guarda lugar a la etiqueta de una línea de referencia: el borde
-    // del lienzo la corta. Va dentro (`style.ts`), y una opción no la puede sacar.
+    // Outside the grid nobody keeps room for the label of a reference line: the edge of the canvas
+    // cuts it. It goes inside (`style.ts`), and an option cannot take it out.
     if (key === "position" && OUTSIDE_LINE.has(String(inner)) && /(^|\.)markLine\./.test(here)) {
       throw new ChartOptionError(here, "a reference line label goes inside the plot");
     }
-    // La figura se revisa y, como cualquier otra clave, también lo que cuelga de ella.
+    // The figure is checked and, like any other key, also what hangs from it.
     if (SYMBOL_KEY.test(key)) checkSymbol(inner, here);
     walk(inner, here, depth + 1);
   }
 }
 
-/** Lanza `ChartOptionError` si la opción trae algo que la capa no dibuja. */
+/** Throws `ChartOptionError` if the option brings something the layer does not draw. */
 export function checkChartOption(option: ChartOption): void {
   for (const key of Object.keys(option)) {
     if (ROOT_KEYS.has(key)) throw new ChartOptionError(key, "is not supported");
@@ -328,14 +330,14 @@ export function checkChartOption(option: ChartOption): void {
 
 type Series = ChartOption["series"][number];
 
-/** Un dato que se puede repartir: un número que no es negativo, o un dato que falta. */
+/** A data item that can be shared out: a number that is not negative, or a missing one. */
 const partable = (value: unknown) =>
   value === null ||
   value === undefined ||
   value === "-" ||
   (typeof value === "number" && Number.isFinite(value) && value >= 0);
 
-/** Los nodos de un árbol cuyo valor no se puede repartir, con su camino. */
+/** The nodes of a tree whose value cannot be shared out, with their path. */
 function unpartableNode(nodes: unknown, path: string): string | null {
   if (!Array.isArray(nodes)) return null;
   for (const [index, node] of nodes.entries()) {
@@ -350,9 +352,9 @@ function unpartableNode(nodes: unknown, path: string): string | null {
 }
 
 /**
- * La etiqueta dice lo que el módulo acepta. Con la parte, cada dato tiene que poder ser parte de
- * un todo: un número que no es negativo. Un texto («60») dejaría al todo sin cuenta y ninguna
- * marca diría su parte, sin aviso.
+ * The label says what the module accepts. With the share, each data item has to be able to be part
+ * of a whole: a number that is not negative. A text ("60") would leave the whole without a count
+ * and no mark would say its share, without notice.
  */
 function checkLabelShows(series: Series, path: string): void {
   const says = series.labelShows;
@@ -372,13 +374,13 @@ function checkLabelShows(series: Series, path: string): void {
     const bad = unpartableNode(series.data, `${path}.data`);
     if (bad) throw new ChartOptionError(bad, "a share is of a number that is not negative");
   }
-  // Los tramos de una barra los revisa `checkStacks`, con toda su pila.
+  // The segments of a bar are checked by `checkStacks`, with its whole stack.
 }
 
 /**
- * Cada valor fijo de una línea o de una anotación dice de dónde sale (`valueIs`), y una marca que
- * calcula la librería no dice otra cosa: ya es una cuenta. Lo que no es un valor fijo (un punto en
- * `coord`) tampoco: su etiqueta no escribe un valor (ADR 0194, punto 4).
+ * Each fixed value of a line or an annotation says where it comes from (`valueIs`), and a mark the
+ * library calculates does not say otherwise: it already is a calculation. What is not a fixed value
+ * (a point in `coord`) does not either: its label does not write a value (ADR 0194, point 4).
  */
 function checkMarkValues(series: Series, path: string): void {
   for (const kind of ["markLine", "markPoint"] as const) {
@@ -394,7 +396,8 @@ function checkMarkValues(series: Series, path: string): void {
         continue;
       }
       const fixed = item.xAxis !== undefined || item.yAxis !== undefined;
-      // Un punto en `coord` va sobre un dato y su etiqueta no escribe el valor: no hay qué declarar.
+      // A point in `coord` goes over a data item and its label does not write the value: there is
+      // nothing to declare.
       if (!fixed && item.valueIs !== undefined) {
         throw new ChartOptionError(
           `${here}.valueIs`,
@@ -411,7 +414,7 @@ function checkMarkValues(series: Series, path: string): void {
   }
 }
 
-/** Una marca que calcula la librería (`type: "average"`) sobre los datos de una serie. */
+/** A mark the library calculates (`type: "average"`) over the data of a series. */
 function computedMark(series: Series): string | null {
   for (const kind of ["markLine", "markPoint"] as const) {
     const items: unknown = isRecord(series[kind]) ? series[kind].data : undefined;
@@ -424,13 +427,14 @@ function computedMark(series: Series): string | null {
 }
 
 /**
- * Las pilas de barras que dicen partes: la que una serie etiqueta con su parte
- * (`labelShows: "share"`) y la que se dibuja en partes (`shareStack`, cada barra llega al 100 % y
- * el dato sigue siendo el valor). El todo de un tramo es su pila entera, así que la revisión es de
- * la pila entera: en cada una de sus series, cada dato es un número que no es negativo, suelto o
- * con su fila (`{ value, row }`, ADR 0205); un texto o un par contaría cero en el todo y un tramo
- * diría un 100 % falso. `shareStack` lo declaran todas las series de la pila o ninguna, no lleva
- * base (`spacer`) y no calcula marcas: las calcularía sobre las partes dibujadas.
+ * The stacks of bars that say shares: the one a series labels with its share
+ * (`labelShows: "share"`) and the one drawn in shares (`shareStack`, each bar reaches 100% and the
+ * data is still the value). The whole of a segment is its entire stack, so the check is of the
+ * entire stack: in each of its series, each data item is a number that is not negative, loose or
+ * with its row (`{ value, row }`, ADR 0205); a text or a pair would count zero in the whole and a
+ * segment would say a false 100%. All the series of the stack declare `shareStack` or none, it
+ * carries no base (`spacer`) and calculates no marks: it would calculate them over the drawn
+ * shares.
  */
 function checkStacks(option: ChartOption): void {
   const stacks = new Map<string, Array<{ series: Series; path: string }>>();
@@ -463,7 +467,7 @@ function checkStacks(option: ChartOption): void {
           "a stack drawn in shares computes no mark",
         );
       }
-      // Una base no es un tramo: no compone el todo (`value-format.ts`).
+      // A base is not a segment: it does not make up the whole (`value-format.ts`).
       if (series.spacer === true) continue;
       const data: unknown = series.data;
       const items: readonly unknown[] = Array.isArray(data) ? data : [];
@@ -479,10 +483,13 @@ function checkStacks(option: ChartOption): void {
   }
 }
 
-/** El nombre de la categoría y los de los cinco valores de una caja, del mínimo al máximo. */
+/** The category name and those of the five values of a box, from minimum to maximum. */
 const BOX_NAMES = 6;
 
-/** Cada declaración va donde la capa sabe dibujarla, y lo que la capa no sabe corregir no pasa. */
+/**
+ * Each declaration goes where the layer knows how to draw it, and what the layer does not know how
+ * to correct does not pass.
+ */
 function checkDeclared(series: Series, path: string): void {
   if (series.projected === true && series.type !== "line") {
     throw new ChartOptionError(`${path}.projected`, "only a line can be a projection");
@@ -501,13 +508,15 @@ function checkDeclared(series: Series, path: string): void {
     if (series.type !== "bar" || typeof series.stack !== "string" || series.stack === "") {
       throw new ChartOptionError(`${path}.spacer`, "only stacked bars can hold up another series");
     }
-    // Con nombre saldría en la leyenda, y ahí no se puede apagar sin escribir la lista entera.
+    // With a name it would appear in the legend, and there it cannot be turned off without writing
+    // the whole list.
     if (series.name !== undefined) {
       throw new ChartOptionError(`${path}.name`, "a spacer has no name");
     }
   }
-  // Un radar va sin símbolos si la opción no pide uno (`style.ts`), y la librería dibuja la
-  // etiqueta de cada valor sobre su símbolo: sin él, la etiqueta no sale y nada lo diría.
+  // A radar goes without symbols if the option does not ask for one (`style.ts`), and the library
+  // draws the label of each value over its symbol: without it, the label does not appear and
+  // nothing would say so.
   if (series.type === "radar") {
     const symbol = series.symbol ?? "none";
     for (const [key, label] of [
@@ -520,7 +529,7 @@ function checkDeclared(series: Series, path: string): void {
       }
     }
   }
-  // Los nombres de fábrica de los cinco valores de una caja van en inglés fijo.
+  // The default names of the five values of a box are in fixed English.
   if (series.type === "boxplot") {
     const names = series.dimensions;
     const named =
@@ -537,15 +546,15 @@ function checkDeclared(series: Series, path: string): void {
 }
 
 /**
- * Cuándo se abre el aviso: al mover el cursor y al hacer clic. El clic en una categoría elige la
- * que el aviso ubicó en ese mismo clic (`pick.ts`, ADR 0205); no se deja a lo que traiga de
- * fábrica la librería.
+ * When the tooltip opens: on moving the cursor and on clicking. A click on a category picks the one
+ * the tooltip placed on that same click (`pick.ts`, ADR 0205); it is not left to whatever the
+ * library brings by default.
  */
 export const TOOLTIP_TRIGGER = "mousemove|click";
 
 /**
- * La opción que recibe la librería. El aviso va siempre como texto dibujado (`richText`): el de
- * HTML escribe atributos `style`, que la política de contenido de la app bloquea.
+ * The option the library receives. The tooltip always goes as drawn text (`richText`): the HTML one
+ * writes `style` attributes, which the app's content policy blocks.
  */
 export function drawableOption(
   option: ChartOption,
@@ -562,10 +571,11 @@ export function drawableOption(
   const tooltip = bound.tooltip as Record<string, unknown> | undefined;
   return {
     ...bound,
-    // Entre un valor y otro del resumen va un punto y coma: la coma es el decimal de muchos idiomas.
+    // Between one value and another of the summary goes a semicolon: the comma is the decimal of
+    // many languages.
     aria: { enabled: true, label: { data: { separator: { middle: "; " } } } },
-    // Sin movimiento, tampoco en una serie: el árbol de rectángulos trae la animación encendida
-    // de fábrica en la serie, y eso le gana a lo que diga la opción entera.
+    // Without motion, not in a series either: the rectangle tree brings the animation on by default
+    // in the series, and that beats what the whole option says.
     ...(motion
       ? {}
       : {

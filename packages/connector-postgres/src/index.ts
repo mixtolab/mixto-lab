@@ -1,6 +1,7 @@
 /**
- * Conector de Postgres, la referencia de la familia SQL sobre servidor (tarea 5 de F1, ADR 0026).
- * La app lo descubre sola: su `package.json` dice en `mixto.factory` que `createPostgresConnector()` lo crea (ADR 0081).
+ * Postgres connector, the reference of the SQL-over-server family (F1 task 5, ADR 0026). The app discovers it
+ * on its own: its `package.json` says in `mixto.factory` that `createPostgresConnector()` creates it (ADR
+ * 0081).
  */
 export { createPostgresConnector } from "./connector";
 export {
