@@ -18,13 +18,13 @@ your data on our side.
 
 ## One page answers the next question too
 
-Pick a store, then a channel, and every figure on the page follows. One switch compares with the year
-before.
+Pick a store and every figure on the page follows. Point at a week to read it. One switch adds the year
+before or takes it away.
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/filters-dark.webp">
-  <img src="docs/images/filters-light.webp" alt="Filtering a sales page by store and then by channel, turning the comparison with the year before off and on, and going back to the start">
+  <img src="docs/images/filters-light.webp" alt="A sales page fills in, a store is picked and every figure follows, the pointer reads the chart week by week, the comparison with the year before is turned off, and the page goes back to the start">
 </picture>
 </p>
 
