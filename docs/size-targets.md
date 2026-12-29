@@ -1,122 +1,124 @@
-# Metas de tamaño
+# Size targets
 
-F0, tarea 17. Fecha: 2026-11-17. Estado: hipótesis.
+F0, task 17. Date: 2026-11-17. Status: hypothesis.
 
-Mixto Lab se instala en los servidores de cada cliente, y no todos los clientes son del mismo
-tamaño. Estas tres tallas fijan contra qué se mide la escala en todas las fases. Son
-**hipótesis**: nadie las ha medido todavía. Cada fase mide contra ellas en su cierre y las
-corrige con lo que midió.
+Mixto Lab is installed on each customer's servers, and not all customers are the same
+size. These three sizes set what scale is measured against in every phase. They are
+**hypotheses**: nobody has measured them yet. Each phase measures against them at its close and
+corrects them with what it measured.
 
-No son límites. La app no se niega a pasar de ellas; los topes que cortan una consulta (filas,
-bytes, tiempo) son configuración de cada instalación. Una meta dice "con esto tiene que andar
-bien"; un tope dice "esto no se deja pasar".
+They are not limits. The app does not refuse to go past them; the caps that cut a query (rows,
+bytes, time) are configuration of each installation. A target says "with this it has to run
+well"; a cap says "this does not get through".
 
-## Las tres tallas
+## The three sizes
 
-| Medida                  | Chica   | Mediana   | Grande    |
-| ----------------------- | ------- | --------- | --------- |
-| Personas a la vez       | 10      | 100       | 500       |
-| Páginas                 | 50      | 500       | 5 000     |
-| Filas por consulta      | 100 000 | 1 000 000 | 5 000 000 |
-| Programaciones por hora | 60      | 600       | 3 000     |
-| Almacén propio (GB)     | 5       | 50        | 500       |
+| Measure            | Small   | Medium    | Large     |
+| ------------------ | ------- | --------- | --------- |
+| Concurrent users   | 10      | 100       | 500       |
+| Pages              | 50      | 500       | 5 000     |
+| Rows per query     | 100 000 | 1 000 000 | 5 000 000 |
+| Schedules per hour | 60      | 600       | 3 000     |
+| Own store (GB)     | 5       | 50        | 500       |
 
-Los mismos números viven en `packages/core/src/size-targets.ts`, para que las pruebas de carga
-los lean de ahí. Una prueba falla si esta tabla y ese archivo no dicen lo mismo.
+The same numbers live in `packages/core/src/size-targets.ts`, so that the load tests
+read them from there. A test fails if this table and that file do not say the same.
 
-## Qué cuenta cada medida
+## What each measure counts
 
-- **Personas a la vez.** Personas usando la app en el mismo minuto: abriendo páginas, filtrando,
-  exportando o preguntándole al agente. No es el total de cuentas, que suele ser varias veces
-  mayor.
-- **Páginas.** Páginas publicadas en toda la instalación, sumando sus espacios de trabajo. Pesa
-  en la navegación, la búsqueda, el permiso por página y la pantalla de uso.
-- **Filas por consulta.** Filas que una sola consulta trae al motor y guarda en caché. A la
-  pantalla llega menos: la grilla pagina y los gráficos agregan.
-- **Programaciones por hora.** Refrescos de datos, alertas y envíos que corren en una hora, con
-  el latido y la limpieza aparte. Pesa en la cola de tareas y en el programador de la
-  instalación.
-- **Almacén propio (GB).** Lo que la app guarda por su cuenta: resultados materializados y
-  archivos cargados. No cuenta las fuentes del cliente, que viven en sus propias bases.
+- **Concurrent users.** People using the app in the same minute: opening pages, filtering,
+  exporting or asking the agent. It is not the total number of accounts, which is usually several
+  times larger.
+- **Pages.** Published pages in the whole installation, adding up its workspaces. It weighs
+  on navigation, search, the per-page permission and the usage screen.
+- **Rows per query.** Rows that a single query brings to the engine and keeps in the cache. Fewer
+  reach the screen: the grid paginates and the charts aggregate.
+- **Schedules per hour.** Data refreshes, alerts and deliveries that run in one hour, with
+  the heartbeat and the cleanup aside. It weighs on the job queue and on the installation's
+  scheduler.
+- **Own store (GB).** What the app keeps on its own: materialized results and
+  uploaded files. It does not count the customer's sources, which live in their own databases.
 
-## A quién le calza cada talla
+## Who each size fits
 
-Ejemplos inventados para ubicarse, no clientes.
+Made-up examples to get your bearings, not customers.
 
-| Talla   | Cómo se ve                                                    | Máquinas que se suponen                                                              |
-| ------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Chica   | Un equipo de análisis o una empresa chica; unas pocas fuentes | Una instancia de 2 GB de memoria y Postgres en la misma máquina                      |
-| Mediana | Varias áreas de una empresa, cada una con su espacio          | Dos instancias de 4 GB y un Postgres aparte de 4 núcleos y 16 GB                     |
-| Grande  | Toda una empresa con muchas sucursales o filiales             | Cuatro o más instancias de 4 GB, caché compartida y un Postgres de 8 núcleos y 32 GB |
+| Size   | What it looks like                                  | Machines assumed                                                                |
+| ------ | --------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Small  | An analytics team or a small company; a few sources | One instance with 2 GB of memory and Postgres on the same machine               |
+| Medium | Several areas of a company, each with its own space | Two 4 GB instances and a separate Postgres with 4 cores and 16 GB               |
+| Large  | A whole company with many branches or subsidiaries  | Four or more 4 GB instances, a shared cache and a Postgres of 8 cores and 32 GB |
 
-Las máquinas son las mínimas con que la talla debe andar bien, y también son hipótesis. La guía
-de instalación (tarea 16) parte de ellas.
+The machines are the minimum with which the size should run well, and they are hypotheses too. The
+installation guide (task 16) starts from them.
 
-## La memoria de una instancia
+## An instance's memory
 
-Lo que la app puede ocupar en una instancia de cada talla, los hilos que calculan las formas de
-las páginas con su tope de memoria y lo que pueden ocupar las filas de los pedidos de formas en
-curso ([ADR 0175](adr/0175-shapes-run-in-threads.md)). Los hilos, su tope y las filas son los
-valores de fábrica de `SHAPE_WORKERS`, `SHAPE_WORKER_MEMORY_MB` y `SHAPE_ROWS_MB` cuando la
-instalación dice su talla en `INSTALLATION_SIZE`.
+What the app can take up on an instance of each size, the threads that compute the shapes of
+the pages with their memory cap, and what the rows of the shape requests in flight can take
+up ([ADR 0175](adr/0175-shapes-run-in-threads.md)). The threads, their cap and the rows are the
+factory values of `SHAPE_WORKERS`, `SHAPE_WORKER_MEMORY_MB` and `SHAPE_ROWS_MB` when the
+installation declares its size in `INSTALLATION_SIZE`.
 
-| Memoria                             | Chica | Mediana | Grande |
-| ----------------------------------- | ----- | ------- | ------ |
-| Memoria de la app (MiB)             | 1152  | 3072    | 3072   |
-| Hilos de formas                     | 1     | 2       | 2      |
-| Memoria de cada hilo (MiB)          | 256   | 1024    | 1024   |
-| Filas de los pedidos en curso (MiB) | 96    | 768     | 768    |
+| Memory                           | Small | Medium | Large |
+| -------------------------------- | ----- | ------ | ----- |
+| App memory (MiB)                 | 1152  | 3072   | 3072  |
+| Shape threads                    | 1     | 2      | 2     |
+| Memory per thread (MiB)          | 256   | 1024   | 1024  |
+| Rows of requests in flight (MiB) | 96    | 768    | 768   |
 
-- **Memoria de la app.** Es una hipótesis, como las tallas. En la chica, 1.152 MiB de la máquina
-  de 2 GB, y los otros 896 para Postgres y el sistema, que corren en la misma máquina. El lado de
-  Postgres no se midió: se corrige en la medición de cierre de F2. Antes era la mitad (1.024); la
-  cuarta ronda del ADR 0175 midió que, con la forma más pesada de fábrica, la app no cabía en ella.
-  En la mediana y la grande, la instancia de 4 GB menos 1 GiB para el sistema (Postgres va aparte).
-- **De esa memoria, 256 MiB son del servidor de la app sin formas** (`APP_SERVER_MEMORY_MB`):
-  medido, 170 MiB recién arrancado y 196 MiB después de servir páginas, redondeado hacia arriba.
-  El resto es para las formas.
-- **Los hilos, su tope y las filas en curso** son los que dejan a la forma más pesada que el
-  documento admite, sobre el resultado más grande de fábrica, en todos los hilos a la vez y con la
-  cola llena, dentro de lo que queda para las formas. Cada pedido en curso pesa lo más entre lo que
-  ocupan sus filas en la memoria del proceso (`resultMemoryBytes`, `@mixto/query`, un techo) y la
-  tabla por columnas en que viajan al hilo (`packedWeight`); el resultado más grande de fábrica pesa
-  90 MiB así. Lo mide `pnpm exec tsx packages/query/src/measure/shape-measure.ts <zona> --hilo
-  --talla=<talla> --relleno=430 --cola`, y `shape-measure.test.ts` falla si se pasa.
-- **La forma más pesada usaba unas 15 veces lo que pesan sus filas** (unos 50 MiB de filas en JSON
-  llevaban al proceso a unos 765 MiB). Desde el ADR 0189 el motor trabaja por columnas y las filas
-  viajan al hilo en una tabla por columnas: el peor caso necesita 136 MiB de hilo (184 con textos
-  todos distintos) en vez de 312, y el hilo de la chica bajó de 384 a 256 MiB. Con la cola llena, la
-  chica suma 568 a 600 MiB (11,4 a 12 veces), y 630 a 638 con textos todos distintos. Lo que queda es
-  sobre todo leer las filas ([ADR 0189](adr/0189-the-shape-engine-works-by-columns.md)). Los
-  1.152 MiB de la app se sostienen; bajarlos a 1.024 se decide después de medir con la máquina
-  cargada.
+- **App memory.** It is a hypothesis, like the sizes. In the small one, 1,152 MiB of the 2 GB
+  machine, and the other 896 for Postgres and the system, which run on the same machine. The
+  Postgres side was not measured: it gets corrected in the closing measurement of F2. It used to
+  be half (1,024); the fourth round of ADR 0175 measured that, with the heaviest factory shape, the
+  app did not fit in it. In the medium and large ones, the 4 GB instance minus 1 GiB for the system
+  (Postgres is separate).
+- **Of that memory, 256 MiB belong to the app server without shapes** (`APP_SERVER_MEMORY_MB`):
+  measured, 170 MiB freshly started and 196 MiB after serving pages, rounded up.
+  The rest is for the shapes.
+- **The threads, their cap and the rows in flight** are those that leave room for the heaviest
+  shape the document admits, over the largest factory result, on all threads at once and with the
+  queue full, within what remains for the shapes. Each request in flight weighs the larger of what
+  its rows take up in the process memory (`resultMemoryBytes`, `@mixto/query`, a ceiling) and the
+  column table in which they travel to the thread (`packedWeight`); the largest factory result
+  weighs 90 MiB that way. It is measured by `pnpm exec tsx
+  packages/query/src/measure/shape-measure.ts <zona> --hilo --talla=<talla> --relleno=430 --cola`,
+  and `shape-measure.test.ts` fails if it goes over.
+- **The heaviest shape used about 15 times what its rows weigh** (some 50 MiB of rows in JSON
+  took the process to about 765 MiB). Since ADR 0189 the engine works by columns and the rows
+  travel to the thread in a column table: the worst case needs 136 MiB of thread (184 with all
+  texts different) instead of 312, and the small one's thread went down from 384 to 256 MiB. With
+  the queue full, the small one adds up to 568 to 600 MiB (11.4 to 12 times), and 630 to 638 with
+  all texts different. What is left is mostly reading the rows
+  ([ADR 0189](adr/0189-the-shape-engine-works-by-columns.md)). The app's 1,152 MiB hold up;
+  lowering them to 1,024 is decided after measuring with the machine under load.
 
-Los mismos números viven en `SIZE_MACHINES` y `APP_SERVER_MEMORY_MB`
-(`packages/core/src/size-targets.ts`). Una prueba falla si esta tabla y ese archivo no dicen lo
-mismo.
+The same numbers live in `SIZE_MACHINES` and `APP_SERVER_MEMORY_MB`
+(`packages/core/src/size-targets.ts`). A test fails if this table and that file do not say the
+same.
 
-## Cómo se usan
+## How they are used
 
-1. Cada fase, en su tarea de cierre (la de "medición contra la vara"), corre las medidas que le
-   tocan en la talla que corresponde y anota el resultado en el registro de abajo.
-2. Si lo medido queda lejos de la meta, se corrige: o se mejora la app dentro de la fase, o se
-   cambia la meta con su motivo. Cambiar una meta es cambiar este archivo y
-   `size-targets.ts` en el mismo cambio.
-3. Una prueba de carga usa los números de `size-targets.ts`, nunca los escribe de nuevo.
+1. Each phase, in its closing task (the "measuring against the bar" one), runs the measures that
+   fall to it in the matching size and writes down the result in the log below.
+2. If what was measured falls far from the target, it gets corrected: either the app is improved
+   within the phase, or the target is changed with its reason. Changing a target means changing
+   this file and `size-targets.ts` in the same change.
+3. A load test uses the numbers in `size-targets.ts`, it never writes them again.
 
-Qué fase mide primero cada medida:
+Which phase measures each measure first:
 
-| Medida                  | Primera medición                                    | Por qué ahí                                                  |
-| ----------------------- | --------------------------------------------------- | ------------------------------------------------------------ |
-| Personas a la vez       | F1, tarea 24 (carga del motor), con la talla grande | Es la primera vez que muchas personas piden datos a la vez   |
-| Filas por consulta      | F1, tareas 17 y 21                                  | Llega el motor, la caché y la carga de archivos grandes      |
-| Almacén propio          | F1, tareas 16 y 21                                  | Llega el almacén de materialización                          |
-| Páginas                 | F3, al cierre                                       | Llegan el constructor, la navegación y el permiso por página |
-| Programaciones por hora | F4, al cierre                                       | Llegan los refrescos, las alertas y los envíos programados   |
+| Measure            | First measurement                              | Why there                                                  |
+| ------------------ | ---------------------------------------------- | ---------------------------------------------------------- |
+| Concurrent users   | F1, task 24 (engine load), with the large size | It is the first time many people ask for data at once      |
+| Rows per query     | F1, tasks 17 and 21                            | The engine, the cache and the load of large files arrive   |
+| Own store          | F1, tasks 16 and 21                            | The materialization store arrives                          |
+| Pages              | F3, at the close                               | The builder, navigation and the per-page permission arrive |
+| Schedules per hour | F4, at the close                               | Refreshes, alerts and scheduled deliveries arrive          |
 
-## Registro de mediciones
+## Measurement log
 
-Cada fila es una medición real, con la fecha y dónde se midió. Vacío hasta el cierre de F1.
+Each row is a real measurement, with the date and where it was measured. Empty until the close of F1.
 
-| Fecha | Fase | Talla | Medida | Meta | Medido | Notas |
-| ----- | ---- | ----- | ------ | ---- | ------ | ----- |
+| Date | Phase | Size | Measure | Target | Measured | Notes |
+| ---- | ----- | ---- | ------- | ------ | -------- | ----- |

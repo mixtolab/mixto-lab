@@ -2,15 +2,15 @@
  * Tinta (ADR 0149) fue el tema de fábrica hasta la versión 2 del tema guardado. Desde la 3 lo es
  * la base nueva (ADR 0198), y Tinta queda como foto fija en `factoryThemeV2`: con ella se completa
  * un tema de la versión 2 para que conserve su aspecto (ADR 0213). La lista de sus valores es la
- * sección «Tinta (elegida)» de `docs/brand/mockup/values.md`; aquí se lee y se compara token por
+ * sección «Tinta (chosen)» de `docs/brand/mockup/values.md`; aquí se lee y se compara token por
  * token con la foto, así que si cambia uno de los dos lados esta prueba da rojo.
  *
  * Las medidas (letra, pesos, esquinas) ya no son las de Tinta: son las de la base (ADR 0214), y no
  * forman parte de un tema guardado, así que no hay foto de ellas.
  *
  * El lector es estricto: una fila que no entiende es un error, no una fila que se salta. De cada
- * fila toma la columna «Propuesta», que dice el valor en una de tres formas: en negrita, `igual`
- * (el de la columna «Hoy») o un valor suelto seguido de «(sigue a otro)».
+ * fila toma la columna «Proposal», que dice el valor en una de tres formas: en negrita, `same`
+ * (el de la columna «Today») o un valor suelto seguido de «(follows another)».
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -87,10 +87,10 @@ function proposed(row: string[]): [string, string] {
   const [name = "", today = "", proposal = "", ...rest] = row;
   const token = /^`([A-Za-z0-9]+)`$/.exec(name)?.[1];
   if (token === undefined || rest.length > 0) throw new Error(`unreadable row: ${row.join("|")}`);
-  if (proposal === "igual") return [token, plain(today)];
+  if (proposal === "same") return [token, plain(today)];
   const bold = /^\*\*(.+)\*\*$/.exec(proposal)?.[1];
   if (bold !== undefined) return [token, plain(bold)];
-  const followed = /^(.+) \(sigue a otro\)$/.exec(proposal)?.[1];
+  const followed = /^(.+) \(follows another\)$/.exec(proposal)?.[1];
   if (followed !== undefined) return [token, plain(followed)];
   throw new Error(`unreadable proposal: ${row.join("|")}`);
 }
@@ -106,11 +106,11 @@ function values(text: string, firstColumn: string): Record<string, string> {
 
 /** El tema que escribe la sección: sus ajustes y sus colores en claro y en oscuro. */
 function listed(document: string) {
-  const tokens = section(section(document, "## Tinta (elegida)"), "### Tokens del tema v2");
+  const tokens = section(section(document, "## Tinta (chosen)"), "### Theme v2 tokens");
   return {
     settings: values(tokens, "Token"),
-    light: values(tokens, "Color en claro"),
-    dark: values(tokens, "Color en oscuro"),
+    light: values(tokens, "Light color"),
+    dark: values(tokens, "Dark color"),
   };
 }
 
@@ -136,7 +136,7 @@ function differences(document: string): string[] {
 
 /**
  * El documento con la primera fila de `token` cambiada, en memoria. La primera es la de claro (o la
- * de los ajustes) de Tinta, que va antes que las demás. No depende de la columna «Hoy», que cambia
+ * de los ajustes) de Tinta, que va antes que las demás. No depende de la columna «Today», que cambia
  * cuando la maqueta se vuelve a generar.
  */
 function withRow(token: string, change: (row: string) => string): string {
@@ -180,9 +180,9 @@ describe("la foto del tema de fábrica de la versión 2 es Tinta", () => {
 
   it("la lista dice que el esquema tiene todos los tokens que Tinta pide", () => {
     const missing = section(
-      section(DOCUMENT, "## Tinta (elegida)"),
-      "### Tokens que el esquema no tiene",
+      section(DOCUMENT, "## Tinta (chosen)"),
+      "### Tokens the schema does not have",
     );
-    expect(missing.trim()).toBe("- Ninguno.");
+    expect(missing.trim()).toBe("- None.");
   });
 });

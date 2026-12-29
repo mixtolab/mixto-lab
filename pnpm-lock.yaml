@@ -7,7 +7,7 @@ settings:
 overrides:
   '@esbuild-kit/core-utils>esbuild': 0.25.12
 
-pnpmfileChecksum: sha256-PCJTPSCgQWFAg2nE6SbajrOH57GrS1Cn1KgR16OYHxY=
+pnpmfileChecksum: sha256-I6G4XycmuY4zgTXV2sjhJo58nfbWzvPoQQ9Z8AvL9xk=
 
 patchedDependencies:
   echarts@6.1.0:

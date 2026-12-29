@@ -1,440 +1,438 @@
-// Cada pantalla de la app tiene un recorrido que la abre, también con el ancho de un teléfono
-// (clase K4, ADR 0140).
+// Every screen of the app has a walk that opens it, also with a phone's width
+// (class K4, ADR 0140).
 //
-// Uso: node scripts/check-page-walks.mjs
-// Una pantalla es un `page.tsx` de `apps/web/src/app`. Un recorrido la abre si un `*.spec.ts` de
-// `apps/web/e2e` navega a su dirección o la comprueba (`goto`, `waitForURL`, `toHaveURL`), en el
-// mismo archivo o en una función que llama. La dirección se lee de lo escrito: texto, plantilla,
-// expresión regular o una constante de los recorridos; lo que no se sabe antes de correr vale como
-// un segmento cualquiera, y una dirección que es de otra pantalla más precisa no cuenta. Es en
-// teléfono lo que pasa donde un `test.use({ viewport })` o un `setViewportSize` de ancho
-// `ANCHO_DE_TELEFONO` o menos está en efecto.
-// Las excepciones, con su razón, van en `apps/web/e2e/sin-recorrido.json`. También da rojo si no
-// puede mirar (K14): no hay pantallas o recorridos, un archivo no se lee o sus llaves no calzan, un
-// ancho no es un número escrito, o la lista de excepciones no se entiende.
+// Usage: node scripts/check-page-walks.mjs
+// A screen is a `page.tsx` of `apps/web/src/app`. A walk opens it if a `*.spec.ts` of
+// `apps/web/e2e` navigates to its address or checks it (`goto`, `waitForURL`, `toHaveURL`), in the
+// same file or in a function it calls. The address is read from what is written: text, template,
+// regular expression or a constant of the walks; what is not known before running stands for
+// any segment, and an address that belongs to another, more precise screen does not count. What happens
+// on a phone is what happens where a `test.use({ viewport })` or a `setViewportSize` of width
+// `PHONE_WIDTH` or less is in effect.
+// The exceptions, with their reason, go in `apps/web/e2e/sin-recorrido.json`. It also goes red if it
+// cannot look (K14): there are no screens or walks, a file cannot be read or its braces do not match, a
+// width is not a written number, or the list of exceptions cannot be understood.
 import { readdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
-import { llamadoDirecto } from "../deploy/llamado-directo.mjs";
-import { finDeRegex, sinComentarios } from "./check-advisory-locks.mjs";
+import { calledDirectly } from "../deploy/direct-call.mjs";
+import { regexEnd, withoutComments } from "./check-advisory-locks.mjs";
 
 const APP = "apps/web/src/app";
 const E2E = "apps/web/e2e";
-const LISTA = `${E2E}/sin-recorrido.json`;
-const ANCHO_DE_TELEFONO = 480;
-const CLASES = ["sinRecorrido", "sinTelefono"];
-/** Lo que no se sabe antes de correr: una variable dentro de una plantilla. */
-const CUALQUIERA = "¤";
+const LIST_FILE = `${E2E}/sin-recorrido.json`;
+const PHONE_WIDTH = 480;
+const CLASSES = ["sinRecorrido", "sinTelefono"];
+/** What is not known before running: a variable inside a template. */
+const ANY = "¤";
 
 /**
- * El mismo texto, con el interior de cadenas, plantillas y expresiones regulares en blanco: así
- * las llaves, los paréntesis y los nombres que quedan son de código.
+ * The same text, with the inside of strings, templates and regular expressions blanked: that way
+ * the braces, the parentheses and the names left are code's.
  */
-export function soloCodigo(texto) {
-  const salida = [...texto];
-  const tapar = (desde, hasta) => {
-    for (let k = desde; k < hasta; k += 1) if (salida[k] !== "\n") salida[k] = " ";
+export function codeOnly(text) {
+  const output = [...text];
+  const mask = (from, until) => {
+    for (let k = from; k < until; k += 1) if (output[k] !== "\n") output[k] = " ";
   };
-  /** Devuelve dónde termina el código que empieza en `i`: el final o la `}` que cierra un `${`. */
-  const codigo = (i, enPlantilla) => {
-    let abiertas = 0;
-    while (i < texto.length) {
-      const c = texto[i];
+  /** Returns where the code that starts at `i` ends: the end or the `}` that closes a `${`. */
+  const code = (i, inTemplate) => {
+    let opened = 0;
+    while (i < text.length) {
+      const c = text[i];
       if (c === "'" || c === '"') {
         let j = i + 1;
-        while (j < texto.length && texto[j] !== c && texto[j] !== "\n") {
-          j += texto[j] === "\\" ? 2 : 1;
+        while (j < text.length && text[j] !== c && text[j] !== "\n") {
+          j += text[j] === "\\" ? 2 : 1;
         }
-        tapar(i + 1, j);
+        mask(i + 1, j);
         i = j + 1;
         continue;
       }
       if (c === "`") {
-        const fin = plantilla(i + 1);
-        tapar(i + 1, fin);
-        i = fin + 1;
+        const end = template(i + 1);
+        mask(i + 1, end);
+        i = end + 1;
         continue;
       }
       if (c === "/") {
-        const fin = finDeRegex(texto, i, texto.slice(Math.max(0, i - 40), i));
-        if (fin !== -1) {
-          tapar(i + 1, fin);
-          i = fin + 1;
+        const end = regexEnd(text, i, text.slice(Math.max(0, i - 40), i));
+        if (end !== -1) {
+          mask(i + 1, end);
+          i = end + 1;
           continue;
         }
       }
-      if (c === "{") abiertas += 1;
+      if (c === "{") opened += 1;
       if (c === "}") {
-        if (enPlantilla && abiertas === 0) return i;
-        abiertas -= 1;
+        if (inTemplate && opened === 0) return i;
+        opened -= 1;
       }
       i += 1;
     }
     return i;
   };
-  const plantilla = (i) => {
-    while (i < texto.length && texto[i] !== "`") {
-      if (texto[i] === "\\") i += 2;
-      else if (texto[i] === "$" && texto[i + 1] === "{") i = codigo(i + 2, true) + 1;
+  const template = (i) => {
+    while (i < text.length && text[i] !== "`") {
+      if (text[i] === "\\") i += 2;
+      else if (text[i] === "$" && text[i + 1] === "{") i = code(i + 2, true) + 1;
       else i += 1;
     }
     return i;
   };
-  codigo(0, false);
-  return salida.join("");
+  code(0, false);
+  return output.join("");
 }
 
-const PAREJA = { "}": "{", ")": "(", "]": "[" };
+const PAIR = { "}": "{", ")": "(", "]": "[" };
 
-/** Los bloques `{…}` de un código tapado, o nulo si llaves y paréntesis no calzan. */
-function bloquesDe(tapado) {
-  const abiertos = [];
-  const bloques = [];
-  for (let i = 0; i < tapado.length; i += 1) {
-    const c = tapado[i];
-    if (c === "{" || c === "(" || c === "[") abiertos.push([c, i]);
-    else if (c in PAREJA) {
-      const [abre, desde] = abiertos.pop() ?? [];
-      if (abre !== PAREJA[c]) return null;
-      if (c === "}") bloques.push([desde, i]);
+/** The `{…}` blocks of blanked code, or null if braces and parentheses do not match. */
+function blocksOf(masked) {
+  const openOnes = [];
+  const blocks = [];
+  for (let i = 0; i < masked.length; i += 1) {
+    const c = masked[i];
+    if (c === "{" || c === "(" || c === "[") openOnes.push([c, i]);
+    else if (c in PAIR) {
+      const [opens, from] = openOnes.pop() ?? [];
+      if (opens !== PAIR[c]) return null;
+      if (c === "}") blocks.push([from, i]);
     }
   }
-  return abiertos.length === 0 ? bloques : null;
+  return openOnes.length === 0 ? blocks : null;
 }
 
-/** El fin del bloque más chico que contiene `i`, o el del archivo. */
-function bloqueDe(bloques, i, largo) {
-  let mejor = [0, largo];
-  for (const [a, b] of bloques) {
-    if (a < i && i < b && b - a < mejor[1] - mejor[0]) mejor = [a, b];
+/** The end of the smallest block that contains `i`, or the file's. */
+function blockOf(blocks, i, length) {
+  let best = [0, length];
+  for (const [a, b] of blocks) {
+    if (a < i && i < b && b - a < best[1] - best[0]) best = [a, b];
   }
-  return mejor;
+  return best;
 }
 
 /**
- * El bloque del cuerpo de la función que empieza en `desde`: el primero que abre después de cerrar
- * sus parámetros y fuera de los `<…>` de lo que devuelve.
+ * The body block of the function that starts at `from`: the first one that opens after closing
+ * its parameters and outside the `<…>` of what it returns.
  */
-function cuerpoDeFuncion(tapado, bloques, desde) {
-  let hondo = 0;
-  let cierra = tapado.indexOf("(", desde);
-  for (; cierra < tapado.length; cierra += 1) {
-    if (tapado[cierra] === "(") hondo += 1;
-    if (tapado[cierra] === ")") hondo -= 1;
-    if (hondo === 0) break;
+function functionBody(masked, blocks, from) {
+  let depth = 0;
+  let closes = masked.indexOf("(", from);
+  for (; closes < masked.length; closes += 1) {
+    if (masked[closes] === "(") depth += 1;
+    if (masked[closes] === ")") depth -= 1;
+    if (depth === 0) break;
   }
-  const cuantos = (texto, signo) => texto.split(signo).length - 1;
-  return bloques
-    .filter(([a]) => a > cierra)
+  const howMany = (text, sign) => text.split(sign).length - 1;
+  return blocks
+    .filter(([a]) => a > closes)
     .sort((x, y) => x[0] - y[0])
     .find(([a]) => {
-      const antes = tapado.slice(cierra, a).replaceAll("=>", "");
-      return cuantos(antes, "<") === cuantos(antes, ">");
+      const before = masked.slice(closes, a).replaceAll("=>", "");
+      return howMany(before, "<") === howMany(before, ">");
     });
 }
 
-/** El primer argumento de la llamada cuyo `(` está en `abre`. */
-function primerArgumento(modulo, abre) {
-  let hondo = 0;
-  for (let i = abre; i < modulo.tapado.length; i += 1) {
-    const c = modulo.tapado[i];
-    if ("([{".includes(c)) hondo += 1;
-    else if (")]}".includes(c)) hondo -= 1;
-    if (hondo === 0 || (hondo === 1 && c === ",")) return modulo.texto.slice(abre + 1, i).trim();
+/** The first argument of the call whose `(` is at `open`. */
+function firstArgument(moduleName, opens) {
+  let depth = 0;
+  for (let i = opens; i < moduleName.masked.length; i += 1) {
+    const c = moduleName.masked[i];
+    if ("([{".includes(c)) depth += 1;
+    else if (")]}".includes(c)) depth -= 1;
+    if (depth === 0 || (depth === 1 && c === ","))
+      return moduleName.text.slice(opens + 1, i).trim();
   }
   return "";
 }
 
-/** Un módulo de los recorridos: sus bloques, anchos, navegaciones, funciones y constantes. */
-export function leerModulo(ruta, original) {
-  const texto = sinComentarios(original, false);
-  const tapado = soloCodigo(texto);
-  const problemas = [];
-  const linea = (i) => texto.slice(0, i).split("\n").length;
-  const bloques = bloquesDe(tapado);
-  if (bloques === null) {
-    problemas.push(`${ruta}:1: no se puede leer: sus llaves y paréntesis no calzan`);
-    return { ruta, problemas };
+/** A module of the walks: its blocks, widths, navigations, functions and constants. */
+export function readModule(filePath, original) {
+  const text = withoutComments(original, false);
+  const masked = codeOnly(text);
+  const problems = [];
+  const line = (i) => text.slice(0, i).split("\n").length;
+  const blocks = blocksOf(masked);
+  if (blocks === null) {
+    problems.push(`${filePath}:1: cannot be read: its braces and parentheses do not match`);
+    return { filePath, problems };
   }
-  const modulo = { ruta, texto, tapado, problemas, linea };
+  const moduleName = { filePath, text, masked, problems, line };
 
-  // Tramos con un ancho puesto: `[desde, hasta, esTelefono]`.
-  const anchos = [];
-  for (const m of tapado.matchAll(/\b(test\.use|setViewportSize)\s*\(/g)) {
-    const abre = m.index + m[0].length - 1;
-    const dentro = primerArgumento(modulo, abre);
-    const esUse = m[1] === "test.use";
-    if (esUse && /\.\.\.|\bdevices\b|\bisMobile\b/.test(dentro)) {
-      problemas.push(`${ruta}:${linea(m.index)}: \`test.use\` con un aparato que no se puede leer`);
+  // Stretches with a width set: `[from, to, isPhone]`.
+  const widths = [];
+  for (const m of masked.matchAll(/\b(test\.use|setViewportSize)\s*\(/g)) {
+    const opens = m.index + m[0].length - 1;
+    const inside = firstArgument(moduleName, opens);
+    const isUse = m[1] === "test.use";
+    if (isUse && /\.\.\.|\bdevices\b|\bisMobile\b/.test(inside)) {
+      problems.push(`${filePath}:${line(m.index)}: \`test.use\` with a device that cannot be read`);
       continue;
     }
-    if (esUse && !/\bviewport\b/.test(dentro)) continue;
-    const ancho = /\bwidth:\s*(\d+)\b/.exec(dentro)?.[1];
-    if (ancho === undefined) {
-      problemas.push(`${ruta}:${linea(m.index)}: el ancho de la ventana no es un número escrito`);
+    if (isUse && !/\bviewport\b/.test(inside)) continue;
+    const width = /\bwidth:\s*(\d+)\b/.exec(inside)?.[1];
+    if (width === undefined) {
+      problems.push(`${filePath}:${line(m.index)}: the window's width is not a written number`);
       continue;
     }
-    const [desde, hasta] = bloqueDe(bloques, m.index, texto.length);
-    anchos.push([esUse ? desde : m.index, hasta, Number(ancho) <= ANCHO_DE_TELEFONO]);
+    const [from, until] = blockOf(blocks, m.index, text.length);
+    widths.push([isUse ? from : m.index, until, Number(width) <= PHONE_WIDTH]);
   }
-  // Manda el tramo que empieza más adentro: el último ancho puesto antes de `i`.
-  modulo.enTelefono = (i) =>
-    anchos
+  // The stretch that starts further in wins: the last width set before `i`.
+  moduleName.onPhone = (i) =>
+    widths
       .filter(([a, b]) => a <= i && i <= b)
       .sort((x, y) => x[0] - y[0])
       .at(-1)?.[2] ?? false;
 
-  modulo.navegaciones = [];
-  for (const m of tapado.matchAll(/\.(goto|waitForURL|toHaveURL)\s*\(/g)) {
-    if (/\.not\s*$/.test(tapado.slice(0, m.index))) continue;
-    const argumento = primerArgumento(modulo, m.index + m[0].length - 1);
-    modulo.navegaciones.push({ indice: m.index, forma: m[1], argumento });
+  moduleName.navigations = [];
+  for (const m of masked.matchAll(/\.(goto|waitForURL|toHaveURL)\s*\(/g)) {
+    if (/\.not\s*$/.test(masked.slice(0, m.index))) continue;
+    const argument = firstArgument(moduleName, m.index + m[0].length - 1);
+    moduleName.navigations.push({ index: m.index, shape: m[1], argument });
   }
 
-  modulo.funciones = new Map();
-  for (const m of tapado.matchAll(/^(?:export\s+)?(?:async\s+)?function\s+(\w+)/gm)) {
-    const cuerpo = cuerpoDeFuncion(tapado, bloques, m.index);
-    if (cuerpo) modulo.funciones.set(m[1], cuerpo);
+  moduleName.features = new Map();
+  for (const m of masked.matchAll(/^(?:export\s+)?(?:async\s+)?function\s+(\w+)/gm)) {
+    const body = functionBody(masked, blocks, m.index);
+    if (body) moduleName.features.set(m[1], body);
   }
 
-  modulo.constantes = new Map();
-  for (const m of texto.matchAll(/\bconst\s+(\w+)\s*=\s*(`[^`]*`|"[^"\n]*")\s*;/g)) {
-    modulo.constantes.set(m[1], m[2].slice(1, -1));
+  moduleName.constants = new Map();
+  for (const m of text.matchAll(/\bconst\s+(\w+)\s*=\s*(`[^`]*`|"[^"\n]*")\s*;/g)) {
+    moduleName.constants.set(m[1], m[2].slice(1, -1));
   }
 
-  modulo.importados = new Map();
-  for (const m of texto.matchAll(/\bimport\s*\{([^}]*)\}\s*from\s*"(\.[^"]*)"/g)) {
-    const destino = `${posix.join(posix.dirname(ruta), m[2])}.ts`;
-    for (const parte of m[1].split(",")) {
-      const [nombre, alias] = parte.trim().split(/\s+as\s+/);
-      if (nombre) modulo.importados.set(alias ?? nombre, { destino, nombre });
+  moduleName.imported = new Map();
+  for (const m of text.matchAll(/\bimport\s*\{([^}]*)\}\s*from\s*"(\.[^"]*)"/g)) {
+    const destination = `${posix.join(posix.dirname(filePath), m[2])}.ts`;
+    for (const part of m[1].split(",")) {
+      const [name, alias] = part.trim().split(/\s+as\s+/);
+      if (name) moduleName.imported.set(alias ?? name, { destination, name });
     }
   }
-  return modulo;
+  return moduleName;
 }
 
-/** Cambia cada `${…}` por el valor de la constante que nombra, o por `CUALQUIERA`. */
-function resolver(plantilla, modulo, modulos, hondo = 0) {
-  return plantilla.replace(/\$\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g, (_, dentro) => {
-    const valor = hondo < 5 ? constante(dentro.trim(), modulo, modulos) : null;
-    return valor === null ? CUALQUIERA : resolver(valor.texto, valor.modulo, modulos, hondo + 1);
+/** Replaces each `${…}` with the value of the constant it names, or with `ANY`. */
+function resolve(template, moduleName, modules, depth = 0) {
+  return template.replace(/\$\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g, (_, inside) => {
+    const value = depth < 5 ? constant(inside.trim(), moduleName, modules) : null;
+    return value === null ? ANY : resolve(value.text, value.moduleName, modules, depth + 1);
   });
 }
 
-function constante(nombre, modulo, modulos) {
-  if (modulo.constantes.has(nombre)) return { texto: modulo.constantes.get(nombre), modulo };
-  const importado = modulo.importados.get(nombre);
-  const otro = importado && modulos.get(importado.destino);
-  return otro ? constante(importado.nombre, otro, modulos) : null;
+function constant(name, moduleName, modules) {
+  if (moduleName.constants.has(name)) return { text: moduleName.constants.get(name), moduleName };
+  const importedModule = moduleName.imported.get(name);
+  const other = importedModule && modules.get(importedModule.destination);
+  return other ? constant(importedModule.name, other, modules) : null;
 }
 
 /**
- * Qué direcciones dice una navegación: `(muestra) => boolean`, o nulo si no se sabe leer (una
- * variable o una función: no cuenta como visita).
+ * Which addresses a navigation says: `(sample) => boolean`, or null if it cannot be read (a
+ * variable or a function: it does not count as a visit).
  */
-function lector({ forma, argumento }, modulo, modulos) {
-  let regex = /^\/((?:\\.|\[(?:\\.|[^\]])*\]|[^/\\[])+)\/[a-z]*$/.exec(argumento)?.[1];
-  const nueva = /^new RegExp\(\s*(`[\s\S]*`|"[^"]*")\s*\)$/.exec(argumento)?.[1];
-  if (nueva !== undefined) {
-    regex = resolver(nueva.slice(1, -1), modulo, modulos).replaceAll(CUALQUIERA, "[^/?#]+");
+function reader({ shape, argument }, moduleName, modules) {
+  let regex = /^\/((?:\\.|\[(?:\\.|[^\]])*\]|[^/\\[])+)\/[a-z]*$/.exec(argument)?.[1];
+  const added = /^new RegExp\(\s*(`[\s\S]*`|"[^"]*")\s*\)$/.exec(argument)?.[1];
+  if (added !== undefined) {
+    regex = resolve(added.slice(1, -1), moduleName, modules).replaceAll(ANY, "[^/?#]+");
   }
   if (regex !== undefined) {
-    // Tiene que llegar al final de la dirección: `/\/login/` no abre `/login/link`.
-    const expresion = new RegExp(regex);
+    // It has to reach the end of the address: `/\/login/` does not open `/login/link`.
+    const expression = new RegExp(regex);
     return {
-      regex: (direccion) => {
-        const m = expresion.exec(direccion);
-        return m !== null && m.index + m[0].length === direccion.length;
+      regex: (address) => {
+        const m = expression.exec(address);
+        return m !== null && m.index + m[0].length === address.length;
       },
     };
   }
-  let texto = /^(["`])([\s\S]*)\1$/.exec(argumento)?.[2];
-  if (texto === undefined) {
-    const valor = constante(argumento, modulo, modulos);
-    if (valor === null) return null;
-    texto = resolver(valor.texto, valor.modulo, modulos);
-  } else texto = resolver(texto, modulo, modulos);
-  // En `waitForURL` y `toHaveURL` un `**` es un comodín: solo vale al principio o al final.
-  if (forma !== "goto") texto = texto.replace(/^\*\*/, "").replace(/\*\*$/, "");
-  // Lo que va antes de la primera barra es el servidor.
-  texto = texto.replace(/^(?:https?:\/\/[^/]*|¤)(?=\/)/, "").replace(/[?#].*$/s, "");
-  if (!texto.startsWith("/") || texto.includes("*")) return null;
-  return { camino: texto };
+  let text = /^(["`])([\s\S]*)\1$/.exec(argument)?.[2];
+  if (text === undefined) {
+    const value = constant(argument, moduleName, modules);
+    if (value === null) return null;
+    text = resolve(value.text, value.moduleName, modules);
+  } else text = resolve(text, moduleName, modules);
+  // In `waitForURL` and `toHaveURL` a `**` is a wildcard: it only counts at the start or at the end.
+  if (shape !== "goto") text = text.replace(/^\*\*/, "").replace(/\*\*$/, "");
+  // What comes before the first slash is the server.
+  text = text.replace(/^(?:https?:\/\/[^/]*|¤)(?=\/)/, "").replace(/[?#].*$/s, "");
+  if (!text.startsWith("/") || text.includes("*")) return null;
+  return { route: text };
 }
 
-/** La dirección de una pantalla: sin grupos `(…)`, con sus segmentos. */
-function segmentosDe(archivo) {
-  return archivo
+/** A screen's address: without `(…)` groups, with its segments. */
+function segmentsOf(file) {
+  return file
     .split("/")
     .slice(0, -1)
     .filter((s) => !/^\(.*\)$/.test(s));
 }
 
-const esVariable = (segmento) => segmento.startsWith("[");
+const isVariable = (segment) => segment.startsWith("[");
 
-/** La pantalla que sirve un camino escrito: la que más segmentos fijos tiene, como en Next. */
-function pantallaDe(camino, pantallas) {
-  const partes = camino.split("/").filter((s) => s !== "");
-  const calzan = pantallas.filter(
-    ({ segmentos }) =>
-      segmentos.length === partes.length &&
-      segmentos.every((s, i) => esVariable(s) || s === partes[i]),
+/** The screen that serves a written path: the one with most fixed segments, as in Next. */
+function screenOf(route, screens) {
+  const parts = route.split("/").filter((s) => s !== "");
+  const matching = screens.filter(
+    ({ segments }) =>
+      segments.length === parts.length && segments.every((s, i) => isVariable(s) || s === parts[i]),
   );
-  const fijos = (p) => p.segmentos.map((s) => (esVariable(s) ? "0" : "1")).join("");
-  return calzan.sort((a, b) => fijos(b).localeCompare(fijos(a)))[0];
+  const fixed = (p) => p.segments.map((s) => (isVariable(s) ? "0" : "1")).join("");
+  return matching.sort((a, b) => fixed(b).localeCompare(fixed(a)))[0];
 }
 
-/** Una dirección de ejemplo de la pantalla, para probarle una expresión regular. */
-const muestraDe = ({ segmentos }) =>
-  `http://app.test/${segmentos
+/** An example address of the screen, to try a regular expression on it. */
+const sampleOf = ({ segments }) =>
+  `http://app.test/${segments
     .map((s) =>
-      s === "[slug]" ? "espacio" : esVariable(s) ? "0a1b2c3d-0000-4000-8000-00000000000f" : s,
+      s === "[slug]" ? "espacio" : isVariable(s) ? "0a1b2c3d-0000-4000-8000-00000000000f" : s,
     )
     .join("/")}`;
 
-function abiertasPor(navegacion, modulo, modulos, pantallas) {
-  const leido = lector(navegacion, modulo, modulos);
-  if (leido === null) return [];
-  if (leido.regex) return pantallas.filter((p) => leido.regex(muestraDe(p)));
-  const pantalla = pantallaDe(leido.camino, pantallas);
-  return pantalla ? [pantalla] : [];
+function openedBy(navigation, moduleName, modules, screens) {
+  const readResult = reader(navigation, moduleName, modules);
+  if (readResult === null) return [];
+  if (readResult.regex) return screens.filter((p) => readResult.regex(sampleOf(p)));
+  const screen = screenOf(readResult.route, screens);
+  return screen ? [screen] : [];
 }
 
-/** Las visitas de un recorrido: lo que navega él y lo de las funciones que llama. */
-function visitasDe(spec, modulos, pantallas, visitar) {
-  for (const n of spec.navegaciones) {
-    for (const p of abiertasPor(n, spec, modulos, pantallas)) visitar(p, spec.enTelefono(n.indice));
+/** A walk's visits: what it navigates itself and what the functions it calls do. */
+function visitsOf(spec, modules, screens, visit) {
+  for (const n of spec.navigations) {
+    for (const p of openedBy(n, spec, modules, screens)) visit(p, spec.onPhone(n.index));
   }
-  const vistas = new Set();
-  const seguir = (modulo, desde, hasta, telefonoDeAfuera) => {
-    for (const m of modulo.tapado.slice(desde, hasta).matchAll(/(?<![.\w])(\w+)\s*\(/g)) {
-      if (/function\s+$/.test(modulo.tapado.slice(0, desde + m.index))) continue;
-      const importado = modulo.importados.get(m[1]);
-      const destino = importado ? modulos.get(importado.destino) : modulo;
-      const nombre = importado?.nombre ?? m[1];
-      const cuerpo = destino?.funciones.get(nombre);
-      if (!cuerpo) continue;
-      const telefono = telefonoDeAfuera || modulo.enTelefono(desde + m.index);
-      const clave = `${destino.ruta} ${nombre} ${telefono}`;
-      if (vistas.has(clave)) continue;
-      vistas.add(clave);
-      for (const n of destino.navegaciones) {
-        if (n.indice < cuerpo[0] || n.indice > cuerpo[1]) continue;
-        for (const p of abiertasPor(n, destino, modulos, pantallas)) {
-          visitar(p, telefono || destino.enTelefono(n.indice));
+  const seenViews = new Set();
+  const follow = (moduleName, from, until, phoneFromOutside) => {
+    for (const m of moduleName.masked.slice(from, until).matchAll(/(?<![.\w])(\w+)\s*\(/g)) {
+      if (/function\s+$/.test(moduleName.masked.slice(0, from + m.index))) continue;
+      const importedModule = moduleName.imported.get(m[1]);
+      const destination = importedModule ? modules.get(importedModule.destination) : moduleName;
+      const name = importedModule?.name ?? m[1];
+      const body = destination?.features.get(name);
+      if (!body) continue;
+      const phone = phoneFromOutside || moduleName.onPhone(from + m.index);
+      const key = `${destination.filePath} ${name} ${phone}`;
+      if (seenViews.has(key)) continue;
+      seenViews.add(key);
+      for (const n of destination.navigations) {
+        if (n.index < body[0] || n.index > body[1]) continue;
+        for (const p of openedBy(n, destination, modules, screens)) {
+          visit(p, phone || destination.onPhone(n.index));
         }
       }
-      seguir(destino, cuerpo[0], cuerpo[1], telefono);
+      follow(destination, body[0], body[1], phone);
     }
   };
-  seguir(spec, 0, spec.tapado.length, false);
+  follow(spec, 0, spec.masked.length, false);
 }
 
-function leerExcepciones(texto, problemas) {
-  let lista;
+function readExceptions(text, problems) {
+  let list;
   try {
-    lista = JSON.parse(texto);
+    list = JSON.parse(text);
   } catch (error) {
-    problemas.push(`${LISTA}:1: no es JSON: ${error.message}`);
+    problems.push(`${LIST_FILE}:1: not JSON: ${error.message}`);
     return null;
   }
-  const esObjeto = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-  const bien =
-    esObjeto(lista) &&
-    Object.keys(lista).sort().join() === [...CLASES].sort().join() &&
-    CLASES.every(
+  const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+  const ok =
+    isObject(list) &&
+    Object.keys(list).sort().join() === [...CLASSES].sort().join() &&
+    CLASSES.every(
       (c) =>
-        esObjeto(lista[c]) &&
-        Object.values(lista[c]).every((r) => typeof r === "string" && r.trim() !== ""),
+        isObject(list[c]) &&
+        Object.values(list[c]).every((r) => typeof r === "string" && r.trim() !== ""),
     );
-  if (!bien) {
-    problemas.push(
-      `${LISTA}:1: tiene que ser \`{ "sinRecorrido": {…}, "sinTelefono": {…} }\`, cada pantalla con su razón`,
+  if (!ok) {
+    problems.push(
+      `${LIST_FILE}:1: has to be \`{ "sinRecorrido": {…}, "sinTelefono": {…} }\`, each screen with its reason`,
     );
     return null;
   }
-  return lista;
+  return list;
 }
 
-/** Lo que se miró en el repo en `raiz` y sus problemas, una línea por cada uno. */
-export function revisarRecorridos(raiz) {
-  const problemas = [];
-  const mirado = { pantallas: 0, recorridos: 0 };
-  const listar = (dir) =>
-    readdirSync(join(raiz, dir), { recursive: true })
+/** What was looked at in the repo at `root` and its problems, one line for each. */
+export function reviewWalks(root) {
+  const problems = [];
+  const looked = { screens: 0, walks: 0 };
+  const list = (dir) =>
+    readdirSync(join(root, dir), { recursive: true })
       .map((n) => n.split("\\").join("/"))
       .sort();
-  const leer = (ruta) => readFileSync(join(raiz, ruta), "utf8");
-  let pantallas;
-  let textoDeLista;
-  const modulos = new Map();
+  const read = (filePath) => readFileSync(join(root, filePath), "utf8");
+  let screens;
+  let listText;
+  const modules = new Map();
   try {
-    pantallas = listar(APP)
+    screens = list(APP)
       .filter((n) => /(^|\/)page\.[jt]sx?$/.test(n))
       .map((n) => {
-        const segmentos = segmentosDe(n);
-        return { archivo: `${APP}/${n}`, segmentos, direccion: `/${segmentos.join("/")}` };
+        const segments = segmentsOf(n);
+        return { file: `${APP}/${n}`, segments, address: `/${segments.join("/")}` };
       });
-    for (const nombre of listar(E2E).filter((n) => n.endsWith(".ts"))) {
-      const ruta = `${E2E}/${nombre}`;
-      modulos.set(ruta, leerModulo(ruta, leer(ruta)));
+    for (const name of list(E2E).filter((n) => n.endsWith(".ts"))) {
+      const filePath = `${E2E}/${name}`;
+      modules.set(filePath, readModule(filePath, read(filePath)));
     }
-    textoDeLista = leer(LISTA);
+    listText = read(LIST_FILE);
   } catch (error) {
-    return { mirado, problemas: [`${error.path ?? E2E}:1: no se pudo leer: ${error.message}`] };
+    return { looked, problems: [`${error.path ?? E2E}:1: could not be read: ${error.message}`] };
   }
-  for (const modulo of modulos.values()) problemas.push(...modulo.problemas);
-  const specs = [...modulos.values()].filter((m) => m.ruta.endsWith(".spec.ts"));
-  mirado.pantallas = pantallas.length;
-  mirado.recorridos = specs.length;
-  if (pantallas.length === 0) problemas.push(`${APP}:1: no se encontró ninguna pantalla`);
-  if (specs.length === 0) problemas.push(`${E2E}:1: no se encontró ningún recorrido`);
-  const excepciones = leerExcepciones(textoDeLista, problemas);
-  // Con un módulo que no se lee no se sabe qué abre: se dice eso y no una lista de faltas.
-  if (excepciones === null || [...modulos.values()].some((m) => m.tapado === undefined)) {
-    return { mirado, problemas };
+  for (const moduleName of modules.values()) problems.push(...moduleName.problems);
+  const specs = [...modules.values()].filter((m) => m.filePath.endsWith(".spec.ts"));
+  looked.screens = screens.length;
+  looked.walks = specs.length;
+  if (screens.length === 0) problems.push(`${APP}:1: no screen was found`);
+  if (specs.length === 0) problems.push(`${E2E}:1: no walk was found`);
+  const exceptions = readExceptions(listText, problems);
+  // With a module that cannot be read it is not known what it opens: that is said and not a list of misses.
+  if (exceptions === null || [...modules.values()].some((m) => m.masked === undefined)) {
+    return { looked, problems };
   }
 
-  const abiertas = { sinRecorrido: new Set(), sinTelefono: new Set() };
+  const opened = { sinRecorrido: new Set(), sinTelefono: new Set() };
   for (const spec of specs) {
-    visitasDe(spec, modulos, pantallas, (pantalla, telefono) => {
-      abiertas.sinRecorrido.add(pantalla.direccion);
-      if (telefono) abiertas.sinTelefono.add(pantalla.direccion);
+    visitsOf(spec, modules, screens, (screen, phone) => {
+      opened.sinRecorrido.add(screen.address);
+      if (phone) opened.sinTelefono.add(screen.address);
     });
   }
 
-  const direcciones = new Set(pantallas.map((p) => p.direccion));
-  const lineaEnLista = (direccion) =>
-    textoDeLista.slice(0, textoDeLista.indexOf(JSON.stringify(direccion))).split("\n").length;
-  for (const clase of CLASES) {
-    for (const direccion of Object.keys(excepciones[clase])) {
-      const donde = `${LISTA}:${lineaEnLista(direccion)}`;
-      if (!direcciones.has(direccion)) {
-        problemas.push(`${donde}: \`${direccion}\` no es ninguna pantalla: quítala de ${clase}`);
-      } else if (abiertas[clase].has(direccion)) {
-        problemas.push(`${donde}: \`${direccion}\` ya tiene recorrido: quítala de ${clase}`);
+  const addresses = new Set(screens.map((p) => p.address));
+  const lineInList = (address) =>
+    listText.slice(0, listText.indexOf(JSON.stringify(address))).split("\n").length;
+  for (const sort of CLASSES) {
+    for (const address of Object.keys(exceptions[sort])) {
+      const where = `${LIST_FILE}:${lineInList(address)}`;
+      if (!addresses.has(address)) {
+        problems.push(`${where}: \`${address}\` is not a screen: take it out of ${sort}`);
+      } else if (opened[sort].has(address)) {
+        problems.push(`${where}: \`${address}\` already has a walk: take it out of ${sort}`);
       }
     }
   }
-  for (const { archivo, direccion } of pantallas) {
-    if (!abiertas.sinRecorrido.has(direccion)) {
-      if (!(direccion in excepciones.sinRecorrido)) {
-        problemas.push(`${archivo}:1: ningún recorrido abre \`${direccion}\``);
+  for (const { file, address } of screens) {
+    if (!opened.sinRecorrido.has(address)) {
+      if (!(address in exceptions.sinRecorrido)) {
+        problems.push(`${file}:1: no walk opens \`${address}\``);
       }
-    } else if (!abiertas.sinTelefono.has(direccion) && !(direccion in excepciones.sinTelefono)) {
-      problemas.push(`${archivo}:1: ningún recorrido abre \`${direccion}\` en ancho de teléfono`);
+    } else if (!opened.sinTelefono.has(address) && !(address in exceptions.sinTelefono)) {
+      problems.push(`${file}:1: no walk opens \`${address}\` at phone width`);
     }
   }
-  return { mirado, problemas };
+  return { looked, problems };
 }
 
-if (llamadoDirecto(import.meta.url)) {
-  const { mirado, problemas } = revisarRecorridos(process.cwd());
-  if (problemas.length > 0) {
-    console.error("Pantallas sin recorrido, o recorridos que no se pueden leer:");
-    for (const problema of problemas) console.error(`  - ${problema}`);
+if (calledDirectly(import.meta.url)) {
+  const { looked, problems } = reviewWalks(process.cwd());
+  if (problems.length > 0) {
+    console.error("Screens with no walk, or walks that cannot be read:");
+    for (const problem of problems) console.error(`  - ${problem}`);
     process.exit(1);
   }
-  console.log(
-    `Recorridos al día: ${mirado.pantallas} pantallas y ${mirado.recorridos} recorridos.`,
-  );
+  console.log(`Walks up to date: ${looked.screens} screens and ${looked.walks} walks.`);
 }

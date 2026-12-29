@@ -275,7 +275,7 @@ ese final. Si lo que se lanzó no es un `Error`, la línea dice qué fue.
 
 **Nota (2026-12-28).** La compuerta exige también `sqlserver` (`TEST_SQLSERVER_URL`), y un servicio
 nuevo entra completo en un solo PR: `SERVICIOS`, `KNOWN_TEST_SERVICES`, la lista y las variables de
-`ci.yml`, y `passThroughEnv` de `turbo.json`. `scripts/servicios-de-prueba.test.mjs` falla si alguno
+`ci.yml`, y `passThroughEnv` de `turbo.json`. `scripts/test-services.test.mjs` falla si alguno
 queda atrás. Ese PR lo juzga la compuerta de main, que todavía no conoce el servicio: `ci.yml`
 le pasa la lista de ella, y quien la corra a mano tiene que hacer lo mismo (la orden está en
 el registro interno). Una dirección sin puerto y de un protocolo que la compuerta no conoce es rojo;

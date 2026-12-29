@@ -123,7 +123,7 @@ All three have to be different from each other. Optional ones, with their defaul
 | `MATERIALIZATION_POOL_MAX_PER_SPACE`                                                  | half of the previous one, rounded up (minimum 1)           | How many of those connections a single workspace can have: no workspace takes all of an instance's. Higher than the total is not an error: the total wins                                                                                                                                                                                                                                |
 | `QUERY_JOB_TIMEOUT_SECONDS`                                                           | 900                                                        | Maximum time of a long query, the kind requested through `queries/jobs` and run by the queue. Separate from the limit for queries that wait for an answer                                                                                                                                                                                                                                |
 | `QUERY_JOB_RESULT_HOURS`                                                              | 24                                                         | How many hours the result of a long query is kept before it is deleted                                                                                                                                                                                                                                                                                                                   |
-| `INSTALLATION_SIZE`                                                                   | `small`                                                    | The installation's size: `small`, `medium` or `large` ([size targets](size-targets.md), in Spanish for now). It determines the default values of the three below                                                                                                                                                                                                                         |
+| `INSTALLATION_SIZE`                                                                   | `small`                                                    | The installation's size: `small`, `medium` or `large` ([size targets](size-targets.md)). It determines the default values of the three below                                                                                                                                                                                                                                             |
 | `SHAPE_WORKERS`, `SHAPE_WORKER_MEMORY_MB`                                             | the size's: 1 and 256 for small, 2 and 1024 for the others | Threads that compute the pages' shapes at the same time, in each instance, and the memory cap of each one in MiB (minimum 128). More threads, or more memory per thread, need more memory on the machine: with the size's values, the heaviest shape fits in what the size leaves for the app ([ADR 0175](adr/0175-shapes-run-in-threads.md))                                            |
 | `SHAPE_ROWS_MB`                                                                       | the size's: 96 for small, 768 for the others               | What the rows of the shape requests that are waiting or running can take up, added together, in MiB. A request that does not fit gets `rate_limited` immediately; one that would not fit even on its own returns its shapes as `shape_too_heavy`. If you raise `QUERY_MAX_ROWS` or `QUERY_MAX_RESULT_MB`, raise this one too and measure ([ADR 0175](adr/0175-shapes-run-in-threads.md)) |
 
@@ -430,7 +430,7 @@ curl -fsS -X POST -H "Authorization: Bearer $TICK_SECRET" "$APP_URL/api/internal
 Use `cron`, the scheduler of the platform where it runs, or
 [`deploy/scheduler.mjs`](../deploy/scheduler.mjs), a minimal scheduler that only needs Node 24
 (`TICK_URL=… TICK_SECRET=… node deploy/scheduler.mjs`). If you copy it out of the repo, take
-[`llamado-directo.mjs`](../deploy/llamado-directo.mjs) along with it: without that file it does not
+[`direct-call.mjs`](../deploy/direct-call.mjs) along with it: without that file it does not
 start. With two or more instances it does not matter which one receives the call: only one takes
 each task. Each call answers when the tasks it took finish; the hourly cleanup can take a few
 minutes.
@@ -666,6 +666,6 @@ the first step is to stop them all.
 
 ## Which machine to choose
 
-The sizes and their minimum machines are in [size-targets.md](size-targets.md) (in Spanish for
-now): one 2 GB instance with Postgres on the same machine for the small size, two 4 GB instances
-with a separate Postgres for the medium one. They are estimates, not yet confirmed by measurement.
+The sizes and their minimum machines are in [size-targets.md](size-targets.md): one 2 GB instance
+with Postgres on the same machine for the small size, two 4 GB instances with a separate Postgres
+for the medium one. They are estimates, not yet confirmed by measurement.

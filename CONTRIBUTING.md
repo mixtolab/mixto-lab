@@ -72,7 +72,7 @@ Anyone can see the name and email of every commit. If git on your machine uses a
 want to publish, choose another one just for this clone:
 
 ```sh
-node scripts/instalar-freno-de-autoria.mjs --nombre "<your name>" --correo <your email>
+node scripts/install-authorship-guard.mjs --nombre "<your name>" --correo <your email>
 ```
 
 The hidden email that GitHub gives you in Settings > Emails works. The script also installs a

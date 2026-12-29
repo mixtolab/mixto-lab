@@ -1,24 +1,24 @@
-// Corre la suite de conformidad de todos los conectores del repo, uno tras otro.
+// Runs the conformance suite of all the repo's connectors, one after another.
 //
-// Cada conector (`packages/connector-*`) dice cuál es su arnés en su propio package.json:
+// Each connector (`packages/connector-*`) says which its harness is in its own package.json:
 //
-//   "mixto": { "conformance": "src/testing/harness.ts#miArnes" }
+//   "mixto": { "conformance": "src/testing/harness.ts#myHarness" }
 //
-// Así el CI no lista conectores: sumar uno no obliga a tocar el CI (ADR 0044). Un conector sin
-// esa línea es un error, no se salta en silencio. Los conectores de mentira del paquete
-// `@mixto/connectors` se corren igual, con sus tres arneses.
+// That way CI does not list connectors: adding one does not require touching CI (ADR 0044). A connector without
+// that line is an error, it is not skipped silently. The made-up connectors of the
+// `@mixto/connectors` package are run the same way, with their three harnesses.
 //
-// Uso: node scripts/conformance-connectors.mjs [id-de-carpeta ...]   (sin argumentos, todos)
+// Usage: node scripts/conformance-connectors.mjs [folder-id ...]   (with no arguments, all)
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { llamadoDirecto } from "../deploy/llamado-directo.mjs";
+import { calledDirectly } from "../deploy/direct-call.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const MEMORY = ["memorySqlHarness", "memoryRowsHarness", "memoryInlineHarness"];
 
-/** Los arneses del repo: `{ name, target }`, donde `target` es lo que recibe `pnpm conformance`. */
+/** The repo's harnesses: `{ name, target }`, where `target` is what `pnpm conformance` receives. */
 export function discoverHarnesses(root) {
   const found = MEMORY.map((name) => ({
     name,
@@ -33,13 +33,13 @@ export function discoverHarnesses(root) {
     const declared = JSON.parse(readFileSync(file, "utf8"))?.mixto?.conformance;
     if (typeof declared !== "string" || !declared.includes("#")) {
       problems.push(
-        `packages/${dir}/package.json: falta "mixto.conformance" ("src/testing/harness.ts#nombreDelArnes")`,
+        `packages/${dir}/package.json: "mixto.conformance" is missing ("src/testing/harness.ts#harnessName")`,
       );
       continue;
     }
     const [path] = declared.split("#");
     if (!existsSync(join(packages, dir, path ?? ""))) {
-      problems.push(`packages/${dir}: el arnés "${declared}" no existe`);
+      problems.push(`packages/${dir}: the harness "${declared}" does not exist`);
       continue;
     }
     found.push({ name: dir, target: `packages/${dir}/${declared}` });
@@ -47,7 +47,7 @@ export function discoverHarnesses(root) {
   return { found, problems };
 }
 
-if (llamadoDirecto(import.meta.url)) {
+if (calledDirectly(import.meta.url)) {
   const only = process.argv.slice(2);
   const { found, problems } = discoverHarnesses(ROOT);
   const chosen =
@@ -56,7 +56,9 @@ if (llamadoDirecto(import.meta.url)) {
   if (only.length > 0) {
     const unknown = only.filter((o) => !found.some((h) => h.target.includes(`/${o}/`)));
     for (const name of unknown) {
-      console.error(`FALLA no hay ningún conector llamado "${name}" (se busca "packages/${name}")`);
+      console.error(
+        `FAILED there is no connector called "${name}" (looked for "packages/${name}")`,
+      );
       failed += 1;
     }
   }
@@ -69,6 +71,6 @@ if (llamadoDirecto(import.meta.url)) {
       console.error(`FALLA ${harness.target}`);
     }
   }
-  console.log(`\n${chosen.length} arneses corridos, ${failed} con falla.`);
+  console.log(`\nHarnesses run: ${chosen.length}, with failures: ${failed}.`);
   process.exit(failed === 0 ? 0 : 1);
 }

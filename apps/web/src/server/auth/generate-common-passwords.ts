@@ -117,7 +117,7 @@ ${block(lists.core)}
 }
 
 // The path goes resolved: called through a link, without resolving it it would do nothing and exit
-// with 0. It is the same question as `deploy/llamado-directo.mjs`, which a package cannot import.
+// with 0. It is the same question as `deploy/direct-call.mjs`, which a package cannot import.
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const file = process.argv[2];
   if (!file) {

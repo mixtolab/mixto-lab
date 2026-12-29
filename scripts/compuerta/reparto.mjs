@@ -14,7 +14,7 @@
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { ajuste, enParalelo } from "./ejecutar.mjs";
+import { inParallel, setting } from "./ejecutar.mjs";
 
 /**
  * Seconds that a package takes where the number of files says little, measured in CI on 2026-12-29.
@@ -31,21 +31,21 @@ const SECONDS = {
   "packages/connector-online-spreadsheet": 36,
 };
 /** From this many test files on, a package is cut into slices, one per part. */
-export const FILES_TO_SLICE = Number(ajuste("COMPUERTA_ARCHIVOS_POR_TRAMO", "100"));
+export const FILES_TO_SLICE = Number(setting("COMPUERTA_ARCHIVOS_POR_TRAMO", "100"));
 
-export const weightOfPackage = (paquete, files) => SECONDS[paquete] ?? 4 + files * 0.7;
+export const weightOfPackage = (pkg, files) => SECONDS[pkg] ?? 4 + files * 0.7;
 export const weightOfList = (files) => 3 + files * 0.35;
 
 /** Hands out the units: the heaviest first, each to the part with the least work so far. */
 export function assign(units, loads) {
   const byWeight = units
-    .map((unit, i) => ({ i, clave: unit.clave, peso: unit.peso }))
-    .sort((a, b) => b.peso - a.peso || (a.clave < b.clave ? -1 : 1));
+    .map((unit, i) => ({ i, key: unit.key, weight: unit.weight }))
+    .sort((a, b) => b.weight - a.weight || (a.key < b.key ? -1 : 1));
   const owners = new Array(units.length);
-  for (const { i, peso } of byWeight) {
+  for (const { i, weight } of byWeight) {
     const part = loads.indexOf(Math.min(...loads));
     owners[i] = part;
-    loads[part] += peso;
+    loads[part] += weight;
   }
   return owners;
 }
@@ -53,12 +53,12 @@ export function assign(units, loads) {
 function readPart(text) {
   const found = /^(\d+)\/(\d+)$/.exec(text);
   const [part, total] = found === null ? [0, 0] : [Number(found[1]), Number(found[2])];
-  if (part < 1 || part > total) throw new Error(`--parte va como k/n, con k de 1 a n: ${text}`);
+  if (part < 1 || part > total) throw new Error(`--parte goes as k/n, with k from 1 to n: ${text}`);
   return { part, total };
 }
 
-const fileOf = (folder, fase, clave) =>
-  join(folder, `${fase}-${createHash("sha256").update(clave).digest("hex").slice(0, 24)}.json`);
+const fileOf = (folder, phase, key) =>
+  join(folder, `${phase}-${createHash("sha256").update(key).digest("hex").slice(0, 24)}.json`);
 
 /** JSON with sets: the list of a package travels as one. */
 const pack = (value) =>
@@ -66,94 +66,94 @@ const pack = (value) =>
 const unpack = (text) =>
   JSON.parse(text, (_key, v) => (Array.isArray(v?.__set) ? new Set(v.__set) : v));
 
-/** The output files of a run (`salidas` of vitest, `archivos[].salida` of node:test), renamed. */
+/** The output files of a run (`outputs` of vitest, `files[].output` of node:test), renamed. */
 function mapOutputs(result, change) {
-  if (Array.isArray(result.salidas)) return { ...result, salidas: result.salidas.map(change) };
-  if (Array.isArray(result.archivos)) {
+  if (Array.isArray(result.outputs)) return { ...result, outputs: result.outputs.map(change) };
+  if (Array.isArray(result.files)) {
     return {
       ...result,
-      archivos: result.archivos.map((a) => ({ ...a, salida: a.salida && change(a.salida) })),
+      files: result.files.map((a) => ({ ...a, output: a.output && change(a.output) })),
     };
   }
   return result;
 }
 
-export function createSplit(opciones, { main, punta }) {
-  const { parte, juntar } = opciones;
-  const dejarEn = opciones["dejar-en"];
-  if (parte !== undefined && juntar !== undefined) {
-    throw new Error("--parte y --juntar no van juntos");
+export function createSplit(options, { main, tip }) {
+  const { parte: requestedPart, juntar: joinFrom } = options;
+  const leaveIn = options["dejar-en"];
+  if (requestedPart !== undefined && joinFrom !== undefined) {
+    throw new Error("--parte and --juntar do not go together");
   }
-  if ((parte === undefined) !== (dejarEn === undefined)) {
-    throw new Error("--parte y --dejar-en van siempre juntos");
+  if ((requestedPart === undefined) !== (leaveIn === undefined)) {
+    throw new Error("--parte and --dejar-en always go together");
   }
 
-  if (juntar !== undefined) {
-    const folder = resolve(juntar);
+  if (joinFrom !== undefined) {
+    const folder = resolve(joinFrom);
     const totals = join(folder, "total.json");
-    if (!existsSync(totals)) throw new Error(`No hay partes que juntar en ${folder}`);
+    if (!existsSync(totals)) throw new Error(`There are no parts to join in ${folder}`);
     const { total } = JSON.parse(readFileSync(totals, "utf8"));
-    const read = (fase, clave) => {
-      const file = fileOf(folder, fase, clave);
+    const read = (phase, key) => {
+      const file = fileOf(folder, phase, key);
       if (!existsSync(file)) {
-        throw new Error(`Ninguna parte dejó el resultado de ${clave} (fase ${fase})`);
+        throw new Error(`No part left the result of ${key} (phase ${phase})`);
       }
       const saved = unpack(readFileSync(file, "utf8"));
-      if (saved.main !== main || saved.punta !== punta || saved.clave !== clave) {
-        throw new Error(`El resultado de ${clave} (fase ${fase}) es de otra corrida`);
+      if (saved.main !== main || saved.tip !== tip || saved.key !== key) {
+        throw new Error(`The result of ${key} (phase ${phase}) is from another run`);
       }
       return mapOutputs(saved.result, (name) => join(folder, name));
     };
     return {
       isPart: false,
       slices: total,
-      run: async (fase, units) => units.map(({ clave }) => read(fase, clave)),
+      run: async (phase, units) => units.map(({ key }) => read(phase, key)),
     };
   }
 
-  if (parte === undefined) {
+  if (requestedPart === undefined) {
     return {
       isPart: false,
       slices: 1,
-      run: (_fase, units, { maximo }) =>
-        enParalelo(
-          units.map((u) => u.correr),
-          maximo,
+      run: (_phase, units, { maximum }) =>
+        inParallel(
+          units.map((u) => u.start),
+          maximum,
         ),
     };
   }
 
-  const { part, total } = readPart(parte);
-  const folder = resolve(dejarEn);
+  const { part, total } = readPart(requestedPart);
+  const folder = resolve(leaveIn);
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, "total.json"), JSON.stringify({ total }));
   const loads = new Array(total).fill(0);
-  const save = (fase, clave, result) => {
-    const file = fileOf(folder, fase, clave);
+  const save = (phase, key, result) => {
+    const file = fileOf(folder, phase, key);
     const outputs = mapOutputs(result, (output) => {
       const name = `${basename(file, ".json")}-${basename(output)}`;
       if (existsSync(output)) cpSync(output, join(folder, name));
       return name;
     });
-    writeFileSync(file, pack({ main, punta, clave, result: outputs }));
+    writeFileSync(file, pack({ main, tip, key, result: outputs }));
   };
   return {
     isPart: true,
     slices: total,
-    run: async (fase, units, { maximo, empty }) => {
+    run: async (phase, units, { maximum, empty }) => {
       const owners = assign(units, loads);
       const mine = units.map((_, i) => owners[i] === part - 1);
-      console.log(`  Parte ${part} de ${total}: ${mine.filter(Boolean).length} de ${units.length}`);
-      return enParalelo(
+      console.log(`  Part ${part} of ${total}: ${mine.filter(Boolean).length} of ${units.length}`);
+      return inParallel(
         units.map((unit, i) => async () => {
           if (!mine[i]) return empty();
-          const start = Date.now();
-          const result = await unit.correr();
-          save(fase, unit.clave, result);
-          console.log(`  ${unit.clave}: ${Math.round((Date.now() - start) / 1000)} s`);
+          const startedAt = Date.now();
+          const result = await unit.start();
+          save(phase, unit.key, result);
+          console.log(`  ${unit.key}: ${Math.round((Date.now() - startedAt) / 1000)} s`);
           return result;
         }),
-        maximo,
+        maximum,
       );
     },
   };
@@ -162,16 +162,16 @@ export function createSplit(opciones, { main, punta }) {
 /** One package cut in slices reads as one run: any problem of a slice is a problem of the package. */
 export function joinSlices(runs) {
   if (runs.length === 1) return runs[0];
-  const problems = runs.map((r) => r.problema).filter((p) => p !== null);
-  const stopped = runs.find((r) => r.noTermino);
+  const problems = runs.map((r) => r.problem).filter((p) => p !== null);
+  const stopped = runs.find((r) => r.notFinished);
   return {
-    pruebas: runs.flatMap((r) => r.pruebas),
-    archivosFallidos: runs.flatMap((r) => r.archivosFallidos),
-    apagadas: runs.flatMap((r) => r.apagadas),
-    salidas: runs.flatMap((r) => r.salidas),
-    problema: problems.length === 0 ? null : problems.join("\n"),
-    ...(stopped ? { noTermino: stopped.noTermino } : {}),
-    ...(runs.some((r) => r.sinInforme) ? { sinInforme: true } : {}),
-    ...(runs.some((r) => r.sinExplicacion) ? { sinExplicacion: true } : {}),
+    tests: runs.flatMap((r) => r.tests),
+    failedFiles: runs.flatMap((r) => r.failedFiles),
+    switchedOff: runs.flatMap((r) => r.switchedOff),
+    outputs: runs.flatMap((r) => r.outputs),
+    problem: problems.length === 0 ? null : problems.join("\n"),
+    ...(stopped ? { notFinished: stopped.notFinished } : {}),
+    ...(runs.some((r) => r.withoutReport) ? { withoutReport: true } : {}),
+    ...(runs.some((r) => r.unexplained) ? { unexplained: true } : {}),
   };
 }

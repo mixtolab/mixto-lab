@@ -13,17 +13,17 @@ import {
 const root = fileURLToPath(new URL("..", import.meta.url));
 const uses = (text) => formatUses(text).map((found) => found.use);
 
-test("el repo formatea solo con la función única", () => {
+test("the repo formats only with the single function", () => {
   const files = productFiles(root);
   assert.ok(files.some(([path]) => path === FORMAT_MODULE));
   assert.deepEqual(formatProblems(files), []);
 });
 
-test("cada excepción dice por qué", () => {
+test("each exception says why", () => {
   for (const { why } of Object.values(EXCEPTIONS)) assert.ok(why.length > 20);
 });
 
-test("ve cada forma de formatear por su cuenta", () => {
+test("it sees each way of formatting on one's own", () => {
   assert.deepEqual(uses('new Intl.NumberFormat("es").format(1)'), ["Intl.NumberFormat"]);
   assert.deepEqual(uses("new Intl\n.DurationFormat()"), ["Intl"]);
   assert.deepEqual(uses("const { NumberFormat } = Intl;"), ["Intl"]);
@@ -38,26 +38,26 @@ test("ve cada forma de formatear por su cuenta", () => {
   assert.deepEqual(uses("await getFormatter()"), ["getFormatter"]);
 });
 
-test("deja pasar lo que no escribe valores, y los comentarios", () => {
+test("it lets through what writes no values, and comments", () => {
   const harmless = [
     "const c: Intl.Collator = new Intl.Collator(locale);",
     'Intl.supportedValuesOf("currency");',
     "new Intl.Locale(tag)",
     "let o: Intl.NumberFormatOptions; let p: Intl.DateTimeFormatPart[];",
-    "// Intl.NumberFormat en un comentario",
-    "/**\n * useFormatter y toFixed en un bloque\n */",
+    "// Intl.NumberFormat in a comment",
+    "/**\n * useFormatter and toFixed in a block\n */",
     "const a = 1; /* toFixed */",
   ].join("\n");
   assert.deepEqual(uses(harmless), []);
 });
 
-test("el código después de un comentario se sigue mirando", () => {
+test("the code after a comment is still looked at", () => {
   assert.deepEqual(formatUses("/* a\n b */\nx.toFixed(1)"), [{ line: 3, use: "toFixed" }]);
   assert.deepEqual(uses('const url = "https://x"; n.toFixed(1)'), ["toFixed"]);
 });
 
-test("un uso nuevo, una excepción sin uso y `node:` en la función son fallas", () => {
-  const exceptions = { "packages/a/src/x.ts": { uses: ["toFixed"], why: "razón" } };
+test("a new use, an unused exception and `node:` in the function are failures", () => {
+  const exceptions = { "packages/a/src/x.ts": { uses: ["toFixed"], why: "reason" } };
   const problems = formatProblems(
     [
       ["apps/web/src/y.tsx", "n.toFixed(1)"],
@@ -67,13 +67,13 @@ test("un uso nuevo, una excepción sin uso y `node:` en la función son fallas",
     exceptions,
   );
   assert.deepEqual(problems, [
-    `apps/web/src/y.tsx:1: toFixed formatea fuera de ${FORMAT_MODULE}`,
-    `${FORMAT_MODULE}:1: la función de formato la carga el navegador`,
-    "excepción sin uso: packages/a/src/x.ts, toFixed",
+    `apps/web/src/y.tsx:1: toFixed formats outside ${FORMAT_MODULE}`,
+    `${FORMAT_MODULE}:1: the browser loads the format function`,
+    "unused exception: packages/a/src/x.ts, toFixed",
   ]);
 });
 
-test("las pruebas, sus ayudas y la galería quedan fuera", () => {
+test("tests, their helpers and the gallery are left out", () => {
   const problems = formatProblems(
     [
       ["apps/web/src/a.test.ts", "n.toFixed(1)"],
@@ -85,7 +85,7 @@ test("las pruebas, sus ayudas y la galería quedan fuera", () => {
   assert.deepEqual(problems, []);
 });
 
-test("un formateador de gráfico escrito a mano es una falla fuera de la capa", () => {
+test("a chart formatter written by hand is a failure outside the layer", () => {
   const written = [
     "axisLabel: { formatter: (v) => v },",
     'tooltip: { "valueFormatter": f },',
@@ -101,7 +101,7 @@ test("un formateador de gráfico escrito a mano es una falla fuera de la capa", 
     "pageFormatter",
     "itemNameFormatter",
   ]);
-  // Nombrar la función de otra manera, o llamarla, no es entregársela a la librería.
+  // Naming the function another way, or calling it, is not handing it to the library.
   assert.deepEqual(
     uses("const formatter = createFormatter(e); formatter.of(f); isoFormatter: 1"),
     [],
@@ -114,6 +114,6 @@ test("un formateador de gráfico escrito a mano es una falla fuera de la capa", 
     {},
   );
   assert.deepEqual(problems, [
-    `apps/web/src/chart.tsx:1: formatter formatea fuera de ${FORMAT_MODULE}`,
+    `apps/web/src/chart.tsx:1: formatter formats outside ${FORMAT_MODULE}`,
   ]);
 });

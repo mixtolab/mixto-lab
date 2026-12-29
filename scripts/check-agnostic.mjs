@@ -1,46 +1,46 @@
-// Regla de agnosticismo. Falla si:
-//   1. Cualquier archivo del repo, o su ruta, contiene una palabra prohibida (nombres de
-//      clientes o productos ajenos, como hash). La lista propia de quien mantiene una copia
-//      no viaja en el repo: entra por MIXTO_BLOCKED_HASHES o scripts/agnostic.local.json
+// Agnosticism rule. It fails if:
+//   1. Any file of the repo, or its path, contains a forbidden word (names of other people's
+//      clients or products, as a hash). The list of whoever keeps a copy of their own
+//      does not travel in the repo: it comes in through MIXTO_BLOCKED_HASHES or scripts/agnostic.local.json
 //      (ADR 0216).
-//   2. El código del producto (productDirs) nombra una plataforma, en su texto o en su ruta.
-//      Salvo en `platformAllowedDirs` y, para un conector (`packages/connector-*`), las
-//      plataformas que él mismo declara en su `package.json` (`"mixto": { "platforms": [...] }`):
-//      así sumar un conector no obliga a tocar este archivo (ADR 0044).
-//   3. El código del producto, fuera de las pruebas, fija una zona horaria, una moneda o un
-//      país para escribir números y fechas (ADR 0229).
-//   4. Un archivo escribe el nombre del producto a medias (`productName`, ADR 0230).
-// Sin lista propia avisa siempre; con MIXTO_REQUIRE_BLOCKED_HASHES=true además falla (ADR 0260).
+//   2. The product's code (productDirs) names a platform, in its text or in its path.
+//      Except in `platformAllowedDirs` and, for a connector (`packages/connector-*`), the
+//      platforms it declares itself in its `package.json` (`"mixto": { "platforms": [...] }`):
+//      that way adding a connector does not force touching this file (ADR 0044).
+//   3. The product's code, outside tests, fixes a time zone, a currency or a
+//      country for writing numbers and dates (ADR 0229).
+//   4. A file writes the product's name half way (`productName`, ADR 0230).
+// Without a list of its own it always warns; with MIXTO_REQUIRE_BLOCKED_HASHES=true it also fails (ADR 0260).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { llamadoDirecto } from "../deploy/llamado-directo.mjs";
+import { calledDirectly } from "../deploy/direct-call.mjs";
 
-// El archivo de versiones exactas lista paquetes de terceros: no es texto del producto.
+// The file of exact versions lists third-party packages: it is not text of the product.
 const SKIP_FILES = new Set(["pnpm-lock.yaml"]);
 const TEST = /\.(test|spec)\.(c|m)?(t|j)sx?$/;
 const CODE = /\.(c|m)?(t|j)sx?$/;
 const SQL = /\.sql$/;
-// Una zona horaria IANA escrita como texto: "America/Santiago", 'Europe/Madrid'.
+// An IANA time zone written as text: "America/Santiago", 'Europe/Madrid'.
 const TIMEZONE =
   /["'`](?:Africa|America|Antarctica|Asia|Atlantic|Australia|Europe|Indian|Pacific)\/[A-Z][A-Za-z_]+(?:\/[A-Z][A-Za-z_]+)?["'`]/;
-// Una moneda ISO 4217 escrita como texto junto a la palabra "currency": como propiedad
-// (currency: "EUR", "currency": "EUR"), como asignación (currency = "EUR") o como valor por
-// defecto de una columna en SQL.
+// An ISO 4217 currency written as text next to the word "currency": as a property
+// (currency: "EUR", "currency": "EUR"), as an assignment (currency = "EUR") or as the default
+// value of a column in SQL.
 const CURRENCY = /(?:currency|CURRENCY)["'`]?\s*[:=]\s*["'`][A-Z]{3}["'`]/;
 const SQL_CURRENCY = /currency[^;\n]*\bdefault\s+'[A-Za-z]{3}'/i;
-// Un idioma con país escrito como texto: "es-CL", 'en-US'. Con eso, los números y las fechas se
-// escribirían como en un país que nadie eligió.
+// A language with a country written as text: "es-CL", 'en-US'. With that, numbers and dates would be
+// written as in a country nobody chose.
 const REGION_LOCALE = /["'][a-z]{2,3}-(?:[A-Z]{2}|\d{3})["']/;
-// Lo que solo corre en pruebas: los recorridos y su configuración sí dicen de qué país es su
-// navegador inventado.
+// What only runs in tests: the walks and their configuration do say which country their
+// made-up browser is from.
 const TEST_SUPPORT = /\/(e2e|testing)\/|\.config\.(c|m)?(t|j)s$/;
 
 export const sha256 = (word) => createHash("sha256").update(word).digest("hex");
 
-/** Parte un texto en palabras: separa por símbolos y por cambios de minúscula a mayúscula. */
+/** Splits a text into words: it separates by symbols and by changes from lower case to upper case. */
 export function words(text) {
   const out = new Set();
   for (const chunk of text.split(/[^A-Za-z0-9]+/)) {
@@ -55,48 +55,49 @@ const HASH = /^[0-9a-f]{64}$/;
 export const LOCAL_LIST = "agnostic.local.json";
 
 /**
- * Las huellas prohibidas que no viajan en el repo: las de `MIXTO_BLOCKED_HASHES` (separadas por
- * comas o espacios) y las de `agnostic.local.json` junto a este guion (`{ "blockedHashes": [] }`).
- * Una lista mal escrita es un error: ignorarla dejaría de vigilar sin avisar.
+ * The forbidden hashes that do not travel in the repo: those of `MIXTO_BLOCKED_HASHES` (separated by
+ * commas or spaces) and those of `agnostic.local.json` next to this script (`{ "blockedHashes": [] }`).
+ * A badly written list is an error: ignoring it would stop watching without warning.
  */
 export function readPrivateHashes(dir, env) {
   const fromEnv = (env.MIXTO_BLOCKED_HASHES ?? "").split(/[\s,]+/).filter(Boolean);
   const file = join(dir, LOCAL_LIST);
   const fromFile = existsSync(file) ? JSON.parse(readFileSync(file, "utf8"))?.blockedHashes : [];
-  if (!Array.isArray(fromFile)) throw new Error(`${LOCAL_LIST}: falta la lista "blockedHashes"`);
+  if (!Array.isArray(fromFile))
+    throw new Error(`${LOCAL_LIST}: the "blockedHashes" list is missing`);
   const hashes = [...fromEnv, ...fromFile];
-  // El valor no se repite en el mensaje: podría ser la palabra, escrita en vez de su huella.
+  // The value is not repeated in the message: it could be the word, written instead of its hash.
   if (hashes.some((h) => typeof h !== "string" || !HASH.test(h))) {
-    throw new Error(`Cada palabra prohibida va como su huella: check-agnostic.mjs --hash palabra`);
+    throw new Error(`Each forbidden word goes as its hash: check-agnostic.mjs --hash word`);
   }
   return [...new Set(hashes)];
 }
 
 /**
- * Qué decir cuando no hay lista propia, contando solo la que no viaja en el repo: sin ella no se
- * vigila ningún nombre de cliente ni de producto ajeno. `falla` lo pide quien sí debería tenerla
- * (en CI, un push a main de un repo que no es fork).
+ * What to say when there is no list of one's own, counting only the one that does not travel in the repo:
+ * without it no name of another's client or product is watched. `fail` is asked for by whoever should have it
+ * (in CI, a push to main of a repo that is not a fork).
  */
 export function missingPrivateList(privateHashes, env) {
   if (privateHashes.length > 0) return null;
-  const falla = env.MIXTO_REQUIRE_BLOCKED_HASHES === "true";
-  const mensaje =
-    "Sin lista privada de palabras prohibidas: no se vigila ningún nombre de cliente ni de " +
-    "producto ajeno. Va en MIXTO_BLOCKED_HASHES (en GitHub, un secreto del repo) o en " +
+  const fail = env.MIXTO_REQUIRE_BLOCKED_HASHES === "true";
+  const message =
+    "No private list of forbidden words: no name of another's client or " +
+    "product is watched. It goes in MIXTO_BLOCKED_HASHES (on GitHub, a repo secret) or in " +
     `scripts/${LOCAL_LIST} (ADR 0216).`;
-  return { falla, mensaje };
+  return { fail, message };
 }
 
 /**
- * Las veces que un texto escribe el nombre corto sin el resto. Entre las dos partes puede haber un
- * salto de línea y la marca con que sigue un comentario o una cita.
+ * The times a text writes the short name without the rest. Between the two parts there may be a
+ * line break and the mark with which a comment or a quote goes on.
  */
 export function shortNames(text, { short, rest }) {
   const found = new RegExp(`\\b${short}\\b(?!(?:\\s|\\*|#|//|>)+${rest}\\b)`, "g");
   return [...text.matchAll(found)].map((m) => text.slice(0, m.index).split("\n").length);
 }
 
-/** Las plataformas que declara el conector dueño de esta ruta (carpeta más `/`), si lo hay. */
+/** The platforms declared by the connector that owns this path (folder plus `/`), if there is one. */
 function declaredPlatformsFor(normalizedPath, connectorPlatforms) {
   for (const [dir, names] of Object.entries(connectorPlatforms)) {
     if (normalizedPath.startsWith(`${dir}/`)) return new Set(names);
@@ -105,8 +106,8 @@ function declaredPlatformsFor(normalizedPath, connectorPlatforms) {
 }
 
 /**
- * Lee la declaración de cada conector: `{ "packages/connector-x": ["googleapis"] }`. Una
- * declaración mal escrita se informa como problema en vez de ignorarse.
+ * Reads each connector's declaration: `{ "packages/connector-x": ["googleapis"] }`. A
+ * badly written declaration is reported as a problem instead of being ignored.
  */
 export function readConnectorPlatforms(root) {
   const map = {};
@@ -121,9 +122,7 @@ export function readConnectorPlatforms(root) {
     if (declared === undefined) continue;
     const ok = Array.isArray(declared) && declared.every((n) => typeof n === "string");
     if (!ok) {
-      problems.push(
-        `packages/${name}/package.json: "mixto.platforms" debe ser una lista de textos`,
-      );
+      problems.push(`packages/${name}/package.json: "mixto.platforms" must be a list of texts`);
       continue;
     }
     map[`packages/${name}`] = declared;
@@ -132,8 +131,8 @@ export function readConnectorPlatforms(root) {
 }
 
 /**
- * Revisa un archivo y devuelve la lista de problemas encontrados. La ruta cuenta como texto:
- * un archivo que se llama como una plataforma o como una palabra prohibida también falla.
+ * Reviews a file and returns the list of problems found. The path counts as text:
+ * a file named like a platform or like a forbidden word also fails.
  */
 export function checkFile(path, text, config) {
   const problems = [];
@@ -142,7 +141,7 @@ export function checkFile(path, text, config) {
   const all = `${normalized}\n${text}`;
   const tokens = words(all);
   for (const word of tokens) {
-    if (blocked.has(sha256(word))) problems.push(`${normalized}: contiene una palabra prohibida`);
+    if (blocked.has(sha256(word))) problems.push(`${normalized}: contains a forbidden word`);
   }
   const inProduct = config.productDirs.some((d) => normalized.startsWith(`${d}/`));
   const platformAllowed = config.platformAllowedDirs.some((d) => normalized.startsWith(`${d}/`));
@@ -151,36 +150,36 @@ export function checkFile(path, text, config) {
     const lower = all.toLowerCase();
     for (const name of config.platforms) {
       if (declared.has(name)) continue;
-      // Un nombre con símbolos ("fly.io") no es una sola palabra: se busca tal cual.
+      // A name with symbols ("fly.io") is not a single word: it is searched as is.
       const found = /^[a-z0-9]+$/.test(name) ? tokens.has(name) : lower.includes(name);
-      if (found) problems.push(`${normalized}: nombra la plataforma "${name}"`);
+      if (found) problems.push(`${normalized}: names the platform "${name}"`);
     }
   }
   if (inProduct && !TEST.test(normalized)) {
     const code = CODE.test(normalized);
     const sql = SQL.test(normalized);
     if ((code || sql) && TIMEZONE.test(text)) {
-      problems.push(`${normalized}: fija una zona horaria`);
+      problems.push(`${normalized}: fixes a time zone`);
     }
     if ((code && CURRENCY.test(text)) || (sql && SQL_CURRENCY.test(text))) {
-      problems.push(`${normalized}: fija una moneda`);
+      problems.push(`${normalized}: fixes a currency`);
     }
     if (code && !TEST_SUPPORT.test(normalized) && REGION_LOCALE.test(text)) {
-      problems.push(`${normalized}: fija el país de números y fechas`);
+      problems.push(`${normalized}: fixes the country of numbers and dates`);
     }
   }
   const name = config.productName;
   if (name && !name.allowedIn.some((p) => normalized === p || normalized.startsWith(p))) {
     for (const line of shortNames(text, name)) {
-      problems.push(`${normalized}:${line}: el nombre es "${name.short} ${name.rest}", completo`);
+      problems.push(`${normalized}:${line}: the name is "${name.short} ${name.rest}", in full`);
     }
   }
   return [...new Set(problems)];
 }
 
 /**
- * Archivos a revisar: los que git sigue y los nuevos que no están ignorados. Así entra
- * cualquier tipo de archivo, y lo ignorado (dependencias, builds, .env) queda fuera.
+ * Files to review: those git tracks and the new ones that are not ignored. That way any
+ * kind of file comes in, and what is ignored (dependencies, builds, .env) stays out.
  */
 export function listFiles(root) {
   const out = execFileSync(
@@ -205,14 +204,14 @@ export function checkRepo(root, config) {
   const full = { ...config, connectorPlatforms: connectors.map };
   const problems = files.flatMap((f) => {
     const bytes = readFileSync(join(root, f));
-    // De un archivo binario (imagen, fuente) solo se revisa la ruta.
+    // Of a binary file (image, font) only the path is reviewed.
     const text = bytes.includes(0) ? "" : bytes.toString("utf8");
     return checkFile(f, text, full);
   });
   return { files: files.length, problems: [...connectors.problems, ...problems] };
 }
 
-if (llamadoDirecto(import.meta.url)) {
+if (calledDirectly(import.meta.url)) {
   const here = fileURLToPath(new URL(".", import.meta.url));
   if (process.argv[2] === "--hash") {
     console.log(sha256(String(process.argv[3] ?? "").toLowerCase()));
@@ -222,20 +221,20 @@ if (llamadoDirecto(import.meta.url)) {
   const privateHashes = readPrivateHashes(here, process.env);
   const blockedHashes = [...new Set([...config.blockedHashes, ...privateHashes])];
   const { files, problems } = checkRepo(join(here, ".."), { ...config, blockedHashes });
-  const sinLista = missingPrivateList(privateHashes, process.env);
-  if (sinLista) {
-    // En GitHub Actions la anotación se ve en la página del control y del PR.
+  const withoutList = missingPrivateList(privateHashes, process.env);
+  if (withoutList) {
+    // In GitHub Actions the annotation is seen on the page of the check and of the PR.
     if (process.env.GITHUB_ACTIONS === "true") {
-      console.log(`::${sinLista.falla ? "error" : "warning"}::${sinLista.mensaje}`);
+      console.log(`::${withoutList.fail ? "error" : "warning"}::${withoutList.message}`);
     } else {
-      console.error(`Aviso: ${sinLista.mensaje}`);
+      console.error(`Notice: ${withoutList.message}`);
     }
   }
   if (problems.length > 0) {
-    console.error(`Regla de agnosticismo rota:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
+    console.error(`Agnosticism rule broken:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
   }
-  if (problems.length > 0 || sinLista?.falla) process.exit(1);
+  if (problems.length > 0 || withoutList?.fail) process.exit(1);
   console.log(
-    `Regla de agnosticismo: ${files} archivos revisados, ${blockedHashes.length} palabras prohibidas vigiladas, sin problemas.`,
+    `Agnosticism rule: ${files} files reviewed, ${blockedHashes.length} forbidden words watched, no problems.`,
   );
 }

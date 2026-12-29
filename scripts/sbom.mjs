@@ -1,24 +1,24 @@
-// Generador de lista de componentes (SBOM) en formato CycloneDX 1.5 JSON (línea S4, ADR 0049).
-// Lee todas las dependencias resueltas en `pnpm-lock.yaml` (directas, transitivas y opcionales)
-// y cruza licencias y metadatos de las dependencias instaladas (`pnpm licenses list --json`),
-// sin depender de herramientas de terceros.
+// Component list (SBOM) generator in CycloneDX 1.5 JSON format (line S4, ADR 0049).
+// It reads all the dependencies resolved in `pnpm-lock.yaml` (direct, transitive and optional)
+// and crosses in licenses and metadata of the installed dependencies (`pnpm licenses list --json`),
+// without depending on third-party tools.
 //
-// Uso:
-//   pnpm sbom                                    (escribe dist/sbom.cdx.json)
-//   pnpm sbom --out /ruta/sbom.cdx.json
+// Usage:
+//   pnpm sbom                                    (writes dist/sbom.cdx.json)
+//   pnpm sbom --out /path/sbom.cdx.json
 //   pnpm sbom --stdout
-//   node scripts/sbom.mjs [--root <dir>] [--version <v>] [--licenses-file <ruta>] [--timestamp <iso>]
+//   node scripts/sbom.mjs [--root <dir>] [--version <v>] [--licenses-file <path>] [--timestamp <iso>]
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { llamadoDirecto } from "../deploy/llamado-directo.mjs";
+import { calledDirectly } from "../deploy/direct-call.mjs";
 import { parseLicensesOutput, parseSpdxExpression } from "./check-supply.mjs";
 
 const DEFAULT_REGISTRY = "https://registry.npmjs.org";
 
-/** Quita comillas simples o dobles alrededor de una clave YAML. */
+/** Removes single or double quotes around a YAML key. */
 function unquote(value) {
   const s = value.trim();
   if ((s.startsWith("'") && s.endsWith("'")) || (s.startsWith('"') && s.endsWith('"'))) {
@@ -28,18 +28,18 @@ function unquote(value) {
 }
 
 /**
- * Separa una clave de `pnpm-lock.yaml` (`@scope/pkg@1.2.3` o `pkg@1.2.3`) en `{ name, version }`.
- * Soporta nombres con ámbito y versiones con `@` (como URLs o sufijos).
+ * Splits a `pnpm-lock.yaml` key (`@scope/pkg@1.2.3` or `pkg@1.2.3`) into `{ name, version }`.
+ * It supports scoped names and versions with `@` (such as URLs or suffixes).
  */
 export function splitPackageKey(rawKey) {
   const key = unquote(rawKey);
   const startAt = key.startsWith("@") ? key.indexOf("/") : 0;
   if (key.startsWith("@") && startAt <= 1) {
-    throw new Error(`Clave de paquete inválida en pnpm-lock.yaml: "${rawKey}"`);
+    throw new Error(`Invalid package key in pnpm-lock.yaml: "${rawKey}"`);
   }
   const at = key.indexOf("@", startAt > 0 ? startAt + 1 : 0);
   if (at <= 0 || at === key.length - 1) {
-    throw new Error(`Clave de paquete sin versión en pnpm-lock.yaml: "${rawKey}"`);
+    throw new Error(`Package key without a version in pnpm-lock.yaml: "${rawKey}"`);
   }
   return {
     name: key.slice(0, at),
@@ -47,14 +47,14 @@ export function splitPackageKey(rawKey) {
   };
 }
 
-/** Quita el sufijo de pares (`1.2.3(react@19.3.1)`) de una referencia de snapshot. */
+/** Removes the peers suffix (`1.2.3(react@19.3.1)`) from a snapshot reference. */
 function stripPeerSuffix(versionRef) {
   const s = unquote(versionRef);
   const idx = s.indexOf("(");
   return idx >= 0 ? s.slice(0, idx) : s;
 }
 
-/** Interpreta un mapa en línea de YAML como `{integrity: sha512-..., tarball: ...}`. */
+/** Reads an inline YAML map such as `{integrity: sha512-..., tarball: ...}`. */
 function parseInlineMap(text) {
   const inner = text.trim();
   if (!inner.startsWith("{") || !inner.endsWith("}")) return {};
@@ -71,7 +71,7 @@ function parseInlineMap(text) {
   return out;
 }
 
-/** Interpreta una lista en línea de YAML como `[linux, darwin]`. */
+/** Reads an inline YAML list such as `[linux, darwin]`. */
 function parseInlineList(text) {
   const inner = text.trim();
   if (!inner.startsWith("[") || !inner.endsWith("]")) return [];
@@ -83,7 +83,7 @@ function parseInlineList(text) {
     .filter(Boolean);
 }
 
-/** Convierte un hash SRI (`sha512-<base64>`) al formato `{ alg, content }` de CycloneDX 1.5. */
+/** Turns an SRI hash (`sha512-<base64>`) into CycloneDX 1.5's `{ alg, content }` format. */
 export function sriToCycloneDxHash(integrity) {
   if (typeof integrity !== "string") return null;
   const match = integrity.trim().match(/^(sha512|sha384|sha256|sha1)-([A-Za-z0-9+/=]+)$/);
@@ -100,7 +100,7 @@ export function sriToCycloneDxHash(integrity) {
   };
 }
 
-/** Construye un Package URL (purl) conforme a la especificación `pkg:npm`. */
+/** Builds a Package URL (purl) that follows the `pkg:npm` specification. */
 export function buildNpmPurl(name, version) {
   const encodedName = name.startsWith("@")
     ? `%40${name.slice(1).split("/").map(encodeURIComponent).join("/")}`
@@ -108,7 +108,7 @@ export function buildNpmPurl(name, version) {
   return `pkg:npm/${encodedName}@${encodeURIComponent(version)}`;
 }
 
-/** Lee el registro npm desde `.npmrc` si está configurado, o usa el registro público estándar. */
+/** Reads the npm registry from `.npmrc` if configured, or uses the standard public registry. */
 function readRegistry(root) {
   const npmrcPath = join(root, ".npmrc");
   if (!existsSync(npmrcPath)) return DEFAULT_REGISTRY;
@@ -118,7 +118,7 @@ function readRegistry(root) {
   return match[1].replace(/\/+$/, "");
 }
 
-/** Calcula la URL de origen (distribución) de un paquete del lockfile. */
+/** Works out the origin (distribution) URL of a lockfile package. */
 function distributionUrlFor(pkg, registry) {
   if (pkg.resolution.tarball) return pkg.resolution.tarball;
   if (pkg.resolution.repo) {
@@ -132,12 +132,12 @@ function distributionUrlFor(pkg, registry) {
 }
 
 /**
- * Analiza `pnpm-lock.yaml` (v9) sin dependencias externas.
- * Extrae `packages`, los enlaces directos de `importers` y el grafo de `snapshots`.
+ * Parses `pnpm-lock.yaml` (v9) with no external dependencies.
+ * It extracts `packages`, the direct links of `importers` and the graph of `snapshots`.
  */
 export function parsePnpmLockfile(text) {
   if (typeof text !== "string" || !text.trim()) {
-    throw new Error("pnpm-lock.yaml está vacío.");
+    throw new Error("pnpm-lock.yaml is empty.");
   }
   const lines = text.split(/\r?\n/);
   let section = null;
@@ -157,7 +157,7 @@ export function parsePnpmLockfile(text) {
     const line = lines[i];
     if (!line.trim() || line.trimStart().startsWith("#")) continue;
 
-    // Sección de nivel 0
+    // Level 0 section
     if (/^[A-Za-z0-9_-]+:/.test(line)) {
       const name = line.slice(0, line.indexOf(":")).trim();
       section = name;
@@ -291,13 +291,13 @@ export function parsePnpmLockfile(text) {
   }
 
   if (packages.size === 0) {
-    throw new Error("No se encontró ninguna dependencia en la sección packages de pnpm-lock.yaml.");
+    throw new Error("No dependency was found in the packages section of pnpm-lock.yaml.");
   }
 
   return { packages, rootDirectDeps, snapshotDeps };
 }
 
-/** Construye un índice `name@version -> { license, homepage }` a partir de la salida de licencias. */
+/** Builds an index `name@version -> { license, homepage }` from the licenses output. */
 function indexLicenses(licensedPackages) {
   const map = new Map();
   for (const pkg of licensedPackages) {
@@ -311,7 +311,7 @@ function indexLicenses(licensedPackages) {
   return map;
 }
 
-/** Formatea el campo `licenses` de CycloneDX 1.5 según si es una expresión SPDX válida o texto. */
+/** Formats CycloneDX 1.5's `licenses` field depending on whether it is a valid SPDX expression or text. */
 function toCycloneDxLicenses(licenseText) {
   if (!licenseText) return undefined;
   const trimmed = licenseText.trim();
@@ -324,7 +324,7 @@ function toCycloneDxLicenses(licenseText) {
   }
 }
 
-/** Genera el documento CycloneDX 1.5 JSON completo para el monorepo. */
+/** Generates the whole CycloneDX 1.5 JSON document for the monorepo. */
 export function generateSbom({
   root,
   lockfileText = null,
@@ -341,7 +341,7 @@ export function generateSbom({
         ? readFileSync(lockPath, "utf8")
         : null;
   if (rawLock === null) {
-    throw new Error("Falta pnpm-lock.yaml en la raíz del repositorio.");
+    throw new Error("pnpm-lock.yaml is missing at the repository root.");
   }
 
   const rootPkgPath = join(root, "package.json");
@@ -485,17 +485,17 @@ function parseCliArgs(argv) {
       arg === "--timestamp"
     ) {
       const value = argv[i + 1];
-      if (!value) throw new Error(`Falta el valor de ${arg}`);
+      if (!value) throw new Error(`The value of ${arg} is missing`);
       opts[arg.slice(2)] = value;
       i += 1;
     } else {
-      throw new Error(`Opción no reconocida: ${arg}`);
+      throw new Error(`Unknown option: ${arg}`);
     }
   }
   return opts;
 }
 
-if (llamadoDirecto(import.meta.url)) {
+if (calledDirectly(import.meta.url)) {
   const defaultRoot = fileURLToPath(new URL("..", import.meta.url));
   let opts;
   try {
@@ -533,11 +533,11 @@ if (llamadoDirecto(import.meta.url)) {
         c.properties?.some((p) => p.name === "mixto:installed" && p.value === "true"),
       ).length;
       console.log(
-        `SBOM CycloneDX 1.5 generado en ${relative(root, outPath) || outPath}: ${bom.components.length} componentes del lockfile (${installed} instalados en esta plataforma).`,
+        `CycloneDX 1.5 SBOM generated at ${relative(root, outPath) || outPath}: ${bom.components.length} components of the lockfile (${installed} installed on this platform).`,
       );
     }
   } catch (err) {
-    console.error(`Error al generar SBOM: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(`Error generating the SBOM: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);
   }
 }

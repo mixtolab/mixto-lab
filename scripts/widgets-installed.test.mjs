@@ -1,4 +1,4 @@
-// La regla de qué paquete es un widget (ADR 0166), sobre repos inventados.
+// The rule of which package is a widget (ADR 0166), on made-up repos.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -10,7 +10,7 @@ import {
   renderWidgetsServer,
   TEST_WIDGETS_BUILD_ENV,
   widgetsForBuild,
-} from "./generar-conectores.mjs";
+} from "./generate-connectors.mjs";
 
 const { findWidgets, testWidgetsLeftOut } = createRequire(import.meta.url)(
   "./connectors-installed.cjs",
@@ -21,9 +21,9 @@ after(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-/** Un repo mínimo: `{ carpeta: cambios al package.json de un widget bueno }`. */
+/** A minimal repo: `{ folder: changes to the package.json of a good widget }`. */
 function repo(widgets) {
-  const root = mkdtempSync(join(tmpdir(), "widgets-instalados-"));
+  const root = mkdtempSync(join(tmpdir(), "widgets-installed-"));
   roots.push(root);
   mkdirSync(join(root, "packages", "widgets"), { recursive: true });
   for (const [dir, change] of Object.entries(widgets)) {
@@ -44,7 +44,7 @@ function repo(widgets) {
   return root;
 }
 
-test("el tipo y el origen salen de la carpeta; `packages/widgets` no es un widget", () => {
+test("the type and the origin come from the folder; `packages/widgets` is not a widget", () => {
   const found = findWidgets(
     repo({
       "widget-medidor": {},
@@ -61,40 +61,40 @@ test("el tipo y el origen salen de la carpeta; `packages/widgets` no es un widge
   );
 });
 
-test("un paquete no puede decirse del catálogo desde su package.json", () => {
+test("a package cannot claim to be of the catalog from its package.json", () => {
   const [found] = findWidgets(repo({ "widget-x-ana-mapa": { mixto: { origin: "catalog" } } }));
   assert.equal(found.origin, "external");
 });
 
-test("un widget de prueba va en una carpeta widget-x-", () => {
+test("a test widget goes in a widget-x- folder", () => {
   assert.throws(
     () => findWidgets(repo({ "widget-medidor": { mixto: { testOnly: true } } })),
-    /packages\/widget-medidor: un widget de prueba/,
+    /packages\/widget-medidor: a test widget/,
   );
 });
 
-test("un widget a medias detiene el armado y se listan todos los problemas", () => {
+test("a half-made widget stops the build and all the problems are listed", () => {
   assert.throws(
     () =>
       findWidgets(
         repo({
-          "widget-otro-nombre": { name: "@mixto/widget-distinto" },
-          "widget-sin-client": { exports: { ".": "./src/index.ts" } },
-          "widget-fuera-de-src": {
+          "widget-other-name": { name: "@mixto/widget-different" },
+          "widget-no-client": { exports: { ".": "./src/index.ts" } },
+          "widget-outside-src": {
             exports: { ".": "./src/index.ts", "./client": "./client.ts" },
           },
         }),
       ),
     (error) => {
-      assert.match(error.message, /widget-otro-nombre\/package\.json: el nombre/);
-      assert.match(error.message, /widget-sin-client\/package\.json: "exports" no apunta/);
-      assert.match(error.message, /widget-fuera-de-src.*sale de src\//);
+      assert.match(error.message, /widget-other-name\/package\.json: the name/);
+      assert.match(error.message, /widget-no-client\/package\.json: "exports" does not point/);
+      assert.match(error.message, /widget-outside-src.*does not point inside \.\/src\//);
       return true;
     },
   );
 });
 
-test("al navegador solo va la carga de cada tipo, nunca su definición", () => {
+test("only each type's load goes to the browser, never its definition", () => {
   const widgets = findWidgets(repo({ "widget-medidor": {} }));
   const client = renderWidgetsClient(widgets);
   assert.match(client, /from "@mixto\/widget-medidor\/client";/);
@@ -103,7 +103,7 @@ test("al navegador solo va la carga de cada tipo, nunca su definición", () => {
   assert.match(renderWidgetsServer(widgets), /import \* as widget0 from "@mixto\/widget-medidor";/);
 });
 
-test("en el repo, los widgets de prueba están marcados y son de afuera", () => {
+test("in the repo, the test widgets are marked and are external", () => {
   const root = join(import.meta.dirname, "..");
   const tests = findWidgets(root).filter((w) => w.testOnly);
   assert.deepEqual(
@@ -120,73 +120,73 @@ test("en el repo, los widgets de prueba están marcados y son de afuera", () => 
   }
 });
 
-// Sin el límite de cliente, el servidor compila el componente por `load`: uno con estado no arma y
-// uno marcado como de cliente entra en la carga inicial de toda página (revisión del ADR 0166).
-test('la carga de un widget empieza con "use client"; antes solo puede haber comentarios', () => {
-  const root = repo({ "widget-medidor": {}, "widget-reloj": {}, "widget-sin-limite": {} });
+// Without the client boundary, the server compiles the component through `load`: one with state does not build and
+// one marked as a client one enters the first load of every page (review of ADR 0166).
+test('a widget\'s load starts with "use client"; only comments may come before', () => {
+  const root = repo({ "widget-medidor": {}, "widget-clock": {}, "widget-no-boundary": {} });
   const client = (dir, text) => writeFileSync(join(root, "packages", dir, "src/client.ts"), text);
-  client("widget-medidor", '/** La carga. */\n// Otra línea.\n"use client";\nexport {};\n');
-  client("widget-reloj", "'use client'\nexport {};\n");
-  client("widget-sin-limite", 'export const load = () => import("./component");\n"use client";\n');
+  client("widget-medidor", '/** The load. */\n// Another line.\n"use client";\nexport {};\n');
+  client("widget-clock", "'use client'\nexport {};\n");
+  client("widget-no-boundary", 'export const load = () => import("./component");\n"use client";\n');
   assert.throws(
     () => findWidgets(root),
-    /packages\/widget-sin-limite: "exports"\["\.\/client"\] tiene que empezar con la directiva "use client"/,
+    /packages\/widget-no-boundary: "exports"\["\.\/client"\] has to start with the "use client" directive/,
   );
-  client("widget-sin-limite", '"use client";\nexport {};\n');
+  client("widget-no-boundary", '"use client";\nexport {};\n');
   assert.deepEqual(
     findWidgets(root).map((w) => w.type),
-    ["medidor", "reloj", "sin-limite"],
+    ["clock", "medidor", "no-boundary"],
   );
 });
 
-// Un `"true"` escrito como texto no puede leerse como «no es de prueba»: el widget quedaría
-// registrado como uno normal sin `ENABLE_TEST_WIDGETS` (revisión del ADR 0166).
-test("un mixto.testOnly que no es booleano detiene el registro", () => {
+// A `"true"` written as text cannot be read as "it is not a test one": the widget would end up
+// registered as a normal one without `ENABLE_TEST_WIDGETS` (review of ADR 0166).
+test("a mixto.testOnly that is not a boolean stops the registry", () => {
   for (const value of ["true", 1, null, {}]) {
     assert.throws(
-      () => findWidgets(repo({ "widget-x-ana-prueba": { mixto: { testOnly: value } } })),
+      () => findWidgets(repo({ "widget-x-ana-probe": { mixto: { testOnly: value } } })),
       new RegExp(
-        `packages/widget-x-ana-prueba/package.json: "mixto.testOnly" tiene que ser true o false, y es ${JSON.stringify(value).replace(/[{}[\]]/g, "\\$&")}`,
+        `packages/widget-x-ana-probe/package.json: "mixto.testOnly" has to be true or false, and it is ${JSON.stringify(value).replace(/[{}[\]]/g, "\\$&")}`,
       ),
     );
   }
-  const [prueba, normal] = findWidgets(
+  const [testWidget, normal] = findWidgets(
     repo({
-      "widget-x-ana-prueba": { mixto: { testOnly: true } },
+      "widget-x-ana-probe": { mixto: { testOnly: true } },
       "widget-x-ana-real": { mixto: { testOnly: false } },
     }),
   );
-  assert.deepEqual([prueba?.testOnly, normal?.testOnly], [true, false]);
+  assert.deepEqual([testWidget?.testOnly, normal?.testOnly], [true, false]);
 });
 
-test("los widgets de prueba solo entran al armado con MIXTO_BUILD_TEST_WIDGETS=1", () => {
+test("test widgets only enter the build with MIXTO_BUILD_TEST_WIDGETS=1", () => {
   const widgets = findWidgets(
-    repo({ "widget-medidor": {}, "widget-x-ana-prueba": { mixto: { testOnly: true } } }),
+    repo({ "widget-medidor": {}, "widget-x-ana-probe": { mixto: { testOnly: true } } }),
   );
   const types = (env) => widgetsForBuild(widgets, env).map((w) => w.type);
   assert.equal(TEST_WIDGETS_BUILD_ENV, "MIXTO_BUILD_TEST_WIDGETS");
   assert.deepEqual(types({}), ["medidor"]);
   assert.deepEqual(types({ MIXTO_BUILD_TEST_WIDGETS: "" }), ["medidor"]);
   assert.deepEqual(types({ MIXTO_BUILD_TEST_WIDGETS: "0" }), ["medidor"]);
-  // La variable de ejecución no cuenta en el armado.
+  // The run-time variable does not count at build time.
   assert.deepEqual(types({ ENABLE_TEST_WIDGETS: "1" }), ["medidor"]);
-  assert.deepEqual(types({ MIXTO_BUILD_TEST_WIDGETS: "1" }), ["medidor", "x-ana-prueba"]);
+  assert.deepEqual(types({ MIXTO_BUILD_TEST_WIDGETS: "1" }), ["medidor", "x-ana-probe"]);
   for (const value of ["true", "yes", "1 "]) {
     assert.throws(
       () => types({ MIXTO_BUILD_TEST_WIDGETS: value }),
-      /MIXTO_BUILD_TEST_WIDGETS vale .*: tiene que ser 1, 0 o no estar/,
+      /MIXTO_BUILD_TEST_WIDGETS is .*: it has to be 1, 0 or unset/,
     );
   }
 });
 
-// Lo que la app compila (`next.config.ts`, `transpilePackages`) sale de los paquetes enlazados, que
-// incluyen siempre los de prueba: sin la variable de armado no se nombran ni en la configuración.
-test("sin MIXTO_BUILD_TEST_WIDGETS=1, los paquetes de prueba quedan fuera de lo que se compila", () => {
-  const root = repo({ "widget-medidor": {}, "widget-x-ana-prueba": { mixto: { testOnly: true } } });
-  assert.deepEqual(testWidgetsLeftOut(root, {}), ["@mixto/widget-x-ana-prueba"]);
+// What the app compiles (`next.config.ts`, `transpilePackages`) comes from the linked packages, which
+// always include the test ones: without the build variable they are not even named in the configuration.
+test("without MIXTO_BUILD_TEST_WIDGETS=1, the test packages are left out of what is compiled", () => {
+  const root = repo({ "widget-medidor": {}, "widget-x-ana-probe": { mixto: { testOnly: true } } });
+  assert.deepEqual(testWidgetsLeftOut(root, {}), ["@mixto/widget-x-ana-probe"]);
   assert.deepEqual(testWidgetsLeftOut(root, { MIXTO_BUILD_TEST_WIDGETS: "1" }), []);
   assert.throws(
     () => testWidgetsLeftOut(root, { MIXTO_BUILD_TEST_WIDGETS: "si" }),
-    /tiene que ser 1, 0/,
+    /it has to be 1, 0/,
   );
 });

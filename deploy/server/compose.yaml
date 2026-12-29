@@ -1,17 +1,17 @@
-# Mixto Lab en modo servidor: una máquina con Docker. Se levanta con ./install.sh, que crea el
-# archivo .env de esta carpeta con los secretos y corre `docker compose up`.
+# Mixto Lab in server mode: one machine with Docker. It is brought up with ./install.sh, which creates
+# the .env file of this folder with the secrets and runs `docker compose up`.
 #
-# Servicios:
-# - db         Postgres de la instalación.
-# - migrate    aplica las migraciones pendientes y termina. La app espera a que termine bien.
-# - app        la app, en INSTANCE_COUNT instancias (dos por defecto) sin estado propio.
-# - proxy      Caddy: HTTPS con certificado automático y reparto entre las instancias.
-# - scheduler  llama al punto de entrada de tareas por la red interna, cada 20 segundos.
-# - backup     respaldo diario de la base y de los archivos en ./backups.
-# - redis      opcional, apagado de fábrica: la caché compartida, si CACHE_DRIVER=redis. Se enciende
-#              con COMPOSE_PROFILES=redis en .env (docs/deployment/server.md).
+# Services:
+# - db         The installation's Postgres.
+# - migrate    applies the pending migrations and ends. The app waits for it to end well.
+# - app        the app, in INSTANCE_COUNT instances (two by default) with no state of its own.
+# - proxy      Caddy: HTTPS with an automatic certificate and balancing between the instances.
+# - scheduler  calls the tasks entry point over the internal network, every 20 seconds.
+# - backup     daily backup of the database and the files into ./backups.
+# - redis      optional, off from the factory: the shared cache, if CACHE_DRIVER=redis. It is turned on
+#              with COMPOSE_PROFILES=redis in .env (docs/deployment/server.md).
 #
-# Ningún puerto de la app ni de la base queda abierto hacia afuera: solo el del proxy.
+# No port of the app or the database is left open to the outside: only the proxy's.
 
 name: mixto
 
@@ -27,8 +27,8 @@ x-database-url: &database-url postgres://mixto:${POSTGRES_PASSWORD:?run ./instal
 
 services:
   db:
-    # Sin sockets crudos (ADR 0120): con ellos, un contenedor comprometido podría escuchar o
-    # suplantar a los demás en la red interna. Ningún servicio los usa.
+    # No raw sockets (ADR 0120): with them, a compromised container could listen to or
+    # impersonate the others on the internal network. No service uses them.
     cap_drop: [NET_RAW]
     image: postgres:16.16-alpine
     restart: unless-stopped
@@ -53,7 +53,7 @@ services:
       disable: true
     environment:
       DATABASE_URL: *database-url
-      # La base del compose va por la red interna, sin cifrar: se declara (ADR 0120).
+      # The compose database goes over the internal network, unencrypted: it is declared (ADR 0120).
       PLAINTEXT_NETWORKS: db,${PLAINTEXT_NETWORKS:-}
     depends_on:
       db:
@@ -70,7 +70,7 @@ services:
       INSTANCE_COUNT: ${INSTANCE_COUNT:-2}
       DATABASE_URL: *database-url
       DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-10}
-      # Los plazos del pool de la base, en segundos (ADR 0088). Vacíos, valen los de la app.
+      # The database pool's time limits, in seconds (ADR 0088). Empty, the app's apply.
       DATABASE_CONNECT_TIMEOUT_SECONDS: ${DATABASE_CONNECT_TIMEOUT_SECONDS:-}
       DATABASE_QUERY_TIMEOUT_SECONDS: ${DATABASE_QUERY_TIMEOUT_SECONDS:-}
       DATABASE_LONG_QUERY_TIMEOUT_SECONDS: ${DATABASE_LONG_QUERY_TIMEOUT_SECONDS:-}
@@ -80,16 +80,16 @@ services:
       TICK_SECRET: ${TICK_SECRET:?run ./install.sh first}
       MASTER_KEY: ${MASTER_KEY:?run ./install.sh first}
       MASTER_KEY_READ_ONLY: ${MASTER_KEY_READ_ONLY:-}
-      # La pone el proxy con la dirección de quien pide, pisando lo que traiga la petición.
+      # The proxy sets it to the requester's address, overwriting whatever the request carries.
       CLIENT_IP_HEADER: x-real-ip
-      # Con dos instancias o más, la caché va compartida: en la base (por defecto) o en Redis.
+      # With two or more instances, the cache is shared: in the database (the default) or in Redis.
       CACHE_DRIVER: ${CACHE_DRIVER:-postgres}
       REDIS_URL: ${REDIS_URL:-}
-      # Con quién se acepta hablar sin cifrar, además de esta máquina (ADR 0120 y 0131). La base del
-      # compose (`db`) va siempre; lo de .env se suma. Con el Redis del compose, `redis` va en .env
-      # junto a REDIS_URL: sin eso la app no arranca.
+      # Who you accept talking to unencrypted, besides this machine (ADR 0120 and 0131). The compose
+      # database (`db`) is always there; what .env has is added. With the compose Redis, `redis` goes in .env
+      # next to REDIS_URL: without that the app does not start.
       PLAINTEXT_NETWORKS: db,${PLAINTEXT_NETWORKS:-}
-      # Los plazos del cliente de Redis, en segundos (ADR 0097). Vacíos, valen los de la app.
+      # The Redis client's time limits, in seconds (ADR 0097). Empty, the app's apply.
       REDIS_CONNECT_TIMEOUT_SECONDS: ${REDIS_CONNECT_TIMEOUT_SECONDS:-}
       REDIS_COMMAND_TIMEOUT_SECONDS: ${REDIS_COMMAND_TIMEOUT_SECONDS:-}
       REDIS_KEEPALIVE_SECONDS: ${REDIS_KEEPALIVE_SECONDS:-}
@@ -100,24 +100,24 @@ services:
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
       OIDC_NAME: ${OIDC_NAME:-}
       OIDC_SCOPES: ${OIDC_SCOPES:-}
-      # Envío de correo (opcional). Sin él, el enlace para cambiar una contraseña lo genera
-      # quien administra el espacio.
+      # Sending email (optional). Without it, whoever administers the workspace creates the link
+      # to change a password.
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-}
       SMTP_SECURITY: ${SMTP_SECURITY:-}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-}
-      # A qué redes llegan los conectores: allow (por defecto), deny o una lista de rangos.
+      # Which networks connectors can reach: allow (the default), deny or a list of ranges.
       CONNECTOR_PRIVATE_NETWORKS: ${CONNECTOR_PRIVATE_NETWORKS:-}
       CONNECTOR_BLOCKED_NETWORKS: ${CONNECTOR_BLOCKED_NETWORKS:-}
-      # Los servicios de esta instalación no se alcanzan nunca desde una conexión (ADR 0121). La
-      # base (db), Redis, APP_URL y el puerto de la app salen solos de su configuración; aquí van
-      # los que ninguna variable nombra: las réplicas de la app y el proxy, enteros. Si sumas un
-      # servicio al compose, súmalo aquí.
+      # The installation's services are never reachable from a connection (ADR 0121). The
+      # database (db), Redis, APP_URL and the app's port come from its configuration on their own; here go
+      # the ones no variable names: the app's replicas and the proxy, whole. If you add a
+      # service to the compose file, add it here.
       CONNECTOR_INSTALLATION_SERVICES: app,proxy
-      # Los que sí se alcanzan, a propósito: database (tus datos en esta misma base), files, cache
-      # o app. Vacío de fábrica. Ver docs/installation.md.
+      # The ones that can be reached, on purpose: database (your data in this same database), files, cache
+      # or app. Empty from the factory. See docs/installation.md.
       CONNECTOR_INSTALLATION_ALLOW: ${CONNECTOR_INSTALLATION_ALLOW:-}
       QUERY_MAX_ROWS: ${QUERY_MAX_ROWS:-}
       QUERY_TIMEOUT_SECONDS: ${QUERY_TIMEOUT_SECONDS:-}
@@ -151,9 +151,9 @@ services:
       migrate:
         condition: service_completed_successfully
 
-  # Opcional: no arranca salvo que .env pida el perfil (COMPOSE_PROFILES=redis). La app no depende
-  # de él (con CACHE_DRIVER=postgres no lo usa) y, si lo usa, abre la conexión sola y la reabre
-  # cuando Redis vuelve. Sin puertos hacia afuera: solo lo alcanza la red interna, con clave.
+  # Optional: it does not start unless .env asks for the profile (COMPOSE_PROFILES=redis). The app does not
+  # depend on it (with CACHE_DRIVER=postgres it does not use it) and, if it does use it, opens the connection
+  # on its own and reopens it when Redis comes back. No ports to the outside: only the internal network reaches it, with a password.
   redis:
     cap_drop: [NET_RAW]
     image: redis:7.4.12-alpine
@@ -162,7 +162,7 @@ services:
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
       REDIS_MAXMEMORY: ${REDIS_MAXMEMORY:-256mb}
-    # Es una caché: nada a disco, y al llegar al tope expulsa lo menos usado. Sin clave no arranca.
+    # It is a cache: nothing to disk, and on reaching the cap it evicts the least used. Without a password it does not start.
     command:
       - sh
       - -c
@@ -188,8 +188,8 @@ services:
       SITE_ADDRESS: ${SITE_ADDRESS:?run ./install.sh first}
       # Where plain http is sent, with the port people actually use.
       APP_URL: ${APP_URL:?run ./install.sh first}
-      # auto: certificado público (la dirección debe llegar a esta máquina desde internet).
-      # internal: certificado de una autoridad propia de Caddy, para redes internas o pruebas.
+      # auto: public certificate (the address must reach this machine from the internet).
+      # internal: certificate from Caddy's own authority, for internal networks or tests.
       TLS_MODE: ${TLS_MODE:-auto}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
@@ -203,11 +203,11 @@ services:
     <<: *mixto-image
     command: ["node", "ops/scheduler.mjs"]
     restart: unless-stopped
-    # La imagen revisa la app; el programador no atiende peticiones.
+    # The image checks the app; the scheduler does not serve requests.
     healthcheck:
       disable: true
     environment:
-      # Por la red interna: el proxy no deja llegar a este punto de entrada desde afuera.
+      # Over the internal network: the proxy does not let anyone reach this entry point from outside.
       TICK_URL: http://proxy:8080/api/internal/tick
       TICK_SECRET: ${TICK_SECRET:?run ./install.sh first}
       TICK_INTERVAL_SECONDS: ${TICK_INTERVAL_SECONDS:-20}
@@ -225,7 +225,7 @@ services:
       PGUSER: mixto
       PGDATABASE: mixto
       PGPASSWORD: ${POSTGRES_PASSWORD:?run ./install.sh first}
-      # Hora del respaldo diario, HH:MM, en la zona de BACKUP_TIMEZONE.
+      # Time of the daily backup, HH:MM, in the BACKUP_TIMEZONE zone.
       BACKUP_TIME: ${BACKUP_TIME:-03:00}
       TZ: ${BACKUP_TIMEZONE:-UTC}
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}

@@ -5,229 +5,228 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { comandosEn, GENERADOS, partesDeGuia, revisarGuias, rutasEn } from "./check-guides.mjs";
+import { commandsIn, GENERATED, guideParts, pathsIn, reviewGuides } from "./check-guides.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./check-guides.mjs", import.meta.url));
-const RAIZ = fileURLToPath(new URL("..", import.meta.url));
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
-const carpetas = [];
+const folders = [];
 after(() => {
-  for (const carpeta of carpetas) rmSync(carpeta, { recursive: true, force: true });
+  for (const folder of folders) rmSync(folder, { recursive: true, force: true });
 });
 
 const BASE = {
-  "package.json": JSON.stringify({ scripts: { test: "x", "check:todo": "x" } }),
-  "apps/web/package.json": JSON.stringify({ name: "@inventado/web", scripts: { start: "x" } }),
-  "packages/conector-uno/package.json": JSON.stringify({
-    name: "@inventado/conector-uno",
+  "package.json": JSON.stringify({ scripts: { test: "x", "check:all": "x" } }),
+  "apps/web/package.json": JSON.stringify({ name: "@invented/web", scripts: { start: "x" } }),
+  "packages/connector-one/package.json": JSON.stringify({
+    name: "@invented/connector-one",
     scripts: { test: "x" },
   }),
-  "packages/conector-uno/src/config.ts": [
-    "// VARIABLE_SOLO_COMENTADA ya no se lee",
-    "export const a = process.env.VARIABLE_QUE_SE_LEE;",
+  "packages/connector-one/src/config.ts": [
+    "// VARIABLE_ONLY_COMMENTED is no longer read",
+    "export const a = process.env.VARIABLE_THAT_IS_READ;",
   ].join("\n"),
-  "packages/conector-uno/src/config.test.ts": 'const b = "VARIABLE_SOLO_EN_PRUEBA";\n',
+  "packages/connector-one/src/config.test.ts": 'const b = "VARIABLE_ONLY_IN_TEST";\n',
 };
-const BIEN = [
-  "# Guía",
+const OK = [
+  "# Guide",
   "",
-  "Corre `pnpm check:todo` y mira `packages/conector-uno/src/config.ts:2` con",
-  "`VARIABLE_QUE_SE_LEE=1`. Ver [la otra](otra.md#parte).",
+  "Run `pnpm check:all` and look at `packages/connector-one/src/config.ts:2` with",
+  "`VARIABLE_THAT_IS_READ=1`. See [the other](other.md#part).",
   "",
   "```sh",
-  "pnpm --filter @inventado/web start   # o pnpm lo-que-sea",
+  "pnpm --filter @invented/web start   # or pnpm whatever",
   "pnpm install --frozen-lockfile && pnpm test",
   "```",
 ].join("\n");
 
-/** Una copia inventada del repo: la base, la guía `docs/g/guia.md` y lo que se agregue. */
-function repo(guia = BIEN, extra = {}) {
-  const raiz = mkdtempSync(join(tmpdir(), "mixto-guias-"));
-  carpetas.push(raiz);
-  const archivos = { ...BASE, "docs/g/otra.md": "Otra.\n", "docs/g/guia.md": guia, ...extra };
-  for (const [ruta, texto] of Object.entries(archivos)) {
-    if (texto === null) continue;
-    mkdirSync(dirname(join(raiz, ruta)), { recursive: true });
-    writeFileSync(join(raiz, ruta), texto);
+/** An invented copy of the repo: the base, the guide `docs/g/guide.md` and whatever is added. */
+function repo(guide = OK, extra = {}) {
+  const root = mkdtempSync(join(tmpdir(), "mixto-guides-"));
+  folders.push(root);
+  const files = { ...BASE, "docs/g/other.md": "Other.\n", "docs/g/guide.md": guide, ...extra };
+  for (const [filePath, text] of Object.entries(files)) {
+    if (text === null) continue;
+    mkdirSync(dirname(join(root, filePath)), { recursive: true });
+    writeFileSync(join(root, filePath), text);
   }
-  return raiz;
+  return root;
 }
 
-const SOLO = {
-  guias: { archivos: [], carpetas: ["docs/g"] },
-  excepciones: new Map(),
-  generados: new Map(),
+const ONLY = {
+  guides: { files: [], folders: ["docs/g"] },
+  exceptions: new Map(),
+  generated: new Map(),
 };
-const revisar = (guia, extra, opciones) =>
-  revisarGuias(repo(guia, extra), { ...SOLO, ...opciones });
-/** Los problemas de la guía que calza con una línea más (la décima). */
-const conLinea = (linea) => revisar(`${BIEN}\n${linea}`).problemas;
+const review = (guide, extra, options) => reviewGuides(repo(guide, extra), { ...ONLY, ...options });
+/** The problems of the guide that matches with one more line (the tenth). */
+const withLine = (line) => review(`${OK}\n${line}`).problems;
 
-test("lo que nombran las guías del repo existe, y se miró de las cuatro clases", () => {
-  const { mirado, problemas } = revisarGuias(RAIZ);
-  assert.deepEqual(problemas, []);
-  assert.ok(mirado.guias >= 7);
-  for (const cuantos of Object.values(mirado)) assert.ok(cuantos > 0);
+test("what the repo's guides name exists, and all four kinds were looked at", () => {
+  const { looked, problems } = reviewGuides(ROOT);
+  assert.deepEqual(problems, []);
+  assert.ok(looked.guides >= 7);
+  for (const howMany of Object.values(looked)) assert.ok(howMany > 0);
 });
 
-test("cada ruta que no se busca por generada está en .gitignore", () => {
-  const patrones = readFileSync(join(RAIZ, ".gitignore"), "utf8")
+test("each path not looked for because it is generated is in .gitignore", () => {
+  const patterns = readFileSync(join(ROOT, ".gitignore"), "utf8")
     .split("\n")
     .filter((l) => l !== "" && !/^[#!]/.test(l))
     .map((l) => l.replace(/\/$/, ""));
-  for (const ruta of GENERADOS.keys()) {
+  for (const filePath of GENERATED.keys()) {
     assert.ok(
-      patrones.some((p) => ruta === p || (!p.includes("/") && ruta.endsWith(`/${p}`))),
-      ruta,
+      patterns.some((p) => filePath === p || (!p.includes("/") && filePath.endsWith(`/${p}`))),
+      filePath,
     );
   }
 });
 
-test("una guía que calza no marca nada", () => {
-  assert.deepEqual(revisar(BIEN), {
-    mirado: { guias: 2, rutas: 2, comandos: 4, variables: 1 },
-    problemas: [],
+test("a guide that matches flags nothing", () => {
+  assert.deepEqual(review(OK), {
+    looked: { guides: 2, paths: 2, commands: 4, variables: 1 },
+    problems: [],
   });
 });
 
-test("una ruta o un enlace que no existen se nombran con su línea", () => {
-  assert.deepEqual(conLinea("Mira `packages/conector-uno/src/ya-no.ts`."), [
-    "docs/g/guia.md:10: la ruta `packages/conector-uno/src/ya-no.ts` no existe",
+test("a path or a link that does not exist is named with its line", () => {
+  assert.deepEqual(withLine("Look at `packages/connector-one/src/no-more.ts`."), [
+    "docs/g/guide.md:10: the path `packages/connector-one/src/no-more.ts` does not exist",
   ]);
-  assert.deepEqual(conLinea("Ver [lo borrado](borrado.md)."), [
-    "docs/g/guia.md:10: el enlace `borrado.md` no lleva a nada",
+  assert.deepEqual(withLine("See [the deleted one](deleted.md)."), [
+    "docs/g/guide.md:10: the link `deleted.md` leads nowhere",
   ]);
-  assert.deepEqual(conLinea("Con `<algo>` vale `packages/conector-<id>/src/config.ts`."), []);
-  assert.match(conLinea("Y `packages/fuente-<id>`.")[0], /guia\.md:10: la ruta/);
+  assert.deepEqual(
+    withLine("With `<something>`, `packages/connector-<id>/src/config.ts` works."),
+    [],
+  );
+  assert.match(withLine("And `packages/source-<id>`.")[0], /guide\.md:10: the path/);
 });
 
-test("la línea de un tramo es la suya aunque el párrafo empiece antes", () => {
-  assert.match(conLinea("Un párrafo\nque sigue y nombra `scripts/no.mjs`.")[0], /guia\.md:11:/);
+test("a span's line is its own even if the paragraph starts earlier", () => {
+  assert.match(
+    withLine("A paragraph\nthat goes on and names `scripts/no.mjs`.")[0],
+    /guide\.md:11:/,
+  );
 });
 
-test("un comando que no es un guion o un paquete que no existe dan rojo", () => {
-  const casos = [
-    ["`pnpm check:nada`", /no hay un guion `check:nada` en el package\.json de la raíz/],
-    ["`pnpm --filter @inventado/web medir`", /el paquete no tiene un guion `medir`/],
-    ["`pnpm -s --filter @inventado/nadie exec x`", /no hay ningún paquete con ese nombre/],
-    ["`DATO=1 pnpm run check:nada`", /no hay un guion `check:nada`/],
+test("a command that is not a script or a package that does not exist gives red", () => {
+  const cases = [
+    ["`pnpm check:none`", /there is no `check:none` script in the root package\.json/],
+    ["`pnpm --filter @invented/web measure`", /the package has no `measure` script/],
+    ["`pnpm -s --filter @invented/nobody exec x`", /there is no package with that name/],
+    ["`DATUM=1 pnpm run check:none`", /there is no `check:none` script/],
   ];
-  for (const [linea, esperado] of casos) {
-    const problemas = conLinea(linea);
-    assert.equal(problemas.length, 1, linea);
-    assert.match(problemas[0], esperado);
-    assert.match(problemas[0], /^docs\/g\/guia\.md:10: /);
+  for (const [line, expected] of cases) {
+    const problems = withLine(line);
+    assert.equal(problems.length, 1, line);
+    assert.match(problems[0], expected);
+    assert.match(problems[0], /^docs\/g\/guide\.md:10: /);
   }
-  assert.deepEqual(conLinea("`pnpm --filter @inventado/conector-<id> test`, con pnpm 10"), []);
+  assert.deepEqual(withLine("`pnpm --filter @invented/connector-<id> test`, with pnpm 10"), []);
 });
 
-test("una variable que solo queda en un comentario, una prueba o un documento da rojo", () => {
-  for (const nombre of ["VARIABLE_BORRADA", "VARIABLE_SOLO_COMENTADA", "VARIABLE_SOLO_EN_PRUEBA"]) {
-    assert.deepEqual(conLinea(`Define \`${nombre}\`.`), [
-      `docs/g/guia.md:10: la variable \`${nombre}\` no aparece en el código del repo`,
+test("a variable left only in a comment, a test or a document gives red", () => {
+  for (const name of ["VARIABLE_DELETED", "VARIABLE_ONLY_COMMENTED", "VARIABLE_ONLY_IN_TEST"]) {
+    assert.deepEqual(withLine(`Set \`${name}\`.`), [
+      `docs/g/guide.md:10: the variable \`${name}\` does not appear in the repo's code`,
     ]);
   }
 });
 
-test("lo que solo está en un .env, en su ejemplo o en la salida de los recorridos no cuenta", () => {
-  const guia = `${BIEN}\n\`VARIABLE_LOCAL\``;
-  const falta = [
-    "docs/g/guia.md:10: la variable `VARIABLE_LOCAL` no aparece en el código del repo",
+test("what is only in a .env, in its example or in the end-to-end output does not count", () => {
+  const guide = `${OK}\n\`VARIABLE_LOCAL\``;
+  const missing = [
+    "docs/g/guide.md:10: the variable `VARIABLE_LOCAL` does not appear in the repo's code",
   ];
-  for (const ruta of ["apps/web/.env", "apps/web/.env.local", "apps/web/test-results/a.txt"]) {
-    assert.deepEqual(revisar(guia, { [ruta]: "VARIABLE_LOCAL=1" }).problemas, falta, ruta);
+  for (const filePath of ["apps/web/.env", "apps/web/.env.local", "apps/web/test-results/a.txt"]) {
+    assert.deepEqual(review(guide, { [filePath]: "VARIABLE_LOCAL=1" }).problems, missing, filePath);
   }
-  // Un archivo de ejemplo es documentación: una variable que solo queda ahí ya no se lee.
-  const ejemplo = { "deploy/x/serverless.env.example": "# VARIABLE_LOCAL=" };
-  assert.deepEqual(revisar(guia, ejemplo).problemas, falta);
+  // An example file is documentation: a variable left only there is no longer read.
+  const example = { "deploy/x/serverless.env.example": "# VARIABLE_LOCAL=" };
+  assert.deepEqual(review(guide, example).problems, missing);
 });
 
-test("la prosa sin comillas de código no se mira", () => {
-  assert.deepEqual(conLinea("Antes pnpm nada leía VARIABLE_BORRADA en scripts/no.mjs"), []);
+test("prose without code backticks is not looked at", () => {
+  assert.deepEqual(withLine("Before, pnpm none read VARIABLE_DELETED in scripts/no.mjs"), []);
 });
 
-test("una guía rota nunca sale verde", () => {
-  assert.deepEqual(conLinea("```sh\npnpm test"), [
-    "docs/g/guia.md:10: bloque de código sin cerrar",
-  ]);
-  assert.deepEqual(conLinea("Una `comilla suelta"), [
-    "docs/g/guia.md:10: comilla de código sin cerrar",
-  ]);
+test("a broken guide never comes out green", () => {
+  assert.deepEqual(withLine("```sh\npnpm test"), ["docs/g/guide.md:10: unclosed code block"]);
+  assert.deepEqual(withLine("A `loose backtick"), ["docs/g/guide.md:10: unclosed code backtick"]);
 });
 
-test("lo que no se puede leer o está vacío da rojo", () => {
-  const sinGuia = revisar(BIEN, {}, { guias: { archivos: ["docs/no.md"], carpetas: ["docs/g"] } });
-  assert.match(sinGuia.problemas[0], /^docs\/no\.md:1: no se pudo leer: ENOENT/);
-  const sinCarpeta = revisar(BIEN, {}, { guias: { archivos: [], carpetas: ["docs/g", "docs/h"] } });
-  assert.match(sinCarpeta.problemas[0], /^docs\/h:1: no se pudo leer: ENOENT/);
-  const vacia = revisar(
-    BIEN,
-    { "docs/h/nota.txt": "x" },
+test("what cannot be read or is empty gives red", () => {
+  const withoutGuide = review(OK, {}, { guides: { files: ["docs/no.md"], folders: ["docs/g"] } });
+  assert.match(withoutGuide.problems[0], /^docs\/no\.md:1: could not be read: ENOENT/);
+  const withoutFolder = review(OK, {}, { guides: { files: [], folders: ["docs/g", "docs/h"] } });
+  assert.match(withoutFolder.problems[0], /^docs\/h:1: could not be read: ENOENT/);
+  const empty = review(
+    OK,
+    { "docs/h/note.txt": "x" },
     {
-      guias: { archivos: [], carpetas: ["docs/g", "docs/h"] },
+      guides: { files: [], folders: ["docs/g", "docs/h"] },
     },
   );
-  assert.deepEqual(vacia.problemas, ["docs/h:1: no tiene ninguna guía"]);
-  // Una guía que es una carpeta no se lee tampoco como root.
-  const carpeta = revisar(
-    BIEN,
+  assert.deepEqual(empty.problems, ["docs/h:1: it has no guide at all"]);
+  // A guide that is a folder is not read either, not even as root.
+  const folder = review(
+    OK,
     { "docs/x.md/y": "" },
     {
-      guias: { archivos: ["docs/x.md"], carpetas: ["docs/g"] },
+      guides: { files: ["docs/x.md"], folders: ["docs/g"] },
     },
   );
-  assert.match(carpeta.problemas[0], /^docs\/x\.md:1: no se pudo leer: EISDIR/);
-  const roto = revisar(BIEN, { "package.json": "{" });
-  assert.match(roto.problemas[0], /package\.json:1: no se pudo leer/);
-  const nada = revisar("Solo prosa.\n");
-  assert.ok(nada.problemas.includes("docs/g/guia.md:1: no se miró nada de: rutas"));
+  assert.match(folder.problems[0], /^docs\/x\.md:1: could not be read: EISDIR/);
+  const brokenFile = review(OK, { "package.json": "{" });
+  assert.match(brokenFile.problems[0], /package\.json:1: could not be read/);
+  const nothing = review("Only prose.\n");
+  assert.ok(nothing.problems.includes("docs/g/guide.md:1: nothing was looked at of: paths"));
 });
 
-test("una excepción vale solo en su guía, y una que nadie usa da rojo", () => {
-  const excepciones = new Map([["docs/g/guia.md", new Map([["scripts/ejemplo.mjs", "razón"]])]]);
-  const linea = `${BIEN}\n\`scripts/ejemplo.mjs\``;
-  assert.deepEqual(revisar(linea, {}, { excepciones }).problemas, []);
+test("an exception holds only in its guide, and one nobody uses gives red", () => {
+  const exceptions = new Map([["docs/g/guide.md", new Map([["scripts/example.mjs", "reason"]])]]);
+  const line = `${OK}\n\`scripts/example.mjs\``;
+  assert.deepEqual(review(line, {}, { exceptions }).problems, []);
   assert.match(
-    revisar(linea, { "docs/g/otra.md": "`scripts/ejemplo.mjs`" }, { excepciones }).problemas[0],
-    /^docs\/g\/otra\.md:1: la ruta/,
+    review(line, { "docs/g/other.md": "`scripts/example.mjs`" }, { exceptions }).problems[0],
+    /^docs\/g\/other\.md:1: the path/,
   );
-  assert.deepEqual(revisar(BIEN, {}, { excepciones }).problemas, [
-    "docs/g/guia.md:1: la excepción de `scripts/ejemplo.mjs` ya no hace falta: quítala",
+  assert.deepEqual(review(OK, {}, { exceptions }).problems, [
+    "docs/g/guide.md:1: the exception for `scripts/example.mjs` is no longer needed: remove it",
   ]);
 });
 
-test("lo generado no se busca en disco, esté o no, y lo que nadie nombra da rojo", () => {
-  const generados = new Map([["deploy/salida", "se crea al instalar"]]);
-  const guia = `${BIEN}\n\`deploy/salida/dato\``;
-  assert.deepEqual(revisar(guia, {}, { generados }).problemas, []);
-  assert.deepEqual(revisar(guia, { "deploy/salida/dato": "" }, { generados }).problemas, []);
-  assert.match(revisar(BIEN, {}, { generados }).problemas[0], /quítalo de GENERADOS/);
+test("what is generated is not looked for on disk, present or not, and what nobody names gives red", () => {
+  const generated = new Map([["deploy/output", "created on installing"]]);
+  const guide = `${OK}\n\`deploy/output/datum\``;
+  assert.deepEqual(review(guide, {}, { generated }).problems, []);
+  assert.deepEqual(review(guide, { "deploy/output/datum": "" }, { generated }).problems, []);
+  assert.match(review(OK, {}, { generated }).problems[0], /remove it from GENERATED/);
   assert.match(
-    revisar(`${BIEN}\n\`deploy/salidas\``, {}, { generados }).problemas[0],
-    /la ruta `deploy\/salidas` no existe/,
+    review(`${OK}\n\`deploy/outputs\``, {}, { generated }).problems[0],
+    /the path `deploy\/outputs` does not exist/,
   );
 });
 
-test("cómo se leen las partes de una guía", () => {
-  assert.deepEqual(rutasEn("node scripts/a.mjs <base> ./packages/b/ apps/c.ts:3-9."), [
+test("how the parts of a guide are read", () => {
+  assert.deepEqual(pathsIn("node scripts/a.mjs <base> ./packages/b/ apps/c.ts:3-9."), [
     "scripts/a.mjs",
     "packages/b/",
     "apps/c.ts",
   ]);
-  assert.deepEqual(comandosEn("pnpm lint && pnpm --filter=@x/y test; echo pnpm"), [
-    { paquete: null, guion: "lint" },
-    { paquete: "@x/y", guion: "test" },
-    { paquete: null, guion: null },
+  assert.deepEqual(commandsIn("pnpm lint && pnpm --filter=@x/y test; echo pnpm"), [
+    { pkg: null, script: "lint" },
+    { pkg: "@x/y", script: "test" },
+    { pkg: null, script: null },
   ]);
-  assert.deepEqual(partesDeGuia("a ``con ` dentro`` b").codigo, [
-    { linea: 1, texto: "con ` dentro" },
-  ]);
+  assert.deepEqual(guideParts("a ``with ` inside`` b").code, [{ line: 1, text: "with ` inside" }]);
 });
 
-test("el guion sale con 1 si las guías no calzan", () => {
-  const mal = spawnSync(process.execPath, [SCRIPT], { cwd: repo(), encoding: "utf8" });
-  assert.equal(mal.status, 1);
-  assert.match(mal.stderr, /docs\/installation\.md:1: no se pudo leer/);
-  const bien = spawnSync(process.execPath, [SCRIPT], { cwd: RAIZ, encoding: "utf8" });
-  assert.equal(bien.status, 0);
+test("the script exits with 1 if the guides do not match", () => {
+  const wrong = spawnSync(process.execPath, [SCRIPT], { cwd: repo(), encoding: "utf8" });
+  assert.equal(wrong.status, 1);
+  assert.match(wrong.stderr, /docs\/installation\.md:1: could not be read/);
+  const ok = spawnSync(process.execPath, [SCRIPT], { cwd: ROOT, encoding: "utf8" });
+  assert.equal(ok.status, 0);
 });

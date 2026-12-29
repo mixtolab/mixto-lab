@@ -4,9 +4,9 @@ import { createServer } from "node:http";
 import { describe, it } from "node:test";
 import { callTick, readSchedulerConfig, runScheduler } from "./scheduler.mjs";
 
-const SECRET = "secreto-del-programador-inventado-para-pruebas";
+const SECRET = "made-up-scheduler-secret-for-tests";
 
-/** Un punto de entrada de prueba que anota cada llamada y responde como la app. */
+/** A test entry point that notes down each call and answers like the app. */
 async function startFakeApp(respond = (_req, res) => res.end(JSON.stringify({ started: 1 }))) {
   const calls = [];
   const server = createServer((req, res) => {
@@ -23,8 +23,8 @@ async function startFakeApp(respond = (_req, res) => res.end(JSON.stringify({ st
   };
 }
 
-describe("configuración del programador", () => {
-  it("nombra cada variable con problema", () => {
+describe("scheduler configuration", () => {
+  it("names each variable with a problem", () => {
     const read = readSchedulerConfig({ TICK_INTERVAL_SECONDS: "2" });
     assert.equal(read.ok, false);
     assert.deepEqual(
@@ -33,15 +33,15 @@ describe("configuración del programador", () => {
     );
   });
 
-  it("rechaza una dirección que no es http ni https, o que trae usuario", () => {
-    for (const url of ["ftp://x.test/tick", "no es una dirección", "https://u:p@x.test/tick"]) {
+  it("rejects an address that is neither http nor https, or that carries a user", () => {
+    for (const url of ["ftp://x.test/tick", "not an address", "https://u:p@x.test/tick"]) {
       const read = readSchedulerConfig({ TICK_URL: url, TICK_SECRET: SECRET });
       assert.equal(read.ok, false, url);
       assert.equal(read.problems[0].variable, "TICK_URL");
     }
   });
 
-  it("toma los valores por defecto y no repite el secreto en los problemas", () => {
+  it("takes the default values and does not repeat the secret in the problems", () => {
     const read = readSchedulerConfig({ TICK_URL: "https://x.test/tick", TICK_SECRET: SECRET });
     assert.deepEqual(read, {
       ok: true,
@@ -52,14 +52,14 @@ describe("configuración del programador", () => {
         timeoutSeconds: 330,
       },
     });
-    const short = readSchedulerConfig({ TICK_URL: "https://x.test/tick", TICK_SECRET: "corto" });
+    const short = readSchedulerConfig({ TICK_URL: "https://x.test/tick", TICK_SECRET: "short" });
     assert.equal(short.ok, false);
-    assert.ok(!JSON.stringify(short.problems).includes("corto"));
+    assert.ok(!JSON.stringify(short.problems).includes("short"));
   });
 });
 
-describe("llamada al punto de entrada", () => {
-  it("llama con POST y el secreto, y entrega lo que responde la app", async () => {
+describe("call to the entry point", () => {
+  it("calls with POST and the secret, and hands over what the app answers", async () => {
     const app = await startFakeApp();
     try {
       const outcome = await callTick({ url: app.url, secret: SECRET, timeoutSeconds: 5 });
@@ -72,7 +72,7 @@ describe("llamada al punto de entrada", () => {
     }
   });
 
-  it("un 401 o una app caída no lanzan: quedan como falla", async () => {
+  it("a 401 or an app that is down do not throw: they stay as a failure", async () => {
     const app = await startFakeApp((_req, res) => {
       res.statusCode = 401;
       res.end("{}");
@@ -93,7 +93,7 @@ describe("llamada al punto de entrada", () => {
     assert.equal(typeof down.error, "string");
   });
 
-  it("no sigue una redirección: el secreto no llega a otra dirección", async () => {
+  it("does not follow a redirect: the secret does not reach another address", async () => {
     const other = await startFakeApp();
     const app = await startFakeApp((_req, res) => {
       res.statusCode = 307;
@@ -111,7 +111,7 @@ describe("llamada al punto de entrada", () => {
     }
   });
 
-  it("una app que no responde a tiempo queda como falla", async () => {
+  it("an app that does not answer in time stays as a failure", async () => {
     const app = await startFakeApp(() => {});
     try {
       const outcome = await callTick({ url: app.url, secret: SECRET, timeoutSeconds: 1 });
@@ -122,25 +122,25 @@ describe("llamada al punto de entrada", () => {
   });
 });
 
-describe("programador corriendo", () => {
-  it("llama en cada intervalo hasta que lo detienen, y nunca escribe el secreto", async () => {
+describe("scheduler running", () => {
+  it("calls on each interval until stopped, and never writes the secret", async () => {
     const app = await startFakeApp();
     const lines = [];
     const controller = new AbortController();
-    // Un intervalo corto armado a mano: la configuración exige al menos 5 segundos.
+    // A short interval built by hand: the configuration requires at least 5 seconds.
     const config = { url: app.url, secret: SECRET, intervalSeconds: 0.05, timeoutSeconds: 5 };
     const done = runScheduler(config, {
       signal: controller.signal,
       log: (level, msg, fields) => lines.push(JSON.stringify({ level, msg, ...fields })),
     });
     await new Promise((resolve) => setTimeout(resolve, 230));
-    // Cada espera quita su oyente al terminar: no se acumulan con las vueltas.
+    // Each wait removes its listener when it ends: they do not pile up with the rounds.
     const listeners = getEventListeners(controller.signal, "abort").length;
     controller.abort();
     await done;
     await app.close();
-    assert.ok(app.calls.length >= 3, `llamó ${app.calls.length} veces`);
-    assert.ok(listeners <= 1, `quedaron ${listeners} oyentes`);
+    assert.ok(app.calls.length >= 3, `it called ${app.calls.length} times`);
+    assert.ok(listeners <= 1, `${listeners} listeners were left`);
     assert.ok(lines.some((line) => line.includes('"scheduler.tick"')));
     assert.ok(lines.at(-1).includes("scheduler.stop"));
     assert.ok(!lines.join("\n").includes(SECRET));

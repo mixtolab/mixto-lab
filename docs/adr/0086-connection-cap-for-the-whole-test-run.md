@@ -14,7 +14,7 @@ abre lo justo). Ninguno acotaba la suma.
 
 Medido con `TURBO_FORCE=true pnpm test`, el Postgres de fábrica (`max_connections` 100) y un
 vigilante que reconstruye el pico del **registro del servidor** (`log_connections` y
-`log_disconnections`, con `scripts/pico-de-conexiones.mjs`): cuenta cada entrada y cada salida, así
+`log_disconnections`, con `scripts/connection-peak.mjs`): cuenta cada entrada y cada salida, así
 que no depende de mirar en el momento justo. Se comprobó contra un muestreo de `pg_stat_activity`
 cada 20 ms, que dio lo mismo menos la conexión del propio vigilante (que el registro sí cuenta).
 Corridas de `main`, una tras otra (la 1, sobre aa43d83; las demás, sobre a867d0a):

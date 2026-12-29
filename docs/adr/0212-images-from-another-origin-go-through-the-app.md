@@ -195,9 +195,9 @@ producción no llega nunca a esta máquina: está bien que no llegue, y no tiene
   hay en producción es la puerta cerrada, y quien pudiera dejar otra red en el proceso ya corre
   código dentro de él.
 - **La comprobación**: el arnés lleva la marca `mx-marca-prueba-origen-imagenes`, que empieza como
-  la de los widgets de prueba. `scripts/widgets-de-prueba-en-armado.mjs`, que corre sobre el
+  la de los widgets de prueba. `scripts/test-widgets-in-build.mjs`, que corre sobre el
   armado normal (la CI y la imagen, ADR 0166), falla si la encuentra: si alguien importa el arnés
-  desde la app, el armado no pasa. `widgets-de-prueba-en-armado.test.mjs` lee la marca del arnés y
+  desde la app, el armado no pasa. `test-widgets-in-build.test.mjs` lee la marca del arnés y
   comprueba que la revisión la encuentra.
 - **Lo que el recorrido no prueba**: la puerta de verdad. Esa la prueban `image-fetch.test.ts`, con
   la regla de producción y un resolvedor de mentira, y nada más: el recorrido no puede salir a
@@ -221,7 +221,7 @@ salte.
 
 `apps/web/src/server/image-fetch*.ts` (la puerta a la red y sus topes, `image-fetch-slots.ts`),
 `apps/web/src/server/page-images*.ts` (qué dirección puede pedir quien mira),
-`scripts/widgets-de-prueba-en-armado.mjs` (deja fuera de un armado la red de prueba),
+`scripts/test-widgets-in-build.mjs` (deja fuera de un armado la red de prueba),
 `apps/web/e2e/origen-de-imagenes.ts` (esa red de prueba, que sí llega a esta máquina) y
 `apps/web/e2e/serve.ts` (decide en qué instalación se carga) entran a la lista (fila «Las imágenes
 de otro origen»). La ruta ya estaba (`apps/web/src/app/api/w/[slug]/pages/`).

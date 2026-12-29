@@ -1,83 +1,83 @@
-# Datos de prueba: cómo se simula cada fuente
+# Test data: how each source is simulated
 
-Todos los datos son de una empresa inventada de hogar y ferretería. No se usa nada de ningún
-cliente ni de ninguna empresa real. El generador está en `packages/reference-data` (ADR 0152 y
-0219): con la misma configuración sale siempre lo mismo, y anuncia de antemano los resultados (filas
-por tabla y totales), así que cada fuente se puede comprobar contra ellos.
+All the data belongs to a made-up home and hardware company. Nothing from any customer
+or any real company is used. The generator is in `packages/reference-data` (ADR 0152 and
+0219): with the same configuration the same thing always comes out, and it announces the results in advance (rows
+per table and totals), so each source can be checked against them.
 
-## Qué trae
+## What it contains
 
-- Ventas, devoluciones, productos, clientes, tiendas, empleados, inventario diario, tráfico,
-  dotación y presupuesto, en cuatro años.
-- Relaciones difíciles: nombres escritos distinto entre tablas, códigos con prefijo, productos sin
-  clasificar, tiendas que cambian de cadena, productos que cambian de colección, datos que llegan
-  tarde, filas repetidas, nulos.
-- Venta en el exterior: cinco sucursales en otras zonas horarias (una con cambio de hora al revés y
-  una con media hora de desfase), cuatro monedas inventadas (con 0, 2 y 3 decimales), un tipo de
-  cambio que varía cada día y falta los fines de semana, códigos de sucursal mal escritos o que no
-  existen y productos que no calzan.
+- Sales, returns, products, customers, stores, employees, daily inventory, traffic,
+  staffing and budget, over four years.
+- Difficult relationships: names written differently between tables, codes with a prefix, unclassified
+  products, stores that change chain, products that change collection, data that arrives
+  late, repeated rows, nulls.
+- Sales abroad: five branches in other time zones (one with daylight saving reversed and
+  one with a half-hour offset), four made-up currencies (with 0, 2 and 3 decimals), an exchange
+  rate that varies every day and is missing on weekends, branch codes that are misspelled or do not
+  exist, and products that do not match.
 
-| Tamaño     | Para qué                 | Filas                                |
-| ---------- | ------------------------ | ------------------------------------ |
-| `chico`    | pruebas automáticas      | unas 100 mil líneas de venta         |
-| `mediano`  | medir velocidad en local | 9,7 millones de filas, 1,3 GB        |
-| `completo` | medir límites, a pedido  | 44 millones de líneas de venta o más |
+| Size       | What for                     | Rows                           |
+| ---------- | ---------------------------- | ------------------------------ |
+| `chico`    | automated tests              | some 100 thousand sales lines  |
+| `mediano`  | measuring speed locally      | 9.7 million rows, 1.3 GB       |
+| `completo` | measuring limits, on request | 44 million sales lines or more |
 
-`mediano` se cargó entero en un Postgres local en 132 segundos (26-dic-2026, una máquina en la
-nube). `completo` se ha generado sin destino, pero todavía no se ha cargado.
+`mediano` was loaded in full into a local Postgres in 132 seconds (26-Dec-2026, a machine in the
+cloud). `completo` has been generated with no destination, but has not been loaded yet.
 
-## Qué queda simulado hoy (fuentes que Mixto Lab ya sabe leer)
+## What is simulated today (sources Mixto Lab can already read)
 
-Cada una tiene una prueba automática que lee los datos con el conector de Mixto Lab y compara con los
-resultados anunciados. Todo corre en local y cuesta cero.
+Each one has an automated test that reads the data with the Mixto Lab connector and compares it with the
+announced results. Everything runs locally and costs nothing.
 
-| Fuente                   | Cómo se simula                           | Qué falta para darlo por real                                                   |
-| ------------------------ | ---------------------------------------- | ------------------------------------------------------------------------------- |
-| Postgres                 | Postgres de verdad                       | Nada. Vale para Amazon RDS, Aurora y Cloud SQL Postgres, que son el mismo motor |
-| CSV subido               | archivos generados                       | Nada                                                                            |
-| Excel subido             | libros `.xlsx` generados                 | Abrirlos con Microsoft Excel (se abrieron con LibreOffice)                      |
-| API web que entrega JSON | servicio del generador                   | Nada                                                                            |
-| Archivo en Amazon S3     | S3 de mentira escrito en el repo         | Una prueba contra S3 real                                                       |
-| Archivo en Google Drive  | Drive de mentira escrito en el repo      | Una prueba contra Drive real                                                    |
-| Planilla de Google       | Planillas de mentira escritas en el repo | Una prueba contra una planilla real                                             |
+| Source                    | How it is simulated              | What is missing to take it as real                                               |
+| ------------------------- | -------------------------------- | -------------------------------------------------------------------------------- |
+| Postgres                  | real Postgres                    | Nothing. It holds for Amazon RDS, Aurora and Cloud SQL Postgres, the same engine |
+| Uploaded CSV              | generated files                  | Nothing                                                                          |
+| Uploaded Excel            | generated `.xlsx` workbooks      | Opening them with Microsoft Excel (they were opened with LibreOffice)            |
+| Web API that returns JSON | the generator's service          | Nothing                                                                          |
+| File in Amazon S3         | a fake S3 written in the repo    | A test against real S3                                                           |
+| File in Google Drive      | a fake Drive written in the repo | A test against real Drive                                                        |
+| Google Sheet              | fake Sheets written in the repo  | A test against a real sheet                                                      |
 
-Los tres de mentira los escribimos nosotros leyendo la documentación pública. Comprueban que Mixto Lab
-lee bien lo que creemos que el servicio entrega, no lo que entrega de verdad.
+We wrote the three fakes ourselves, reading the public documentation. They check that Mixto Lab
+reads well what we believe the service returns, not what it really returns.
 
-El enlace a un archivo (la tercera forma del archivo remoto) no tiene su prueba propia con estos
-datos; la forma de leer es la misma.
+The link to a file (the third form of remote file) does not have its own test with this
+data; the way of reading is the same.
 
-## Lo que no queda simulado
+## What is not simulated
 
-| Fuente                       | ¿Hay conector? | ¿Cómo se probaría?                                                                              | Costo                                                                                                                                        |
-| ---------------------------- | -------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| BigQuery                     | Sí             | Solo de verdad en la nube (ver abajo)                                                           | Cero con el modo de prueba sin tarjeta: 10 GiB y 1 TiB de consultas al mes, tablas que vencen a los 60 días. Pagando, US$ 6,25 por TiB leído |
-| MySQL, MariaDB               | No             | Imagen oficial en local                                                                         | Cero                                                                                                                                         |
-| SQL Server                   | No             | Edición Developer en local (solo desarrollo y pruebas)                                          | Cero                                                                                                                                         |
-| MongoDB                      | Sí             | Servidor comunitario en local                                                                   | Cero                                                                                                                                         |
-| Amazon DynamoDB              | No             | DynamoDB local, de Amazon                                                                       | Cero                                                                                                                                         |
-| Amazon Redshift              | No             | No hay emulador oficial. Redshift Serverless en la nube                                         | US$ 0,375 por RPU y hora, mínimo 4 RPU (US$ 1,50 por hora de uso); US$ 300 de crédito por 90 días la primera vez                             |
-| Amazon Athena                | No             | En la nube. Los emuladores de terceros cambiaron sus condiciones en 2026                        | US$ 5 por TB leído, mínimo 10 MB por consulta: centavos con estos datos                                                                      |
-| Spanner, Firestore, Bigtable | No             | Emuladores oficiales de Google                                                                  | Cero                                                                                                                                         |
-| Archivos JSON                | No             | El generador ya los escribe (una fila por línea). Hoy Mixto Lab solo lee JSON desde una API web | Cero                                                                                                                                         |
+| Source                       | Is there a connector? | How would it be tested?                                                                              | Cost                                                                                                                                         |
+| ---------------------------- | --------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| BigQuery                     | Yes                   | Only for real in the cloud (see below)                                                               | Zero with the test mode without a card: 10 GiB and 1 TiB of queries a month, tables that expire after 60 days. Paying, US$ 6.25 per TiB read |
+| MySQL, MariaDB               | No                    | Official image locally                                                                               | Zero                                                                                                                                         |
+| SQL Server                   | No                    | Developer edition locally (development and testing only)                                             | Zero                                                                                                                                         |
+| MongoDB                      | Yes                   | Community server locally                                                                             | Zero                                                                                                                                         |
+| Amazon DynamoDB              | No                    | DynamoDB local, from Amazon                                                                          | Zero                                                                                                                                         |
+| Amazon Redshift              | No                    | There is no official emulator. Redshift Serverless in the cloud                                      | US$ 0.375 per RPU and hour, minimum 4 RPU (US$ 1.50 per hour of use); US$ 300 of credit for 90 days the first time                           |
+| Amazon Athena                | No                    | In the cloud. Third-party emulators changed their terms in 2026                                      | US$ 5 per TB read, minimum 10 MB per query: cents with this data                                                                             |
+| Spanner, Firestore, Bigtable | No                    | Google's official emulators                                                                          | Zero                                                                                                                                         |
+| JSON files                   | No                    | The generator already writes them (one row per line). Today Mixto Lab only reads JSON from a web API | Zero                                                                                                                                         |
 
-Para MySQL, SQL Server, MongoDB y compañía no se construyó carga: se hace junto con su conector,
-que es una tarea aparte del plan.
+For MySQL, SQL Server, MongoDB and company no loading was built: it is done along with their connector,
+which is a separate task of the plan.
 
 ### BigQuery
 
-Google no publica un emulador. Se probó el comunitario más usado
-(`goccy/bigquery-emulator`, versión 0.8.1) el 26-dic-2026: acepta las tablas y los datos, pero se
-cae (error 500) en el "ensayo" de una consulta. El conector de Mixto Lab hace ese ensayo antes de
-cada consulta, para no lanzar nada que no sea de lectura ni pase el tope de bytes, así que con el
-emulador no funciona. La suite del conector sigue usando la bodega de mentira del repo, que solo
-entiende consultas muy simples.
+Google does not publish an emulator. The most used community one
+(`goccy/bigquery-emulator`, version 0.8.1) was tried on 26-Dec-2026: it accepts the tables and the data, but it
+crashes (error 500) on the "dry run" of a query. The Mixto Lab connector does that dry run before
+each query, so as not to launch anything that is not a read or that goes over the byte cap, so with the
+emulator it does not work. The connector's suite keeps using the repo's fake warehouse, which only
+understands very simple queries.
 
-Para probarlo de verdad hace falta un proyecto de Google en modo de prueba y una cuenta de
-servicio de solo lectura. No se ha comprobado que el modo de prueba alcance para todo lo que hace
-el conector.
+To test it for real, a Google project in test mode and a read-only service
+account are needed. It has not been verified that test mode is enough for everything the
+connector does.
 
-## Cómo generar y cargar
+## How to generate and load
 
 ```sh
 cat > referencia.json <<'JSON'
@@ -91,17 +91,17 @@ REFERENCE_DATA_DATABASE_URL=postgres://… pnpm --filter @mixto/reference-data g
 REFERENCE_DATA_API_TOKEN=… pnpm --filter @mixto/reference-data generate api --config referencia.json --puerto 4321 --tablas trafico,presupuestos,pedidos_exterior
 ```
 
-Cada carpeta lleva un `manifest.json` con los resultados esperados. Con `--tablas a,b` se escriben
-solo esas; hace falta con Excel en `mediano` o más, porque una hoja admite poco más de un millón de
-filas.
+Each folder carries a `manifest.json` with the expected results. With `--tablas a,b` only those
+are written; it is needed with Excel at `mediano` or larger, because one sheet holds little more than a million
+rows.
 
-## Fuentes de los precios (consultadas el 26-dic-2026)
+## Sources of the prices (checked on 26-Dec-2026)
 
-- BigQuery: <https://cloud.google.com/bigquery/pricing> y
+- BigQuery: <https://cloud.google.com/bigquery/pricing> and
   <https://docs.cloud.google.com/bigquery/docs/sandbox>
 - Redshift: <https://aws.amazon.com/redshift/pricing/>
 - Athena: <https://aws.amazon.com/athena/pricing/>
-- Planillas de Google (sin costo, 300 lecturas por minuto y proyecto):
+- Google Sheets (no cost, 300 reads per minute and project):
   <https://developers.google.com/workspace/sheets/api/limits>
 - DynamoDB local:
   <https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/DynamoDBLocal.html>

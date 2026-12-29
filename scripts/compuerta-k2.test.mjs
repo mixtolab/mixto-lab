@@ -1,5 +1,5 @@
-// Las piezas de K2 (ADR 0139): qué líneas dependen del reloj, la carga y sus declaraciones. La
-// compuerta entera se prueba en `compuerta.test.mjs`.
+// The pieces of K2 (ADR 0139): which lines depend on the clock, the load and their declarations. The
+// whole gate is tested in `compuerta.test.mjs`.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -7,116 +7,116 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { arrancarCarga } from "./compuerta/carga.mjs";
-import { tapar } from "./compuerta/codigo.mjs";
-import { cruzar, leerDeclaraciones, usarLasDeCarga } from "./compuerta/declaracion.mjs";
-import { dependeDelReloj } from "./compuerta/reloj.mjs";
+import { startLoad } from "./compuerta/carga.mjs";
+import { mask } from "./compuerta/codigo.mjs";
+import { crossCheck, readDeclarations, useUnderLoadOnes } from "./compuerta/declaracion.mjs";
+import { dependsOnClock } from "./compuerta/reloj.mjs";
 
-const clase = (linea) => dependeDelReloj(linea, tapar(linea));
-const DORMIR_SQL = ["pg", "sleep"].join("_");
+const sort = (line) => dependsOnClock(line, mask(line));
+const SLEEP_SQL = ["pg", "sleep"].join("_");
 
-describe("qué líneas dependen del reloj", () => {
-  it("las esperas y los tiempos medidos", () => {
-    for (const linea of [
+describe("which lines depend on the clock", () => {
+  it("the waits and the measured times", () => {
+    for (const line of [
       "await new Promise((r) => setTimeout(r, 150));",
-      "setInterval(mirar, 10);",
+      "setInterval(look, 10);",
       "await page.waitForTimeout(1300);",
       "await sleep(30);",
       "await delay (30);",
-      'import { setTimeout as pausa } from "node:timers/promises";',
-      `await sql(\`select ${DORMIR_SQL}(2)\`);`,
-      `const consulta = "select ${DORMIR_SQL}_for('1 s')";`,
+      'import { setTimeout as pause } from "node:timers/promises";',
+      `await sql(\`select ${SLEEP_SQL}(2)\`);`,
+      `const query = "select ${SLEEP_SQL}_for('1 s')";`,
     ]) {
-      assert.equal(clase(linea), "espera", linea);
+      assert.equal(sort(line), "wait", line);
     }
-    for (const linea of [
-      "const empezo = Date.now();",
+    for (const line of [
+      "const started = Date.now();",
       "expect(performance.now() - empezo).toBeLessThan(5_000);",
       "const t = process.hrtime.bigint();",
-      "const ms = new Date().getTime() - empezo;",
+      "const ms = new Date().getTime() - started;",
     ]) {
-      assert.equal(clase(linea), "tiempo medido", linea);
+      assert.equal(sort(line), "measured time", line);
     }
   });
 
-  it("un tope, una comparación, una cadena o un comentario no cuentan", () => {
-    for (const linea of [
-      'it("lenta", { timeout: 30_000 }, async () => {});',
+  it("a limit, a comparison, a string or a comment do not count", () => {
+    for (const line of [
+      'it("slow", { timeout: 30_000 }, async () => {});',
       "expect(filas.length).toBeLessThan(10);",
-      "await vi.waitFor(() => expect(listo).toBe(true));",
-      "const aviso = 'no usar setTimeout(r, 10) ni Date.now()';",
-      "// antes había un sleep(30) y un Date.now()",
-      `// ${DORMIR_SQL}(2) colgaba la prueba`,
-      "const fecha = new Date(0).getTime();",
+      "await vi.waitFor(() => expect(ready).toBe(true));",
+      "const notice = 'do not use setTimeout(r, 10) or Date.now()';",
+      "// there used to be a sleep(30) and a Date.now()",
+      `// ${SLEEP_SQL}(2) hung the test`,
+      "const date = new Date(0).getTime();",
     ]) {
-      assert.equal(clase(linea), null, linea);
+      assert.equal(sort(line), null, line);
     }
   });
 });
 
-describe("la carga", () => {
-  it("arranca los procesos pedidos, sigue entera mientras viven y al detenerla no queda ninguno", async () => {
-    const carga = await arrancarCarga({ env: process.env });
+describe("the load", () => {
+  it("starts the processes asked for, stays whole while they live and on stopping it none is left", async () => {
+    const load = await startLoad({ env: process.env });
     try {
-      assert.equal(carga.cuantos, carga.pids.length);
-      assert.equal(carga.entera(), true);
-      process.kill(carga.pids[0], "SIGKILL");
-      await terminaron([carga.pids[0]]);
-      assert.equal(carga.entera(), false);
+      assert.equal(load.howMany, load.pids.length);
+      assert.equal(load.intact(), true);
+      process.kill(load.pids[0], "SIGKILL");
+      await ended([load.pids[0]]);
+      assert.equal(load.intact(), false);
     } finally {
-      carga.detener();
+      load.stopLoad();
     }
-    await terminaron(carga.pids);
-    assert.deepEqual(carga.pids.filter(vivo), []);
+    await ended(load.pids);
+    assert.deepEqual(load.pids.filter(aliveProcess), []);
   });
 
-  it("si quien la arrancó muere con kill -9, los procesos de carga terminan solos", async () => {
-    const carpeta = mkdtempSync(join(tmpdir(), "compuerta-carga-"));
-    const guion = join(carpeta, "padre.mjs");
-    const modulo = fileURLToPath(new URL("./compuerta/carga.mjs", import.meta.url));
+  it("if whoever started it dies with kill -9, the load processes end on their own", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "compuerta-carga-"));
+    const script = join(folder, "padre.mjs");
+    const moduleName = fileURLToPath(new URL("./compuerta/carga.mjs", import.meta.url));
     writeFileSync(
-      guion,
-      `import { arrancarCarga } from ${JSON.stringify(modulo)};
-const carga = await arrancarCarga({ env: process.env });
-console.log(JSON.stringify(carga.pids));
+      script,
+      `import { startLoad } from ${JSON.stringify(moduleName)};
+const load = await startLoad({ env: process.env });
+console.log(JSON.stringify(load.pids));
 process.stdin.resume();
 `,
     );
-    const padre = spawn(process.execPath, [guion], {
+    const parent = spawn(process.execPath, [script], {
       env: { ...process.env, COMPUERTA_QUEMADORES: "2" },
       stdio: ["pipe", "pipe", "inherit"],
     });
     try {
-      const pids = await new Promise((resolver, rechazar) => {
-        padre.stdout.once("data", (t) => resolver(JSON.parse(String(t))));
-        padre.once("exit", () => rechazar(new Error("el padre salió antes de avisar")));
+      const pids = await new Promise((resolve, reject) => {
+        parent.stdout.once("data", (t) => resolve(JSON.parse(String(t))));
+        parent.once("exit", () => reject(new Error("the parent exited before telling")));
       });
       assert.equal(pids.length, 2);
-      assert.deepEqual(pids.filter(vivo), pids);
-      padre.kill("SIGKILL");
-      await terminaron(pids);
-      assert.deepEqual(pids.filter(vivo), []);
+      assert.deepEqual(pids.filter(aliveProcess), pids);
+      parent.kill("SIGKILL");
+      await ended(pids);
+      assert.deepEqual(pids.filter(aliveProcess), []);
     } finally {
-      padre.kill("SIGKILL");
-      rmSync(carpeta, { recursive: true, force: true });
+      parent.kill("SIGKILL");
+      rmSync(folder, { recursive: true, force: true });
     }
   });
 
-  it("un proceso de carga que no arranca es un error, no una corrida sin carga", async () => {
-    // El ajuste se nombra por una variable: no es una dependencia de las tareas de turbo.
-    const ajuste = "COMPUERTA_QUEMADOR";
-    const antes = process.env[ajuste];
-    process.env[ajuste] = join(tmpdir(), "no-existe-quemador.mjs");
+  it("a load process that does not start is an error, not a run without load", async () => {
+    // The setting is named through a variable: it is not a dependency of the turbo tasks.
+    const setting = "COMPUERTA_QUEMADOR";
+    const before = process.env[setting];
+    process.env[setting] = join(tmpdir(), "no-existe-quemador.mjs");
     try {
-      await assert.rejects(arrancarCarga({ env: process.env }), /un proceso de carga salió/);
+      await assert.rejects(startLoad({ env: process.env }), /a load process exited/);
     } finally {
-      if (antes === undefined) delete process.env[ajuste];
-      else process.env[ajuste] = antes;
+      if (before === undefined) delete process.env[setting];
+      else process.env[setting] = before;
     }
   });
 });
 
-function vivo(pid) {
+function aliveProcess(pid) {
   try {
     process.kill(pid, 0);
     return true;
@@ -125,36 +125,36 @@ function vivo(pid) {
   }
 }
 
-/** Espera a que los procesos terminen; si no lo hacen, la aserción de quien llama lo dice. */
-async function terminaron(pids) {
-  for (let vuelta = 0; vuelta < 500 && pids.some(vivo); vuelta += 1) {
+/** Waits for the processes to end; if they do not, the caller's assertion says so. */
+async function ended(pids) {
+  for (let turn = 0; turn < 500 && pids.some(aliveProcess); turn += 1) {
     await new Promise((r) => setImmediate(() => setTimeout(r, 20)));
   }
 }
 
-describe("las declaraciones de una falla con carga", () => {
-  const texto = (...lineas) => `\`\`\`compuerta\n${lineas.join("\n")}\n\`\`\`\n`;
+describe("the declarations of a failure under load", () => {
+  const text = (...lines) => `\`\`\`compuerta\n${lines.join("\n")}\n\`\`\`\n`;
 
-  it("valen aunque la prueba pase esta vez, si lo que nombran corrió con carga", () => {
-    const { declaraciones } = leerDeclaraciones(
-      texto(
-        "falla-con-carga: a.test.ts :: uno | espera una respuesta real",
-        "falla-con-carga-archivo: b.test.ts | mide un tiempo real",
-        "falla-con-carga: c.test.ts :: no corrió | espera una respuesta real",
+  it("hold even if the test passes this time, if what they name ran under load", () => {
+    const { declarations } = readDeclarations(
+      text(
+        "falla-con-carga: a.test.ts :: one | waits for a real answer",
+        "falla-con-carga-archivo: b.test.ts | measures a real time",
+        "falla-con-carga: c.test.ts :: did not run | waits for a real answer",
       ),
     );
-    usarLasDeCarga(declaraciones, {
-      pruebas: new Set(["a.test.ts :: uno"]),
-      archivos: new Set(["a.test.ts", "b.test.ts"]),
+    useUnderLoadOnes(declarations, {
+      tests: new Set(["a.test.ts :: one"]),
+      files: new Set(["a.test.ts", "b.test.ts"]),
     });
-    const { sinUso } = cruzar([], declaraciones);
-    assert.equal(sinUso.length, 1);
-    assert.match(sinUso[0], /c\.test\.ts :: no corrió/);
+    const { unused } = crossCheck([], declarations);
+    assert.equal(unused.length, 1);
+    assert.match(unused[0], /c\.test\.ts :: did not run/);
   });
 
-  it("otra clase de declaración sin uso sigue siendo un error aunque su archivo corriera", () => {
-    const { declaraciones } = leerDeclaraciones(texto("reloj: a.test.ts | una razón larga"));
-    usarLasDeCarga(declaraciones, { pruebas: new Set(), archivos: new Set(["a.test.ts"]) });
-    assert.equal(cruzar([], declaraciones).sinUso.length, 1);
+  it("another kind of declaration with no use is still an error even if its file ran", () => {
+    const { declarations } = readDeclarations(text("reloj: a.test.ts | a long reason"));
+    useUnderLoadOnes(declarations, { tests: new Set(), files: new Set(["a.test.ts"]) });
+    assert.equal(crossCheck([], declarations).unused.length, 1);
   });
 });

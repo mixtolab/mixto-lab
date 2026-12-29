@@ -12,7 +12,7 @@
     "typecheck": "turbo run typecheck",
     "test": "node --test scripts/*.test.mjs deploy/*.test.mjs && turbo run test",
     "build": "turbo run build",
-    "capturas:linux": "node scripts/capturas-linux.mjs",
+    "capturas:linux": "node scripts/linux-screenshots.mjs",
     "check:agnostic": "node scripts/check-agnostic.mjs",
     "check:locks": "node scripts/check-advisory-locks.mjs",
     "check:deps": "node scripts/check-deps.mjs",

@@ -1,285 +1,294 @@
-// Sin residuos (K3, ADR 0139): lo que una corrida deja vivo o escrito y que la siguiente va a
-// encontrar. Se mira alrededor de la última corrida, la de los archivos de prueba del PR, para que
-// lo que deje una prueba que el PR no toca no caiga sobre él.
+// No leftovers (K3, ADR 0139): what a run leaves alive or written and the next one is going to find.
+// It is looked at around the last run, the one of the PR's test files, so that whatever a test the PR
+// does not touch leaves behind does not fall on it.
 //
-// Cada clase dice qué es «de esta corrida»: los procesos, los que seguían en el grupo de un comando
-// que la compuerta lanzó cuando ese comando terminó; los contenedores, los nuevos que montan una de
-// sus carpetas; los archivos, los que git ve en el árbol, que empezó limpio; en Postgres, lo que no estaba antes
-// (el servidor de la corrida es suyo). La compuerta no borra ni mata nada de lo que encuentra.
+// Each kind says what is "of this run": processes, those still in the group of a command the gate
+// launched when that command finished; containers, the new ones that mount one of its folders;
+// files, those git sees in the tree, which started clean; in Postgres, what was not there before
+// (the run's server is its own). The gate removes and kills nothing of what it finds.
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ajuste, correr, vigilarGrupos } from "./ejecutar.mjs";
-import { limpiarLinea, valoresSecretos } from "./limpieza.mjs";
+import { runCommand, setting, watchGroups } from "./ejecutar.mjs";
+import { cleanLine, secretValues } from "./limpieza.mjs";
 
-export const PREFIJO_DE_LA_FOTO = "RESIDUOS-BASE ";
+export const SNAPSHOT_PREFIX = "RESIDUOS-BASE ";
 
-const FOTO_DE_BASE = join(dirname(fileURLToPath(import.meta.url)), "residuos-base.mjs");
-/** Cuánto se espera la foto de un Postgres, y cada comando de git o docker, antes de cortarlo. */
-const PLAZO_DE_LECTURA_MS = 15_000;
-/** Cuánto se le da a lo que se está cerrando antes de llamarlo residuo. Se corta apenas no queda nada. */
-const GRACIA_MS = 10_000;
-const PAUSA_MS = 500;
-/** Cuántos residuos de una clase se nombran. */
-const TOPE_DE_NOMBRES = 25;
+const DATABASE_SNAPSHOT = join(dirname(fileURLToPath(import.meta.url)), "residuos-base.mjs");
+/** How long a Postgres snapshot, and each git or docker command, is waited for before cutting it. */
+const READ_TIMEOUT_MS = 15_000;
+/** How long what is closing is given before calling it a leftover. It is cut as soon as nothing is left. */
+const GRACE_MS = 10_000;
+const PAUSE_MS = 500;
+/** How many leftovers of one kind are named. */
+const NAME_LIMIT = 25;
 
-/** Los Postgres que se miran: el de la corrida y el de Postgres 17. */
+/** The Postgres servers looked at: the run's and the Postgres 17 one. */
 const POSTGRES = ["TEST_DATABASE_URL", "TEST_PG17_URL"];
 
-function leer(orden, args, opciones = {}) {
-  const r = spawnSync(orden, args, {
+function read(commandLine, args, options = {}) {
+  const r = spawnSync(commandLine, args, {
     encoding: "utf8",
-    timeout: PLAZO_DE_LECTURA_MS,
+    timeout: READ_TIMEOUT_MS,
     killSignal: "SIGKILL",
     maxBuffer: 64 * 1024 * 1024,
-    ...opciones,
+    ...options,
   });
   if (r.error) throw r.error;
   if (r.status !== 0) {
-    throw new Error(`${orden} salió con ${r.status}: ${(r.stderr ?? "").trim().slice(0, 300)}`);
+    throw new Error(
+      `${commandLine} exited with ${r.status}: ${(r.stderr ?? "").trim().slice(0, 300)}`,
+    );
   }
   return r.stdout;
 }
 
-export function leerFotoDeBase(salida) {
-  const linea = salida.split("\n").find((l) => l.startsWith(PREFIJO_DE_LA_FOTO));
-  if (linea === undefined) throw new Error("no respondió a tiempo o no dejó su respuesta");
-  const dato = JSON.parse(linea.slice(PREFIJO_DE_LA_FOTO.length));
-  if (typeof dato?.error === "string") throw new Error(dato.error);
-  const valida = ["bases", "roles", "sesiones"].every((clase) => Array.isArray(dato?.[clase]));
-  if (!valida) throw new Error("su respuesta no trae bases, roles y sesiones");
-  return dato;
+export function readDatabaseSnapshot(output) {
+  const line = output.split("\n").find((l) => l.startsWith(SNAPSHOT_PREFIX));
+  if (line === undefined) throw new Error("it did not answer in time or did not leave its answer");
+  const datum = JSON.parse(line.slice(SNAPSHOT_PREFIX.length));
+  if (typeof datum?.error === "string") throw new Error(datum.error);
+  const isValid = ["databases", "roles", "sessions"].every((sort) => Array.isArray(datum?.[sort]));
+  if (!isValid) throw new Error("its answer does not carry databases, roles and sessions");
+  return datum;
 }
 
-async function fotoDeBase(arbol, env, variable) {
-  const guion = ajuste("COMPUERTA_RESIDUOS_BASE", FOTO_DE_BASE);
-  const r = await correr(process.execPath, [guion, arbol, variable], {
-    cwd: arbol,
+async function databaseSnapshot(tree, env, variable) {
+  const script = setting("COMPUERTA_RESIDUOS_BASE", DATABASE_SNAPSHOT);
+  const r = await runCommand(process.execPath, [script, tree, variable], {
+    cwd: tree,
     env,
-    limiteMs: Number(ajuste("COMPUERTA_RESIDUOS_PLAZO_MS", String(PLAZO_DE_LECTURA_MS))),
+    limitMs: Number(setting("COMPUERTA_RESIDUOS_PLAZO_MS", String(READ_TIMEOUT_MS))),
   });
-  return leerFotoDeBase(r.salida);
+  return readDatabaseSnapshot(r.output);
 }
 
-/** Los archivos del árbol que git ve cambiados o sin seguir (lo ignorado no cuenta). */
-function archivosSueltos(arbol) {
-  const salida = leer("git", ["status", "--porcelain", "-z", "--untracked-files=all"], {
-    cwd: arbol,
+/** The files of the tree that git sees changed or untracked (what is ignored does not count). */
+function looseFiles(tree) {
+  const output = read("git", ["status", "--porcelain", "-z", "--untracked-files=all"], {
+    cwd: tree,
   });
-  return salida.split("\0").filter((l) => l !== "");
+  return output.split("\0").filter((l) => l !== "");
 }
 
-/** Los contenedores que existen. `null` si no hay docker: desde aquí no se pudo crear ninguno. */
-function contenedores(docker) {
+/** The key a `residuo:` declaration names for each kind of leftover: part of its syntax. */
+const DECLARED_AS = {
+  files: "archivos",
+  processes: "procesos",
+  containers: "contenedores",
+  databases: "bases",
+  roles: "roles",
+  sessions: "sesiones",
+};
+
+/** The containers that exist. `null` if there is no docker: none could have been created from here. */
+function containers(docker) {
   try {
-    return leer(docker, ["ps", "-a", "-q", "--no-trunc"]).split("\n").filter(Boolean);
+    return read(docker, ["ps", "-a", "-q", "--no-trunc"]).split("\n").filter(Boolean);
   } catch (error) {
     if (error.code === "ENOENT") return null;
     throw error;
   }
 }
 
-/** De los contenedores nuevos, los que montan algo de las carpetas de la corrida. */
-function contenedoresDe(docker, ids, raices) {
+/** Of the new containers, those that mount something of the run's folders. */
+function containersOf(docker, ids, roots) {
   if (ids.length === 0) return [];
-  const formato =
+  const format =
     '{{.Name}}\t{{.Config.Image}}\t{{range .Mounts}}{{.Source}}|{{end}}{{index .Config.Labels "com.docker.compose.project.working_dir"}}';
-  const hallados = [];
+  const foundOnes = [];
   for (const id of ids) {
-    let linea;
+    let line;
     try {
-      linea = leer(docker, ["inspect", "--format", formato, id]).trim();
+      line = read(docker, ["inspect", "--format", format, id]).trim();
     } catch (error) {
-      // Entre la lista y la consulta pudo borrarse: entonces no es un residuo. Si sigue, no se pudo mirar.
-      if (!(contenedores(docker) ?? []).includes(id)) continue;
+      // Between the list and the query it may have been removed: then it is not a leftover. If it is still there, it could not be looked at.
+      if (!(containers(docker) ?? []).includes(id)) continue;
       throw error;
     }
-    const [nombre = "", imagen = "", montajes = ""] = linea.split("\t");
-    const suyo = montajes
+    const [name = "", image = "", mounts = ""] = line.split("\t");
+    const theirs = mounts
       .split("|")
-      .some((ruta) => raices.some((r) => ruta === r || ruta.startsWith(`${r}/`)));
-    if (suyo) hallados.push(`${nombre.replace(/^\//, "")} (imagen ${imagen})`);
+      .some((filePath) => roots.some((r) => filePath === r || filePath.startsWith(`${r}/`)));
+    if (theirs) foundOnes.push(`${name.replace(/^\//, "")} (image ${image})`);
   }
-  return hallados;
+  return foundOnes;
 }
 
-/** Las líneas de `ps -o pid=,pgid=,command=`. */
-export function leerProcesos(salida) {
-  const procesos = [];
-  for (const linea of salida.split("\n")) {
-    if (linea.trim() === "") continue;
-    const partes = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(linea);
-    if (partes === null)
-      throw new Error(`no entiendo esta línea de ps: ${limpiarLinea(linea).slice(0, 80)}`);
-    procesos.push({ pid: Number(partes[1]), grupo: Number(partes[2]), comando: partes[3] });
+/** The lines of `ps -o pid=,pgid=,command=`. */
+export function readProcesses(output) {
+  const processes = [];
+  for (const line of output.split("\n")) {
+    if (line.trim() === "") continue;
+    const parts = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    if (parts === null)
+      throw new Error(`I do not understand this ps line: ${cleanLine(line).slice(0, 80)}`);
+    processes.push({ pid: Number(parts[1]), group: Number(parts[2]), command: parts[3] });
   }
-  return procesos;
+  return processes;
 }
 
-export function procesos() {
-  const todos = leerProcesos(
-    leer(ajuste("COMPUERTA_PS", "ps"), ["-axww", "-o", "pid=,pgid=,command="]),
+export function processes() {
+  const everyOne = readProcesses(
+    read(setting("COMPUERTA_PS", "ps"), ["-axww", "-o", "pid=,pgid=,command="]),
   );
-  // Una lista en la que no está quien la pidió no es la lista de los procesos.
-  if (!todos.some((p) => p.pid === process.pid)) {
-    throw new Error("la lista de procesos no trae ni a la propia compuerta");
+  // A list in which whoever asked for it is missing is not the list of processes.
+  if (!everyOne.some((p) => p.pid === process.pid)) {
+    throw new Error("the list of processes does not even include the gate itself");
   }
-  return todos;
+  return everyOne;
 }
 
-const espera = (ms) => new Promise((resolver) => setTimeout(resolver, ms));
+const waiting = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Toma la foto de antes y empieza a vigilar los comandos que se lancen. Devuelve `terminar()`, que
- * se llama cuando la corrida acabó y devuelve `{ rojos, hallazgos, informe }`. Lo que no
- * se puede leer es rojo, no se declara y no corta lo demás. De lo que falló antes no se vuelve a
- * esperar después.
+ * Takes the snapshot of before and starts watching the commands launched. Returns `finish()`, which
+ * is called when the run ended and returns `{ reds, findings, report }`. What cannot be read is red,
+ * is not declared and does not cut the rest. What failed before is not waited for again afterwards.
  */
-export async function vigilarResiduos({ arbol, env, conBase, raices }) {
-  const rojos = [];
-  const noSePudo = (que, error) =>
-    rojos.push(`Sin residuos: no se pudo mirar ${que}: ${error.message}`);
-  const docker = ajuste("COMPUERTA_DOCKER", "docker");
-  const antes = { postgres: new Map() };
+export async function watchLeftovers({ tree, env, withDatabase, roots }) {
+  const reds = [];
+  const couldNotRead = (what, error) =>
+    reds.push(`No leftovers: could not look at ${what}: ${error.message}`);
+  const docker = setting("COMPUERTA_DOCKER", "docker");
+  const before = { postgres: new Map() };
   try {
-    antes.contenedores = contenedores(docker);
+    before.containers = containers(docker);
   } catch (error) {
-    noSePudo("los contenedores", error);
+    couldNotRead("the containers", error);
   }
-  for (const variable of conBase ? POSTGRES : []) {
+  for (const variable of withDatabase ? POSTGRES : []) {
     try {
-      antes.postgres.set(variable, await fotoDeBase(arbol, env, variable));
+      before.postgres.set(variable, await databaseSnapshot(tree, env, variable));
     } catch (error) {
-      noSePudo(`el Postgres de ${variable}`, error);
+      couldNotRead(`the Postgres of ${variable}`, error);
     }
   }
-  const vigia = vigilarGrupos();
+  const watcher = watchGroups();
 
   return {
-    async terminar() {
-      const grupos = vigia.detener();
-      rojos.push(...grupos.errores.map((e) => `Sin residuos: no se pudo mirar los procesos: ${e}`));
-      // Sin ningún comando entre las dos fotos no hubo corrida: lo que digan los procesos, los
-      // contenedores y los Postgres no habla de las pruebas. Solo los archivos miran el árbol entero.
-      const huboCorrida = grupos.terminados > 0;
-      const secretos = valoresSecretos(env);
-      const dondeMontan = raices.flatMap((r) => {
+    async finish() {
+      const groups = watcher.stopLoad();
+      reds.push(...groups.errors.map((e) => `No leftovers: could not look at the processes: ${e}`));
+      // With no command between the two snapshots there was no run: what the processes, the
+      // containers and the Postgres servers say does not speak of the tests. Only the files look at the whole tree.
+      const hadRun = groups.finishedOnes > 0;
+      const secrets = secretValues(env);
+      const whereTheyMount = roots.flatMap((r) => {
         try {
           return [r, realpathSync(r)];
         } catch {
           return [r];
         }
       });
-      const fallaron = new Set();
-      const mirar = async () => {
-        const quedan = new Map();
-        const anotar = (clase, nombres) => {
-          if (nombres.length > 0) quedan.set(clase, [...(quedan.get(clase) ?? []), ...nombres]);
+      const failedOnes = new Set();
+      const check = async () => {
+        const remaining = new Map();
+        const note = (sort, names) => {
+          if (names.length > 0) remaining.set(sort, [...(remaining.get(sort) ?? []), ...names]);
         };
-        const intentar = async (que, leerlo) => {
-          if (fallaron.has(que)) return;
+        const attemptIt = async (what, readIt) => {
+          if (failedOnes.has(what)) return;
           try {
-            await leerlo();
+            await readIt();
           } catch (error) {
-            fallaron.add(que);
-            noSePudo(que, error);
+            failedOnes.add(what);
+            couldNotRead(what, error);
           }
         };
-        // El árbol empezó limpio (la compuerta lo exige), así que todo lo que git ve ahora lo
-        // escribió una corrida, también un archivo de nombre fijo que ya había escrito P.
-        await intentar("los archivos del árbol", () => {
-          anotar("archivos", archivosSueltos(arbol));
+        // The tree started clean (the gate requires it), so everything git sees now was written by a
+        // run, also a fixed-name file that P had already written.
+        await attemptIt("the tree's files", () => {
+          note("files", looseFiles(tree));
         });
-        if (!huboCorrida) return quedan;
-        await intentar("los procesos", () => {
-          if (grupos.vivos.length === 0) return;
-          const ahora = procesos();
-          anotar(
-            "procesos",
-            grupos.vivos.flatMap((v) =>
-              ahora
-                // El mismo número en el mismo grupo que cuando el comando terminó.
-                .filter((p) => p.pid === v.pid && p.grupo === v.grupo)
+        if (!hadRun) return remaining;
+        await attemptIt("the processes", () => {
+          if (groups.aliveOnes.length === 0) return;
+          const after = processes();
+          note(
+            "processes",
+            groups.aliveOnes.flatMap((v) =>
+              after
+                // The same number in the same group as when the command finished.
+                .filter((p) => p.pid === v.pid && p.group === v.group)
                 .map(
-                  (p) => `pid ${p.pid}, que dejó \`${v.de}\`: ${limpiarLinea(p.comando, secretos)}`,
+                  (p) => `pid ${p.pid}, left by \`${v.ofFile}\`: ${cleanLine(p.command, secrets)}`,
                 ),
             ),
           );
         });
-        if (antes.contenedores) {
-          await intentar("los contenedores", () => {
-            const nuevos = (contenedores(docker) ?? []).filter(
-              (id) => !antes.contenedores.includes(id),
+        if (before.containers) {
+          await attemptIt("the containers", () => {
+            const newOnes = (containers(docker) ?? []).filter(
+              (id) => !before.containers.includes(id),
             );
-            anotar("contenedores", contenedoresDe(docker, nuevos, dondeMontan));
+            note("containers", containersOf(docker, newOnes, whereTheyMount));
           });
         }
-        for (const [variable, foto] of antes.postgres) {
-          await intentar(`el Postgres de ${variable}`, async () => {
-            const ahora = await fotoDeBase(arbol, env, variable);
-            for (const clase of ["bases", "roles"]) {
-              const habia = new Set(foto[clase]);
-              anotar(
-                clase,
-                ahora[clase].filter((n) => !habia.has(n)).map((n) => `${n} (${variable})`),
+        for (const [variable, snapshotData] of before.postgres) {
+          await attemptIt(`the Postgres of ${variable}`, async () => {
+            const after = await databaseSnapshot(tree, env, variable);
+            for (const sort of ["databases", "roles"]) {
+              const thereWas = new Set(snapshotData[sort]);
+              note(
+                sort,
+                after[sort].filter((n) => !thereWas.has(n)).map((n) => `${n} (${variable})`),
               );
             }
-            const sesiones = new Set(foto.sesiones.map((s) => s.id));
-            anotar(
-              "sesiones",
-              ahora.sesiones
-                .filter((s) => !sesiones.has(s.id))
-                .map((s) => `${s.texto} (${variable})`),
+            const sessions = new Set(snapshotData.sessions.map((s) => s.id));
+            note(
+              "sessions",
+              after.sessions
+                .filter((s) => !sessions.has(s.id))
+                .map((s) => `${s.text} (${variable})`),
             );
           });
         }
-        return quedan;
+        return remaining;
       };
-      const gracia = Number(ajuste("COMPUERTA_RESIDUOS_GRACIA_MS", String(GRACIA_MS)));
-      const hasta = Date.now() + gracia;
-      let quedan = await mirar();
-      while (quedan.size > 0 && Date.now() < hasta) {
-        await espera(PAUSA_MS);
-        quedan = await mirar();
+      const grace = Number(setting("COMPUERTA_RESIDUOS_GRACIA_MS", String(GRACE_MS)));
+      const until = Date.now() + grace;
+      let remaining = await check();
+      while (remaining.size > 0 && Date.now() < until) {
+        await waiting(PAUSE_MS);
+        remaining = await check();
       }
-      const hallazgos = [...quedan].map(([clase, nombres]) => ({
-        tipo: "residuo",
-        clave: clase,
-        mensaje:
-          `La corrida de las pruebas del PR dejó ${clase}:\n    ` +
+      const findings = [...remaining].map(([sort, names]) => ({
+        kind: "residuo",
+        key: DECLARED_AS[sort],
+        message:
+          `The run of the PR's tests left ${sort}:\n    ` +
           [
-            ...nombres.slice(0, TOPE_DE_NOMBRES),
-            ...(nombres.length > TOPE_DE_NOMBRES
-              ? [`… y ${nombres.length - TOPE_DE_NOMBRES} más`]
-              : []),
+            ...names.slice(0, NAME_LIMIT),
+            ...(names.length > NAME_LIMIT ? [`… and ${names.length - NAME_LIMIT} more`] : []),
           ].join("\n    "),
       }));
-      const postgresEntero =
-        antes.postgres.size === POSTGRES.length &&
-        POSTGRES.every((variable) => !fallaron.has(`el Postgres de ${variable}`));
-      const archivosMirados = fallaron.has("los archivos del árbol") ? [] : ["archivos"];
-      if (!huboCorrida) {
+      const wholePostgres =
+        before.postgres.size === POSTGRES.length &&
+        POSTGRES.every((variable) => !failedOnes.has(`the Postgres of ${variable}`));
+      const filesChecked = failedOnes.has("the tree's files") ? [] : ["files"];
+      if (!hadRun) {
         return {
-          rojos,
-          hallazgos,
-          informe:
-            "Sin residuos: no corrió ninguna prueba del PR después de la foto, así que no se miró qué " +
-            "dejan sus procesos, contenedores ni bases (lo que deje el resto de la suite no se mira); " +
-            `se miraron ${archivosMirados.join(", ") || "nada"}; quedaron ${hallazgos.length} clase(s)`,
+          reds,
+          findings,
+          report:
+            "No leftovers: no test of the PR ran after the snapshot, so what its processes, containers " +
+            "and databases leave was not looked at (what the rest of the suite leaves is not looked at); " +
+            `looked at ${filesChecked.join(", ") || "nothing"}; ${findings.length} kind(s) remained`,
         };
       }
-      const miradas = [
-        ...(fallaron.has("los procesos") || grupos.errores.length > 0 ? [] : ["procesos"]),
-        ...(antes.contenedores && !fallaron.has("los contenedores") ? ["contenedores"] : []),
-        ...archivosMirados,
-        ...(postgresEntero ? ["bases", "roles", "sesiones"] : []),
+      const checksDone = [
+        ...(failedOnes.has("the processes") || groups.errors.length > 0 ? [] : ["processes"]),
+        ...(before.containers && !failedOnes.has("the containers") ? ["containers"] : []),
+        ...filesChecked,
+        ...(wholePostgres ? ["databases", "roles", "sessions"] : []),
       ];
-      const informe =
-        `Sin residuos: se miraron ${miradas.join(", ")}; quedaron ${hallazgos.length} clase(s)` +
-        (conBase ? "" : "; main no declara `pg`, así que no hay bases que mirar") +
-        (antes.contenedores === null ? "; no hay docker, así que no hay contenedores" : "");
-      return { rojos, hallazgos, informe };
+      const report =
+        `No leftovers: looked at ${checksDone.join(", ")}; ${findings.length} kind(s) remained` +
+        (withDatabase ? "" : "; main does not declare `pg`, so there are no databases to look at") +
+        (before.containers === null ? "; there is no docker, so there are no containers" : "");
+      return { reds, findings, report };
     },
   };
 }

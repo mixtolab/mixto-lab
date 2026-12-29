@@ -27,7 +27,7 @@ ejemplo `"./lib/index.ts"`), y un `import "../lib/x"` desde `src/` también entr
    tiene que quedar dentro del `src/` real del conector (un enlace simbólico que sale se rechaza).
    La carpeta del conector y su `src/` tienen que ser carpetas propias, no enlaces, y bajo `src/`
    no hay enlaces ni `node_modules` (lo sumó la revisión). Falla con un error que nombra conector
-   y campo, o el archivo. Como lo usan `.pnpmfile.cjs` (instalación) y `generar-conectores.mjs`,
+   y campo, o el archivo. Como lo usan `.pnpmfile.cjs` (instalación) y `generate-connectors.mjs`,
    el conector no entra ni a la app ni al registro.
 2. **Los imports de `src/` hacia fuera, en `scripts/check-deps.mjs`** (regla 4, que ya prohibía
    salir del paquete): en un `@mixto/connector-*`, un import relativo de un archivo de `src/` que
@@ -157,7 +157,7 @@ cosa con su prueba:
 - **Ningún conector depende de otro, en `check-deps`** (regla 6): un `@mixto/connector-*`, o el
   paquete compartido, que declara un `@mixto/connector-*` en cualquiera de los cuatro campos de
   dependencias es un error que ve `pnpm lint`. La prueba que borra cada conector e instala sigue
-  en `scripts/conectores-independientes.test.mjs`.
+  en `scripts/independent-connectors.test.mjs`.
 - **La regla de la red (regla 5) vale también para `@mixto/source-kit`**, como anunció el
   ADR 0095: corre dentro de los conectores. Hoy el paquete la pasa sin cambios.
 - **La guía** dice dónde va lo que dos conectores comparten y con qué reglas, que un conector que

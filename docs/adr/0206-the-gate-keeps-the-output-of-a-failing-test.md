@@ -9,7 +9,7 @@ Ahí vivían el informe (`.json`) y el reporte (`.reporte`) de cada paquete, y l
 comando se borraba apenas se leía. De una prueba que cae solo quedaba la primera línea del motivo.
 Así se perdió la caída de `query-slots-person.test.ts` del 29-nov a las 11:14: no se pudo
 saber qué pasó. De node:test pasaba lo mismo: solo quedaba el nombre de la prueba, y así se perdió
-el mensaje de un rojo de `scripts/compuerta-lectura.test.mjs` en el control.
+el mensaje de un rojo de `scripts/compuerta-read.test.mjs` en el control.
 
 ## Decisión
 

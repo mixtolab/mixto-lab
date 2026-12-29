@@ -305,7 +305,7 @@ el mapa de calor y las barras al 100 %, con `component.test.tsx` en es y en en, 
 
 Hecho en la tercera ronda: la declaración de la etiqueta en la capa (ADR 0204), `component.tsx` del
 árbol de rectángulos y de la dispersión, los recorridos (`composicion.spec.ts` y `-telefono`), la
-receta en `verificar-mixto` y la tabla de opciones (punto 7).
+receta en `verify-mixto` y la tabla de opciones (punto 7).
 
 1. Las capturas en `docs/brand/widgets/composicion/` y `relacion/`.
 2. `series.ts` de la tarea 14 repite la regla de `chart-shape` (punto 6): se unifica cuando las dos

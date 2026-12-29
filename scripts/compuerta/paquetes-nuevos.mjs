@@ -1,190 +1,189 @@
-// K1 con paquetes nuevos (ADR 0179). El árbol de main (C) no recibe nada de la carpeta de un
-// paquete que main no tiene: ni su código (nunca lo recibió) ni, desde otro cambio, su lado de las
-// pruebas (`fixtures/`, `testing/`, `test-*.ts`…). Una prueba de un paquete que main sí tiene que lee
-// uno de esos archivos falla en C porque le falta, no porque el código de main sea otro: esa falla
-// no dice nada del cambio. Aquí se buscan, en el texto, las pruebas que la compuerta no puede juzgar
-// por eso. Es una lectura estática: lo que no ve está dicho en el ADR 0179.
+// K1 with new packages (ADR 0179). Main's tree (C) receives nothing from the folder of a package
+// main does not have: neither its code (it never did) nor, since another change, its test side
+// (`fixtures/`, `testing/`, `test-*.ts`…). A test of a package main does have that reads one of
+// those files fails in C because the file is missing, not because main's code is different: that
+// failure says nothing about the change. Here the text is searched for the tests the gate cannot
+// judge for that reason. It is a static reading: what it does not see is stated in ADR 0179.
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
-import { carpetaDePaquete, esDelLadoDePruebas } from "./lado-de-pruebas.mjs";
+import { isTestSide, packageFolder } from "./lado-de-pruebas.mjs";
 
-const escapar = (texto) => texto.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Los caracteres que siguen dentro de una ruta escrita: lo que viene después de la carpeta. */
-const RESTO = "((?:/[\\w.@/-]*)?)";
-/** Lo que no puede seguir al nombre de la carpeta sin que sea otro nombre (`widget-x` y `widget-x2`). */
-const FIN = "(?![\\w.@-])";
+/** The characters that carry on inside a written path: what comes after the folder. */
+const REST = "((?:/[\\w.@/-]*)?)";
+/** What cannot follow the folder name without it being another name (`widget-x` and `widget-x2`). */
+const END = "(?![\\w.@-])";
 
-const EXTENSIONES = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".json"];
+const EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".json"];
 
-/** Las rutas que puede querer decir una ruta escrita sin extensión o con `.js` por `.ts`. */
-function candidatas(ruta) {
-  const lista = [ruta];
-  const js = /\.([cm]?)js(x?)$/.exec(ruta);
-  if (js) lista.push(`${ruta.slice(0, js.index)}.${js[1]}ts${js[2]}`);
-  for (const ext of EXTENSIONES) lista.push(`${ruta}${ext}`, `${ruta}/index${ext}`);
-  return lista;
+/** The paths that a path written without extension, or with `.js` for `.ts`, may mean. */
+function candidatesList(filePath) {
+  const list = [filePath];
+  const js = /\.([cm]?)js(x?)$/.exec(filePath);
+  if (js) list.push(`${filePath.slice(0, js.index)}.${js[1]}ts${js[2]}`);
+  for (const ext of EXTENSIONS) list.push(`${filePath}${ext}`, `${filePath}/index${ext}`);
+  return list;
 }
 
 /**
- * Dice si una ruta escrita dentro de la carpeta de un paquete nuevo puede ser algo de su lado de las
- * pruebas, que el árbol C ya no tiene. Una carpeta (o la del paquete entero) cuenta si tiene alguno.
- * Un archivo de su código no cuenta: tampoco estaba en C antes, y la prueba que lo usa falla
- * con main por una razón que sí es el cambio. Una ruta que el PR no tiene tampoco: no estaba antes.
+ * Says whether a path written inside a new package's folder can be something of its test side, which
+ * tree C no longer has. A folder (or the whole package's) counts if it has any of it. A file of its
+ * code does not count: it was not in C before either, and the test that uses it fails with main for
+ * a reason that is the change. A path the PR does not have does not count: it was not there before.
  */
-function caeEnSuLadoDePruebas(ruta, archivosPr) {
-  const limpia = ruta.replace(/\/+$/, "");
-  const archivos = candidatas(limpia).filter((c) => archivosPr.has(c));
-  if (archivos.length > 0) return archivos.some(esDelLadoDePruebas);
-  const prefijo = `${limpia}/`;
-  for (const archivo of archivosPr) {
-    if (archivo.startsWith(prefijo) && esDelLadoDePruebas(archivo)) return true;
+function fallsOnItsTestSide(filePath, prFiles) {
+  const cleaned = filePath.replace(/\/+$/, "");
+  const files = candidatesList(cleaned).filter((c) => prFiles.has(c));
+  if (files.length > 0) return files.some(isTestSide);
+  const prefix = `${cleaned}/`;
+  for (const file of prFiles) {
+    if (file.startsWith(prefix) && isTestSide(file)) return true;
   }
   return false;
 }
 
-const lineaDe = (texto, indice) => texto.slice(0, indice).split("\n").length;
+const lineOf = (text, index) => text.slice(0, index).split("\n").length;
 
 /**
- * Dónde un texto nombra lo del lado de las pruebas de un paquete de `paquetesNuevos`. Ve tres
- * formas:
+ * Where a text names something of the test side of a package in `newPackages`. It sees three
+ * shapes:
  *
- * - la ruta desde la raíz del repo: `packages/widget-x/fixtures/a.json` (también dentro de
+ * - the path from the repo root: `packages/widget-x/fixtures/a.json` (also inside
  *   `../../packages/widget-x/…`);
- * - la ruta relativa desde un paquete hermano: `../widget-x/fixtures/a.json`, `../../widget-x`;
- * - las piezas sueltas: el nombre de la carpeta como pieza de una ruta (`"widget-x"`, `/widget-x/`)
- *   en un texto que también nombra su raíz como pieza (`"packages"`, `packages/`) o sube hacia ella
- *   con un texto que es solo `..` (`".."`, `"../.."`), como en
- *   `join(raiz, "packages", "widget-x", "fixtures")` o `join(aqui, "..", "..", "widget-x")`. De
- *   estas no se sabe qué archivo es, así que cuenta la carpeta entera.
+ * - the relative path from a sibling package: `../widget-x/fixtures/a.json`, `../../widget-x`;
+ * - loose pieces: the folder name as a piece of a path (`"widget-x"`, `/widget-x/`) in a text that
+ *   also names its root as a piece (`"packages"`, `packages/`) or goes up towards it with a text that
+ *   is only `..` (`".."`, `"../.."`), as in
+ *   `join(root, "packages", "widget-x", "fixtures")` or `join(here, "..", "..", "widget-x")`. With
+ *   these there is no knowing which file it is, so the whole folder counts.
  *
- * Devuelve `{ carpeta, linea, escrito }` de la primera que encuentra, o null.
+ * Returns `{ folder, line, writtenText }` of the first one it finds, or null.
  */
-export function nombraPaqueteNuevo(texto, paquetesNuevos, archivosPr) {
-  for (const carpeta of paquetesNuevos) {
-    const [raiz, nombre] = carpeta.split("/");
-    const n = escapar(nombre);
-    const formas = [
-      new RegExp(`(?<![\\w.@-])${escapar(raiz)}/${n}${RESTO}${FIN}`, "g"),
-      new RegExp(`(?<![\\w.@-])\\.\\./(?:\\.\\./)*${n}${RESTO}${FIN}`, "g"),
+export function namesNewPackage(text, newPackages, prFiles) {
+  for (const folder of newPackages) {
+    const [root, name] = folder.split("/");
+    const n = escapeRegex(name);
+    const shapes = [
+      new RegExp(`(?<![\\w.@-])${escapeRegex(root)}/${n}${REST}${END}`, "g"),
+      new RegExp(`(?<![\\w.@-])\\.\\./(?:\\.\\./)*${n}${REST}${END}`, "g"),
     ];
-    // Lo que ya se leyó como ruta entera no se vuelve a leer como pieza suelta.
-    const leidos = [];
-    for (const forma of formas) {
-      for (const m of texto.matchAll(forma)) {
-        leidos.push([m.index, m.index + m[0].length]);
-        if (caeEnSuLadoDePruebas(`${carpeta}${m[1]}`, archivosPr)) {
-          return { carpeta, linea: lineaDe(texto, m.index), escrito: m[0] };
+    // What was already read as a whole path is not read again as a loose piece.
+    const readOnes = [];
+    for (const shape of shapes) {
+      for (const m of text.matchAll(shape)) {
+        readOnes.push([m.index, m.index + m[0].length]);
+        if (fallsOnItsTestSide(`${folder}${m[1]}`, prFiles)) {
+          return { folder, line: lineOf(text, m.index), writtenText: m[0] };
         }
       }
     }
-    // La raíz se nombra como pieza (`"packages"`, `packages/`) o se sube hasta ella con un texto que
-    // es solo `..` (`join(aqui, "..", "..", "widget-x")`, `resolve(aqui, "../..")`). Un import
-    // relativo (`"../algo"`) no es solo `..`, así que no cuenta.
-    const raizComoPieza = new RegExp(
-      `(?<=["'\`/])${escapar(raiz)}(?=["'\`/])|["'\`]\\.\\.(?:/\\.\\.)*/?["'\`]`,
+    // The root is named as a piece (`"packages"`, `packages/`) or reached by going up with a text that
+    // is only `..` (`join(here, "..", "..", "widget-x")`, `resolve(here, "../..")`). A relative
+    // import (`"../something"`) is not only `..`, so it does not count.
+    const rootAsPiece = new RegExp(
+      `(?<=["'\`/])${escapeRegex(root)}(?=["'\`/])|["'\`]\\.\\.(?:/\\.\\.)*/?["'\`]`,
     );
-    if (!raizComoPieza.test(texto)) continue;
-    // Una pieza precedida por `@algo/` es el nombre de un paquete (`@fx/widget-x`): se resuelve por
-    // node_modules, y en C nunca se pudo (no es parte de lo que otro cambio dejó fuera).
-    const pieza = new RegExp(`(?<!@[\\w.-]+/)(?<=["'\`/])${n}(?=["'\`/])`, "g");
-    for (const m of texto.matchAll(pieza)) {
-      if (leidos.some(([desde, hasta]) => m.index >= desde && m.index < hasta)) continue;
-      if (caeEnSuLadoDePruebas(carpeta, archivosPr)) {
-        return { carpeta, linea: lineaDe(texto, m.index), escrito: m[0] };
+    if (!rootAsPiece.test(text)) continue;
+    // A piece preceded by `@something/` is a package name (`@fx/widget-x`): it is resolved through
+    // node_modules, and in C it never could (it is not part of what another change left out).
+    const piece = new RegExp(`(?<!@[\\w.-]+/)(?<=["'\`/])${n}(?=["'\`/])`, "g");
+    for (const m of text.matchAll(piece)) {
+      if (readOnes.some(([from, until]) => m.index >= from && m.index < until)) continue;
+      if (fallsOnItsTestSide(folder, prFiles)) {
+        return { folder, line: lineOf(text, m.index), writtenText: m[0] };
       }
     }
   }
   return null;
 }
 
-/** Las rutas relativas que un archivo importa (`import … from`, `import()`, `require()`, `export … from`). */
-function importsRelativos(texto) {
-  const forma =
+/** The relative paths a file imports (`import … from`, `import()`, `require()`, `export … from`). */
+function relativeImports(text) {
+  const shape =
     /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|\bimport\s+)["'`](\.{1,2}\/[^"'`]+)["'`]/g;
-  return [...texto.matchAll(forma)].map((m) => m[1]);
+  return [...text.matchAll(shape)].map((m) => m[1]);
 }
 
 /**
- * Las pruebas de C que la compuerta no puede juzgar porque ellas, o un archivo del lado de las
- * pruebas que importan por ruta relativa (a cualquier profundidad), nombran lo del lado de las
- * pruebas de un paquete que main no tiene.
+ * The tests of C that the gate cannot judge because they, or a test-side file they import by
+ * relative path (at any depth), name something of the test side of a package main does not have.
  *
- * - `arbol`: la copia del PR, de donde se leen los textos.
- * - `pruebas`: las rutas de las pruebas que se correrían en C.
- * - `cambiados`: las rutas del lado de las pruebas que el PR agrega o cambia fuera de los paquetes
- *   nuevos. Uno que nombra un paquete nuevo y al que ninguna prueba de C llega por ruta relativa se
- *   devuelve aparte (`apoyos`): las pruebas que lo usan de otra forma (por el nombre de su paquete,
- *   por ejemplo) no se pueden saber, y el PR tiene que decir por qué está bien.
+ * - `tree`: the PR's copy, where the texts are read from.
+ * - `tests`: the paths of the tests that would run in C.
+ * - `changedOnes`: the test-side paths the PR adds or changes outside the new packages. One that
+ *   names a new package and that no test of C reaches by relative path is returned separately
+ *   (`supports`): the tests that use it some other way (by their package name, for example) cannot
+ *   be known, and the PR has to say why that is fine.
  *
- * Devuelve `{ pruebas: Map<ruta, motivo>, apoyos: [{ archivo, motivo }] }`.
+ * Returns `{ tests: Map<path, reason>, supports: [{ file, reason }] }`.
  */
-export function pruebasSinJuzgar({ arbol, pruebas, cambiados, paquetesNuevos, archivosPr }) {
-  const resultado = { pruebas: new Map(), apoyos: [] };
-  if (paquetesNuevos.size === 0) return resultado;
-  const textos = new Map();
-  const leer = (ruta) => {
-    if (!textos.has(ruta)) textos.set(ruta, readFileSync(join(arbol, ruta), "utf8"));
-    return textos.get(ruta);
+export function testsNotJudged({ tree, tests, changedOnes, newPackages, prFiles }) {
+  const result = { tests: new Map(), supports: [] };
+  if (newPackages.size === 0) return result;
+  const texts = new Map();
+  const read = (filePath) => {
+    if (!texts.has(filePath)) texts.set(filePath, readFileSync(join(tree, filePath), "utf8"));
+    return texts.get(filePath);
   };
-  const directos = new Map();
-  const nombra = (ruta) => {
-    if (!directos.has(ruta)) {
-      directos.set(ruta, nombraPaqueteNuevo(leer(ruta), paquetesNuevos, archivosPr));
+  const direct = new Map();
+  const names_ = (filePath) => {
+    if (!direct.has(filePath)) {
+      direct.set(filePath, namesNewPackage(read(filePath), newPackages, prFiles));
     }
-    return directos.get(ruta);
+    return direct.get(filePath);
   };
-  // Solo se sigue a archivos del lado de las pruebas fuera de los paquetes nuevos: el resto del
-  // árbol C es código de main, que no nombra lo que main no tiene.
-  const seguible = (ruta) =>
-    esDelLadoDePruebas(ruta) &&
-    !paquetesNuevos.has(carpetaDePaquete(ruta)) &&
-    existsSync(join(arbol, ruta)) &&
-    statSync(join(arbol, ruta)).isFile();
-  const resolver = (desde, especificador) => {
-    const ruta = posix.normalize(posix.join(dirname(desde), especificador));
-    if (ruta.startsWith("../")) return null;
-    return candidatas(ruta).find(seguible) ?? null;
+  // Only test-side files outside the new packages are followed: the rest of tree C is main's code,
+  // which does not name what main does not have.
+  const followable = (filePath) =>
+    isTestSide(filePath) &&
+    !newPackages.has(packageFolder(filePath)) &&
+    existsSync(join(tree, filePath)) &&
+    statSync(join(tree, filePath)).isFile();
+  const resolve = (from, specifier) => {
+    const filePath = posix.normalize(posix.join(dirname(from), specifier));
+    if (filePath.startsWith("../")) return null;
+    return candidatesList(filePath).find(followable) ?? null;
   };
-  const alcanzados = new Set();
-  for (const prueba of pruebas) {
-    // Cada prueba recorre lo suyo con su propia lista de visitados: un ciclo de imports se corta ahí.
-    const visitados = new Set([prueba]);
-    const pendientes = [[prueba, []]];
-    let motivo = null;
-    while (pendientes.length > 0) {
-      const [ruta, camino] = pendientes.shift();
-      alcanzados.add(ruta);
-      const hallado = nombra(ruta);
-      if (hallado !== null && motivo === null) {
-        const via = camino.length === 0 ? "" : `importa ${camino.join(" → ")}, que `;
-        motivo =
-          `${via}nombra lo del lado de las pruebas de ${hallado.carpeta}, un paquete que main no ` +
-          `tiene («${hallado.escrito}», ${ruta}:${hallado.linea}): en el árbol de main eso no está ` +
-          "(#679), así que fallar ahí no dice si la prueba distingue el cambio";
+  const reached = new Set();
+  for (const testItem of tests) {
+    // Each test walks its own with its own list of visited files: an import cycle is cut there.
+    const visited = new Set([testItem]);
+    const pending = [[testItem, []]];
+    let reason = null;
+    while (pending.length > 0) {
+      const [filePath, route] = pending.shift();
+      reached.add(filePath);
+      const found = names_(filePath);
+      if (found !== null && reason === null) {
+        const via = route.length === 0 ? "" : `imports ${route.join(" → ")}, which `;
+        reason =
+          `${via}names something of the test side of ${found.folder}, a package main does not ` +
+          `have ("${found.writtenText}", ${filePath}:${found.line}): that is not in main's tree ` +
+          "(#679), so failing there does not say whether the test tells the change apart";
       }
-      for (const especificador of importsRelativos(leer(ruta))) {
-        const siguiente = resolver(ruta, especificador);
-        if (siguiente === null || visitados.has(siguiente)) continue;
-        visitados.add(siguiente);
-        pendientes.push([siguiente, [...camino, siguiente]]);
+      for (const specifier of relativeImports(read(filePath))) {
+        const nextIndex = resolve(filePath, specifier);
+        if (nextIndex === null || visited.has(nextIndex)) continue;
+        visited.add(nextIndex);
+        pending.push([nextIndex, [...route, nextIndex]]);
       }
     }
-    if (motivo !== null) resultado.pruebas.set(prueba, motivo);
+    if (reason !== null) result.tests.set(testItem, reason);
   }
-  for (const archivo of cambiados) {
-    if (alcanzados.has(archivo) || !seguible(archivo)) continue;
-    const hallado = nombra(archivo);
-    if (hallado === null) continue;
-    resultado.apoyos.push({
-      archivo,
-      motivo:
-        `${archivo} nombra lo del lado de las pruebas de ${hallado.carpeta}, un paquete que main no ` +
-        `tiene («${hallado.escrito}», línea ${hallado.linea}), y ninguna prueba nueva o cambiada lo ` +
-        "importa por ruta relativa: la compuerta no sabe qué pruebas lo usan, y esas cuentan como que " +
-        "fallan con el código de main aunque fallen solo porque en el árbol de main eso no está (#679)",
+  for (const file of changedOnes) {
+    if (reached.has(file) || !followable(file)) continue;
+    const found = names_(file);
+    if (found === null) continue;
+    result.supports.push({
+      file,
+      reason:
+        `${file} names something of the test side of ${found.folder}, a package main does not ` +
+        `have ("${found.writtenText}", line ${found.line}), and no new or changed test imports it ` +
+        "by relative path: the gate does not know which tests use it, and those count as " +
+        "failing with main's code even if they fail only because that is not in main's tree (#679)",
     });
   }
-  return resultado;
+  return result;
 }

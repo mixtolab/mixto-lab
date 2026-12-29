@@ -21,7 +21,7 @@ que `pnpm test` llegara a las pruebas de los paquetes, que por eso no corrían n
 - **Esas instalaciones usan `--prefer-offline`**: el índice guardado y la red solo para lo que falta.
   Lo que comprueban (que se instala sin la carpeta de un conector o con un widget nuevo) no cambia.
 - **El navegador de los recorridos corre en la imagen oficial de Playwright**, con la versión del
-  repo y fijada por su huella (`scripts/navegador-de-recorridos.mjs`). La app, la base y los
+  repo y fijada por su huella (`scripts/e2e-browser.mjs`). La app, la base y los
   recorridos siguen en el equipo y el navegador llega a ellos por su conexión (`exposeNetwork`). Las
   capturas de Linux se dibujan ahí, en CI y al regenerarlas, también desde un Mac. Las de macOS
   siguen como estaban.
@@ -86,7 +86,7 @@ conector suyo) tiene que correr `pnpm typecheck`: un error de tipos ya no detien
   primera vez, y marcar los trabajos como obligatorios en main.
 
 > **Nota del 2026-12-27.** Los demás guiones ya preguntan lo mismo en un solo sitio,
-> `deploy/llamado-directo.mjs`, que resuelve los enlaces; el programador de la imagen lo lleva a su
+> `deploy/direct-call.mjs`, que resuelve los enlaces; el programador de la imagen lo lleva a su
 > lado. Una prueba falla si un guion vuelve a comparar `argv[1]` por su cuenta. No se usa
 > `import.meta.main`: no existe antes de Node 24.2 y ahí el guion tampoco haría nada, y el repo
 > admite desde el 24. El generador de la lista de contraseñas, dentro de `apps/web`, no puede

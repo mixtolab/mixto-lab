@@ -12,7 +12,7 @@ import {
 } from "./e2e/env";
 
 /**
- * The browser inside the pinned Playwright image (`scripts/navegador-de-recorridos.mjs`, ADR 0260).
+ * The browser inside the pinned Playwright image (`scripts/e2e-browser.mjs`, ADR 0260).
  * Without this variable that of the machine is used, as on a Mac.
  */
 const BROWSER_WS = process.env.FLOWS_BROWSER_WS;

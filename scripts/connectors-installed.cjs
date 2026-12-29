@@ -1,33 +1,33 @@
-// Qué paquetes del repo son conectores y cuáles son widgets: la única regla de cada cosa, escrita
-// una sola vez (ADR 0081; los widgets, ADR 0166, más abajo).
+// Which packages of the repo are connectors and which are widgets: the only rule for each thing,
+// written only once (ADR 0081; widgets, ADR 0166, further down).
 //
-// Un conector es una carpeta `packages/connector-<id>` con un `package.json` válido cuyo nombre es
-// `@mixto/connector-<id>`. La usan tres: `.pnpmfile.cjs` (agrega esos paquetes a la app al
-// instalar), `scripts/generar-conectores.mjs` (arma el registro de la app) y
-// `scripts/check-deps.mjs` (la regla de dependencias). Nada repite la lista.
+// A connector is a `packages/connector-<id>` folder with a valid `package.json` whose name is
+// `@mixto/connector-<id>`. Three use it: `.pnpmfile.cjs` (adds those packages to the app on
+// install), `scripts/generate-connectors.mjs` (builds the app's registry) and
+// `scripts/check-deps.mjs` (the dependency rule). Nothing repeats the list.
 //
-// Aquí está también, una sola vez, la regla de que el código de un conector que la app carga vive
-// en su `src/` (ADR 0094): corre al instalar y en cada generación del registro, y
-// `scripts/check-deps.mjs` la aplica igual al paquete que los conectores comparten.
+// Here is also, only once, the rule that the code of a connector the app loads lives in its
+// `src/` (ADR 0094): it runs on install and at every generation of the registry, and
+// `scripts/check-deps.mjs` applies it the same way to the package connectors share.
 //
-// Es CommonJS porque `.pnpmfile.cjs` lo carga antes de que haya nada instalado, y no importa
-// ningún paquete: solo lee archivos.
+// It is CommonJS because `.pnpmfile.cjs` loads it before anything is installed, and it imports
+// no package: it only reads files.
 const fs = require("node:fs");
 const path = require("node:path");
 
 const PREFIX = "connector-";
 const SCOPE = "@mixto/";
-/** Lo que una carpeta puede traer sin que sea un conector a medias: restos de una instalación. */
+/** What a folder may bring without being a half-made connector: leftovers of an installation. */
 const LEFTOVERS = new Set(["node_modules", "dist", ".turbo", ".DS_Store"]);
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
-/** Los campos de `package.json` con los que un empaquetador o Node resuelven código del paquete. */
+/** The `package.json` fields with which a bundler or Node resolve code of the package. */
 const ENTRY_FIELDS = ["exports", "main", "module", "browser", "types", "typings", "imports"];
 
 /**
- * Todos los destinos de un valor de `exports`/`imports`/`main`…: una cadena, una lista de
- * alternativas o un objeto (condiciones como `import`/`require`/`default`, o subrutas). `null` y
- * `false` excluyen una ruta y no apuntan a nada.
+ * All the targets of a value of `exports`/`imports`/`main`…: a string, a list of
+ * alternatives or an object (conditions such as `import`/`require`/`default`, or subpaths). `null` and
+ * `false` exclude a path and point at nothing.
  */
 function targetsOf(value, label, out) {
   if (value === null || value === false || value === undefined) return;
@@ -39,39 +39,39 @@ function targetsOf(value, label, out) {
 }
 
 /**
- * Por qué `target` (un destino escrito en `package.json`) no cumple la regla de que todo el
- * código del paquete que la app carga vive en su `src/`, o `null` si la cumple. Mira la ruta
- * tal como está escrita (sin `..`, sin salir de `./src/`, sin comodines) y también la que existe
- * en disco (un enlace simbólico que sale de `src/` se resuelve y se rechaza).
+ * Why `target` (a destination written in `package.json`) does not meet the rule that all the
+ * code of the package the app loads lives in its `src/`, or `null` if it does. It looks at the path
+ * as written (no `..`, not leaving `./src/`, no wildcards) and also at the one that exists
+ * on disk (a symbolic link that leaves `src/` is resolved and rejected).
  */
 function outsideSource(folder, target) {
-  if (typeof target !== "string") return "no es una ruta";
-  if (!target.startsWith("./src/")) return `"${target}" no apunta dentro de ./src/`;
+  if (typeof target !== "string") return "it is not a path";
+  if (!target.startsWith("./src/")) return `"${target}" does not point inside ./src/`;
   const parts = target.slice(2).split("/");
   if (
     parts.some((part) => part === "" || part === "." || part === ".." || part === "node_modules")
   ) {
-    return `"${target}" tiene un tramo vacío, "." , ".." o node_modules`;
+    return `"${target}" has an empty, ".", ".." or node_modules segment`;
   }
-  if (target.includes("\\")) return `"${target}" usa "\\"`;
-  // Con un comodín, lo que se pide llena el `*`, y un empaquetador acepta ahí un `..`:
-  // `"./*": "./src/*"` deja pedir `<paquete>/../lib/x.ts`, que queda fuera de `src/`.
-  if (target.includes("*")) return `"${target}" usa un comodín: cada entrada se escribe entera`;
+  if (target.includes("\\")) return `"${target}" uses "\\"`;
+  // With a wildcard, what is asked for fills the `*`, and a bundler accepts a `..` there:
+  // `"./*": "./src/*"` lets one ask for `<package>/../lib/x.ts`, which is outside `src/`.
+  if (target.includes("*")) return `"${target}" uses a wildcard: each entry is written in full`;
   const file = path.join(folder, target);
-  if (!fs.existsSync(file)) return null; // que exista lo exige la entrada "." más abajo
+  if (!fs.existsSync(file)) return null; // that it exists is required by the "." entry further down
   const real = fs.realpathSync(file);
   const src = path.join(fs.realpathSync(folder), "src");
   if (!real.startsWith(src + path.sep)) {
-    return `"${target}" es un enlace que sale de src/ (llega a ${real})`;
+    return `"${target}" is a link that leaves src/ (it reaches ${real})`;
   }
   return null;
 }
 
 /**
- * Lo que hay bajo `src/` que deja entrar código de fuera: un enlace simbólico (con él la ruta
- * escrita ya no dice dónde está el código) o una carpeta `node_modules` (un `import "nombre"`
- * la encuentra sin ruta relativa; la de una instalación va en la raíz del paquete, nunca aquí).
- * Solo mira nombres y tipos: no lee ningún archivo.
+ * What there is under `src/` that lets code from outside in: a symbolic link (with it the written
+ * path no longer says where the code is) or a `node_modules` folder (an `import "name"`
+ * finds it with no relative path; an installation's goes at the package root, never here).
+ * It only looks at names and types: it reads no file.
  */
 function sourceTreeProblems(folder, where) {
   const problems = [];
@@ -82,11 +82,11 @@ function sourceTreeProblems(folder, where) {
       const info = fs.lstatSync(full);
       if (info.isSymbolicLink()) {
         problems.push(
-          `${label}: un enlace simbólico bajo src/ deja entrar código de fuera de src/ (ADR 0094)`,
+          `${label}: a symbolic link under src/ lets code from outside src/ in (ADR 0094)`,
         );
       } else if (name === "node_modules") {
         problems.push(
-          `${label}: bajo src/ no va una carpeta node_modules: deja importar por nombre código que no se ve (ADR 0094)`,
+          `${label}: no node_modules folder goes under src/: it lets code that is not seen be imported by name (ADR 0094)`,
         );
       } else if (info.isDirectory()) visit(full, label);
     }
@@ -96,29 +96,29 @@ function sourceTreeProblems(folder, where) {
 }
 
 /**
- * Los problemas de un paquete cuyo código la app carga solo desde su `src/`: un conector, o el
- * paquete que los conectores comparten (`scripts/check-deps.mjs` lo usa para ese). La regla de
- * rutas sensibles revisa `packages/<carpeta>/src/`, así que la carpeta es la del repo (no un
- * enlace a otra), `src/` es una carpeta propia con ese nombre exacto, bajo `src/` no hay enlaces
- * ni `node_modules`, y ningún campo de entrada sale de `src/` (ADR 0094).
+ * The problems of a package whose code the app loads only from its `src/`: a connector, or the
+ * package connectors share (`scripts/check-deps.mjs` uses it for that one). The sensitive
+ * routes rule reviews `packages/<folder>/src/`, so the folder is the repo's (not a
+ * link to another), `src/` is a folder of its own with that exact name, under `src/` there are no links
+ * or `node_modules`, and no entry field leaves `src/` (ADR 0094).
  */
 function sourceProblems(folder, where, pkg) {
   if (fs.lstatSync(folder).isSymbolicLink()) {
     return [
-      `${where}: la carpeta es un enlace simbólico: el código tiene que estar en ${where}/src/, no en otra carpeta del repo (ADR 0094)`,
+      `${where}: the folder is a symbolic link: the code has to be in ${where}/src/, not in another folder of the repo (ADR 0094)`,
     ];
   }
   const src = path.join(folder, "src");
-  // `readdirSync` da el nombre como está escrito: un disco que no distingue mayúsculas acepta
-  // `Src/` como `src/`, y esa carpeta no calza con la regla de rutas sensibles.
+  // `readdirSync` gives the name as written: a disk that does not tell upper case apart accepts
+  // `Src/` as `src/`, and that folder does not match the sensitive routes rule.
   if (!fs.readdirSync(folder).includes("src") || !fs.lstatSync(src).isDirectory()) {
-    return [`${where}: "src/" tiene que ser una carpeta propia del paquete, no un enlace`];
+    return [`${where}: "src/" has to be a folder of the package's own, not a link`];
   }
   const problems = sourceTreeProblems(folder, where);
   if (pkg.exports === undefined || pkg.exports === null) {
-    // Sin `exports` se puede importar cualquier archivo del paquete por su ruta.
+    // Without `exports` any file of the package can be imported by its path.
     problems.push(
-      `${where}/package.json: falta "exports", que dice qué archivos de src/ se cargan`,
+      `${where}/package.json: "exports" is missing, which says which files of src/ are loaded`,
     );
   }
   for (const field of ENTRY_FIELDS) {
@@ -129,7 +129,7 @@ function sourceProblems(folder, where, pkg) {
       const why = outsideSource(folder, target);
       if (why !== null) {
         problems.push(
-          `${where}/package.json: ${label} sale de src/: ${why}. Todo el código que la app carga de este paquete vive en ${where}/src/ (ADR 0094)`,
+          `${where}/package.json: ${label} leaves src/: ${why}. All the code the app loads from this package lives in ${where}/src/ (ADR 0094)`,
         );
       }
     }
@@ -138,10 +138,10 @@ function sourceProblems(folder, where, pkg) {
 }
 
 /**
- * Los conectores de `root`, en orden fijo (por nombre de paquete). Cada uno:
- * `{ name, dir, factory, entry }`. Si algo está mal (un paquete a medias, sin su función de
- * creación, con otro nombre que su carpeta) lanza un error que lista **todos** los problemas.
- * La plantilla (`mixto.template: true`) no es un conector instalable y no cuenta.
+ * The connectors of `root`, in a fixed order (by package name). Each one:
+ * `{ name, dir, factory, entry }`. If something is wrong (a half-made package, without its
+ * creation function, with a name other than its folder's) it throws an error that lists **all** the problems.
+ * The template (`mixto.template: true`) is not an installable connector and does not count.
  */
 function findConnectors(root) {
   const packages = path.join(root, "packages");
@@ -153,40 +153,40 @@ function findConnectors(root) {
     const where = `packages/${dir}`;
     const kind = fs.lstatSync(folder);
     if (kind.isSymbolicLink()) {
-      // Se mira antes que nada: con un enlace, el conector entero viviría en otra carpeta del
-      // repo, que la regla de rutas sensibles no revisa.
+      // It is looked at before anything else: with a link, the whole connector would live in another
+      // folder of the repo, which the sensitive routes rule does not review.
       problems.push(...sourceProblems(folder, where, {}));
       continue;
     }
     if (!kind.isDirectory()) continue;
     const file = path.join(folder, "package.json");
     if (!fs.existsSync(file)) {
-      // Al cambiar de rama, git deja `node_modules` de un conector que ya no está: no es un conector.
+      // On switching branches, git leaves the `node_modules` of a connector that is gone: it is not a connector.
       if (fs.readdirSync(folder).every((name) => LEFTOVERS.has(name))) continue;
-      problems.push(`${where}: es un conector a medias, no tiene package.json`);
+      problems.push(`${where}: it is a half-made connector, it has no package.json`);
       continue;
     }
     let pkg;
     try {
       pkg = JSON.parse(fs.readFileSync(file, "utf8"));
     } catch (error) {
-      problems.push(`${where}/package.json: no es un JSON válido (${error.message})`);
+      problems.push(`${where}/package.json: it is not valid JSON (${error.message})`);
       continue;
     }
     if (pkg === null || typeof pkg !== "object") {
-      problems.push(`${where}/package.json: no es un objeto`);
+      problems.push(`${where}/package.json: it is not an object`);
       continue;
     }
     if (pkg.mixto?.template === true) continue;
     const name = `${SCOPE}${dir}`;
     if (pkg.name !== name) {
-      problems.push(`${where}/package.json: el nombre es "${pkg.name}" y tiene que ser "${name}"`);
+      problems.push(`${where}/package.json: the name is "${pkg.name}" and it has to be "${name}"`);
       continue;
     }
     const factory = pkg.mixto?.factory;
     if (typeof factory !== "string" || !IDENTIFIER.test(factory)) {
       problems.push(
-        `${where}/package.json: falta "mixto.factory", el nombre de la función que crea el conector (por ejemplo "createMiConnector")`,
+        `${where}/package.json: "mixto.factory" is missing, the name of the function that creates the connector (for example "createMyConnector")`,
       );
       continue;
     }
@@ -197,39 +197,39 @@ function findConnectors(root) {
     }
     const entry = typeof pkg.exports === "string" ? pkg.exports : pkg.exports?.["."];
     if (typeof entry !== "string" || !fs.existsSync(path.join(folder, entry))) {
-      problems.push(`${where}/package.json: "exports" no apunta a un archivo que exista en "."`);
+      problems.push(`${where}/package.json: "exports" does not point to a file that exists at "."`);
       continue;
     }
     found.push({ name, dir: where, factory, entry });
   }
   if (problems.length > 0) {
-    throw new Error(`Conectores mal armados:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
+    throw new Error(`Badly built connectors:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
   }
   return found.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
-/** Los nombres de paquete de los conectores, en el mismo orden. */
+/** The connectors' package names, in the same order. */
 function connectorNames(root) {
   return findConnectors(root).map((connector) => connector.name);
 }
 
 /**
- * Los paquetes de widget (ADR 0166) siguen la misma regla que los conectores: una carpeta
- * `packages/widget-<tipo>` con un `package.json` cuyo nombre es `@mixto/widget-<tipo>`. El tipo
- * sale del nombre de la carpeta, y el registro comprueba que la definición declare ese. De ahí
- * sale también su origen, que el paquete no puede decir de sí mismo en otro campo: una carpeta
- * `widget-x-…` es de afuera (`external`) y las demás son del catálogo.
+ * Widget packages (ADR 0166) follow the same rule as connectors: a
+ * `packages/widget-<type>` folder with a `package.json` whose name is `@mixto/widget-<type>`. The type
+ * comes from the folder's name, and the registry checks that the definition declares that one. From it
+ * also comes its origin, which the package cannot say about itself in another field: a
+ * `widget-x-…` folder is from outside (`external`) and the rest are from the catalog.
  *
- * `packages/widgets` (el contrato) no es un widget: no lleva guion después de `widget`.
- * `mixto.testOnly: true` marca un widget de prueba: viaja en el build, y el servidor solo lo
- * registra con `ENABLE_TEST_WIDGETS=1`. Tiene que ser de afuera, para no ocupar un nombre del
- * catálogo.
+ * `packages/widgets` (the contract) is not a widget: it has no hyphen after `widget`.
+ * `mixto.testOnly: true` marks a test widget: it travels in the build, and the server only
+ * registers it with `ENABLE_TEST_WIDGETS=1`. It has to be from outside, so as not to take a name
+ * of the catalog.
  */
 const WIDGET_PREFIX = "widget-";
 const WIDGET_TYPE = /^[a-z][a-z0-9-]{0,39}$/;
-/** Lo que un paquete de widget exporta: la definición (servidor) y su carga (navegador). */
+/** What a widget package exports: the definition (server) and its load (browser). */
 const WIDGET_ENTRIES = [".", "./client"];
-/** La directiva `"use client"` como primera sentencia: antes solo puede haber comentarios. */
+/** The `"use client"` directive as the first statement: before it there can only be comments. */
 const USE_CLIENT_FIRST =
   /^﻿?(?:\s|\/\/[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*(["'])use client\1\s*(?:;|\n|$)/;
 
@@ -250,37 +250,37 @@ function findWidgets(root) {
     const file = path.join(folder, "package.json");
     if (!fs.existsSync(file)) {
       if (fs.readdirSync(folder).every((name) => LEFTOVERS.has(name))) continue;
-      problems.push(`${where}: es un widget a medias, no tiene package.json`);
+      problems.push(`${where}: it is a half-made widget, it has no package.json`);
       continue;
     }
     let pkg;
     try {
       pkg = JSON.parse(fs.readFileSync(file, "utf8"));
     } catch (error) {
-      problems.push(`${where}/package.json: no es un JSON válido (${error.message})`);
+      problems.push(`${where}/package.json: it is not valid JSON (${error.message})`);
       continue;
     }
     if (pkg === null || typeof pkg !== "object") {
-      problems.push(`${where}/package.json: no es un objeto`);
+      problems.push(`${where}/package.json: it is not an object`);
       continue;
     }
     if (pkg.mixto?.template === true) continue;
     const name = `${SCOPE}${dir}`;
     if (pkg.name !== name) {
-      problems.push(`${where}/package.json: el nombre es "${pkg.name}" y tiene que ser "${name}"`);
+      problems.push(`${where}/package.json: the name is "${pkg.name}" and it has to be "${name}"`);
       continue;
     }
     const type = dir.slice(WIDGET_PREFIX.length);
     if (!WIDGET_TYPE.test(type)) {
-      problems.push(`${where}: "${type}" no sirve como nombre de tipo de widget`);
+      problems.push(`${where}: "${type}" is no good as a widget type name`);
       continue;
     }
     const declared = pkg.mixto?.testOnly;
-    // Un valor que no es booleano no se lee como «no»: un `"true"` escrito como texto dejaría un
-    // widget de prueba registrado como uno normal, sin `ENABLE_TEST_WIDGETS` (revisión del 0166).
+    // A value that is not a boolean is not read as "no": a `"true"` written as text would leave a
+    // test widget registered as a normal one, without `ENABLE_TEST_WIDGETS` (review of 0166).
     if (declared !== undefined && typeof declared !== "boolean") {
       problems.push(
-        `${where}/package.json: "mixto.testOnly" tiene que ser true o false, y es ${JSON.stringify(declared)}`,
+        `${where}/package.json: "mixto.testOnly" has to be true or false, and it is ${JSON.stringify(declared)}`,
       );
       continue;
     }
@@ -288,7 +288,7 @@ function findWidgets(root) {
     const external = type.startsWith("x-");
     if (testOnly && !external) {
       problems.push(
-        `${where}: un widget de prueba (mixto.testOnly) va en una carpeta widget-x-…, para no ocupar un nombre del catálogo`,
+        `${where}: a test widget (mixto.testOnly) goes in a widget-x-… folder, so as not to take a name of the catalog`,
       );
       continue;
     }
@@ -303,54 +303,54 @@ function findWidgets(root) {
     });
     if (missing.length > 0) {
       problems.push(
-        `${where}/package.json: "exports" no apunta a un archivo que exista en ${missing.map((m) => `"${m}"`).join(" ni en ")}`,
+        `${where}/package.json: "exports" does not point to a file that exists at ${missing.map((m) => `"${m}"`).join(" nor at ")}`,
       );
       continue;
     }
-    // La definición (`load`) lleva al servidor hasta `./client`. Sin el límite de cliente, el
-    // servidor compila también el componente: uno con estado o efectos no arma, y uno marcado
-    // como de cliente entra en la carga inicial de toda página (revisión del ADR 0166).
+    // The definition (`load`) takes the server to `./client`. Without the client boundary, the
+    // server compiles the component too: one with state or effects does not build, and one marked
+    // as a client one enters the first load of every page (review of ADR 0166).
     const client = fs.readFileSync(path.join(folder, pkg.exports["./client"]), "utf8");
     if (!USE_CLIENT_FIRST.test(client)) {
       problems.push(
-        `${where}: "exports"["./client"] tiene que empezar con la directiva "use client", así el componente baja solo al navegador y solo cuando una página lo usa`,
+        `${where}: "exports"["./client"] has to start with the "use client" directive, so the component downloads only to the browser and only when a page uses it`,
       );
       continue;
     }
     found.push({ name, dir: where, type, testOnly, origin: external ? "external" : "catalog" });
   }
   if (problems.length > 0) {
-    throw new Error(`Widgets mal armados:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
+    throw new Error(`Badly built widgets:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
   }
   return found.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
 /**
- * La variable de armado que deja entrar los widgets de prueba (`mixto.testOnly`). Sin ella, su
- * código no entra en el armado: ni el servidor ni el navegador los conocen, y `ENABLE_TEST_WIDGETS=1`
- * en ejecución no tiene nada que registrar. Solo la ponen los armados de los recorridos (la CI y el
- * control local); la imagen y un despliegue serverless arman sin ella (revisión del ADR 0166).
+ * The build variable that lets test widgets in (`mixto.testOnly`). Without it, their
+ * code does not enter the build: neither server nor browser know them, and `ENABLE_TEST_WIDGETS=1`
+ * at run time has nothing to register. Only the e2e builds set it (CI and the
+ * local check); the image and a serverless deployment build without it (review of ADR 0166).
  */
 const TEST_WIDGETS_BUILD_ENV = "MIXTO_BUILD_TEST_WIDGETS";
 
 /**
- * Los widgets que entran en este armado. Con `MIXTO_BUILD_TEST_WIDGETS=1`, todos; sin ella o con `0`,
- * ninguno de prueba. Otro valor detiene el armado: un `true` mal escrito no se lee como «sí» ni como
- * «no».
+ * The widgets that enter this build. With `MIXTO_BUILD_TEST_WIDGETS=1`, all of them; without it or with `0`,
+ * no test one. Any other value stops the build: a mistyped `true` is read neither as "yes" nor as
+ * "no".
  */
 function widgetsForBuild(widgets, env = process.env) {
   const value = env[TEST_WIDGETS_BUILD_ENV] ?? "";
   if (value === "1") return widgets;
   if (value === "" || value === "0") return widgets.filter((widget) => !widget.testOnly);
   throw new Error(
-    `${TEST_WIDGETS_BUILD_ENV} vale ${JSON.stringify(value)}: tiene que ser 1, 0 o no estar (ADR 0166)`,
+    `${TEST_WIDGETS_BUILD_ENV} is ${JSON.stringify(value)}: it has to be 1, 0 or unset (ADR 0166)`,
   );
 }
 
 /**
- * Los paquetes de widget de prueba que este armado deja fuera. La app los tiene enlazados igual
- * (`.pnpmfile.cjs` corre al instalar, que no sabe para qué se arma), así que quien arma la lista de
- * lo que compila (`apps/web/next.config.ts`) los saca con esto.
+ * The test widget packages this build leaves out. The app has them linked all the same
+ * (`.pnpmfile.cjs` runs on install, which does not know what is being built), so whoever makes the list of
+ * what it compiles (`apps/web/next.config.ts`) takes them out with this.
  */
 function testWidgetsLeftOut(root, env = process.env) {
   const all = findWidgets(root);
@@ -358,12 +358,12 @@ function testWidgetsLeftOut(root, env = process.env) {
   return all.filter((widget) => !kept.has(widget.name)).map((widget) => widget.name);
 }
 
-/** Los nombres de paquete de los widgets, en el mismo orden. */
+/** The widgets' package names, in the same order. */
 function widgetNames(root) {
   return findWidgets(root).map((widget) => widget.name);
 }
 
-/** Todos los paquetes que la app lleva sin declararlos en su `package.json`. */
+/** All the packages the app carries without declaring them in its `package.json`. */
 function installedNames(root) {
   return [...connectorNames(root), ...widgetNames(root)];
 }

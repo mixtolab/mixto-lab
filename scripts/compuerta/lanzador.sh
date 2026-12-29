@@ -1,46 +1,47 @@
 #!/bin/sh
-# Lanza la compuerta de pruebas desde la copia de main (ADR 0119).
+# Launches the test gate from main's copy (ADR 0119).
 #
-# Este archivo es el texto de `~/.mixto/compuerta.sh` (fuera del repo): lo usan el control local y
-# el constructor. La compuerta se saca de los objetos de git de main con `git archive`, nunca del
-# árbol que se prueba, así que un PR no puede cambiar la que lo revisa.
+# This file is the text of `~/.mixto/compuerta.sh` (outside the repo): the local control and the
+# builder use it. The gate is taken from main's git objects with `git archive`, never from the tree
+# being tested, so a PR cannot change the one that reviews it.
 #
-# Uso: compuerta.sh <árbol ya juntado con main> <revisión de main> [--pr N | --cuerpo archivo]
-#                   [--declaracion archivo] [--guardar-en carpeta]
+# Usage: compuerta.sh <tree already merged with main> <main's revision> [--pr N | --cuerpo file]
+#                     [--declaracion file] [--guardar-en folder]
 set -eu
-arbol=${1:?Falta la carpeta del árbol que se prueba}
-main=${2:?Falta la revisión de main (por ejemplo origin/main)}
+tree=${1:?Missing the folder of the tree being tested}
+main=${2:?Missing the revision of main (for example origin/main)}
 shift 2
 
-sha=$(git -C "$arbol" rev-parse --verify "$main^{commit}")
-# Mientras main no traiga la compuerta no hay con qué probar. En cuanto la trae, es obligatoria: un
-# PR no puede quitarla porque lo que cuenta es lo que hay en main, no en su árbol.
-# La pregunta se le hace al árbol de main: si git no lo puede leer, `set -e` corta aquí en rojo, en
-# vez de tomar una falla de lectura por «main no la trae».
-trae=$(git -C "$arbol" ls-tree --name-only "$sha" -- scripts/compuerta/index.mjs)
-if [ -z "$trae" ]; then
-  echo "main todavía no trae la compuerta de pruebas: no corre."
+sha=$(git -C "$tree" rev-parse --verify "$main^{commit}")
+# While main does not carry the gate there is nothing to test with. As soon as it does, it is
+# mandatory: a PR cannot remove it because what counts is what is on main, not in its tree.
+# The question is put to main's tree: if git cannot read it, `set -e` cuts here in red, instead of
+# taking a read failure for "main does not carry it".
+carries=$(git -C "$tree" ls-tree --name-only "$sha" -- scripts/compuerta/index.mjs)
+if [ -z "$carries" ]; then
+  echo "main does not carry the test gate yet: it does not run."
   exit 0
 fi
 
-copia=$(mktemp -d "${TMPDIR:-/tmp}/compuerta-main.XXXXXX")
-trap 'rm -rf "$copia"' EXIT
-git -C "$arbol" archive "$sha" scripts/compuerta | tar -x -C "$copia"
+copy=$(mktemp -d "${TMPDIR:-/tmp}/compuerta-main.XXXXXX")
+trap 'rm -rf "$copy"' EXIT
+git -C "$tree" archive "$sha" scripts/compuerta | tar -x -C "$copy"
 
-# La compuerta corre de fondo y aquí se la espera: así una señal a este guion (el control que se
-# corta) llega de inmediato y se le pasa a ella, que mata lo que lanzó y borra sus árboles. Con la
-# compuerta en primer plano, `sh` no atiende la señal hasta que ella termina sola. `$compuerta` es
-# un hijo de este guion que todavía no se esperó: su número no pudo pasar a otro proceso.
-node "$copia/scripts/compuerta/index.mjs" --arbol "$arbol" --main "$sha" "$@" &
-compuerta=$!
-cortar() {
+# The gate runs in the background and is waited for here: this way a signal to this script (the
+# control being cut) arrives immediately and is passed on to it, which kills what it launched and
+# removes its trees. With the gate in the foreground, `sh` does not attend to the signal until it
+# finishes on its own. `$gate` is a child of this script that has not been waited for yet: its number
+# cannot have passed to another process.
+node "$copy/scripts/compuerta/index.mjs" --arbol "$tree" --main "$sha" "$@" &
+gate=$!
+cut() {
   trap - INT TERM HUP
-  kill -TERM "$compuerta" 2>/dev/null || true
-  wait "$compuerta" 2>/dev/null || true
+  kill -TERM "$gate" 2>/dev/null || true
+  wait "$gate" 2>/dev/null || true
   exit 130
 }
-trap cortar INT TERM HUP
-# Sin `set -e` en esta espera: si la corta una señal, tiene que correr `cortar` antes de salir.
-codigo=0
-wait "$compuerta" || codigo=$?
-exit "$codigo"
+trap cut INT TERM HUP
+# Without `set -e` in this wait: if a signal cuts it, `cut` has to run before exiting.
+status=0
+wait "$gate" || status=$?
+exit "$status"
