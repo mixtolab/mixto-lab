@@ -291,3 +291,4 @@ cerrado después: manda el código.
 | 0300 | The analyst on the screen: a first slice                  | El equipo, 28-dic   |
 | 0301 | The tests run on several machines at once                 | El equipo, 29-dic   |
 | 0302 | The content of a cell arrives                             | El equipo, 29-dic   |
+| 0303 | A desktop app with everything inside                      | El equipo, 29-dic   |
