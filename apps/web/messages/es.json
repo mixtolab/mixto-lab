@@ -33,6 +33,7 @@
       "pages": "Publicadas",
       "favorites": "Favoritas"
     },
+    "pageChanged": "Tiene cambios sin publicar",
     "create": {
       "label": "Nuevo",
       "page": "Nueva página",
@@ -76,10 +77,25 @@
   },
   "home": {
     "title": "Inicio",
-    "welcome": "Te damos la bienvenida a {workspace}",
-    "intro": "Estos son los pasos para dejar este espacio listo.",
+    "greeting": {
+      "morning": "Buenos días, {name}",
+      "afternoon": "Buenas tardes, {name}",
+      "evening": "Buenas noches, {name}"
+    },
+    "today": "{weekday} {date} · {workspace}",
+    "invite": "Invitar",
+    "connect": "Conectar datos",
+    "newPage": "Nueva página",
+    "figures": {
+      "label": "Cifras de {page}",
+      "missing": "No se pudo leer",
+      "against": "contra lo anterior",
+      "againstPeriod": "contra el período anterior",
+      "goal": "{percent} de la meta"
+    },
     "done": "Hecho",
     "restricted": "Esto lo hace quien administra este espacio.",
+    "stepsTitle": "Primeros pasos",
     "steps": {
       "connect": {
         "title": "Conectar una fuente de datos",
@@ -104,7 +120,7 @@
       "label": "Cifras del espacio",
       "connections": "Conexiones",
       "datasets": "Datasets",
-      "pages": "Páginas publicadas"
+      "pages": "Páginas"
     },
     "sample": {
       "title": "Mira cómo funciona con datos de ejemplo",
@@ -113,17 +129,86 @@
       "creating": "Preparando…",
       "failed": "No se pudo crear el ejemplo. Intenta de nuevo en un momento."
     },
-    "stepsTitle": "Primeros pasos",
-    "newConnection": "Nueva conexión",
-    "newDataset": "Nuevo dataset",
+    "sources": {
+      "title": "Conecta tus datos",
+      "fileTitle": "Sube tu Excel o CSV",
+      "fileBody": "Desde tu computador, sin conectar nada.",
+      "fileAction": "Subir archivo"
+    },
+    "next": {
+      "title": "Para seguir",
+      "connect": "Conecta tus propios datos",
+      "page": "Crea tu segunda página",
+      "invite": "Invita a tu equipo"
+    },
     "pages": {
       "title": "Páginas",
-      "empty": "Todavía no hay páginas publicadas."
+      "empty": "Todavía no hay páginas publicadas.",
+      "see": "Ver todas",
+      "tabsLabel": "Qué páginas mostrar",
+      "tabs": {
+        "all": "Todas {count}",
+        "favorites": "Favoritas {count}",
+        "unpublished": "Sin publicar {count}"
+      },
+      "page": "Página",
+      "status": "Estado",
+      "figure": "Cifra",
+      "change": "Cambio",
+      "asOf": "Datos al",
+      "team": "Equipo",
+      "favorite": "Favorita",
+      "states": {
+        "draft": "Borrador",
+        "published": "Publicada",
+        "changes": "Con cambios"
+      }
     },
-    "recent": {
-      "title": "Datasets recientes",
+    "data": {
+      "title": "Datos",
       "empty": "Todavía no hay datasets.",
-      "savedSources": "Datos guardados de otros datasets"
+      "see": "Ver todos",
+      "dataset": "Dataset",
+      "connection": "Conexión",
+      "rows": "Filas",
+      "read": "Actualizado",
+      "failed": "Falló",
+      "late": "Atrasado",
+      "never": "Sin leer",
+      "savedSources": "Datos guardados"
+    },
+    "review": {
+      "title": "Por revisar",
+      "stopped": "Datos detenidos",
+      "unpublished": "Sin publicar",
+      "goals": "Bajo la meta",
+      "failed": "{name} no se pudo leer",
+      "late": "{name} está atrasado",
+      "draft": "{name} es borrador",
+      "changes": "{name} tiene cambios",
+      "belowGoal": "{name}: {percent} de la meta",
+      "nothing": "No hay nada pendiente."
+    },
+    "activity": {
+      "title": "Actividad reciente",
+      "see": "Ver toda",
+      "someone": "Alguien",
+      "other": {
+        "pageCreated": "<who>{person}</who> creó <what>{target}</what>",
+        "pageSaved": "<who>{person}</who> cambió <what>{target}</what>",
+        "pagePublished": "<who>{person}</who> publicó <what>{target}</what>",
+        "datasetCreated": "<who>{person}</who> agregó los datos <what>{target}</what>",
+        "datasetPublished": "<who>{person}</who> actualizó los datos <what>{target}</what>",
+        "connectionCreated": "<who>{person}</who> conectó <what>{target}</what>"
+      },
+      "self": {
+        "pageCreated": "<who>Tú</who> creaste <what>{target}</what>",
+        "pageSaved": "<who>Tú</who> cambiaste <what>{target}</what>",
+        "pagePublished": "<who>Tú</who> publicaste <what>{target}</what>",
+        "datasetCreated": "<who>Tú</who> agregaste los datos <what>{target}</what>",
+        "datasetPublished": "<who>Tú</who> actualizaste los datos <what>{target}</what>",
+        "connectionCreated": "<who>Tú</who> conectaste <what>{target}</what>"
+      }
     }
   },
   "states": {
@@ -2964,6 +3049,37 @@
         "ratio": "Se guarda como razón y da lo mismo que esta fórmula.",
         "share": "Se guarda como participación y da lo mismo que esta fórmula.",
         "cumulative": "Se guarda como acumulado y da lo mismo que esta fórmula."
+      }
+    },
+    "icons": {
+      "label": "Ícono",
+      "common": "Página",
+      "names": {
+        "trending-up": "Tendencia",
+        "chart-column": "Barras",
+        "chart-pie": "Torta",
+        "table": "Tabla",
+        "gauge": "Medidor",
+        "target": "Meta",
+        "percent": "Porcentaje",
+        "wallet": "Dinero",
+        "receipt": "Boleta",
+        "tag": "Etiqueta",
+        "shopping-cart": "Carro de compras",
+        "store": "Tienda",
+        "package": "Paquete",
+        "boxes": "Cajas",
+        "truck": "Camión",
+        "factory": "Fábrica",
+        "users": "Personas",
+        "briefcase": "Maletín",
+        "megaphone": "Campaña",
+        "headset": "Atención",
+        "heart": "Corazón",
+        "calendar": "Calendario",
+        "clock": "Reloj",
+        "map-pin": "Lugar",
+        "globe": "Mundo"
       }
     }
   },

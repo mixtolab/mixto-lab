@@ -84,7 +84,7 @@ function Results({
         group: "pages" as const,
         label: page.name,
         href: pageHref(workspaceSlug, page.slug),
-        icon: <PageTile slug={page.slug} />,
+        icon: <PageTile slug={page.slug} icon={page.icon} />,
       })),
     ...actions
       .map((action) => ({

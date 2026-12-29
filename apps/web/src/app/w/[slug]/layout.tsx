@@ -9,6 +9,7 @@ import { SIGN_OUT_FORM_ID } from "@/components/shell/constants";
 import { ThemeStyle } from "@/components/theme-style";
 import { dataLocale } from "@/lib/format";
 import { buildNav, workspaceHref } from "@/lib/nav";
+import { pageStatus } from "@/lib/page-status";
 import { FormatRegionProvider } from "@/lib/use-format";
 import { getWorkspaceContext } from "@/server/access";
 import { ACCOUNT_PATH, SIGN_OUT_PATH } from "@/server/auth/paths";
@@ -67,7 +68,13 @@ export default async function WorkspaceLayout({
           nav={buildNav(ctx.workspace.slug, ctx.allowed)}
           pages={pages
             .filter((p) => p.published !== null)
-            .map((p) => ({ slug: p.slug, name: p.name, favorite: favorites.has(p.id) }))}
+            .map((p) => ({
+              slug: p.slug,
+              name: p.name,
+              icon: p.icon,
+              favorite: favorites.has(p.id),
+              changed: pageStatus(p) === "changes",
+            }))}
           createActions={createActions}
           mode={mode}
           initiallyCollapsed={collapsed}

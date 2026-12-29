@@ -1,6 +1,12 @@
 import { resetInstallation, withDatabase } from "./db";
 import { expect, test } from "./fixtures";
-import { completarPrimerArranque, ESPACIO, enviarPrimerArranque, PROPIETARIO } from "./helpers";
+import {
+  completarPrimerArranque,
+  ESPACIO,
+  enElInicio,
+  enviarPrimerArranque,
+  PROPIETARIO,
+} from "./helpers";
 
 test.beforeEach(async () => {
   await resetInstallation();
@@ -24,9 +30,7 @@ test("primer arranque: crea propietario y espacio, y después el registro queda 
   ).toBe(0);
 
   await completarPrimerArranque(page);
-  await expect(
-    page.getByRole("heading", { name: `Te damos la bienvenida a ${ESPACIO.nombre}` }),
-  ).toBeVisible();
+  await enElInicio(page, PROPIETARIO);
 
   // The owner is left, with their workspace and the factory theme.
   const filas = await withDatabase(async (db) => {

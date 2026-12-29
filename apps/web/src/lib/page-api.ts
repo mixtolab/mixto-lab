@@ -3,7 +3,7 @@
  * plain JSON: whoever checks it is `validatePage`, which answers with the path and reason of each
  * error; this schema only takes care of the envelope.
  */
-import { PAGE_MAX_BYTES, PAGE_MAX_VARIABLES, PAGE_NOTE_MAX_LENGTH } from "@mixto/core";
+import { PAGE_ICONS, PAGE_MAX_BYTES, PAGE_MAX_VARIABLES, PAGE_NOTE_MAX_LENGTH } from "@mixto/core";
 import { z } from "zod";
 
 /** The document at its cap, plus the envelope: name, address, folder and note. */
@@ -14,10 +14,13 @@ const note = z
   .max(PAGE_NOTE_MAX_LENGTH * 2)
   .nullish();
 
+const icon = z.enum(PAGE_ICONS);
+
 export const newPageInput = z.strictObject({
   name: z.string().max(1000),
   slug: z.string().max(1000),
   folder: z.string().max(2000).nullish(),
+  icon: icon.nullish(),
   document: z.unknown(),
   note,
 });
@@ -28,10 +31,12 @@ export const pageVersionInput = z.strictObject({
   baseNumber: z.number().int().min(1),
 });
 
-/** The name and folder of the sheet (ADR 0252). The address does not change. */
+/** The name, folder and icon of the sheet (ADR 0252 and 0306). The address does not change. */
 export const pageRenameInput = z.strictObject({
   name: z.string().max(1000),
   folder: z.string().max(2000).nullish(),
+  /** `null` takes it away; without it, it stays as it is. */
+  icon: icon.nullish(),
   /** The name and folder whoever changes saw: if they are already others, nothing is changed. */
   from: z.strictObject({ name: z.string().max(1000), folder: z.string().max(2000).nullable() }),
 });
@@ -84,6 +89,8 @@ export const pageSummaryDto = z.strictObject({
   name: z.string(),
   slug: z.string(),
   folder: z.string().nullable(),
+  /** The one it was given; without it, the common one. */
+  icon: icon.optional(),
   published: z.strictObject({ versionId: z.uuid(), number: z.number().int() }).nullable(),
   latestNumber: z.number().int().nullable(),
 });

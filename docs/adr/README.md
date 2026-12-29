@@ -293,3 +293,4 @@ closed afterwards: the code rules.
 | 0302 | The content of a cell arrives                                   | The team, 29-Dec      |
 | 0303 | A desktop app with everything inside                            | The team, 29-Dec      |
 | 0304 | A page with sample data                                         | The team, 29-Dec      |
+| 0306 | The home says how things are                                    | The team, 29-Dec      |

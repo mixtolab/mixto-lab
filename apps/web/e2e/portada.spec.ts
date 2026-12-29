@@ -71,7 +71,7 @@ test("portada: los pasos que ya existen llevan a su pantalla, según el permiso 
   await page.waitForURL(`**${PORTADA}/pages/new`);
   await expect(page.getByRole("heading", { name: "Nueva página" })).toBeVisible();
 
-  // With a connection, a dataset and a page, the steps say "Hecho" and their link leads to the list.
+  // With a connection and a dataset, their steps say "Hecho" and their link leads to the list.
   const conexion = await conectarFuente(page.request, FUENTE, "Fuente de la portada");
   const creado = await page.request.post(`/api/w/${ESPACIO.direccion}/datasets`, {
     data: { connectionId: conexion, name: "Ventas de la portada" },
@@ -82,6 +82,13 @@ test("portada: los pasos que ya existen llevan a su pantalla, según el permiso 
   await expect(paso(page, "query").getByText("Hecho")).toBeVisible();
   await expect(paso(page, "page").getByText("Hecho")).toHaveCount(0);
   await expect(paso(page, "page").getByRole("link", { name: "Crear una página" })).toBeVisible();
+  await paso(page, "connect").getByRole("link", { name: "Ver las conexiones" }).click();
+  await page.waitForURL(`**${PORTADA}/connections`);
+  await expect(page.getByText("Fuente de la portada")).toBeVisible();
+  await page.goto(PORTADA);
+  await paso(page, "query").getByRole("link", { name: "Ver los datasets" }).click();
+  await page.waitForURL(`**${PORTADA}/datasets`);
+  await expect(page.getByText("Ventas de la portada")).toBeVisible();
   const pagina = await page.request.post(`/api/w/${ESPACIO.direccion}/pages`, {
     data: {
       name: "Página de la portada",
@@ -96,19 +103,15 @@ test("portada: los pasos que ya existen llevan a su pantalla, según el permiso 
     },
   });
   expect(pagina.status()).toBe(201);
+  // With the first page the steps go away: the home shows the page and the data, and leads to them.
   await page.goto(PORTADA);
-  await expect(paso(page, "connect").getByText("Hecho")).toBeVisible();
-  await expect(paso(page, "query").getByText("Hecho")).toBeVisible();
-  await expect(paso(page, "page").getByText("Hecho")).toBeVisible();
-  await paso(page, "connect").getByRole("link", { name: "Ver las conexiones" }).click();
-  await page.waitForURL(`**${PORTADA}/connections`);
-  await expect(page.getByText("Fuente de la portada")).toBeVisible();
-  await page.goto(PORTADA);
-  await paso(page, "query").getByRole("link", { name: "Ver los datasets" }).click();
-  await page.waitForURL(`**${PORTADA}/datasets`);
-  await expect(page.getByText("Ventas de la portada")).toBeVisible();
-  await page.goto(PORTADA);
-  await paso(page, "page").getByRole("link", { name: "Ver las páginas" }).click();
+  await expect(page.locator("li[data-step]")).toHaveCount(0);
+  const paginas = page.getByRole("region", { name: "Páginas", exact: true });
+  await expect(paginas.getByText("Borrador")).toBeVisible();
+  const datos = page.getByRole("region", { name: "Datos", exact: true });
+  await expect(datos.getByRole("link", { name: "Ventas de la portada" })).toBeVisible();
+  await expect(datos.getByText("Fuente de la portada")).toBeVisible();
+  await paginas.getByRole("link", { name: "Ver todas" }).click();
   await page.waitForURL(`**${PORTADA}/pages`);
   await expect(page.getByRole("link", { name: "Página de la portada", exact: true })).toBeVisible();
 

@@ -1,7 +1,7 @@
 import { CURRENT_FACTORY_THEME, factoryTheme } from "@mixto/core";
 import { resetInstallation, withDatabase } from "./db";
 import { expect, type Page, test } from "./fixtures";
-import { completarPrimerArranque, ESPACIO } from "./helpers";
+import { completarPrimerArranque, ESPACIO, enElInicio, PROPIETARIO } from "./helpers";
 import { rgb } from "./temas";
 
 test.beforeEach(async () => {
@@ -95,14 +95,12 @@ test("cambiar el tema: un color nuevo en la base se ve en la petición siguiente
 
 test("cambiar el tema: la interfaz se ve en español e inglés", async ({ page }) => {
   await completarPrimerArranque(page);
-  await expect(
-    page.getByRole("heading", { name: `Te damos la bienvenida a ${ESPACIO.nombre}` }),
-  ).toBeVisible();
+  await enElInicio(page, PROPIETARIO);
 
   await page.getByRole("button", { name: "Menú de la cuenta" }).click();
   await page.getByRole("menuitemradio", { name: "English" }).click();
   await expect(
-    page.getByRole("heading", { name: `Welcome to ${ESPACIO.nombre}`, exact: false }),
+    page.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening), / }),
   ).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
 });

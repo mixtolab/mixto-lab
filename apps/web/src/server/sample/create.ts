@@ -152,6 +152,7 @@ export async function createSample(
         name: content.page,
         slug: numberedSlug(content.pageSlug, attempt),
         folder: content.folder,
+        icon: "trending-up",
         document: samplePage(content, dates, dataset.id),
         signal,
       }),

@@ -57,6 +57,15 @@ export async function completarPrimerArranque(page: Page): Promise<void> {
   await page.waitForURL(`**/w/${ESPACIO.direccion}`);
 }
 
+/** The home greets whoever signed in and says which workspace it is; the greeting goes by the hour. */
+export async function enElInicio(page: Page, persona: Persona): Promise<void> {
+  const nombre = persona.nombre.split(" ")[0] ?? persona.nombre;
+  await expect(
+    page.getByRole("heading", { level: 1, name: new RegExp(`^Buen[oa]s .+, ${nombre}$`) }),
+  ).toBeVisible();
+  await expect(page.getByRole("main").getByText(`· ${ESPACIO.nombre}`)).toBeVisible();
+}
+
 /** Signs in through the sign-in screen with email and password. */
 export async function entrar(page: Page, persona: Persona): Promise<void> {
   await page.goto("/login");

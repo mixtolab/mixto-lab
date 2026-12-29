@@ -4,6 +4,7 @@ import {
   PAGE_FOLDER_MAX_LENGTH,
   PAGE_SLUG_MAX_LENGTH,
   PAGE_TITLE_NAME_MAX_LENGTH,
+  type PageIcon,
 } from "@mixto/core";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -14,6 +15,7 @@ import { buttonPrimary, buttonSecondary } from "@/components/state-panel";
 import { workspaceHref } from "@/lib/nav";
 import { createPageClient, type PageApiFailure } from "@/lib/page-editor/client";
 import { emptyPageDocument, isRecord, slugFromName } from "@/lib/page-editor/document";
+import { IconPicker } from "./icon-picker";
 
 type Field = "name" | "slug" | "folder";
 type Problem = {
@@ -28,6 +30,7 @@ export function NewPageForm({ slug }: { slug: string }) {
   const [name, setName] = useState("");
   const [address, setAddress] = useState<string | null>(null);
   const [folder, setFolder] = useState("");
+  const [icon, setIcon] = useState<PageIcon | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   // The address follows the name until the person writes it.
@@ -40,6 +43,7 @@ export function NewPageForm({ slug }: { slug: string }) {
       name,
       slug: slugValue,
       folder: folder.trim() === "" ? null : folder,
+      icon,
       document: emptyPageDocument(name.trim()),
     });
     if (response.ok) {
@@ -119,6 +123,7 @@ export function NewPageForm({ slug }: { slug: string }) {
           <p className="text-caption text-muted-foreground">{t("folderHint")}</p>
         )}
       </div>
+      <IconPicker value={icon} onChange={setIcon} />
       {problem !== null && problem.field === null ? (
         <p role="alert" className="text-body text-danger">
           {text(problem)}
