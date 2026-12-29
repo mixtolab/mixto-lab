@@ -18,22 +18,22 @@ account to open with us and no copy of your data on our side.
 
 ## Ask your agent for the page
 
-Tell your agent what you want to know. It looks at the data you can see, builds a real page in Mixto and
-changes it as you talk. You get a draft to review, not a picture of a chart.
+Tell your agent what you want to know. It looks at the data you can see, builds a real page in Mixto
+Lab and changes it as you talk. You get a draft to review, not a picture of a chart.
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/agent-dark.webp">
-  <img src="docs/images/agent-light.webp" alt="A person asks their agent which stores are behind goal. The agent creates a page in Mixto, answers that Hillcrest has been behind every week since July, adds a chart when asked, and the person publishes the page">
+  <img src="docs/images/agent-light.webp" alt="A person asks their agent which stores are behind goal. The agent creates a page in Mixto Lab, answers that Hillcrest has been behind every week since July, adds a chart when asked, and the person publishes the page">
 </picture>
 </p>
 
-- **Your agent, not ours.** Mixto speaks MCP over HTTP, the open protocol agents use to work with other
-  tools. It gives them 16 tools to read data and build pages.
+- **Your agent, not ours.** Mixto Lab speaks MCP over HTTP, the open protocol agents use to work with
+  other tools. It gives them 16 tools to read data and build pages.
 - **With your permissions.** An agent sees what the person who authorized it can see. For each connection
   you choose whether it gets rows, only totals or no data at all.
-- **It drafts, you publish.** An agent cannot publish. Mixto checks every change before saving it and
-  tells the agent what to fix.
+- **It drafts, you publish.** An agent cannot publish. Mixto Lab checks every change before saving it
+  and tells the agent what to fix.
 - **Off until you turn it on.** An administrator turns agents on for a workspace, sets a daily limit and
   sees every call they make.
 
