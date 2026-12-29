@@ -3,7 +3,7 @@
  * 0162). The clock of the workspace's zone is compared, not how many hours passed: 09:00 of one day
  * against 09:00 of the other, even if the time changed in between.
  *
- * - A date (`AAAA-MM-DD`) is itself.
+ * - A date (`YYYY-MM-DD`) is itself.
  * - A `datetime` without zone is a clock time and is read as is.
  * - An instant (with `Z`) is read in the workspace's zone, which arrives from the caller.
  *

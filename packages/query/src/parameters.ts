@@ -51,7 +51,7 @@ export const PARAMETER_MAX_PROBLEMS = 20;
  * The value of a parameter, checked and in the shape of its common type:
  * - `scalar`: one value (text, number, yes or no, date, option).
  * - `list`: one or more values of the same type. In the query they go separated by commas.
- * - `range`: two dates, both included. In the query, `{{nombre.from}}` and `{{nombre.to}}`.
+ * - `range`: two dates, both included. In the query, `{{name.from}}` and `{{name.to}}`.
  */
 export type ResolvedParameter =
   | { readonly kind: "scalar"; readonly value: TypedValue }

@@ -1,14 +1,14 @@
 /**
  * The query parser. It reads the text a person (or the agent) writes and finds:
  *
- * - Parameters: `{{nombre}}`, and in a date range `{{nombre.from}}` and `{{nombre.to}}`.
+ * - Parameters: `{{name}}`, and in a date range `{{name.from}}` and `{{name.to}}`.
  * - Context variables: `{{user.email}}`, `{{user.groups}}`, `{{workspace.timezone}}` and `{{now}}`.
  *   The server puts them.
  * - Optional blocks: `[[ and region = {{region}} ]]` goes into the query only if all its parameters
  *   have a value. A block does not go inside another and names at least one parameter.
  *
  * None of this is looked for inside a text in quotes, a quoted name or a comment: there it is part
- * of the text. A parameter in quotes (`'{{nombre}}'`) is an error, because the value is never
+ * of the text. A parameter in quotes (`'{{name}}'`) is an error, because the value is never
  * pasted into the text: it travels apart and the engine puts whatever is needed.
  *
  * To know what is in quotes, the parser reads the text with the dialect rules: texts with their
@@ -82,7 +82,7 @@ export interface ParsedTemplate {
  * - `placeholder_in_text`: a parameter placeholder of the source (`?`, `$1`) written by hand. The
  *   engine numbers the placeholders; one written by hand would take the value of another parameter.
  * - `unknown_context_variable`: a `{{user.algo}}` that does not exist.
- * - `invalid_reference`: `{{nombre.algo}}` that is neither `from` nor `to`.
+ * - `invalid_reference`: `{{name.something}}` that is neither `from` nor `to`.
  * - `nested_block`, `unclosed_block`, `unmatched_block_end`, `empty_block`: the blocks.
  * - `ambiguous_quoting`: it cannot be known for certain whether a `{{`, `[[` or `]]` falls inside
  *   quotes or in a comment. It happens in a source that writes the values in the text, when some

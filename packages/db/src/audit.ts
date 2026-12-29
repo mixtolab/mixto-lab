@@ -57,7 +57,7 @@ export interface AuditFilter {
  *
  * `at` goes as text and not as `Date`: Postgres stores microseconds and a JavaScript date only
  * milliseconds. A cursor rounded to milliseconds would leave out the rows that fall in the same
- * millisecond and a little later. The text is `AAAA-MM-DDTHH:MM:SS.ffffffZ`, with six decimals, and
+ * millisecond and a little later. The text is `YYYY-MM-DDTHH:MM:SS.ffffffZ`, with six decimals, and
  * the database itself writes it.
  */
 export interface AuditCursor {

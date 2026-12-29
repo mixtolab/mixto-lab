@@ -5,7 +5,7 @@
  * A spreadsheet stores a date as a number: the days since 30 December 1899 (the year 1900 counts as
  * common, so that is the epoch and there is no correction), and the decimal part is the time as a
  * fraction of the day. The number brings no zone: it is what the spreadsheet's clock shows. That is
- * why a date with time comes out as a clock time without a zone (`AAAA-MM-DDTHH:mm:ss`, the same
+ * why a date with time comes out as a clock time without a zone (`YYYY-MM-DDTHH:mm:ss`, the same
  * form in which a `timestamp` without a zone from another source arrives at Mixto Lab): an instant
  * is not invented.
  *
@@ -44,7 +44,7 @@ function clockOf(msOfDay: number): string {
 /**
  * The text of a cell with a date format, or `null` if its number does not fit as what the format
  * says and it has to be left as is (the value is never lost):
- * - `DATE` with a whole day is `AAAA-MM-DD`; with a time, it comes out with the time (if not, it
+ * - `DATE` with a whole day is `YYYY-MM-DD`; with a time, it comes out with the time (if not, it
  *   would be lost).
  * - `DATE_TIME` is always a date with time, even if it is midnight.
  * - `TIME` from 00:00 to 24:00 (not reaching it) is `HH:mm:ss`. A duration (`[h]:mm`, which may go

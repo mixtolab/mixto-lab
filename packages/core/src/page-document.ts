@@ -1169,7 +1169,7 @@ export function hasControlCharacter(text: string): boolean {
 }
 
 /**
- * An `AAAA-MM-DD` date of the Gregorian calendar, from year 1 to 9999. Without `Date`: `Date.UTC`
+ * An `YYYY-MM-DD` date of the Gregorian calendar, from year 1 to 9999. Without `Date`: `Date.UTC`
  * reads years under 100 as 19xx. Year 0 does not exist in Postgres, which is where the date goes as
  * a parameter.
  */

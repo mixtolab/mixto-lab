@@ -1536,7 +1536,7 @@ export const queryRunPruneDay = pgTable(
   "query_run_prune_day",
   {
     workspaceId: workspaceId(),
-    /** Calendar date of the workspace (`AAAA-MM-DD`). */
+    /** Calendar date of the workspace (`YYYY-MM-DD`). */
     day: date("day", { mode: "string" }).notNull(),
     /** History rows deleted that day. The database does the sum, not the app. */
     runs: integer("runs").notNull(),

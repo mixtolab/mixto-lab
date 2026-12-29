@@ -11,8 +11,8 @@
  *  `decimal`  | Always text, in ordinary notation: `-1234.5600`. It keeps its decimals.     |
  *  `float`    | Number.                                                                     |
  *  `boolean`  | `true` or `false`.                                                          |
- *  `date`     | `AAAA-MM-DD`.                                                               |
- *  `datetime` | `AAAA-MM-DDTHH:mm:ss[.fraction]`, with `Z` at the end if it is an instant.  |
+ *  `date`     | `YYYY-MM-DD`.                                                               |
+ *  `datetime` | `YYYY-MM-DDTHH:mm:ss[.fraction]`, with `Z` at the end if it is an instant.  |
  *  `time`     | `HH:mm:ss[.fraction]`, from `00:00:00` to `24:00:00`, the end of the day.   |
  *  `json`     | A JSON value: object, list, text, number or boolean.                        |
  *  `binary`   | Text in base64.                                                             |
@@ -463,7 +463,7 @@ function toBinary(raw: unknown): string {
  * - `decimal`: text in ordinary or scientific notation, `bigint` or number.
  * - `float`: number, `bigint` or numeric text.
  * - `boolean`: only `true` or `false`.
- * - `date`: text `AAAA-MM-DD`. It does not accept `Date`: it does not say in which zone the day
+ * - `date`: text `YYYY-MM-DD`. It does not accept `Date`: it does not say in which zone the day
  *   falls.
  * - `datetime`: text with date and time, with or without zone, or a `Date` (which is an instant). A
  *   `24:00:00` arrives as the start of the next day and second 60 moves to the next minute, with

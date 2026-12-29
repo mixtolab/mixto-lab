@@ -1,5 +1,5 @@
 /**
- * The dates of a formula: text `AAAA-MM-DD`, without time or zone. An instant or a clock time is
+ * The dates of a formula: text `YYYY-MM-DD`, without time or zone. An instant or a clock time is
  * turned into its day first, with the configured zone. From there on it is all day arithmetic.
  */
 import { AppError, isAppError } from "../errors";

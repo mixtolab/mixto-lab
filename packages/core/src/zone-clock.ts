@@ -54,7 +54,7 @@ function invalidZone(): AppError {
 
 const pad = (value: number, length = 2): string => String(value).padStart(length, "0");
 
-/** The `AAAA-MM-DD` date of a day number. */
+/** The `YYYY-MM-DD` date of a day number. */
 function dayText(day: number): string {
   const date = new Date(day * DAY);
   return `${pad(date.getUTCFullYear(), 4)}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
@@ -69,7 +69,7 @@ export interface ZoneReading {
 
 /** An instant read whole in the zone: what whoever pairs points of a series needs. */
 export interface ZonePoint extends ZoneReading {
-  /** The calendar date, `AAAA-MM-DD`. */
+  /** The calendar date, `YYYY-MM-DD`. */
   readonly date: string;
   /** The clock time, `HH:MM:SS`, without the milliseconds. */
   readonly time: string;
@@ -89,7 +89,7 @@ export interface ZoneClock {
    * hours the series already asked about.
    */
   point(instant: number): ZonePoint;
-  /** The calendar date (`AAAA-MM-DD`) that it is in the zone at an instant. */
+  /** The calendar date (`YYYY-MM-DD`) that it is in the zone at an instant. */
   dateAt(instant: number): string;
   /**
    * The instants at which the clock reads a clock time, from lowest to highest: one almost always,

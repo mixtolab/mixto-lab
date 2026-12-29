@@ -36,7 +36,7 @@ import { and, eq, inArray, lt, notInArray, sql } from "drizzle-orm";
 const DAY_MS = 24 * 60 * 60_000;
 
 /**
- * The calendar date (`AAAA-MM-DD`) that it is in a time zone at an instant. A zone that does not
+ * The calendar date (`YYYY-MM-DD`) that it is in a time zone at an instant. A zone that does not
  * exist is an `AppError` with the reason `invalid_timezone`, and an instant outside the years 0001
  * to 9999 in that zone, one with `date_out_of_range`.
  */

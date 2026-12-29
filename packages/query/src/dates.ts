@@ -3,7 +3,7 @@
  * ranges (today, yesterday, last N days, current week, month and year, and the previous period of
  * equal length) resolved to two concrete dates.
  *
- * A calendar date is an `AAAA-MM-DD` text, without time or zone. The time zone only counts to know
+ * A calendar date is an `YYYY-MM-DD` text, without time or zone. The time zone only counts to know
  * which day is today: from there everything is day arithmetic, so a time change does not shift any
  * range. The zone is not fixed here: it arrives with the context of each query.
  */
@@ -12,7 +12,7 @@ import { AppError, type DATE_PRESETS, type RANGE_PRESETS, zoneClock } from "@mix
 const DAY_MS = 86_400_000;
 const DATE_TEXT = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-/** A date that exists, between years 0001 and 9999, in the form `AAAA-MM-DD`. */
+/** A date that exists, between years 0001 and 9999, in the form `YYYY-MM-DD`. */
 export function isCalendarDate(value: unknown): value is string {
   if (typeof value !== "string") return false;
   const match = DATE_TEXT.exec(value);

@@ -832,7 +832,7 @@ export function calendarNames(locale: string): {
   };
 }
 
-/** What a month sheet writes (ADR 0292). Each day goes as `AAAA-MM-DD`, without a zone. */
+/** What a month sheet writes (ADR 0292). Each day goes as `YYYY-MM-DD`, without a zone. */
 export interface CalendarWriter {
   /** The month and year of the day: «septiembre de 2026». */
   month(day: string): string;
@@ -854,7 +854,7 @@ export interface CalendarWriter {
 
 const CALENDAR_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-/** The `AAAA-MM-DD` day as the instant of its midnight in UTC; `null` if it is not a day. */
+/** The `YYYY-MM-DD` day as the instant of its midnight in UTC; `null` if it is not a day. */
 function calendarDate(day: string): Date | null {
   const match = CALENDAR_DAY.exec(day);
   if (!match) return null;

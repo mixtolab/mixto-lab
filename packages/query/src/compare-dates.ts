@@ -157,7 +157,7 @@ export function previousPeriodRule(range: DateRange): ShiftRule {
 // ── Own calendar ──────────────────────────────────────────────────────────────────
 
 export type CalendarProblemReason =
-  /** A value that is not an `AAAA-MM-DD` date. */
+  /** A value that is not an `YYYY-MM-DD` date. */
   | "invalid_date"
   /** A row without the current date, or without the date it is compared with. */
   | "missing_value"
