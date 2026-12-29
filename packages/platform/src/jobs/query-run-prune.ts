@@ -1,26 +1,26 @@
 /**
- * Limpieza del historial de ejecuciones (`query_run`) y su rastro en la auditoría (ADR 0043,
- * cambiado por el ADR 0116).
+ * Cleanup of the run history (`query_run`) and its trace in the audit (ADR 0043, changed by ADR
+ * 0116).
  *
- * Una fila `query_run.pruned` por día y por espacio, no una por hora. Como `audit_log` es solo
- * inserción, la fila del día no se puede ir sumando: cada lote que borra historial suma lo
- * borrado al día de su espacio en `query_run_prune_day` (en la misma transacción del borrado), y
- * cuando el día termina `closePruneDays` escribe la fila de auditoría con el total y borra la del
- * día, también en una sola transacción.
+ * One `query_run.pruned` row per day and per workspace, not one per hour. Since `audit_log` is
+ * insert-only, the day's row cannot be added up as it goes: each batch that deletes history adds
+ * what it deleted to its workspace's day in `query_run_prune_day` (in the same transaction as the
+ * deletion), and when the day ends `closePruneDays` writes the audit row with the total and deletes
+ * the day's one, also in a single transaction.
  *
- * El día es la fecha del calendario en la zona horaria del espacio, leída con el lector de zonas de
- * `@mixto/core` (ADR 0187: el mismo que valida la zona al guardarse, en los ajustes del espacio y
- * en el primer arranque, y que usan las fechas relativas del motor de consultas) sobre la hora de
- * la tarea (`now`: la de la base cuando la llama `tick`). Una prueba comprueba que da lo mismo que
- * `calendarDateIn` de `@mixto/query`.
+ * The day is the calendar date in the workspace's time zone, read with the zone reader of
+ * `@mixto/core` (ADR 0187: the same one that validates the zone when it is saved, in the workspace
+ * settings and at the first startup, and that the relative dates of the query engine use) over the
+ * task's time (`now`: that of the database when `tick` calls it). A test checks that it gives the
+ * same as `calendarDateIn` of `@mixto/query`.
  *
- * Una zona que el lector no reconozca no puede llegar por la app (se valida al guardar), pero sí por
- * una escritura directa en la base. El dato malo de un espacio no puede parar la retención de los
- * demás: ese espacio queda **fuera de la selección** (sus filas de historial no se borran y sus
- * días no se cierran, así que no se pierde nada), los demás siguen, y el espacio saltado se
- * informa en el registro (`jobs.housekeeping.workspace_skipped`, con su id y su zona), una vez por
- * llamada. No se elige otra zona por él: en cuanto se corrige la zona, se limpia y se cierra todo
- * lo que quedó.
+ * A zone that the reader does not recognize cannot arrive through the app (it is validated on
+ * saving), but it can through a direct write to the database. The bad data of one workspace cannot
+ * stop the retention of the others: that workspace is left **out of the selection** (its history
+ * rows are not deleted and its days are not closed, so nothing is lost), the others carry on, and
+ * the skipped workspace is reported in the log (`jobs.housekeeping.workspace_skipped`, with its id
+ * and its zone), once per call. No other zone is chosen for it: as soon as the zone is corrected,
+ * everything that was left is cleaned and closed.
  */
 import { type Logger, zoneClock } from "@mixto/core";
 import {
@@ -36,24 +36,24 @@ import { and, eq, inArray, lt, notInArray, sql } from "drizzle-orm";
 const DAY_MS = 24 * 60 * 60_000;
 
 /**
- * La fecha del calendario (`AAAA-MM-DD`) que es en una zona horaria en un instante. Una zona que no
- * existe es un `AppError` con la razón `invalid_timezone`, y un instante fuera de los años 0001 a
- * 9999 en esa zona, uno con `date_out_of_range`.
+ * The calendar date (`AAAA-MM-DD`) that it is in a time zone at an instant. A zone that does not
+ * exist is an `AppError` with the reason `invalid_timezone`, and an instant outside the years 0001
+ * to 9999 in that zone, one with `date_out_of_range`.
  */
 export function localDay(timezone: string, instant: Date): string {
   return zoneClock(timezone).dateAt(instant.getTime());
 }
 
-/** Un espacio que la limpieza saltó: su zona horaria no la reconoce el lector de zonas. */
+/** A workspace that cleanup skipped: the zone reader does not recognize its time zone. */
 export interface SkippedWorkspace {
   workspaceId: string;
   timezone: string;
 }
 
-/** Cuántos espacios saltados nombra una línea del registro: el resto se cuenta, no se lista. */
+/** How many skipped workspaces a log line names: the rest is counted, not listed. */
 const SKIPPED_LISTED = 50;
 
-/** Los espacios cuya zona no acepta el lector de zonas, con la zona que tienen guardada. */
+/** The workspaces whose zone the zone reader does not accept, with the zone they have stored. */
 async function workspacesWithInvalidZone(
   db: DatabaseExecutor,
   now: Date,
@@ -71,7 +71,7 @@ async function workspacesWithInvalidZone(
   });
 }
 
-/** Dice en el registro qué espacios se saltó una limpieza, y por qué. Nunca lanza. */
+/** Says in the log which workspaces a cleanup skipped, and why. It never throws. */
 function reportSkipped(
   logger: Logger | undefined,
   step: "query_run.prune" | "query_run.close_days",
@@ -89,8 +89,8 @@ function reportSkipped(
 }
 
 /**
- * La hora de la base en este instante (`clock_timestamp()`, no `now()`: esta última es la del
- * inicio de la transacción y la suma tiene que leerla **después** de tomar el candado).
+ * The database time at this instant (`clock_timestamp()`, not `now()`: the latter is that of the
+ * start of the transaction and the sum has to read it **after** taking the lock).
  */
 export type DatabaseClock = (tx: DatabaseExecutor) => Promise<Date>;
 
@@ -101,12 +101,12 @@ const databaseClock: DatabaseClock = async (tx) => {
 };
 
 /**
- * El turno de un espacio para sumar a un día y para cerrarlo (ADR 0135): la fila del espacio,
- * tomada con `for no key update`. Lo toman las dos cosas y lo sueltan al terminar su transacción.
- * Es algo que la base nombra (ADR 0067), no un número suelto: dos espacios distintos no se
- * esperan, y quien inserta historial o auditoría del espacio (que solo toma `for key share` sobre
- * la fila) tampoco espera. Lo único que espera es otra suma, otro cierre o un cambio de los
- * ajustes del mismo espacio, que dura lo que el turno.
+ * A workspace's turn to add to a day and to close it (ADR 0135): the workspace row, taken with
+ * `for no key update`. Both things take it and release it when their transaction ends. It is
+ * something the database names (ADR 0067), not a standalone number: two different workspaces do not
+ * wait for each other, and whoever inserts history or audit of the workspace (which only takes
+ * `for key share` on the row) does not wait either. The only thing that waits is another sum,
+ * another close or a change of the settings of the same workspace, which lasts as long as the turn.
  */
 export async function lockPruneDays(tx: DatabaseExecutor, workspaceId: string): Promise<void> {
   await tx
@@ -116,21 +116,21 @@ export async function lockPruneDays(tx: DatabaseExecutor, workspaceId: string): 
     .for("no key update");
 }
 
-/** Cuántas filas del historial se borran por vuelta: la limpieza no toma una transacción enorme. */
+/** How many history rows are deleted per round: cleanup does not take a huge transaction. */
 const QUERY_RUN_PRUNE_BATCH = 5000;
-/** Cuántas vueltas da una limpieza: lo que quede lo toma la hora siguiente. */
+/** How many rounds a cleanup does: what is left is taken by the next hour. */
 const QUERY_RUN_PRUNE_ROUNDS = 20;
 
 /**
- * Borra del historial lo que pasó su retención y suma lo borrado al día de cada espacio. Cada
- * vuelta borra a lo más `QUERY_RUN_PRUNE_BATCH` filas y da hasta `QUERY_RUN_PRUNE_ROUNDS` vueltas:
- * lo que quede lo toma la hora siguiente. Devuelve cuántas filas borró. La fila de auditoría no
- * sale aquí: la escribe `closePruneDays` cuando el día termina.
+ * Deletes from the history what went past its retention and adds what was deleted to each workspace's
+ * day. Each round deletes at most `QUERY_RUN_PRUNE_BATCH` rows and it does up to
+ * `QUERY_RUN_PRUNE_ROUNDS` rounds: what is left is taken by the next hour. Returns how many rows it
+ * deleted. The audit row does not come out here: `closePruneDays` writes it when the day ends.
  *
- * Un espacio con una zona que el lector de zonas no acepta queda fuera de la selección de cada
- * lote (ver arriba): si solo se lo saltara después de elegir las filas, las suyas llenarían el lote, la
- * transacción se desharía y la hora siguiente elegiría las mismas, para siempre. Sus filas no se
- * borran. `batchSize` existe para las pruebas.
+ * A workspace with a zone that the zone reader does not accept is left out of the selection of each
+ * batch (see above): if it were only skipped after choosing the rows, its own would fill the batch, the
+ * transaction would be undone and the next hour would choose the same ones, forever. Its rows are not
+ * deleted. `batchSize` exists for tests.
  */
 export async function pruneQueryRuns(
   db: Database,
@@ -139,18 +139,18 @@ export async function pruneQueryRuns(
   options: {
     logger?: Logger;
     batchSize?: number;
-    /** Señal de corte: activada, no empieza otro lote ni borra más (ADR 0135). */
+    /** Abort signal: once triggered, it does not start another batch or delete more (ADR 0135). */
     signal?: AbortSignal;
-    /** La hora de la base con que se elige el día de una suma. Existe para las pruebas. */
+    /** The database time with which the day of a sum is chosen. It exists for tests. */
     clock?: DatabaseClock;
   } = {},
 ): Promise<number> {
   const batchSize = options.batchSize ?? QUERY_RUN_PRUNE_BATCH;
-  // Los espacios ya informados en esta llamada: el aviso no se repite en cada lote.
+  // The workspaces already reported in this call: the warning is not repeated on each batch.
   const reported = new Set<string>();
   let total = 0;
   for (let round = 0; round < QUERY_RUN_PRUNE_ROUNDS; round++) {
-    // La tarea que el programador dio por fallida deja de borrar (ADR 0135).
+    // The task the scheduler gave up as failed stops deleting (ADR 0135).
     if (options.signal?.aborted) break;
     const removed = await pruneQueryRunsBatch(
       db,
@@ -183,9 +183,11 @@ async function pruneQueryRunsBatch(
   const before = new Date(now.getTime() - retentionMs);
   const retentionDays = Math.round(retentionMs / DAY_MS);
   return db.transaction(async (tx) => {
-    // Pudo esperar una conexión: si mientras tanto la dieron por fallida, no borra.
+    // It may have waited for a connection: if in the meantime it was given up as failed, it does
+    // not delete.
     if (signal?.aborted) return 0;
-    // Se mira dentro del lote: así lo que se saltó es lo mismo que se usa más abajo para elegir.
+    // It is looked at inside the batch: that way what was skipped is the same as what is used
+    // further down to choose.
     const skipped = await workspacesWithInvalidZone(tx, now);
     onSkipped(skipped);
     const old = await tx
@@ -204,7 +206,7 @@ async function pruneQueryRunsBatch(
       )
       .orderBy(queryRun.id)
       .limit(batchSize)
-      // Dos limpiezas a la vez toman filas distintas: ninguna espera a la otra ni se traban.
+      // Two cleanups at once take different rows: neither waits for the other or gets stuck.
       .for("update", { skipLocked: true });
     if (old.length === 0) return 0;
     const rows = await tx
@@ -226,19 +228,20 @@ async function pruneQueryRunsBatch(
       .from(workspace)
       .where(inArray(workspace.id, [...perWorkspace.keys()]));
     const zoneOf = new Map(zones.map((row) => [row.id, row.timezone]));
-    // En orden fijo: dos limpiezas que suman a los mismos días toman sus filas en el mismo orden.
+    // In a fixed order: two cleanups that add to the same days take their rows in the same order.
     for (const [workspaceId, runs] of [...perWorkspace].sort(([a], [b]) => (a < b ? -1 : 1))) {
       const timezone = zoneOf.get(workspaceId);
-      // Un espacio borrado a la mitad: sus filas de historial se van con él (cascada).
+      // A workspace deleted halfway: its history rows go with it (cascade).
       if (timezone === undefined) continue;
-      // El candado que también toma el cierre y, solo después, la hora de la base: un cierre que
-      // ya escribió su día se ve en esa hora, y uno que llegue después espera a esta suma.
+      // The lock that the close also takes and, only afterwards, the database time: a close that
+      // has already written its day is seen at that time, and one that arrives later waits for this
+      // sum.
       await lockPruneDays(tx, workspaceId);
-      // El día nunca es anterior al de la base. `now` es la hora con que arrancó la corrida y
-      // puede ser de ayer (corrida larga, proceso detenido que despierta): sumar con ella a un día
-      // que otra corrida ya cerró dejaba dos filas de auditoría para el mismo día.
+      // The day is never earlier than the database's. `now` is the time the run started with and
+      // may be from yesterday (long run, stopped process that wakes up): adding with it to a day
+      // that another run had already closed left two audit rows for the same day.
       const at = new Date(Math.max(now.getTime(), (await clock(tx)).getTime()));
-      // La suma la hace la base: dos limpiezas a la vez suman las dos, ninguna pisa a la otra.
+      // The database does the sum: two cleanups at once both add, neither overwrites the other.
       await tx
         .insert(queryRunPruneDay)
         .values({
@@ -255,7 +258,7 @@ async function pruneQueryRunsBatch(
           set: {
             runs: sql`${queryRunPruneDay.runs} + excluded.runs`,
             firstAt: sql`least(${queryRunPruneDay.firstAt}, excluded.first_at)`,
-            // La hora, el corte y la retención de la limpieza más reciente del día.
+            // The time, cutoff and retention of the day's most recent cleanup.
             retentionDays: sql`case when excluded.last_at >= ${queryRunPruneDay.lastAt}
               then excluded.retention_days else ${queryRunPruneDay.retentionDays} end`,
             lastOlderThan: sql`case when excluded.last_at >= ${queryRunPruneDay.lastAt}
@@ -269,26 +272,26 @@ async function pruneQueryRunsBatch(
 }
 
 /**
- * Cierra los días que ya terminaron: por cada día de un espacio anterior a hoy (en la zona del
- * espacio) escribe una fila `query_run.pruned` con el total, sin autor (la hizo la tarea), y
- * borra la fila del día. Todo en una transacción: si algo falla o el proceso muere, no se pierde
- * ningún día ni queda escrito dos veces. El `delete ... returning` es lo que toma el día: dos
- * instancias a la vez no lo cierran las dos (la segunda espera la fila y ya no la encuentra).
+ * Closes the days that already ended: for each day of a workspace before today (in the workspace's
+ * zone) it writes a `query_run.pruned` row with the total, without an author (the task did it), and
+ * deletes the day's row. All in one transaction: if something fails or the process dies, no day is
+ * lost or written twice. The `delete ... returning` is what takes the day: two instances at once do
+ * not both close it (the second waits for the row and no longer finds it).
  *
- * Un día en que la limpieza no borró nada no tiene fila aquí, así que no deja fila de auditoría.
- * Si el espacio cambia de zona, ninguna suma se pierde: cada día se cierra con las filas que
- * tiene, y a lo más un mismo día de calendario sale en dos filas de auditoría.
+ * A day on which cleanup deleted nothing has no row here, so it leaves no audit row. If the
+ * workspace changes zone, no sum is lost: each day is closed with the rows it has, and at most one
+ * same calendar day comes out in two audit rows.
  *
- * Un espacio con una zona que el lector de zonas no acepta se salta: sus días quedan sin cerrar (su
- * suma sigue en `query_run_prune_day`) y los demás se cierran. Se informa en el registro, una vez
- * por llamada.
+ * A workspace with a zone that the zone reader does not accept is skipped: its days are left
+ * unclosed (their sum stays in `query_run_prune_day`) and the others are closed. It is reported in
+ * the log, once per call.
  *
- * El cierre toma, por espacio, el candado de las sumas antes de tomar el día. Se supone que `now`
- * no va por delante de la hora de la base (`tick` la saca de la base): si fallara, un día se
- * cierra antes de tiempo y una suma de ese mismo día abre otra fila que se cierra aparte; no se
- * pierde ninguna suma (ADR 0135).
+ * The close takes, per workspace, the lock of the sums before taking the day. It assumes that `now`
+ * does not run ahead of the database time (`tick` takes it from the database): if that failed, a
+ * day is closed early and a sum of that same day opens another row that is closed separately; no
+ * sum is lost (ADR 0135).
  *
- * Devuelve cuántos días cerró.
+ * Returns how many days it closed.
  */
 export async function closePruneDays(
   db: Database,
@@ -317,7 +320,7 @@ async function closeDays(
       })
       .from(queryRunPruneDay)
       .innerJoin(workspace, eq(workspace.id, queryRunPruneDay.workspaceId))
-      // En orden fijo: dos cierres a la vez toman las filas en el mismo orden.
+      // In a fixed order: two closes at once take the rows in the same order.
       .orderBy(queryRunPruneDay.workspaceId, queryRunPruneDay.day);
     let closed = 0;
     for (const row of pending) {
@@ -329,8 +332,9 @@ async function closeDays(
         continue;
       }
       if (row.day >= today) continue;
-      // El mismo candado de las sumas: la suma que ya empezó termina antes de cerrar el día, y la
-      // que llegue después elige su día con la hora de la base, que ya no es este.
+      // The same lock as the sums: the sum that already started finishes before closing the day,
+      // and the one that arrives later chooses its day with the database time, which is no longer
+      // this one.
       await lockPruneDays(tx, row.workspaceId);
       const [gone] = await tx
         .delete(queryRunPruneDay)
@@ -338,7 +342,7 @@ async function closeDays(
           and(eq(queryRunPruneDay.workspaceId, row.workspaceId), eq(queryRunPruneDay.day, row.day)),
         )
         .returning();
-      // Otra instancia ya lo cerró.
+      // Another instance already closed it.
       if (gone === undefined) continue;
       await recordAudit(tx, {
         workspaceId: gone.workspaceId,

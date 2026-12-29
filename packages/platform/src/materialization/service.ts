@@ -1,29 +1,30 @@
 /**
- * Cargar y quitar una materialización: el almacén guarda las filas y la tabla `materialization`
- * lleva la cuenta de lo que hay (ADR 0033). Quien llama ya decidió que puede hacerlo: aquí no se
- * revisan permisos de personas, se cuida que la cuenta y el almacén digan lo mismo.
+ * Loading and removing a materialization: the store keeps the rows and the `materialization` table
+ * keeps the ledger of what there is (ADR 0033). The caller already decided they may do it: here
+ * people's permissions are not checked, care is taken that the ledger and the store say the same.
  *
- * Una carga:
- * 1. Toma el nombre: la fila queda `loading`, con el número de esta carga. Si el nombre es de otra
- *    conexión, o hay otra carga en curso de hace menos de una hora, no sigue. Tampoco sigue si
- *    quien llama leyó la fila antes (`replaces`) y desde entonces otra carga la tomó o se quitó,
- *    ni si pidió una tabla nueva (`onlyNew`) y con ese nombre ya hay una cargada.
- *    Lo que se va a anotar (`resourceLoad`) se revisa antes de este paso: un origen que no se
- *    puede guardar no llega a cambiar la tabla.
- * 2. Pide al almacén que cargue y cambie la tabla de una vez, y le pasa lo que la cuenta hace con
- *    la carga (`account`): dejar la fila `ready` con las columnas, las filas, la hora y cómo se
- *    leyó (`resourceLoad`). El almacén lo corre en la misma transacción en que cambia la tabla
- *    (ADR 0069): las dos cosas se confirman juntas o ninguna. Quien llama puede sumar un paso suyo
- *    (`onReady`) que corre ahí mismo, con la fila ya `ready`: lo que anote ese paso se confirma o
- *    se deshace junto con la tabla y su fila (ADR 0105).
- * 3. Si salió bien, la fila ya quedó `ready`; si no, `failed` con el error, y lo que se consultaba
- *    antes sigue ahí, con sus columnas, su hora y su origen de antes. Si el proceso muere en
- *    cualquier punto, la fila y la tabla dicen lo mismo: la carga anterior entera o la nueva entera.
+ * A load:
+ * 1. Takes the name: the row is left `loading`, with the number of this load. If the name belongs to
+ *    another connection, or there is another load in progress from less than an hour ago, it does
+ *    not go on. Nor does it go on if the caller read the row before (`replaces`) and since then
+ *    another load took it or it was removed, or if they asked for a new table (`onlyNew`) and there
+ *    is already a loaded one with that name. What is going to be noted (`resourceLoad`) is checked
+ *    before this step: an origin that cannot be stored does not get to change the table.
+ * 2. Asks the store to load and swap the table in one go, and passes it what the ledger does with
+ *    the load (`account`): leaving the row `ready` with the columns, the rows, the time and how it
+ *    was read (`resourceLoad`). The store runs it in the same transaction in which it swaps the
+ *    table (ADR 0069): both things are committed together or neither. The caller can add a step of
+ *    their own (`onReady`) that runs right there, with the row already `ready`: what that step notes
+ *    is committed or undone along with the table and its row (ADR 0105).
+ * 3. If it went well, the row was already left `ready`; if not, `failed` with the error, and what
+ *    was being queried before is still there, with its columns, its time and its earlier origin. If
+ *    the process dies at any point, the row and the table say the same: the whole previous load or
+ *    the whole new one.
  *
- * Quitar se lleva la tabla y la fila juntas, en una transacción del almacén (ADR 0069).
+ * Removing takes the table and the row together, in one store transaction (ADR 0069).
  *
- * El registro de auditoría anota cada carga terminada y cada materialización quitada, con nombres
- * y cantidades, nunca con valores.
+ * The audit log notes each finished load and each removed materialization, with names and counts,
+ * never with values.
  */
 import { SourceError, toSourceErrorData } from "@mixto/connectors";
 import {
@@ -41,25 +42,26 @@ import { and, eq, sql } from "drizzle-orm";
 import { checkTableName } from "./names";
 import type { LoadAccountStep, MaterializationStore, StoreColumn, StoreRows } from "./types";
 
-/** Una carga que lleva más que esto se da por abandonada: otra puede tomar su lugar. */
+/** A load that takes longer than this is given up as abandoned: another can take its place. */
 export const MATERIALIZATION_STALE_LOAD_MS = 60 * 60 * 1000;
 /**
- * Lo más que dura una carga: se corta sola antes de que otra pueda tomar su lugar, con un margen
- * para relojes que no coinciden del todo entre instancias. Así una carga que siguió corriendo
- * nunca pone su tabla encima de la de otra más nueva.
+ * The longest a load lasts: it cuts itself off before another can take its place, with a margin for
+ * clocks that do not quite match between instances. That way a load that kept running never puts
+ * its table on top of a newer one's.
  */
 export const MATERIALIZATION_MAX_LOAD_MS = 50 * 60 * 1000;
 
 export type MaterializationRecord = typeof materialization.$inferSelect;
 
 /**
- * Un paso de quien llama, dentro de la transacción en que el almacén cambia la tabla y la fila
- * queda `ready` (ADR 0105). Recibe la transacción y la fila como quedó. Si falla, la tabla y la
- * fila vuelven a lo de antes y la carga falla con ese error: nunca queda lo uno sin lo otro.
+ * A step of the caller, inside the transaction in which the store swaps the table and the row is
+ * left `ready` (ADR 0105). It receives the transaction and the row as it was left. If it fails, the
+ * table and the row go back to how they were and the load fails with that error: never one without
+ * the other.
  *
- * Corre dentro de la transacción del almacén, así que debe ser corto, tocar solo la base de la
- * app (por `tx`) y no esperar a nada de afuera: lo lento (borrar archivos, hablar con una red) va
- * después de que `materialize` vuelve. Debe poderse repetir sin daño.
+ * It runs inside the store transaction, so it must be short, touch only the app database (through
+ * `tx`) and wait for nothing outside: what is slow (deleting files, talking to a network) goes
+ * after `materialize` returns. It must be repeatable without harm.
  */
 export type MaterializedStep = (
   tx: DatabaseExecutor,
@@ -69,56 +71,57 @@ export type MaterializedStep = (
 export interface MaterializeRequest {
   readonly workspaceId: string;
   readonly connectionId: string;
-  /** El nombre con que se escribe en la consulta. */
+  /** The name it is written with in the query. */
   readonly table: string;
   readonly columns: readonly StoreColumn[];
   readonly rows: StoreRows;
-  /** La huella del origen, para saber después si cambió. */
+  /** The fingerprint of the origin, to know later whether it changed. */
   readonly sourceFingerprint?: string | null;
   /**
-   * Cómo se leyó de su fuente lo que se carga, para volver a leerlo igual (ADR 0091). Se anota
-   * junto con las columnas, en la transacción en que el almacén cambia la tabla (ADR 0069), y una
-   * carga que falla no lo cambia: describe siempre los datos que se consultan. Sin él, la tabla
-   * queda sin origen que refrescar.
+   * How what is loaded was read from its source, to read it again the same way (ADR 0091). It is
+   * noted along with the columns, in the transaction in which the store swaps the table (ADR 0069),
+   * and a load that fails does not change it: it always describes the data being queried. Without
+   * it, the table is left without an origin to refresh.
    */
   readonly resourceLoad?: ResourceLoad | null;
   /**
-   * La tabla que esta carga viene a reemplazar: la fila que quien llama vio antes de pedirla. Al
-   * tomar el nombre se comprueba, con la fila ya bloqueada, que la fila de ese nombre siga siendo
-   * esa. Si ya no existe (se quitó, o el nombre es ahora de otra fila), `not_found`. Una carga con
-   * `replaces` nunca crea la fila.
+   * The table this load comes to replace: the row the caller saw before asking for it. On taking
+   * the name it is checked, with the row already locked, that the row of that name is still that
+   * one. If it no longer exists (it was removed, or the name now belongs to another row),
+   * `not_found`. A load with `replaces` never creates the row.
    *
-   * Con `loadId`, además, que ninguna carga la haya tomado desde que se leyó (toda carga le cambia
-   * el número al tomarla); si la tomó otra, `conflict` con motivo `changed`. Lo da quien carga con
-   * algo que sacó de la fila: un refresco vuelve a leer la fuente con las opciones anotadas en
-   * ella. Sin esto, entre leer la fila y tomar el nombre cabe una carga entera: el refresco
-   * pisaría con las opciones de antes un cambio que terminó entre medio, o volvería a crear una
-   * tabla recién quitada. Quien trae sus propias opciones (cargar de nuevo desde el formulario) no
-   * lo da: dice qué tabla reemplaza, no en qué estado la vio (revisión de la tarea 28, ADR 0091).
+   * With `loadId`, also that no load has taken it since it was read (every load changes its number
+   * on taking it); if another took it, `conflict` with reason `changed`. It is given by whoever
+   * loads with something they took from the row: a refresh reads the source again with the options
+   * noted in it. Without this, a whole load fits between reading the row and taking the name: the
+   * refresh would overwrite with the earlier options a change that finished in between, or would
+   * create again a just removed table. Whoever brings their own options (loading again from the
+   * form) does not give it: they say which table they replace, not in what state they saw it (task
+   * 28 review, ADR 0091).
    */
   readonly replaces?: { readonly id: string; readonly loadId?: string | null };
   /**
-   * La carga es de una tabla nueva: si con ese nombre ya hay una tabla cargada (una fila que
-   * terminó alguna carga), no sigue: `conflict` con motivo `table_exists` y cuál es (`tableId`).
-   * Reemplazar una tabla se pide diciendo cuál (`replaces`), nunca por coincidir en el nombre: si
-   * no, cargar con un nombre ya usado se lleva sin aviso la tabla y su origen. Una fila que nunca
-   * terminó una carga (una primera que falló o quedó abandonada) no tiene nada que perder, y se
-   * toma. No va junto con `replaces`.
+   * The load is of a new table: if with that name there is already a loaded table (a row that
+   * finished some load), it does not go on: `conflict` with reason `table_exists` and which it is
+   * (`tableId`). Replacing a table is asked for by saying which one (`replaces`), never by matching
+   * the name: otherwise, loading with a name already in use takes the table and its origin without
+   * warning. A row that never finished a load (a first one that failed or was abandoned) has
+   * nothing to lose, and is taken. It does not go along with `replaces`.
    */
   readonly onlyNew?: boolean;
   /**
-   * Lo que quien llama anota junto con la carga, en la misma transacción (ADR 0105). Opcional: sin
-   * él, la carga es la de siempre. Una carga que falla no lo corre, y una que lo corre y falla se
-   * deshace entera.
+   * What the caller notes along with the load, in the same transaction (ADR 0105). Optional:
+   * without it, the load is the usual one. A load that fails does not run it, and one that runs it
+   * and fails is undone whole.
    */
   readonly onReady?: MaterializedStep;
   readonly maxRows?: number;
-  /** Lo más que puede durar esta carga. Nunca más que `MATERIALIZATION_MAX_LOAD_MS`. */
+  /** The longest this load can last. Never more than `MATERIALIZATION_MAX_LOAD_MS`. */
   readonly maxLoadMs?: number;
   readonly signal?: AbortSignal;
-  /** Quién pidió la carga. Vacío si la pidió una tarea. */
+  /** Who asked for the load. Empty if a task asked for it. */
   readonly actorId: string | null;
-  /** El reloj. Para las pruebas. */
+  /** The clock. For tests. */
   readonly now?: () => Date;
 }
 
@@ -131,7 +134,7 @@ function conflict(
   });
 }
 
-/** El error como se guarda en la fila: el de la fuente completo, o el código y el motivo. */
+/** The error as it is stored in the row: the source one complete, or the code and the reason. */
 function storedError(error: unknown): Record<string, unknown> {
   const source = toSourceErrorData(error);
   if (source !== null) return { code: "source_error", source };
@@ -171,10 +174,10 @@ function checkRequest(request: MaterializeRequest): void {
 }
 
 /**
- * Carga una tabla de una conexión desde su fuente y deja la cuenta al día. El nombre sigue siendo
- * único en el espacio (una conexión no toma el de otra), pero la tabla vive en el lugar de la
- * conexión (ADR 0064). Devuelve la fila como quedó. Si la carga falla, la fila queda `failed` y
- * el error sigue su camino.
+ * Loads a table of a connection from its source and leaves the ledger up to date. The name is still
+ * unique in the workspace (one connection does not take another's), but the table lives in the
+ * connection's place (ADR 0064). Returns the row as it was left. If the load fails, the row is left
+ * `failed` and the error goes on its way.
  */
 export async function materialize(
   db: Database,
@@ -185,19 +188,21 @@ export async function materialize(
   const now = request.now ?? (() => new Date());
   const { workspaceId, connectionId, table } = request;
   const loadId = crypto.randomUUID();
-  // Lo que se va a anotar se revisa antes de tocar nada. Si no se puede guardar (un valor que el
-  // documento no admite), se sabe aquí y no después de que el almacén cambió la tabla: ahí la
-  // fila quedaría `loading` una hora, describiendo una tabla que ya no es la suya (revisión).
+  // What is going to be noted is checked before touching anything. If it cannot be stored (a value
+  // the document does not admit), it is known here and not after the store swapped the table: there
+  // the row would be left `loading` for an hour, describing a table that is no longer its own
+  // (review).
   const resourceLoad =
     request.resourceLoad === undefined || request.resourceLoad === null
       ? null
       : resourceLoadDocument.serialize(request.resourceLoad);
   const expected = request.replaces;
 
-  // 1. Tomar el nombre.
+  // 1. Take the name.
   const claimed = await db.transaction(async (tx) => {
     const startedAt = now();
-    // Quien viene a reemplazar una fila que leyó no la crea: si ya no está, se quitó.
+    // Whoever comes to replace a row they read does not create it: if it is no longer there, it was
+    // removed.
     if (expected === undefined) {
       await tx
         .insert(materialization)
@@ -220,11 +225,12 @@ export async function materialize(
       )
       .for("update");
     if (expected !== undefined) {
-      // La fila que se leyó ya no está (se quitó, o el nombre es ahora de otra fila).
+      // The row that was read is no longer there (it was removed, or the name now belongs to
+      // another row).
       if (row === undefined || row.id !== expected.id) {
         throw new AppError("not_found", "The materialization does not exist");
       }
-      // Otra carga la tomó desde que se leyó: lo que se leyó de ella ya no vale.
+      // Another load took it since it was read: what was read from it no longer counts.
       if (expected.loadId !== undefined && row.loadId !== expected.loadId) {
         throw conflict("changed");
       }
@@ -237,7 +243,8 @@ export async function materialize(
       row.loadStartedAt !== null &&
       startedAt.getTime() - row.loadStartedAt.getTime() < MATERIALIZATION_STALE_LOAD_MS;
     if (busy) throw conflict("loading");
-    // Se pidió una tabla nueva y con ese nombre ya hay una cargada: no se reemplaza sin decirlo.
+    // A new table was asked for and there is already a loaded one with that name: it is not
+    // replaced without saying so.
     if (request.onlyNew === true && row.refreshedAt !== null) {
       throw conflict("table_exists", { tableId: row.id });
     }
@@ -256,7 +263,7 @@ export async function materialize(
     return taken;
   });
 
-  // 2. Cargar, con su plazo (`MATERIALIZATION_MAX_LOAD_MS`).
+  // 2. Load, with its deadline (`MATERIALIZATION_MAX_LOAD_MS`).
   const maxLoadMs = Math.min(
     MATERIALIZATION_MAX_LOAD_MS,
     Math.max(1, Math.floor(request.maxLoadMs ?? MATERIALIZATION_MAX_LOAD_MS)),
@@ -270,8 +277,8 @@ export async function materialize(
     request.signal === undefined
       ? deadline.signal
       : AbortSignal.any([request.signal, deadline.signal]);
-  // 3. Dejar la cuenta al día: lo hace el almacén dentro de la transacción en que cambia la tabla
-  // (ADR 0069), con lo que quedó cargado. Se confirma todo o nada.
+  // 3. Leave the ledger up to date: the store does it inside the transaction in which it swaps the
+  //    table (ADR 0069), with what was left loaded. All or nothing is committed.
   let done: MaterializationRecord | undefined;
   const account: LoadAccountStep = async (tx, loaded) => {
     const columns: MaterializationColumns = {
@@ -293,8 +300,8 @@ export async function materialize(
       })
       .where(and(eq(materialization.id, claimed.id), eq(materialization.loadId, loadId)))
       .returning();
-    // Otra carga tomó el nombre mientras esta corría (esta pasó de una hora), o la fila se quitó:
-    // el cambio de tabla se deshace y la otra manda.
+    // Another load took the name while this one was running (this one went past an hour), or the
+    // row was removed: the table swap is undone and the other rules.
     if (ready === undefined) throw conflict("loading");
     await recordAudit(tx, {
       workspaceId,
@@ -309,8 +316,8 @@ export async function materialize(
         columnCount: loaded.columns.length,
       },
     });
-    // El paso de quien llama, en la misma transacción: si falla, también la fila y la tabla se
-    // deshacen (ADR 0105).
+    // The caller's step, in the same transaction: if it fails, the row and the table are undone too
+    // (ADR 0105).
     if (request.onReady !== undefined) await request.onReady(tx, ready);
     done = ready;
   };
@@ -327,9 +334,10 @@ export async function materialize(
       ...(request.maxRows === undefined ? {} : { maxRows: request.maxRows }),
     });
   } catch (error) {
-    // Solo pasa a `failed` lo que sigue `loading` con el número de esta carga. Si el almacén
-    // confirmó el cambio y la respuesta se perdió (la conexión cayó al confirmar), la fila ya
-    // quedó `ready` con la tabla nueva y no se toca: esa carga terminó (la revisión).
+    // Only what is still `loading` with the number of this load moves to `failed`. If the store
+    // committed the swap and the response was lost (the connection dropped on committing), the row
+    // was already left `ready` with the new table and is not touched: that load finished (the
+    // review).
     const [failed] = await db
       .update(materialization)
       .set({ status: "failed", error: storedError(error), updatedAt: now() })
@@ -358,8 +366,8 @@ export async function materialize(
   } finally {
     clearTimeout(timer);
   }
-  // Un almacén que cambió la tabla sin correr el paso de la cuenta dejó la fila sin su carga: es
-  // una falla del almacén, y se dice.
+  // A store that swapped the table without running the ledger step left the row without its load:
+  // it is a store failure, and it is said.
   if (done === undefined) {
     throw new AppError("internal", "The store changed the table without its materialization row");
   }
@@ -367,12 +375,13 @@ export async function materialize(
 }
 
 /**
- * Un paso de quien llama, dentro de la transacción en que el almacén quita la tabla y su fila se
- * borra (ADR 0105, revisión): el espejo de `MaterializedStep`. Recibe la transacción y la fila que
- * se quitó. Si falla, la tabla y la fila vuelven y la baja falla con ese error.
+ * A step of the caller, inside the transaction in which the store removes the table and its row is
+ * deleted (ADR 0105, review): the mirror of `MaterializedStep`. It receives the transaction and the
+ * row that was removed. If it fails, the table and the row come back and the removal fails with
+ * that error.
  *
- * Vale lo mismo que para el otro paso: corto, solo la base de la app (por `tx`), sin esperar a
- * nada de afuera, y se puede repetir sin daño.
+ * The same holds as for the other step: short, only the app database (through `tx`), waiting for
+ * nothing outside, and it can be repeated without harm.
  */
 export type RemovedStep = (tx: DatabaseExecutor, record: MaterializationRecord) => Promise<void>;
 
@@ -381,30 +390,31 @@ export interface RemoveMaterializationRequest {
   readonly materializationId: string;
   readonly actorId: string | null;
   /**
-   * Lo que quien llama anota junto con la baja, en la misma transacción (ADR 0105, revisión).
-   * Opcional: sin él, la baja es la de siempre. Una baja que no quita nada (`conflict`) no lo
-   * corre, y una que lo corre y falla se deshace entera.
+   * What the caller notes along with the removal, in the same transaction (ADR 0105, review).
+   * Optional: without it, the removal is the usual one. A removal that removes nothing (`conflict`)
+   * does not run it, and one that runs it and fails is undone whole.
    */
   readonly onRemoved?: RemovedStep;
   readonly now?: () => Date;
 }
 
 /**
- * Quita una materialización: su tabla del almacén y su fila, de una vez (ADR 0069). El almacén
- * quita la tabla y, en la misma transacción y con el candado con que una carga pone la suya, corre
- * el paso de la cuenta: quitar la fila si todavía nombra la carga que se leyó, y anotarlo.
+ * Removes a materialization: its store table and its row, in one go (ADR 0069). The store removes
+ * the table and, in the same transaction and with the lock a load puts its own with, runs the
+ * ledger step: removing the row if it still names the load that was read, and noting it.
  *
- * - Si una carga tomó el nombre desde que se leyó la fila (puso su tabla o todavía no), la fila ya
- *   nombra otra carga: no se quita nada, la tabla vuelve y responde `conflict`. Manda esa carga.
- * - Si la fila sigue nombrando una carga dada por abandonada que en verdad sigue viva, la fila y
- *   la tabla se van juntas, y esa carga, al llegar a poner su tabla, ya no encuentra su fila y no
- *   pone nada. No depende de cuánto tarde.
+ * - If a load took the name since the row was read (it put its table or not yet), the row already
+ *   names another load: nothing is removed, the table comes back and it answers `conflict`. That
+ *   load rules.
+ * - If the row still names a load given up as abandoned that is in fact still alive, the row and
+ *   the table go together, and that load, on getting to put its table, no longer finds its row and
+ *   puts nothing. It does not depend on how long it takes.
  *
- * Nunca queda una tabla que se puede consultar y que la app ya no muestra, ni una fila lista sin
- * su tabla.
+ * A table that can be queried and that the app no longer shows is never left, nor a ready row
+ * without its table.
  *
- * Quien llama puede sumar un paso suyo (`onRemoved`) que corre ahí mismo, con la fila ya quitada:
- * lo que anote se confirma o se deshace junto con la baja (ADR 0105, revisión).
+ * The caller can add a step of their own (`onRemoved`) that runs right there, with the row already
+ * removed: what it notes is committed or undone along with the removal (ADR 0105, review).
  */
 export async function removeMaterialization(
   db: Database,
@@ -430,7 +440,8 @@ export async function removeMaterialization(
   if (loading) throw conflict("loading");
 
   let removed = false;
-  // La tabla es de la conexión que la cargó (ADR 0064): se quita de su lugar, y de ningún otro.
+  // The table belongs to the connection that loaded it (ADR 0064): it is removed from its place,
+  // and from no other.
   await store.dropTable({ workspaceId, connectionId: row.connectionId }, row.tableName, {
     account: async (tx) => {
       const [gone] = await tx
@@ -446,7 +457,7 @@ export async function removeMaterialization(
           ),
         )
         .returning();
-      // Una carga tomó el nombre desde que se leyó la fila: la baja se deshace entera.
+      // A load took the name since the row was read: the removal is undone whole.
       if (gone === undefined) throw conflict("loading");
       await recordAudit(tx, {
         workspaceId,
@@ -456,14 +467,14 @@ export async function removeMaterialization(
         entityId: gone.id,
         before: { table: gone.tableName, connectionId: gone.connectionId, rowCount: gone.rowCount },
       });
-      // El paso de quien llama, en la misma transacción: si falla, la tabla y la fila vuelven
-      // (ADR 0105, revisión).
+      // The caller's step, in the same transaction: if it fails, the table and the row come back
+      // (ADR 0105, review).
       if (request.onRemoved !== undefined) await request.onRemoved(tx, gone);
       removed = true;
     },
   });
-  // Un almacén que quitó la tabla sin correr el paso de la cuenta dejó la fila sin su tabla: es
-  // una falla del almacén, y se dice.
+  // A store that removed the table without running the ledger step left the row without its table:
+  // it is a store failure, and it is said.
   if (!removed) {
     throw new AppError("internal", "The store removed the table without its materialization row");
   }

@@ -1,10 +1,10 @@
 /**
- * Cuándo corre una tarea. En F0 hay una sola forma: cada tantos minutos u horas
- * (`every 1m`, `every 15m`, `every 1h`). Las corridas caen en múltiplos exactos del intervalo
- * contados desde el inicio del tiempo Unix, así dos instancias calculan el mismo turno.
+ * When a task runs. In F0 there is a single form: every so many minutes or hours (`every 1m`,
+ * `every 15m`, `every 1h`). Runs fall on exact multiples of the interval counted from the start of
+ * Unix time, so two instances compute the same turn.
  *
- * Las programaciones de calendario (todos los lunes a las 8 en la zona horaria del espacio)
- * llegan con las tareas programadas de F4, como otra forma de este mismo texto.
+ * Calendar schedules (every Monday at 8 in the workspace's time zone) arrive with the scheduled
+ * tasks of F4, as another form of this same text.
  */
 const EVERY = /^every ([1-9][0-9]*)(m|h)$/;
 const MINUTE = 60_000;
@@ -23,7 +23,7 @@ export function parseSchedule(text: string): Schedule | undefined {
   return undefined;
 }
 
-/** El primer turno después de `at` (nunca igual): la corrida de ahora ya se tomó. */
+/** The first turn after `at` (never equal): the current run has already been taken. */
 export function nextRunAfter(schedule: Schedule, at: Date): Date {
   const step = schedule.everyMs;
   return new Date((Math.floor(at.getTime() / step) + 1) * step);

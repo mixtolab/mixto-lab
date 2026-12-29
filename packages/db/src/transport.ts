@@ -1,13 +1,14 @@
 /**
- * El cifrado de la conexión a la base de la app (ADR 0120). La clave del usuario de la
- * base viaja en cada conexión: si la base está en otra máquina que la instalación no declaró, la
- * app y los comandos que se conectan exigen que vaya cifrada y verificada.
+ * The encryption of the connection to the app database (ADR 0120). The database user's password
+ * travels on every connection: if the database is on another machine that the installation did not
+ * declare, the app and the commands that connect require it to go encrypted and verified.
  *
- * **Mira lo que el conductor va a hacer, no lo que dice la dirección.** `pg` junta `sslmode`,
- * `ssl=true`, `PGSSLMODE`, `?host=` y `PGHOST` en un `ssl` y un `host` ya resueltos. Aquí se arma un
- * cliente con la misma configuración que el pool (`poolConfig`), sin conectar, y se leen esos dos.
- * No hay una segunda lista de palabras que pueda separarse de la del conductor: si `pg` cambia lo
- * que significa `require`, la regla lo ve (y su prueba con la tabla de formas da rojo).
+ * **It looks at what the driver is going to do, not at what the address says.** `pg` puts together
+ * `sslmode`, `ssl=true`, `PGSSLMODE`, `?host=` and `PGHOST` into an already resolved `ssl` and
+ * `host`. Here a client is built with the same configuration as the pool (`poolConfig`), without
+ * connecting, and those two are read. There is no second list of words that could drift from the
+ * driver's: if `pg` changes what `require` means, the rule sees it (and its test with the table of
+ * forms goes red).
  */
 import {
   type AppConfig,
@@ -22,22 +23,22 @@ import { Client } from "pg";
 import { poolConfig } from "./client";
 
 /**
- * Cómo viajará la conexión:
- * - `none`: sin TLS, en claro.
- * - `unverified`: cifrada, pero sin comprobar quién contesta (`no-verify`, o `require` con la
- *   semántica de libpq). Cualquiera en medio puede hacerse pasar por la base.
- * - `verified`: cifrada y con el certificado del servidor comprobado.
+ * How the connection will travel:
+ * - `none`: without TLS, in the clear.
+ * - `unverified`: encrypted, but without checking who answers (`no-verify`, or `require` with libpq
+ *   semantics). Anyone in the middle can pass themselves off as the database.
+ * - `verified`: encrypted and with the server certificate checked.
  */
 export type DatabaseTransport = "none" | "unverified" | "verified";
 
 export interface DatabaseTransportReading {
   readonly transport: DatabaseTransport;
-  /** A quién conecta el conductor: el de la dirección, `?host=` o `PGHOST`. */
+  /** Whom the driver connects to: that of the address, `?host=` or `PGHOST`. */
   readonly host: string;
   /**
-   * El puerto al que conecta: el de la dirección, `?port=` o `PGPORT`, o 5432. Con un socket de
-   * Unix es el número del socket. Lo usa la regla de los conectores para no dejarlos llegar a la
-   * base de la app (ADR 0121).
+   * The port it connects to: that of the address, `?port=` or `PGPORT`, or 5432. With a Unix socket
+   * it is the socket number. The connector rule uses it to not let them reach the app database (ADR
+   * 0121).
    */
   readonly port: number;
 }
@@ -49,7 +50,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function transportOf(ssl: unknown): DatabaseTransport {
   if (!ssl) return "none";
   if (ssl === true) return "verified";
-  // Una forma que no se reconoce no se da por verificada.
+  // A form that is not recognized is not taken as verified.
   if (!isRecord(ssl)) return "unverified";
   // With libpq semantics, `verify-ca` checks the certificate chain and not the server name: it
   // brings its own `checkServerIdentity`. Any certificate from the same authority passes as the database.
@@ -58,9 +59,9 @@ function transportOf(ssl: unknown): DatabaseTransport {
 }
 
 /**
- * Lo que el conductor hará con esta dirección, o `undefined` si no la puede leer (un `sslmode` que
- * no existe, un archivo de certificado que no está). El error del conductor no se copia: nombra
- * rutas, y el de una dirección mal escrita puede nombrar la dirección.
+ * What the driver will do with this address, or `undefined` if it cannot read it (an `sslmode` that
+ * does not exist, a certificate file that is not there). The driver's error is not copied: it names
+ * paths, and that of a badly written address may name the address.
  */
 export function readDatabaseTransport(url: string): DatabaseTransportReading | undefined {
   let client: Client | undefined;
@@ -70,7 +71,7 @@ export function readDatabaseTransport(url: string): DatabaseTransportReading | u
     if (!isRecord(parameters)) return undefined;
     const host = parameters.host;
     const port = Number(parameters.port);
-    // Un puerto que el conductor no entiende no se adivina: la dirección no se puede leer.
+    // A port the driver does not understand is not guessed: the address cannot be read.
     if (!Number.isInteger(port) || port < 1 || port > 65_535) return undefined;
     return {
       transport: transportOf(parameters.ssl),
@@ -80,7 +81,8 @@ export function readDatabaseTransport(url: string): DatabaseTransportReading | u
   } catch {
     return undefined;
   } finally {
-    // `new Client` arma su socket sin conectarlo: no deja nada abierto, pero se suelta igual.
+    // `new Client` builds its socket without connecting it: it leaves nothing open, but it is
+    // released all the same.
     client?.connection.stream.destroy();
   }
 }
@@ -88,10 +90,10 @@ export function readDatabaseTransport(url: string): DatabaseTransportReading | u
 type TransportConfig = Pick<AppConfig, "DATABASE_URL" | "PLAINTEXT_NETWORKS">;
 
 /**
- * Los problemas de la conexión a la base. Vacío si va cifrada y verificada, o
- * si la base está en la propia máquina (un socket de Unix también) o en un servidor que la
- * instalación declaró en `PLAINTEXT_NETWORKS`. Ningún texto lleva la dirección, que trae la clave:
- * solo la variable, el servidor y qué falta.
+ * The problems of the connection to the database. Empty if it goes encrypted and verified, or if
+ * the database is on the same machine (a Unix socket too) or on a server that the installation
+ * declared in `PLAINTEXT_NETWORKS`. No text carries the address, which brings the password: only
+ * the variable, the server and what is missing.
  */
 export function databaseTransportProblems(config: TransportConfig): ConfigProblem[] {
   const reading = readDatabaseTransport(config.DATABASE_URL);
@@ -104,7 +106,7 @@ export function databaseTransportProblems(config: TransportConfig): ConfigProble
     ];
   }
   if (reading.transport === "verified") return [];
-  // Un socket de Unix (`host` es una ruta) es la propia máquina.
+  // A Unix socket (`host` is a path) is the same machine.
   if (reading.host.startsWith("/") || isOwnMachineHost(reading.host)) return [];
   if (allowsPlaintext(reading.host, config.PLAINTEXT_NETWORKS)) return [];
   const host = reading.host.slice(0, 253);
@@ -120,7 +122,10 @@ export function databaseTransportProblems(config: TransportConfig): ConfigProble
   ];
 }
 
-/** Lanza `config_invalid`, como `loadConfig`, si la base de la app no va cifrada y verificada. */
+/**
+ * Throws `config_invalid`, like `loadConfig`, if the app database does not go encrypted and
+ * verified.
+ */
 export function assertDatabaseTransport(config: TransportConfig): void {
   const problems = databaseTransportProblems(config);
   if (problems.length > 0) throw configInvalidError(problems);
@@ -129,9 +134,9 @@ export function assertDatabaseTransport(config: TransportConfig): void {
 const commandConfig = configSchema.pick({ DATABASE_URL: true, PLAINTEXT_NETWORKS: true });
 
 /**
- * Lo que un comando que se conecta a la base (migrar, `reset-link`) revisa antes de abrir nada:
- * las mismas reglas de la app para la dirección, el cifrado y los certificados. Ningún problema
- * repite un valor: la dirección de la base lleva su clave.
+ * What a command that connects to the database (migrate, `reset-link`) checks before opening
+ * anything: the same rules as the app for the address, the encryption and the certificates. No
+ * problem repeats a value: the database address carries its password.
  */
 export function readDatabaseCommandConfig(
   env: Record<string, string | undefined>,

@@ -10,40 +10,44 @@ import {
 } from "./migrate-journal";
 
 /**
- * La comprobación de arranque de la app que no migra (ADR 0065): lee el diario de la base, lo
- * compara con las migraciones que trae esta versión y falla si no calzan. Es solo lectura:
+ * The startup check of the app that does not migrate (ADR 0065): it reads the database journal,
+ * compares it with the migrations this version brings and fails if they do not match. It is
+ * read-only:
  *
- * - manda **una sola sentencia**, un `select` sobre el diario, por el pool de la app. Sin
- *   transacción, sin `set`, sin turno ni candados: no puede esperar a quien migra, y funciona
- *   detrás de un intermediario de conexiones en modo transacción. Un `select` toma, mientras
- *   corre, el candado más débil que hay (`access share`), que solo choca con quien borra o
- *   reescribe la tabla;
- * - no crea el diario: si no existe, la base está sin migrar y todo está pendiente.
+ * - it sends **a single statement**, a `select` on the journal, through the app's pool. Without a
+ *   transaction, without `set`, without a turn or locks: it cannot wait for whoever is migrating,
+ *   and it works behind a connection broker in transaction mode. A `select` takes, while it runs,
+ *   the weakest lock there is (`access share`), which only clashes with whoever drops or rewrites
+ *   the table;
+ * - it does not create the journal: if it does not exist, the database is not migrated and
+ *   everything is pending.
  *
- * Lo que sabe de la base cuando no calza lo dice `MigrationJournalError`, el mismo de `migrate`.
+ * What it knows about the database when it does not match is said by `MigrationJournalError`, the
+ * same one as `migrate`'s.
  */
 
 const READ_JOURNAL = `select hash, created_at::text as created_at
   from "drizzle"."__drizzle_migrations" order by created_at, id`;
-/** El diario o su esquema no existen: la base nunca se migró. */
+/** The journal or its schema does not exist: the database was never migrated. */
 const JOURNAL_MISSING = new Set(["42P01", "3F000"]);
 
 /**
- * Cuánto se espera a la base, entre conectar y leer el diario (ADR 0065, "Cambios de la
- * revisión"). La lectura tarda milisegundos; sin un tope, una base que acepta la conexión y no
- * contesta, o un diario que otro tiene tomado entero, dejan a la app viva sin atender y sin decir
- * nada. Vencerlo no deja pasar nada: es "no se pudo comprobar", y la app no atiende. Una base que
- * tarda más que esto en despertar cuesta un arranque fallido; el siguiente la encuentra despierta.
+ * How long to wait for the database, between connecting and reading the journal (ADR 0065, "Cambios
+ * de la revisión"). The read takes milliseconds; without a cap, a database that accepts the
+ * connection and does not answer, or a journal that someone else has taken whole, leaves the app
+ * alive without serving and without saying anything. Running out of it lets nothing through: it is
+ * "could not be checked", and the app does not serve. A database that takes longer than this to
+ * wake up costs a failed startup; the next one finds it awake.
  */
 export const MIGRATION_CHECK_TIMEOUT_MS = 10_000;
-/** El código con que se dice que venció ese plazo. */
+/** The code with which it is said that that deadline ran out. */
 const TIMED_OUT = "TIMEOUT";
 
 /**
- * No se pudo hacer la comprobación (la base no contesta, la clave no vale, los archivos no se
- * leen, o no contestó dentro del plazo). El mensaje nunca lleva el de la falla de origen: el de
- * `pg` nombra el servidor y el puerto, y el de la lectura de archivos, la ruta. Solo lleva un
- * código corto (`ECONNREFUSED`, `28P01`, `TIMEOUT`) para saber qué pasó.
+ * The check could not be done (the database does not answer, the password is not valid, the files
+ * cannot be read, or it did not answer within the deadline). The message never carries that of the
+ * original failure: that of `pg` names the server and port, and that of reading files, the path. It
+ * only carries a short code (`ECONNREFUSED`, `28P01`, `TIMEOUT`) to know what happened.
  */
 export class MigrationCheckError extends AppError {
   constructor(what: "database" | "files", code: string | undefined) {
@@ -68,9 +72,10 @@ function codeOf(error: unknown): string | undefined {
 }
 
 /**
- * Lee el diario, con un tope para todo: conseguir la conexión y recibir la respuesta. El pool no
- * tiene plazo para conectar y el de una sentencia de `pg` no cubre la conexión, así que el tope va
- * por fuera. Si vence, la lectura queda sin nadie que la espere: quien llama termina el proceso.
+ * Reads the journal, with a cap for everything: getting the connection and receiving the answer.
+ * The pool has no deadline for connecting and that of a `pg` statement does not cover the
+ * connection, so the cap goes outside. If it runs out, the read is left with no one waiting for it:
+ * the caller ends the process.
  */
 async function readJournal(pool: Pick<Pool, "query">, timeoutMs: number): Promise<JournalRow[]> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -78,8 +83,8 @@ async function readJournal(pool: Pick<Pool, "query">, timeoutMs: number): Promis
     timer = setTimeout(() => reject(new MigrationCheckError("database", TIMED_OUT)), timeoutMs);
   });
   const reading = (async () => (await pool.query<JournalRow>(READ_JOURNAL)).rows)();
-  // Si gana el plazo, la falla que la lectura dé después no puede quedar sin recibir: tumbaría el
-  // proceso con el mensaje de `pg`, que nombra el servidor.
+  // If the deadline wins, the failure the read gives afterwards cannot be left without a receiver:
+  // it would bring down the process with the `pg` message, which names the server.
   reading.catch(() => {});
   try {
     return await Promise.race([reading, deadline]);
@@ -89,11 +94,12 @@ async function readJournal(pool: Pick<Pool, "query">, timeoutMs: number): Promis
 }
 
 /**
- * Compara la base con las migraciones de `migrationsFolder`. Termina sin error solo si la base
- * está al día: ni una migración de más, ni una editada, ni una que falte. Nunca escribe, y no
- * espera a la base más de `timeoutMs`.
+ * Compares the database with the migrations in `migrationsFolder`. It ends without error only if
+ * the database is up to date: not one migration too many, nor an edited one, nor a missing one. It
+ * never writes, and does not wait for the database longer than `timeoutMs`.
  *
- * Lanza `MigrationJournalError` si no calzan y `MigrationCheckError` si no pudo comprobar.
+ * Throws `MigrationJournalError` if they do not match and `MigrationCheckError` if it could not
+ * check.
  */
 export async function checkMigrations(
   pool: Pick<Pool, "query">,

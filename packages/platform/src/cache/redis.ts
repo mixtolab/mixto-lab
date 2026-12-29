@@ -1,26 +1,26 @@
 /**
- * Caché en Redis (tarea 29 de F1, ADR 0097). Cumple el mismo contrato que la de Postgres y pasa la
- * misma suite de conformidad. Sirve con cualquier número de instancias y en modo serverless,
- * porque no guarda nada en el proceso.
+ * Cache in Redis (F1 task 29, ADR 0097). It meets the same contract as the Postgres one and passes
+ * the same conformance suite. It works with any number of instances and in serverless mode, because
+ * it stores nothing in the process.
  *
- * - **Cada operación es un script de Lua**, que Redis corre sin interrupción: comparar el dueño de
- *   un reclamo, la vigencia y escribir o borrar es un solo paso del servicio (ADR 0075). Nada
- *   lee y después escribe desde aquí.
- * - **El reloj es el de Redis** (`TIME`, dentro del mismo script). Las instancias de la app, con
- *   relojes distintos, ven vencer una entrada en el mismo instante. Las pruebas pasan un reloj
- *   propio (`now`), igual que con Postgres: el script lo recibe y no lee `TIME`.
- * - **El vencimiento va guardado junto al valor** (campo `e`, en milisegundos) y se compara en el
- *   script. Además la clave lleva `PEXPIREAT` a ese mismo instante, para que Redis borre sola lo
- *   que venció; con el reloj de Redis las dos cosas coinciden. Un reloj propio es solo de pruebas
- *   y tiene que ir adelantado del real (si no, Redis borraría la clave al escribirla).
- * - **Plazos en el cliente** (ADR 0083 y 0088): conectar, cada comando y las señales de vida de la
- *   conexión. Un Redis que no contesta corta la operación y cierra su conexión; nada queda en
- *   cola sin conexión ni se reenvía al volver (una operación dada por fallida no se aplica
- *   después por ese camino).
+ * - **Each operation is a Lua script**, which Redis runs without interruption: comparing the owner
+ *   of a claim and whether it is current, and writing or deleting, is a single step of the service
+ *   (ADR 0075). Nothing reads and then writes from here.
+ * - **The clock is Redis's** (`TIME`, inside the same script). The app instances, with different
+ *   clocks, see an entry expire at the same instant. Tests pass their own clock (`now`), the same
+ *   as with Postgres: the script receives it and does not read `TIME`.
+ * - **The expiry is stored next to the value** (field `e`, in milliseconds) and is compared in the
+ *   script. Besides, the key carries `PEXPIREAT` at that same instant, so that Redis deletes on its
+ *   own what expired; with the Redis clock the two things match. An own clock is for tests only and
+ *   has to run ahead of the real one (otherwise, Redis would delete the key on writing it).
+ * - **Deadlines in the client** (ADR 0083 and 0088): connecting, each command and the connection's
+ *   keepalives. A Redis that does not answer cuts the operation and closes its connection; nothing
+ *   stays queued without a connection or is resent on coming back (an operation given up as failed
+ *   is not applied later that way).
  *
- * Qué no puede evitar ningún cliente: los bytes que ya salieron hacia un Redis que no contestaba
- * pueden ejecutarse cuando despierte. Para un reclamo (`setIfAbsent`) eso es un reclamo que nadie
- * calcula, y vence solo en su plazo; nunca un dato perdido ni cambiado (ADR 0097).
+ * What no client can avoid: the bytes that already went out to a Redis that was not answering may
+ * run when it wakes up. For a claim (`setIfAbsent`) that is a claim that no one computes, and it
+ * expires on its own in its term; never a lost or changed piece of data (ADR 0097).
  */
 import { AppError, readRedisUrl } from "@mixto/core";
 import { Redis } from "ioredis";
@@ -36,32 +36,37 @@ import {
   type JsonValue,
 } from "./types";
 
-/** Antes de cada clave. Separa lo de la caché de cualquier otro uso que tenga ese Redis. */
+/** Before each key. It separates what belongs to the cache from any other use that Redis has. */
 export const REDIS_CACHE_KEY_PREFIX = "mixto:cache:";
 
 export interface RedisCacheOptions {
-  /** `redis://[usuario:clave@]servidor[:puerto][/base]`, o `rediss://`. Nunca se escribe en un error. */
+  /**
+   * `redis://[user:password@]server[:port][/database]`, or `rediss://`. It is never written in an error.
+   */
   url: string;
-  /** Cuánto se espera a que la conexión esté lista, en milisegundos. */
+  /** How long to wait for the connection to be ready, in milliseconds. */
   connectTimeoutMs: number;
-  /** Cuánto se espera la respuesta de cada comando, en milisegundos. Al vencer, la conexión se cierra. */
+  /**
+   * How long to wait for the answer of each command, in milliseconds. When it runs out, the connection is
+   * closed.
+   */
   commandTimeoutMs: number;
-  /** Cuánto sin tráfico antes del primer aviso de vida de la conexión, en milisegundos. */
+  /** How long without traffic before the first keepalive of the connection, in milliseconds. */
   keepAliveMs: number;
-  /** Prefijo de las claves; por defecto `REDIS_CACHE_KEY_PREFIX`. */
+  /** Key prefix; by default `REDIS_CACHE_KEY_PREFIX`. */
   keyPrefix?: string;
-  /** Reloj propio. Solo para pruebas: sin él, el reloj es el de Redis. */
+  /** Own clock. Only for tests: without it, the clock is Redis's. */
   now?: Clock;
 }
 
 export interface RedisCache extends Cache {
-  /** Cierra la conexión. La caché no se usa después. */
+  /** Closes the connection. The cache is not used afterwards. */
   close(): Promise<void>;
 }
 
-// Lo común a los scripts. `now` llega como texto en milisegundos, o vacío para leer `TIME`. Los
-// números que vuelven a ser texto pasan por `%.0f`: el formato corriente de Lua los pondría con
-// exponente y Redis no lo aceptaría.
+// What is common to the scripts. `now` arrives as text in milliseconds, or empty to read `TIME`.
+// The numbers that become text again go through `%.0f`: Lua's usual format would put them with an
+// exponent and Redis would not accept it.
 const PRELUDE = `
 local function now_ms(arg)
   if arg ~= '' then return tonumber(arg) end
@@ -89,13 +94,13 @@ local function put(key, json, expires)
 end
 `;
 
-// Todos reciben la clave en KEYS[1] y "ahora" en ARGV[1].
+// All of them receive the key in KEYS[1] and "now" in ARGV[1].
 const SCRIPTS = {
   get: `
 local now = now_ms(ARGV[1])
 if alive(KEYS[1], now) then return redis.call('HGET', KEYS[1], 'v') end
 return false`,
-  // ARGV[2] valor, ARGV[3] plazo en ms o vacío.
+  // ARGV[2] value, ARGV[3] term in ms or empty.
   set: `
 local now = now_ms(ARGV[1])
 put(KEYS[1], ARGV[2], expiry(now, ARGV[3]))
@@ -105,7 +110,7 @@ local now = now_ms(ARGV[1])
 if alive(KEYS[1], now) then return 0 end
 put(KEYS[1], ARGV[2], expiry(now, ARGV[3]))
 return 1`,
-  // ARGV[2] dueño (su JSON), ARGV[3] plazo en ms.
+  // ARGV[2] owner (its JSON), ARGV[3] term in ms.
   renewIfOwner: `
 local now = now_ms(ARGV[1])
 if not alive(KEYS[1], now) then return 0 end
@@ -120,7 +125,7 @@ if not alive(KEYS[1], now) then return 0 end
 if redis.call('HGET', KEYS[1], 'v') ~= ARGV[2] then return 0 end
 redis.call('DEL', KEYS[1])
 return 1`,
-  // Borra la clave solo si venció (y todavía está).
+  // Deletes the key only if it expired (and is still there).
   pruneOne: `
 local now = now_ms(ARGV[1])
 if redis.call('EXISTS', KEYS[1]) == 1 and not alive(KEYS[1], now) then
@@ -154,7 +159,7 @@ function assertPositiveInteger(name: string, value: number): void {
   }
 }
 
-/** Escapa lo que `SCAN MATCH` toma como patrón, para que el prefijo valga solo como texto. */
+/** Escapes what `SCAN MATCH` takes as a pattern, so that the prefix counts only as text. */
 function escapeGlob(text: string): string {
   return text.replace(/[\\*?[\]]/g, "\\$&");
 }
@@ -164,7 +169,7 @@ export function createRedisCache(options: RedisCacheOptions): RedisCache {
   assertPositiveInteger("Redis command timeout", options.commandTimeoutMs);
   assertPositiveInteger("Redis keep-alive", options.keepAliveMs);
   const target = readRedisUrl(options.url);
-  // Lo que se dice no repite la dirección: puede traer la clave.
+  // What is said does not repeat the address: it may carry the password.
   if (target === undefined) {
     throw new AppError("config_invalid", "REDIS_URL is not a valid redis:// or rediss:// address");
   }
@@ -177,35 +182,36 @@ export function createRedisCache(options: RedisCacheOptions): RedisCache {
     ...(target.username === undefined ? {} : { username: target.username }),
     ...(target.password === undefined ? {} : { password: target.password }),
     ...(target.tls ? { tls: {} } : {}),
-    // No abre ningún socket hasta la primera operación: armar la caché (importar el módulo, el
-    // arranque, `pnpm build`) no conecta.
+    // It opens no socket until the first operation: building the cache (importing the module,
+    // startup, `pnpm build`) does not connect.
     lazyConnect: true,
     connectTimeout: options.connectTimeoutMs,
     keepAlive: options.keepAliveMs,
-    // Cada comando espera su respuesta como mucho `commandTimeoutMs`. `commandTimeout` solo
-    // rechaza la promesa; lo que suelta la conexión es `socketTimeout`: sin datos en ese plazo
-    // mientras hay un comando esperando, destruye el socket y Redis vuelve a conectarse.
+    // Each command waits for its answer at most `commandTimeoutMs`. `commandTimeout` only rejects
+    // the promise; what releases the connection is `socketTimeout`: without data within that time
+    // while a command is waiting, it destroys the socket and Redis connects again.
     commandTimeout: options.commandTimeoutMs,
     socketTimeout: options.commandTimeoutMs,
-    // Lo que no se pudo enviar o no se contestó no se guarda para después: sin cola mientras no
-    // hay conexión y sin reenviar lo que quedó en vuelo al reconectar. Una operación dada por
-    // fallida no se aplica más tarde por este camino.
+    // What could not be sent or was not answered is not kept for later: no queue while there is no
+    // connection and no resending of what was left in flight on reconnecting. An operation given up
+    // as failed is not applied later this way.
     enableOfflineQueue: false,
     autoResendUnfulfilledCommands: false,
-    // Sin la comprobación de carga (`INFO`) al conectar: es un comando más que podría quedar sin
-    // respuesta. Un Redis que todavía carga contesta un error a la operación, y esta vuelve a
-    // intentarlo cuando quien la pide lo decide.
+    // Without the loading check (`INFO`) on connecting: it is one more command that could be left
+    // without an answer. A Redis that is still loading answers the operation with an error, and it
+    // tries again when whoever asks for it decides.
     enableReadyCheck: false,
-    // No le cuenta al servidor qué cliente es (`CLIENT SETINFO`): un comando menos al conectar.
+    // It does not tell the server which client it is (`CLIENT SETINFO`): one command less on
+    // connecting.
     disableClientInfo: true,
-    // Entre un intento de reconexión y el siguiente pasa más cada vez, hasta un cuarto del plazo
-    // de conectar: así una operación que espera la conexión alcanza a ver varios intentos antes
-    // de rendirse, y un Redis que vuelve se nota pronto.
+    // Between one reconnection attempt and the next more time passes each time, up to a quarter of
+    // the connect deadline: that way an operation waiting for the connection gets to see several
+    // attempts before giving up, and a Redis that comes back is noticed soon.
     retryStrategy: (attempt: number) =>
       Math.min(attempt * 50, Math.max(50, options.connectTimeoutMs / 4)),
   });
-  // Un aviso de error sin quien lo escuche tumba el proceso. El fallo llega a quien pidió la
-  // operación, con su error; aquí no hay nada más que hacer con él.
+  // An error event with no one listening brings down the process. The failure reaches whoever asked
+  // for the operation, with their error; there is nothing else to do with it here.
   client.on("error", () => {});
   for (const [name, lua] of Object.entries(SCRIPTS)) {
     client.defineCommand(COMMAND_NAMES[name as keyof typeof COMMAND_NAMES], {
@@ -241,8 +247,9 @@ export function createRedisCache(options: RedisCacheOptions): RedisCache {
     );
   }
 
-  // Espera, con plazo, a que la conexión esté lista. Quien llega con la conexión caída no
-  // encola un comando (no hay cola): espera aquí, junto con los demás, y falla en el plazo.
+  // Waits, with a deadline, for the connection to be ready. Whoever arrives with the connection
+  // down does not queue a command (there is no queue): they wait here, together with the others,
+  // and fail at the deadline.
   let waiting: Promise<void> | undefined;
   function ready(): Promise<void> {
     if (client.status === "ready") return Promise.resolve();
@@ -269,8 +276,9 @@ export function createRedisCache(options: RedisCacheOptions): RedisCache {
       client.on("end", onEnd);
       timer = setTimeout(() => {
         done();
-        // Lo que quede a medias (el servidor aceptó y no contesta, o no llegó a aceptar) lo corta el
-        // propio cliente con sus plazos y vuelve a abrirse solo; aquí solo se deja de esperar.
+        // What is left halfway (the server accepted and does not answer, or did not get to accept)
+        // is cut by the client itself with its deadlines and opens again on its own; here it only
+        // stops being awaited.
         reject(unavailable(new Error("Connection timed out"), "storage_operation_timeout"));
       }, options.connectTimeoutMs);
       if (client.status === "wait") client.connect().catch(() => {});
@@ -351,10 +359,10 @@ export function createRedisCache(options: RedisCacheOptions): RedisCache {
     },
 
     /**
-     * Redis borra solo lo que vence (la clave lleva `PEXPIREAT`), así que en producción casi no
-     * queda nada que limpiar. Recorre las claves de la caché por tandas (`SCAN`, nunca `KEYS`) y
-     * borra lo que ya venció y sigue ahí, que es lo que pasa con un reloj propio. Cuesta lo que
-     * tarda recorrer la base de Redis, una vez por llamada.
+     * Redis deletes on its own what expires (the key carries `PEXPIREAT`), so in production there
+     * is almost nothing left to clean. It walks the cache keys in batches (`SCAN`, never `KEYS`)
+     * and deletes what already expired and is still there, which is what happens with an own clock.
+     * It costs what it takes to walk the Redis database, once per call.
      */
     async prune(): Promise<number> {
       const now = nowArgument();

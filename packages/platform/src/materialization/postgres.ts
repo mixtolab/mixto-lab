@@ -1,74 +1,77 @@
 /**
- * El almacén de materialización en Postgres (ADR 0033 y 0064): en la misma base de la app, un
- * esquema por conexión, y un rol de lectura por conexión que solo puede leer ese esquema. Las
- * tablas son de la conexión que las cargó: una conexión de archivos se comporta como una de SQL,
- * que tiene su base, y la base misma impide que una lea las tablas de otra.
+ * The materialization store in Postgres (ADR 0033 and 0064): in the same database as the app, one
+ * schema per connection, and one read role per connection that can only read that schema. The tables
+ * belong to the connection that loaded them: a file connection behaves like an SQL one, which has its
+ * own database, and the database itself prevents one from reading another's tables.
  *
- * Lo que vive en la base, con nombres que salen de la conexión y que nadie escribe a mano:
- * - `mixto_data_c_<conexión>`: las tablas de la conexión. Su dueño es la credencial de la app.
- * - `mixto_data_d_<espacio>`: lo que guardan los datasets del espacio (ADR 0269), con su propio rol
- *   de lectura. Ninguna conexión lo ve, y no viene del formato anterior: nada se convierte hacia ahí.
- * - `mixto_data_load`: donde se arma una carga antes de ponerla en su lugar. El rol de lectura
- *   no la ve: nadie lee una tabla a medias.
- * - `mixto_reader_<huella>`: el rol de lectura de la conexión. Entra con su propia clave, que la
- *   app deriva de su secreto y nunca guarda, y solo puede leer las tablas de su esquema. Su nombre
- *   lleva una huella de la conexión y de la base, porque los roles son de todo el servidor: dos
- *   bases en el mismo servidor (una copia restaurada al lado, la de pruebas) no se pisan.
+ * What lives in the database, with names that come from the connection and that no one types by hand:
+ * - `mixto_data_c_<connection>`: the connection's tables. Their owner is the app's credential.
+ * - `mixto_data_d_<workspace>`: what the workspace's datasets save (ADR 0269), with its own read
+ *   role. No connection sees it, and it does not come from the previous format: nothing is converted
+ *   towards there.
+ * - `mixto_data_load`: where a load is built before putting it in place. The read role does not see
+ *   it: no one reads a half-built table.
+ * - `mixto_reader_<fingerprint>`: the connection's read role. It signs in with its own password,
+ *   which the app derives from its secret and never stores, and can only read the tables of its
+ *   schema. Its name carries a fingerprint of the connection and of the database, because roles
+ *   belong to the whole server: two databases on the same server (a restored copy next to it, the
+ *   test one) do not step on each other.
  *
- * Por qué un rol con su propia entrada y no `SET ROLE` sobre la conexión de la app: lo que una
- * consulta hace con `SET ROLE` lo puede deshacer otra consulta en la misma conexión (con
- * `set_config('role', ...)` dentro de la misma sentencia, por ejemplo). Una conexión que entró
- * con el rol de lectura no tiene a qué volver.
+ * Why a role with its own sign-in and not `SET ROLE` over the app's connection: what a query does
+ * with `SET ROLE` can be undone by another query on the same connection (with
+ * `set_config('role', ...)` inside the same statement, for example). A connection that signed in with
+ * the read role has nothing to go back to.
  *
- * Además, en `mixto_data_load` viven dos tablas de la app que el rol de lectura no alcanza:
- * - `mixto_lock`, con que las instancias se ordenan entre sí (una toma una fila y las demás
- *   esperan), así ninguna consulta puede trabar a la app tomándola;
- * - `mixto_gone`, las conexiones cuyo lugar se borró: nada lo vuelve a crear (ADR 0064);
- * - `mixto_retired`, los espacios cuyo lugar del formato anterior se retiró (abajo).
+ * In addition, in `mixto_data_load` live two tables of the app that the read role does not reach:
+ * - `mixto_lock`, with which instances order themselves among each other (one takes a row and the
+ *   others wait), so no query can block the app by taking it;
+ * - `mixto_gone`, the connections whose place was deleted: nothing creates it again (ADR 0064);
+ * - `mixto_retired`, the workspaces whose previous-format place was retired (below).
  *
- * La app crea y mantiene todo esto sola (`prepare`): necesita el permiso de crear roles. Sin él,
- * el almacén avisa que no está disponible y no abre nada. Cada vez que prepara una conexión,
- * comprueba en la base que el rol está aislado (`isolationProblems`); si no lo está, no abre
- * ninguna sesión.
+ * The app creates and maintains all of this on its own (`prepare`): it needs permission to create
+ * roles. Without it, the store reports that it is not available and opens nothing. Every time it
+ * prepares a connection, it checks in the database that the role is isolated (`isolationProblems`);
+ * if it is not, it opens no session.
  *
- * **El formato anterior** (hasta el ADR 0064): las tablas eran del espacio, en
- * `mixto_data_<espacio>`, con un rol por espacio. Antes de cualquier operación sobre una conexión,
- * el almacén pasa a su esquema las tablas que la cuenta (`materialization`) dice que son suyas y
- * que siguen en el esquema del espacio (`convertConnection`). La cola termina lo que nadie tocó y
- * retira el rol y el esquema del espacio cuando ya no queda nada con dueña (`legacy.retire`).
+ * **The previous format** (until ADR 0064): the tables belonged to the workspace, in
+ * `mixto_data_<workspace>`, with one role per workspace. Before any operation on a connection, the
+ * store moves to its schema the tables that the ledger (`materialization`) says are its own and that
+ * are still in the workspace schema (`convertConnection`). The queue finishes what no one touched and
+ * retires the workspace role and schema when nothing with an owner is left (`legacy.retire`).
  *
- * **Retirado, no se vuelve a convertir** (decisión del equipo, 20-nov-2026): actualizar a esta
- * versión exige detener antes toda instancia con el código anterior. La retirada queda anotada, y
- * cada tabla que quedó en el esquema del espacio (sin dueña) lleva una nota en su comentario.
- * Desde ahí nada pasa de ese esquema a una conexión. Si el rol del espacio vuelve a aparecer, o
- * aparece allá una tabla sin la nota (las dos cosas solo las hace el código anterior), la cola da
- * error y lo deja en el registro, sin tocar ninguna de las dos copias (`legacy_reappeared`). Quien
- * opera detiene esa instancia, decide y borra la marca; la cola vuelve a las reglas de antes.
+ * **Retired, it is not converted again** (the team's decision, 20 November 2026): updating to this
+ * version requires stopping every instance with the previous code first. The retirement is noted, and
+ * each table left in the workspace schema (unowned) carries a note in its comment. From then on
+ * nothing passes from that schema to a connection. If the workspace role reappears, or a table
+ * without the note appears there (both things only done by the previous code), the queue errors and
+ * leaves it in the log, without touching either of the two copies (`legacy_reappeared`). Whoever
+ * operates stops that instance, decides and deletes the mark; the queue goes back to the earlier
+ * rules.
  *
- * Una tabla del esquema del espacio es de una conexión solo si su fila de la cuenta **terminó una
- * carga** (`refreshed_at`): que una fila lleve su nombre no alcanza. Una fila que nunca cargó (una
- * carga que falló, o que va por la mitad) no se lleva una tabla que quedó allá sin fila, que puede
- * haber sido de otra conexión. Y lo que este código escribe en el lugar de una conexión nunca deja
- * atrás una copia con el mismo nombre en el esquema del espacio: cargar la tabla o quitarla se
- * lleva también esa copia.
+ * A table of the workspace schema belongs to a connection only if its ledger row **finished a load**
+ * (`refreshed_at`): a row carrying its name is not enough. A row that never loaded (a load that
+ * failed, or that is halfway) does not take a table that was left there without a row, which may have
+ * belonged to another connection. And what this code writes in a connection's place never leaves
+ * behind a copy with the same name in the workspace schema: loading the table or removing it takes
+ * that copy too.
  *
- * **Quitar una tabla se lleva su fila** (ADR 0069): `dropTable` corre, en la misma transacción y
- * con el candado de la conexión, el paso de la cuenta que le pasa quien llama. Por eso toda
- * transacción del almacén va en `read committed`, diga lo que diga la base (`begin`).
+ * **Removing a table takes its row** (ADR 0069): `dropTable` runs, in the same transaction and with
+ * the connection lock, the ledger step that the caller passes. That is why every store transaction
+ * goes in `read committed`, whatever the database says (`begin`).
  *
- * **Cargar una tabla anota su fila** (ADR 0069, "El paso de la cuenta al cargar"): `replaceTable`
- * corre, al final de la transacción que cambia la tabla y con los mismos candados, el paso de la
- * cuenta que le pasa quien llama (la fila `ready` con sus columnas, su cuenta, su hora y su
- * origen). Se confirman las dos cosas o ninguna: si el proceso muere en cualquier punto, queda la
- * carga anterior entera o la nueva entera, nunca la tabla de una con la fila de otra.
+ * **Loading a table notes its row** (ADR 0069, "El paso de la cuenta al cargar"): `replaceTable`
+ * runs, at the end of the transaction that changes the table and with the same locks, the ledger step
+ * the caller passes (the `ready` row with its columns, its count, its time and its origin). Both
+ * things are committed or neither: if the process dies at any point, the whole previous load or the
+ * whole new one remains, never the table of one with the row of another.
  *
- * **El número de carga va con la tabla** (como su comentario en la base): cada tabla del lugar de
- * una conexión dice qué carga de la cuenta la escribió, y una carga solo pone su tabla si la fila
- * todavía la nombra. Con eso, si la conversión encuentra dos copias con el mismo nombre (una
- * instancia con el código anterior cargó después en el esquema del espacio), sabe cuál describe la
- * fila sin suponer cuál llegó última: si la fila está lista con el número de la tabla de la
- * conexión, la del espacio es ajena y no se toca; si está lista con otro, esa carga la terminó el
- * código anterior, su tabla es la del espacio y reemplaza a la de antes.
+ * **The load number goes with the table** (as its comment in the database): each table of a
+ * connection's place says which ledger load wrote it, and a load only puts its table if the row still
+ * names it. With that, if the conversion finds two copies with the same name (an instance with the
+ * previous code loaded later into the workspace schema), it knows which one the row describes without
+ * assuming which arrived last: if the row is ready with the number of the connection's table, the
+ * workspace one is foreign and is not touched; if it is ready with another, that load was finished by
+ * the previous code, its table is the workspace one and it replaces the earlier one.
  */
 import { createHash, createHmac } from "node:crypto";
 import type { Capability, CommonValue, SqlDialect } from "@mixto/connectors";
@@ -125,129 +128,132 @@ import {
   type StoreSession,
 } from "./types";
 
-/** El prefijo de los esquemas del almacén. Ningún otro objeto de la base empieza así. */
+/** The prefix of the store schemas. No other object of the database starts like that. */
 export const STORE_SCHEMA_PREFIX = "mixto_data_";
-/** Donde se arman las cargas. */
+/** Where loads are built. */
 export const LOAD_SCHEMA = `${STORE_SCHEMA_PREFIX}load`;
 /**
- * El prefijo de los esquemas de las conexiones. Lleva `c_` para no calzar nunca con uno del
- * formato anterior (`mixto_data_` y 32 dígitos hexadecimales) ni con el de las cargas.
+ * The prefix of the connection schemas. It carries `c_` so as never to match one of the previous
+ * format (`mixto_data_` and 32 hexadecimal digits) or that of the loads.
  */
 export const CONNECTION_SCHEMA_PREFIX = `${STORE_SCHEMA_PREFIX}c_`;
-/** El prefijo de los esquemas de los datasets guardados: uno por espacio (ADR 0269). */
+/** The prefix of the saved dataset schemas: one per workspace (ADR 0269). */
 export const SAVED_SCHEMA_PREFIX = `${STORE_SCHEMA_PREFIX}d_`;
-/** Los esquemas del formato anterior: uno por espacio, con su identificador sin guiones. */
+/** The schemas of the previous format: one per workspace, with its identifier without hyphens. */
 export const LEGACY_SCHEMA_PATTERN = /^mixto_data_[0-9a-f]{32}$/;
-/** El prefijo de los roles de lectura. */
+/** The prefix of the read roles. */
 export const READER_ROLE_PREFIX = "mixto_reader_";
 /**
- * La tabla con que las instancias de la app se ordenan entre sí: una fila por cosa que se toma.
- * Vive donde se arman las cargas, que el rol de lectura no alcanza.
+ * The table with which the app instances order themselves among each other: one row per thing
+ * taken. It lives where loads are built, which the read role does not reach.
  */
 export const LOCK_TABLE = "mixto_lock";
-/** Las conexiones cuyo lugar se borró. Vive junto a la de los candados. */
+/** The connections whose place was deleted. It lives next to the lock one. */
 export const GONE_TABLE = "mixto_gone";
-/** Los espacios cuyo lugar del formato anterior se retiró. Vive junto a la de los candados. */
+/** The workspaces whose previous-format place was retired. It lives next to the lock one. */
 export const RETIRED_TABLE = "mixto_retired";
 /**
- * La nota que la retirada deja en el comentario de cada tabla que queda en el esquema del espacio
- * (sin dueña). El código anterior no comenta tablas: una sin la nota la puso alguien después. Va
- * en el comentario y no por el número de cada objeto (`oid`) porque una base restaurada de un
- * respaldo conserva los comentarios y no los números.
+ * The note that retirement leaves in the comment of each table that stays in the workspace schema
+ * (unowned). The previous code does not comment tables: someone put one without the note there
+ * later. It goes in the comment and not by the number of each object (`oid`) because a database
+ * restored from a backup keeps the comments and not the numbers.
  */
 export const RETIRED_NOTE = "mixto/materialization-retired/v1";
-/** Lo que se toma para preparar o borrar el lugar de una conexión: los roles son de todo el servidor. */
+/** What is taken to prepare or delete a connection's place: roles belong to the whole server. */
 const STORE_LOCK = "store";
 /**
- * El candado de una conexión. Lleva un prefijo: el del espacio es su identificador a secas, como
- * lo toma el código anterior al cambiar o quitar una tabla del espacio, y la conversión lo toma
- * también para no cruzarse con una instancia que todavía corra ese código.
+ * The lock of a connection. It carries a prefix: that of the workspace is its identifier alone, as
+ * the previous code takes it when changing or removing a table of the workspace, and the conversion
+ * takes it too so as not to cross with an instance still running that code.
  */
 const connectionLock = (connectionId: string) => `connection/${connectionId}`;
 
-/** El candado del lugar de los datasets guardados de un espacio. */
+/** The lock of the place of a workspace's saved datasets. */
 const savedLock = (workspaceId: string) => `saved/${workspaceId}`;
 
 const LOAD_TABLE = /^l_[0-9a-f]{32}$/;
-/** Una carga que quedó a medias (el proceso se cayó) se borra pasado este tiempo. */
+/** A load left halfway (the process crashed) is deleted past this time. */
 const STALE_LOAD_MS = 24 * 60 * 60 * 1000;
-/** Cada cuánto se buscan cargas abandonadas, como mucho. */
+/** How often abandoned loads are looked for, at most. */
 const SWEEP_EVERY_MS = 60 * 60 * 1000;
-/** Cada cuánto se vuelve a preparar y comprobar el lugar de una conexión. */
+/** How often a connection's place is prepared and checked again. */
 const RECHECK_EVERY_MS = 60 * 60 * 1000;
-/** Cuántas filas y cuántos bytes (aproximados) van en cada inserción. */
+/** How many rows and how many bytes (approximate) go in each insert. */
 const CHUNK_ROWS = 5000;
 const CHUNK_BYTES = 8 * 1024 * 1024;
 const CONNECT_TIMEOUT_MS = 10_000;
 /**
- * Cuánto espera la app por un candado o por una tabla: el cambio de tabla, a que terminen las
- * consultas que leen la anterior; preparar, a otra instancia que prepara.
+ * How long the app waits for a lock or for a table: the table swap, for the queries reading the
+ * previous one to finish; preparing, for another instance that is preparing.
  */
 const DEFAULT_LOCK_TIMEOUT_MS = 30_000;
-/** Cuánto espera, a lo más, la conversión que va antes de una lectura del catálogo. */
+/** How long the conversion that goes before a catalog read waits, at most. */
 const CATALOG_CONVERT_TIMEOUT_MS = 30_000;
-/** El plazo más largo que acepta un temporizador, en milisegundos (casi 25 días). */
+/** The longest deadline a timer accepts, in milliseconds (almost 25 days). */
 const MAX_TIMER_MS = 2_147_483_647;
 
 const ROLE_COMMENT =
   "Mixto Lab: lectura aislada del almacen de materializacion de una conexion. La crea y la mantiene la app; no se toca a mano.";
 
-/** Los nombres que no puede tener una columna: las columnas de sistema de cada tabla. */
+/** The names a column cannot have: the system columns of every table. */
 const SYSTEM_COLUMNS = new Set(["tableoid", "xmin", "cmin", "xmax", "cmax", "ctid"]);
 /**
- * Una tabla no puede empezar con `pg_`: el catálogo del sistema se busca antes que el esquema de
- * la conexión, y una tabla `pg_class` de la conexión nunca se leería.
+ * A table cannot start with `pg_`: the system catalog is searched before the connection's schema,
+ * and a `pg_class` table of the connection would never be read.
  */
 const isReservedTable = (name: string) => name.startsWith("pg_");
 const isReservedColumn = (name: string) => SYSTEM_COLUMNS.has(name);
 
-/** Lo que hizo la conversión de una conexión. */
+/** What the conversion of a connection did. */
 type ConnectionConversion = Pick<LegacyConversion, "moved" | "replaced">;
 
-/** Dónde vive una conexión en el almacén. */
+/** Where a connection lives in the store. */
 export interface StorePlace {
   readonly schema: string;
   readonly role: string;
 }
 
 export interface PostgresMaterializationStore extends MaterializationStore {
-  /** El esquema y el rol de un lugar. Para quien opera la instalación y para las pruebas. */
+  /** The schema and role of a place. For whoever operates the installation and for tests. */
   placeOf(owner: StorePlaceOwner): Promise<StorePlace>;
-  /** El esquema y el rol de un espacio en el formato anterior. */
+  /** The schema and role of a workspace in the previous format. */
   legacyPlaceOf(workspaceId: string): Promise<StorePlace>;
   /**
-   * El formato anterior: un esquema y un rol por espacio. `convert` pasa cada tabla, conexión por
-   * conexión, lo mismo que hace sola cada operación sobre una conexión. `retire` le quita al rol
-   * anterior todo permiso y lo borra, y borra el esquema si quedó vacío; una tabla sin dueña (sin
-   * fila en la cuenta) no se borra: queda donde está, sin rol que la lea y con la nota de la
-   * retirada. La retirada queda anotada: desde ahí, si el código anterior vuelve a aparecer,
-   * `convert` y `retire` fallan (`legacy_reappeared`) sin tocar nada.
+   * The previous format: one schema and one role per workspace. `convert` moves each table,
+   * connection by connection, the same as each operation on a connection does on its own. `retire`
+   * takes every permission from the previous role and deletes it, and deletes the schema if it was
+   * left empty; an unowned table (without a ledger row) is not deleted: it stays where it is,
+   * without a role to read it and with the retirement note. The retirement is noted: from then on,
+   * if the previous code reappears, `convert` and `retire` fail (`legacy_reappeared`) without
+   * touching anything.
    */
   readonly legacy: LegacyStoreFormat;
 }
 
 export interface PostgresMaterializationStoreOptions {
-  /** El pool de la app: con su credencial se carga y se mantiene el almacén. */
+  /** The app's pool: the store is loaded and maintained with its credential. */
   readonly pool: Pool;
-  /** La dirección de la base. Los roles de lectura entran por la misma, con su nombre y su clave. */
+  /**
+   * The database address. The read roles sign in through the same one, with their name and password.
+   */
   readonly databaseUrl: string;
-  /** El secreto del que se derivan las claves de los roles de lectura. Al menos 32 bytes. */
+  /** The secret from which the read role passwords are derived. At least 32 bytes. */
   readonly roleSecret: Uint8Array;
-  /** Conexiones abiertas como máximo entre todos los roles de lectura del almacén. */
+  /** Open connections at most among all the store's read roles. */
   readonly readerPoolMax?: number;
   /**
-   * Conexiones de ese tope que puede tener un solo espacio (ADR 0114). Sin valor, ninguno queda
-   * limitado: quien arma el almacén de la app le pone la mitad (`MATERIALIZATION_POOL_MAX_PER_SPACE`).
+   * Connections of that cap a single workspace can have (ADR 0114). Without a value, none is limited:
+   * whoever builds the app's store gives it half (`MATERIALIZATION_POOL_MAX_PER_SPACE`).
    */
   readonly readerPoolMaxPerSpace?: number;
-  /** Cuánto espera la app por un candado o por una tabla, en milisegundos. */
+  /** How long the app waits for a lock or for a table, in milliseconds. */
   readonly lockTimeoutMs?: number;
   readonly logger?: Logger;
-  /** El reloj. Para las pruebas. */
+  /** The clock. For tests. */
   readonly now?: () => number;
 }
 
-/** La llave de las claves de los roles, derivada del secreto de la instalación. */
+/** The key of the role passwords, derived from the installation secret. */
 export function materializationRoleSecret(authSecret: string): Uint8Array {
   return new Uint8Array(
     createHash("sha256").update(`mixto/materialization-role/v1:${authSecret}`).digest(),
@@ -266,7 +272,7 @@ function notIsolated(): AppError {
   });
 }
 
-/** La conexión ya no tiene lugar en el almacén: se borró (`dropConnection`). */
+/** The connection no longer has a place in the store: it was deleted (`dropConnection`). */
 function connectionGone(): AppError {
   return new AppError("not_found", "The connection is not in the materialization store", {
     details: { reason: "connection_removed" },
@@ -274,8 +280,8 @@ function connectionGone(): AppError {
 }
 
 /**
- * El código anterior volvió a aparecer en un espacio ya retirado: su rol existe de nuevo, o hay
- * en su esquema una tabla que no estaba al retirarlo. No se tocó nada (ADR 0064).
+ * The previous code reappeared in an already retired workspace: its role exists again, or there is
+ * in its schema a table that was not there on retiring it. Nothing was touched (ADR 0064).
  */
 function reappeared(workspaceId: string, seen: LegacyReappearance): AppError {
   return new AppError("conflict", "The previous store format reappeared in a retired workspace", {
@@ -295,7 +301,7 @@ function checkId(
   return id.toLowerCase();
 }
 
-/** Otra carga tomó el nombre mientras esta corría: la tabla de esta no se pone. */
+/** Another load took the name while this one was running: the table of this one is not put in. */
 function superseded(): AppError {
   return new AppError("conflict", "The load is no longer the current one of its table", {
     details: { reason: "loading" },
@@ -306,7 +312,7 @@ function checkWorkspaceId(workspaceId: string): string {
   return checkId(workspaceId, "invalid_workspace");
 }
 
-/** Revisa de quién es el lugar y lo deja en minúsculas, la forma con que se nombra todo. */
+/** Checks whose the place is and leaves it in lowercase, the form in which everything is named. */
 function checkOwner(owner: StoreOwner): StoreOwner {
   if (owner === null || typeof owner !== "object") {
     throw new AppError("validation_failed", "The store owner is not valid", {
@@ -319,13 +325,13 @@ function checkOwner(owner: StoreOwner): StoreOwner {
   };
 }
 
-/** Si el lugar es el de los datasets guardados de un espacio, y no el de una conexión. */
+/** Whether the place is that of a workspace's saved datasets, and not that of a connection. */
 const isSaved = (owner: StorePlaceOwner): owner is SavedDatasetsOwner => "savedDatasets" in owner;
 
-/** Lo mismo que `checkOwner`, para cualquiera de los dos lugares. */
+/** The same as `checkOwner`, for either of the two places. */
 function checkPlaceOwner(owner: StorePlaceOwner): StorePlaceOwner {
   if (owner === null || typeof owner !== "object" || !isSaved(owner)) return checkOwner(owner);
-  // Un lugar es de una conexión o de los datasets del espacio, nunca de los dos.
+  // A place belongs to a connection or to the workspace's datasets, never to both.
   if (owner.savedDatasets !== true || "connectionId" in owner) {
     throw new AppError("validation_failed", "The store owner is not valid", {
       details: { reason: "invalid_place" },
@@ -342,7 +348,7 @@ const invalidPlace = (): AppError =>
     details: { reason: "invalid_place" },
   });
 
-/** Revisa lo que lee un dataset encadenado y lo ordena: la credencial se nombra por esto. */
+/** Checks what a chained dataset reads and orders it: the credential is named from this. */
 function checkReadingOwner(owner: SavedReadingOwner): SavedReadingOwner {
   if ("connectionId" in owner || "savedDatasets" in owner) throw invalidPlace();
   if (!Array.isArray(owner.sources) || owner.sources.length === 0) throw invalidPlace();
@@ -368,28 +374,28 @@ function checkReadingOwner(owner: SavedReadingOwner): SavedReadingOwner {
   };
 }
 
-/** El comienzo de la nota de las credenciales de lectura de un dataset encadenado. */
+/** The beginning of the note of the read credentials of a chained dataset. */
 const READING_NOTE = "Mixto Lab: lectura de un dataset encadenado ";
 const READING_NOTE_END = ". La crea y la mantiene la app; no se toca a mano.";
 
-/** Una copia que iba a leer un dataset encadenado ya no está: hay una más nueva. */
+/** A copy that a chained dataset was going to read is no longer there: there is a newer one. */
 const copyGone = (table: string): AppError =>
   new AppError("conflict", "A copy this dataset reads is no longer there", {
     details: { reason: "saved_copy_gone", table },
   });
 
-/** El candado de un lugar. También sirve de llave para recordar que ya se preparó. */
+/** The lock of a place. It also serves as a key to remember that it was already prepared. */
 const placeLock = (owner: StorePlaceOwner): string =>
   isSaved(owner) ? savedLock(owner.workspaceId) : connectionLock(owner.connectionId);
 
-/** La carga ocupa más de lo que se le dejó. */
+/** The load takes up more than it was allowed. */
 function tooLarge(maxBytes: number): AppError {
   return new AppError("validation_failed", "The table takes more space than allowed", {
     details: { reason: "table_too_large", maxBytes },
   });
 }
 
-/** Las filas de una carga, como lotes que se piden de a uno. */
+/** The rows of a load, as batches asked for one at a time. */
 function batchesOf(rows: StoreRows): AsyncIterator<readonly (readonly CommonValue[])[]> {
   if (Symbol.asyncIterator in rows) return rows[Symbol.asyncIterator]();
   const sync = rows[Symbol.iterator]();
@@ -399,7 +405,7 @@ function batchesOf(rows: StoreRows): AsyncIterator<readonly (readonly CommonValu
   };
 }
 
-/** Espera algo sin dejar de escuchar la cancelación. */
+/** Waits for something without ceasing to listen for cancellation. */
 async function untilAborted<T>(
   work: Promise<T>,
   signal: AbortSignal | undefined,
@@ -407,14 +413,14 @@ async function untilAborted<T>(
 ): Promise<T> {
   if (!signal) return work;
   if (signal.aborted) {
-    // El trabajo ya partió: lo que traiga se suelta, y su falla no queda sin dueño.
+    // The work already started: what it brings is released, and its failure is not left unowned.
     work.then(onLate, () => {});
     throw signal.reason;
   }
   let onAbort: (() => void) | undefined;
   const aborted = new Promise<never>((_, reject) => {
     onAbort = () => {
-      // Lo que llegue después de la cancelación se suelta.
+      // What arrives after cancellation is released.
       work.then(onLate, () => {});
       reject(signal.reason);
     };
@@ -432,7 +438,7 @@ const isAuthFailure = (error: unknown) => {
   return state === "28P01" || state === "28000";
 };
 
-/** Cierto si el esquema tiene una tabla con ese nombre. */
+/** True if the schema has a table with that name. */
 async function hasTable(db: Queryable, schema: string, table: string): Promise<boolean> {
   const found = await db.query(
     `select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -453,18 +459,18 @@ async function hasRole(db: Queryable, role: string): Promise<boolean> {
 }
 
 /**
- * Cuándo una fila de la cuenta es dueña de la tabla del esquema anterior que lleva su nombre:
- * cuando terminó alguna carga. El formato anterior ponía la tabla y después anotaba la hora, así
- * que toda tabla que dejó tiene su fila con `refreshed_at`. Una fila sin esa hora nunca cargó
- * nada: la tabla de ese nombre no es suya (quedó de antes, sin fila), y no se le entrega.
+ * When a ledger row owns the table of the previous schema that carries its name: when some load
+ * finished. The previous format put the table and then noted the time, so every table it left has
+ * its row with `refreshed_at`. A row without that time never loaded anything: the table with that
+ * name is not its own (it was left from before, without a row), and is not handed to it.
  */
 const LOADED = "m.refreshed_at is not null";
 
 /**
- * Cuándo esa tabla del esquema anterior tiene que pasar: su fila terminó una carga y, si la
- * conexión ya tiene una con ese nombre, la fila no describe esa sino la del espacio. La fila
- * describe la de la conexión cuando no está lista (una carga sin terminar no describe nada nuevo)
- * o cuando su número de carga es el que la tabla de la conexión lleva anotado.
+ * When that table of the previous schema has to move over: its row finished a load and, if the
+ * connection already has one with that name, the row does not describe that one but the workspace
+ * one. The row describes the connection's when it is not ready (an unfinished load describes
+ * nothing new) or when its load number is the one the connection's table has noted.
  */
 const PENDING = `${LOADED} and not exists (
   select 1 from pg_class k join pg_namespace kn on kn.oid = k.relnamespace
@@ -475,10 +481,11 @@ const PENDING = `${LOADED} and not exists (
          or obj_description(k.oid, 'pg_class') = m.load_id::text))`;
 
 /**
- * Cuándo no se puede saber cuál de las dos copias vale: la conexión tiene una con ese nombre y la
- * fila no está lista (tomar el nombre para una carga pisa el número de la anterior), o la tabla
- * de la conexión no lleva número anotado. Ahí no se mueve ni se reemplaza nada: la conexión sigue
- * leyendo la suya, la del espacio queda entera, y se avisa (`materialization.legacy_unsettled`).
+ * When it cannot be known which of the two copies counts: the connection has one with that name and
+ * the row is not ready (taking the name for a load overwrites the number of the previous one), or
+ * the connection's table carries no noted number. Nothing is moved or replaced there: the
+ * connection goes on reading its own, the workspace one is left whole, and it is reported
+ * (`materialization.legacy_unsettled`).
  */
 const UNSETTLED = `${LOADED} and exists (
   select 1 from pg_class k join pg_namespace kn on kn.oid = k.relnamespace
@@ -488,16 +495,16 @@ const UNSETTLED = `${LOADED} and exists (
          or obj_description(k.oid, 'pg_class') is null))`;
 
 /**
- * Lo que se anota en una tabla que pasó del formato anterior sin que su fila dijera qué carga la
- * escribió (la fila no estaba lista). No es el número de ninguna carga: si después la fila queda
- * lista con uno, esa carga la terminó el código anterior.
+ * What is noted on a table that moved over from the previous format without its row saying which
+ * load wrote it (the row was not ready). It is not the number of any load: if the row is later left
+ * ready with one, that load was finished by the previous code.
  */
 const UNKNOWN_LOAD = "sin-numero";
 
 /**
- * Las tablas del esquema anterior de un espacio que la cuenta dice que son de esta conexión. La
- * cuenta (`materialization`, ADR 0033) vive en la misma base: es la que dice de quién es cada
- * tabla, y la conversión no tiene otra forma de saberlo.
+ * The tables of a workspace's previous schema that the ledger says belong to this connection. The
+ * ledger (`materialization`, ADR 0033) lives in the same database: it is what says whose each table
+ * is, and the conversion has no other way to know it.
  */
 const LEGACY_OWNED_SQL = `
 select c.relname::text as name
@@ -509,8 +516,8 @@ where n.nspname = $1 and c.relkind in ('r', 'p')
 order by 1`;
 
 /**
- * Cuántas tablas del esquema anterior de un espacio tienen que pasar a su dueña, de cuántas no se
- * puede saber, y cuántas cosas hay en total.
+ * How many tables of a workspace's previous schema have to move to their owner, of how many it
+ * cannot be known, and how many things there are in total.
  */
 const LEGACY_LEFT_SQL = `
 select count(*) filter (where c.relkind in ('r', 'p') and exists (
@@ -523,7 +530,7 @@ select count(*) filter (where c.relkind in ('r', 'p') and exists (
 from pg_class c join pg_namespace n on n.oid = c.relnamespace
 where n.nspname = $1`;
 
-/** Las conexiones con alguna tabla en el esquema anterior de un espacio. */
+/** The connections with some table in a workspace's previous schema. */
 const LEGACY_OWNERS_SQL = `
 select distinct m.connection_id::text as id
 from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -547,9 +554,9 @@ export function createPostgresMaterializationStore(
   const readerBase = parseIntoClientConfig(databaseUrl);
 
   let databaseName: Promise<string> | undefined;
-  /** Cada lugar preparado y comprobado, por el nombre de su candado. */
+  /** Each place prepared and checked, by the name of its lock. */
   const prepared = new Map<string, { at: number; place: Promise<StorePlace> }>();
-  /** La conversión de cada conexión, por identificador de conexión. */
+  /** The conversion of each connection, by connection identifier. */
   const converted = new Map<string, { at: number; done: Promise<ConnectionConversion> }>();
   let lastSweep = 0;
   let closed = false;
@@ -600,8 +607,8 @@ export function createPostgresMaterializationStore(
     const { connectionId } = checked;
     return {
       schema: `${CONNECTION_SCHEMA_PREFIX}${connectionId.replaceAll("-", "")}`,
-      // Otra etiqueta que la del espacio: el rol de una conexión nunca se llama como el de un
-      // espacio del formato anterior, que la conversión borra por su nombre.
+      // A label other than the workspace one: a connection's role is never named like that of a
+      // workspace of the previous format, which the conversion deletes by its name.
       role: roleOf("mixto/materialization-role/connection/v1", database, connectionId),
     };
   };
@@ -610,8 +617,8 @@ export function createPostgresMaterializationStore(
     `${SAVED_SCHEMA_PREFIX}${workspaceId.replaceAll("-", "")}`;
 
   /**
-   * El rol de un dataset encadenado sale de lo que lee: si cambian las columnas que se le dejan
-   * ver (una pasa a oculta), es otro rol, y el anterior no se vuelve a usar.
+   * The role of a chained dataset comes from what it reads: if the columns it is allowed to see
+   * change (one becomes hidden), it is another role, and the previous one is not used again.
    */
   const readingPlaceOf = async (owner: SavedReadingOwner): Promise<StorePlace> => {
     const database = await currentDatabase();
@@ -637,22 +644,23 @@ export function createPostgresMaterializationStore(
   };
 
   /**
-   * Cómo se ordenan las instancias de la app: cada una toma una fila de una tabla propia
-   * (`select … for update`) y la suelta al terminar su transacción. No se usan los candados
-   * sueltos de la base (`pg_advisory_lock`): esos los puede tomar cualquiera, también la consulta
-   * de una persona, que además ve en `pg_locks` cuáles tiene tomados la app. Una fila de una
-   * tabla que el rol de lectura no alcanza, no. Igual se espera a lo más un plazo.
+   * How the app instances order themselves: each one takes a row of a table of its own
+   * (`select … for update`) and releases it when its transaction ends. The standalone database
+   * locks (`pg_advisory_lock`) are not used: anyone can take those, also a person's query, which
+   * besides sees in `pg_locks` which ones the app has taken. A row of a table the read role does
+   * not reach, no. All the same, it waits at most a deadline.
    *
-   * Se toman siempre en el mismo orden (todo el almacén, el espacio, la conexión), así dos
-   * instancias no se esperan una a la otra.
+   * They are always taken in the same order (the whole store, the workspace, the connection), so
+   * two instances do not wait for each other.
    */
   const locks = `${q(LOAD_SCHEMA)}.${q(LOCK_TABLE)}`;
   const gone = `${q(LOAD_SCHEMA)}.${q(GONE_TABLE)}`;
   const retired = `${q(LOAD_SCHEMA)}.${q(RETIRED_TABLE)}`;
   let storeTables: Promise<void> | undefined;
   /**
-   * Las crea si faltan, fuera de todo candado: los candados viven en una de ellas. Si otra instancia
-   * las crea a la vez, se decide por lo que quedó, igual que el diario de las migraciones (ADR 0180).
+   * Creates them if missing, outside any lock: the locks live in one of them. If another instance
+   * creates them at the same time, it is decided by what was left, like the migration journal (ADR
+   * 0180).
    */
   const createStoreTables = async (): Promise<void> => {
     await createUnlessPresent(pool, `create schema if not exists ${q(LOAD_SCHEMA)}`, {
@@ -679,18 +687,18 @@ export function createPostgresMaterializationStore(
     });
     return storeTables;
   };
-  /** Toma una fila hasta que termine la transacción. Si no existe, la crea. */
+  /** Takes a row until the transaction ends. If it does not exist, it creates it. */
   const lock = async (client: PoolClient, name: string): Promise<void> => {
     for (;;) {
       await client.query(`insert into ${locks} (name) values ($1) on conflict do nothing`, [name]);
       const held = await client.query(`select 1 from ${locks} where name = $1 for update`, [name]);
-      // Si otra transacción borró la fila mientras se esperaba, se crea de nuevo.
+      // If another transaction deleted the row while waiting, it is created again.
       if (held.rowCount === 1) return;
     }
   };
   /**
-   * Cierto si el lugar de la conexión se borró. Se pregunta con su candado tomado. El de los
-   * datasets guardados vive lo que vive el espacio: no se borra.
+   * True if the connection's place was deleted. It is asked with its lock taken. That of the saved
+   * datasets lives as long as the workspace: it is not deleted.
    */
   const isPlaceGone = async (client: PoolClient, owner: StorePlaceOwner): Promise<boolean> =>
     !isSaved(owner) && (await isGone(client, owner.connectionId));
@@ -701,8 +709,8 @@ export function createPostgresMaterializationStore(
     return (found.rowCount ?? 0) > 0;
   };
   /**
-   * Cierto si la tabla de las retiradas existe. Se pregunta antes de leerla para no crear nada en
-   * una instalación que nunca usó el almacén: sin la tabla, nadie se retiró.
+   * True if the retired table exists. It is asked before reading it so as not to create anything in
+   * an installation that never used the store: without the table, no one was retired.
    */
   const hasRetiredTable = async (db: Queryable): Promise<boolean> => {
     const found = await db.query<{ present: boolean }>(
@@ -712,8 +720,8 @@ export function createPostgresMaterializationStore(
     return found.rows[0]?.present === true;
   };
   /**
-   * Cierto si el lugar anterior del espacio ya se retiró (`legacy.retire`). La marca solo la pone
-   * la retirada y solo la quita quien opera, a mano.
+   * True if the workspace's previous place was already retired (`legacy.retire`). Only retirement
+   * sets the mark and only whoever operates removes it, by hand.
    */
   const isRetired = async (db: Queryable, workspaceId: string): Promise<boolean> => {
     if (!(await hasRetiredTable(db))) return false;
@@ -721,10 +729,10 @@ export function createPostgresMaterializationStore(
     return (found.rowCount ?? 0) > 0;
   };
   /**
-   * Lo que dejó el código anterior en un espacio ya retirado: si su rol existe de nuevo, y cuántas
-   * tablas hay en su esquema sin la nota de la retirada. Cuentan solo las de la credencial de la
-   * app, que es con la que escribía el código anterior: una tabla que otro puso a mano no se toma
-   * por suya.
+   * What the previous code left in an already retired workspace: whether its role exists again, and
+   * how many tables there are in its schema without the retirement note. Only those of the app's
+   * credential count, which is the one the previous code wrote with: a table that someone else put
+   * by hand is not taken as its own.
    */
   const traceOf = async (db: Queryable, place: StorePlace): Promise<LegacyReappearance> => {
     const role = await hasRole(db, place.role);
@@ -737,19 +745,19 @@ export function createPostgresMaterializationStore(
     return { role, tables: found.rows[0]?.tables ?? 0 };
   };
   /**
-   * Cierto si el esquema anterior del espacio existe y no se retiró: lo único en que la conversión
-   * busca tablas. Una instalación que nació con el formato de hoy no lo tiene, y eso cuesta una
-   * consulta.
+   * True if the workspace's previous schema exists and was not retired: the only thing where the
+   * conversion looks for tables. An installation born with today's format does not have it, and
+   * that costs one query.
    */
   const legacyOpen = async (workspaceId: string, place: StorePlace): Promise<boolean> => {
     if (!(await hasSchema(pool, place.schema))) return false;
     return !(await isRetired(pool, workspaceId));
   };
   /**
-   * Toma una copia guardada para quitarla, sin esperar a quien la lea (ADR 0275). Se llama con el
-   * candado del lugar tomado, y quien lee una copia para armar otra pide ese candado con la
-   * lectura abierta: esperarlo aquí dejaba a los dos trabados sin que la base lo viera. Si la
-   * están leyendo, no cambia nada y se intenta después.
+   * Takes a saved copy to remove it, without waiting for whoever is reading it (ADR 0275). It is
+   * called with the place lock taken, and whoever reads a copy to build another asks for that lock
+   * with the read open: waiting for it here left both stuck without the database seeing it. If it
+   * is being read, nothing changes and it is tried later.
    */
   const claimUnread = async (client: PoolClient, schema: string, table: string): Promise<void> => {
     const there = await client.query<{ present: boolean }>(
@@ -767,20 +775,21 @@ export function createPostgresMaterializationStore(
     }
   };
   /**
-   * Abre una transacción de la app que espera a lo más el plazo por un candado o una tabla.
+   * Opens an app transaction that waits at most the deadline for a lock or a table.
    *
-   * Siempre en `read committed`, diga lo que diga la base o el rol (ADR 0069). Lo que se decide
-   * aquí adentro (si la fila todavía nombra una carga, si la conexión se borró) se lee después de
-   * tomar el candado, y tiene que ver lo que confirmó quien lo tenía antes. En `repeatable read`
-   * la foto se toma con la primera sentencia, que es la que pide el candado, antes de esperarlo:
-   * una carga vería una fila que la baja ya quitó y dejaría su tabla sin fila.
+   * Always in `read committed`, whatever the database or the role says (ADR 0069). What is decided
+   * in here (whether the row still names a load, whether the connection was deleted) is read after
+   * taking the lock, and has to see what whoever had it before committed. In `repeatable read` the
+   * snapshot is taken with the first statement, which is the one that asks for the lock, before
+   * waiting for it: a load would see a row that the removal already took out and would leave its
+   * table without a row.
    */
   const begin = async (client: PoolClient) => {
     await client.query("begin isolation level read committed");
     await client.query(`set local lock_timeout = ${lockTimeoutMs}`);
   };
 
-  /** Corre algo en una transacción de la app, con los candados que se le dicen, en ese orden. */
+  /** Runs something in an app transaction, with the locks it is told, in that order. */
   const inTransaction = async <T>(
     names: readonly string[],
     work: (client: PoolClient) => Promise<T>,
@@ -802,9 +811,9 @@ export function createPostgresMaterializationStore(
   };
 
   /**
-   * El número de la carga que escribió una tabla del lugar de una conexión. Va como comentario de
-   * la tabla: cambia con ella en la misma transacción y se va con ella. Vacío si la tabla no
-   * viene de una carga de la cuenta.
+   * The number of the load that wrote a table of a connection's place. It goes as the table's
+   * comment: it changes with it in the same transaction and goes with it. Empty if the table does
+   * not come from a ledger load.
    */
   const loadOf = async (
     db: Queryable,
@@ -820,42 +829,44 @@ export function createPostgresMaterializationStore(
     const row = found.rows[0];
     return row === undefined ? { exists: false, load: null } : { exists: true, load: row.load };
   };
-  /** Anota en la tabla el número de la carga que la escribió, o la marca de que no se sabe. */
+  /** Notes on the table the number of the load that wrote it, or the mark that it is not known. */
   const noteLoad = async (
     client: PoolClient,
     schema: string,
     table: string,
     loadId: string,
   ): Promise<void> => {
-    // Un uuid ya revisado o la marca fija: no trae nada que escapar.
+    // An already checked uuid or the fixed mark: it brings nothing to escape.
     await client.query(`comment on table ${q(schema)}.${q(table)} is '${loadId}'`);
   };
 
   /**
-   * Pasa una tabla del esquema anterior del espacio al de la conexión, si la cuenta dice que es
-   * suya. Todo en una transacción, con el candado del espacio (el que toma el código anterior al
-   * cambiar o quitar una tabla) y el de la conexión: la dueña se decide adentro, con la tabla
-   * quieta. Leída antes, una instancia con el código anterior podría dejar bajo ese nombre la
-   * tabla de otra conexión, y se pasaría al esquema equivocado.
+   * Moves a table of the workspace's previous schema to the connection's, if the ledger says it is
+   * its own. All in one transaction, with the workspace lock (the one the previous code takes when
+   * changing or removing a table) and the connection one: the owner is decided inside, with the
+   * table still. Read earlier, an instance with the previous code could leave under that name the
+   * table of another connection, and it would be moved to the wrong schema.
    *
-   * `alter table … set schema` cambia la tabla de lugar sin copiar una fila: o queda en el
-   * esquema nuevo con todas, o queda donde estaba.
+   * `alter table … set schema` moves the table without copying a row: either it ends up in the new
+   * schema with all of them, or it stays where it was.
    *
-   * **Si la conexión ya tiene una con ese nombre**, decide el número de carga, que la tabla de la
-   * conexión lleva anotado (`loadOf`):
-   * - la fila está lista con ese mismo número: describe la tabla de la conexión. La del espacio
-   *   es ajena (una carga vieja que terminó tarde, por ejemplo) y no se toca;
-   * - la fila está lista con otro número: esa carga no la terminó este código, que anota el suyo
-   *   al poner la tabla y solo la pone si la fila todavía lo nombra. La terminó una instancia con
-   *   el código anterior, y su tabla es la del espacio: reemplaza a la de la conexión, en la misma
-   *   transacción;
-   * - la fila no está lista, o la tabla de la conexión no lleva número (una base restaurada sin
-   *   comentarios): no se puede saber. Tomar el nombre para una carga pisa el número de la
-   *   anterior, así que la fila ya no dice cuál de las dos fue la última que terminó. No se toca
-   *   ninguna: la conexión sigue leyendo la suya y la cola avisa (`legacy_unsettled`).
+   * **If the connection already has one with that name**, the load number decides, which the
+   * connection's table has noted (`loadOf`):
+   * - the row is ready with that same number: it describes the connection's table. The workspace
+   *   one is foreign (an old load that finished late, for example) and is not touched;
+   * - the row is ready with another number: that load was not finished by this code, which notes
+   *   its own on putting the table and only puts it if the row still names it. An instance with the
+   *   previous code finished it, and its table is the workspace one: it replaces the connection's,
+   *   in the same transaction;
+   * - the row is not ready, or the connection's table carries no number (a database restored
+   *   without comments): it cannot be known. Taking the name for a load overwrites the number of
+   *   the previous one, so the row no longer says which of the two was the last to finish. Neither
+   *   is touched: the connection goes on reading its own and the queue reports it
+   *   (`legacy_unsettled`).
    *
-   * Con el espacio ya retirado no pasa nada: lo que aparezca allá lo puso el código anterior, que
-   * no debería estar corriendo, y lo decide quien opera (`legacy_reappeared`).
+   * With the workspace already retired nothing moves: whatever appears there was put by the
+   * previous code, which should not be running, and whoever operates decides it
+   * (`legacy_reappeared`).
    */
   const moveLegacyTable = (
     owner: StoreOwner,
@@ -874,7 +885,7 @@ export function createPostgresMaterializationStore(
       );
       const row = account.rows[0];
       if (row === undefined) return "skipped";
-      // El número de la carga que la fila describe, si describe alguna terminada.
+      // The number of the load the row describes, if it describes a finished one.
       const described =
         row.status === "ready" && row.load !== null && isUuid(row.load) ? row.load : null;
       await client.query(`create schema if not exists ${q(place.schema)}`);
@@ -889,8 +900,9 @@ export function createPostgresMaterializationStore(
         `alter table ${q(legacy.schema)}.${q(table)} set schema ${q(place.schema)}`,
       );
       await noteLoad(client, place.schema, table, described ?? UNKNOWN_LOAD);
-      // La tabla se lleva sus permisos: el rol anterior deja de leerla, y el de la conexión la lee
-      // si ya existe (si no, `prepare` le da todas las de su esquema al crearlo).
+      // The table takes its permissions with it: the previous role stops reading it, and the
+      // connection one reads it if it already exists (if not, `prepare` gives it all those of its
+      // schema on creating it).
       if (await hasRole(client, legacy.role)) {
         await client.query(`revoke all on ${q(place.schema)}.${q(table)} from ${q(legacy.role)}`);
       }
@@ -901,10 +913,10 @@ export function createPostgresMaterializationStore(
     });
 
   /**
-   * Los candados para cambiar o quitar una tabla de una conexión. Si en el esquema anterior del
-   * espacio hay una con ese nombre, va también el del espacio, que es el que cuida ese esquema
-   * (también para el código anterior). Se mira antes de abrir la transacción, para no hacer
-   * esperar por el espacio a quien no tiene nada allá, y se vuelve a mirar adentro.
+   * The locks to change or remove a table of a connection. If in the workspace's previous schema
+   * there is one with that name, the workspace one goes too, which is the one that looks after that
+   * schema (also for the previous code). It is looked at before opening the transaction, so as not
+   * to make wait for the workspace whoever has nothing there, and is looked at again inside.
    */
   const tableLocks = async (
     owner: StoreOwner,
@@ -916,14 +928,15 @@ export function createPostgresMaterializationStore(
       : [connectionLock(owner.connectionId)];
 
   /**
-   * Quita la copia que quedó en el esquema anterior del espacio de una tabla que la conexión
-   * carga o quita, si el nombre es suyo según la cuenta. Así lo hacía el formato anterior (cargar
-   * y quitar borraban la tabla de ese nombre) y así ninguna copia queda atrás: ni una que una
-   * instancia con el código anterior dejó después de la conversión, ni una sin fila cuyo nombre
-   * esta conexión tomó. Sin el candado del espacio no se toca nada.
+   * Removes the copy left in the workspace's previous schema of a table that the connection loads
+   * or removes, if the name is its own according to the ledger. That is how the previous format did
+   * it (loading and removing deleted the table with that name) and that way no copy is left behind:
+   * neither one that an instance with the previous code left after the conversion, nor one without
+   * a row whose name this connection took. Without the workspace lock nothing is touched.
    *
-   * Con el espacio ya retirado, solo se quita una que quedó al retirar (lleva la nota): una sin la
-   * nota la puso después una instancia con el código anterior, y esa la decide quien opera.
+   * With the workspace already retired, only one that was left on retiring is removed (it carries
+   * the note): one without the note was put later by an instance with the previous code, and
+   * whoever operates decides that one.
    */
   const dropLegacyCopy = async (
     client: PoolClient,
@@ -945,7 +958,7 @@ export function createPostgresMaterializationStore(
     logger.info("materialization.legacy_copy_dropped", { ...owner });
   };
 
-  /** Pasa a su esquema las tablas de una conexión que siguen en el del espacio. */
+  /** Moves to its schema the tables of a connection that are still in the workspace's one. */
   const convertConnection = async (owner: StoreOwner): Promise<ConnectionConversion> => {
     const legacy = await legacyPlaceOf(owner.workspaceId);
     if (!(await legacyOpen(owner.workspaceId, legacy))) return { moved: 0, replaced: 0 };
@@ -966,16 +979,16 @@ export function createPostgresMaterializationStore(
       logger.info("materialization.legacy_moved", { ...owner, tables: moved });
     }
     if (replaced > 0) {
-      // Una instancia con el código anterior recargó una tabla que ya se había pasado: su carga
-      // es la que vale, y reemplazó a la de antes.
+      // An instance with the previous code reloaded a table that had already been moved: its load
+      // is the one that counts, and it replaced the earlier one.
       logger.warn("materialization.legacy_replaced", { ...owner, tables: replaced });
     }
     return { moved, replaced };
   };
 
   /**
-   * La conversión de una conexión, hecha antes de cualquier operación sobre ella. Se repite cada
-   * tanto, como `prepare`: una instancia con el código anterior pudo dejar algo después.
+   * The conversion of a connection, done before any operation on it. It is repeated every so often,
+   * like `prepare`: an instance with the previous code may have left something afterwards.
    */
   const ensureConverted = (owner: StoreOwner, again = false): Promise<ConnectionConversion> => {
     if (closed) throw new AppError("internal", "The materialization store is closed");
@@ -1000,22 +1013,23 @@ export function createPostgresMaterializationStore(
   };
 
   /**
-   * Antes de cada lectura de una sesión: si en el esquema anterior del espacio hay algo de esta
-   * conexión, pasa primero. `ready` ya convierte al preparar, pero lo recuerda una hora, y en ese
-   * rato una instancia con el código anterior puede cargar o recargar una tabla allá. Sin esto la
-   * sesión leería la carga de antes (o no encontraría la tabla) con la cuenta diciendo otra cosa,
-   * y la caché de resultados guardaría eso bajo la huella de la carga nueva. Se mira en cada
-   * lectura y no al abrir la sesión, porque quien usa la caché lee la huella entre las dos
-   * (`query-run.ts`): si la huella ya es la de la carga nueva, esa carga ya está en la base
-   * cuando se mira aquí, y lo que se lee es lo suyo.
+   * Before each read of a session: if in the workspace's previous schema there is something of this
+   * connection, it moves first. `ready` already converts on preparing, but remembers it for an
+   * hour, and during that time an instance with the previous code can load or reload a table there.
+   * Without this the session would read the earlier load (or would not find the table) with the
+   * ledger saying something else, and the result cache would store that under the fingerprint of
+   * the new load. It is looked at on each read and not on opening the session, because whoever uses
+   * the cache reads the fingerprint between the two (`query-run.ts`): if the fingerprint is already
+   * that of the new load, that load is already in the database when it is looked at here, and what
+   * is read is its own.
    *
-   * Cuesta una consulta al catálogo por lectura, y nada más mientras el espacio no tenga su
-   * esquema anterior: una instalación que nació con este formato nunca lo tiene. Con el esquema
-   * ya retirado, dos más (si existe la tabla de las retiradas, y la marca).
+   * It costs one catalog query per read, and nothing more as long as the workspace does not have
+   * its previous schema: an installation born with this format never has it. With the schema
+   * already retired, two more (whether the retired table exists, and the mark).
    *
-   * No espera más que el plazo de la lectura (`timeoutMs`), ni después de cancelada: ni por una
-   * conexión del pool de la app ni por la conversión, que a su vez espera a lo más el plazo de
-   * los candados. Lo que quede corriendo termina solo, en su transacción.
+   * It does not wait longer than the read deadline (`timeoutMs`), or after being cancelled: neither
+   * for a connection of the app's pool nor for the conversion, which in turn waits at most the lock
+   * deadline. What is left running ends on its own, in its transaction.
    */
   const convertBeforeRead = async (
     owner: StoreOwner,
@@ -1027,7 +1041,7 @@ export function createPostgresMaterializationStore(
       Number.isFinite(timeoutMs) ? Math.min(MAX_TIMER_MS, Math.max(1, Math.floor(timeoutMs))) : 1,
     );
     const either = AbortSignal.any([signal, deadline]);
-    /** Arranca un paso solo si todavía hay quien lo espere: ninguna promesa queda suelta. */
+    /** Starts a step only if there is still someone waiting for it: no promise is left loose. */
     const step = <T>(work: () => Promise<T>): Promise<T> => {
       either.throwIfAborted();
       return untilAborted(work(), either, () => {});
@@ -1052,10 +1066,10 @@ export function createPostgresMaterializationStore(
   };
 
   /**
-   * Prepara un lugar: el rol (con su clave), su esquema y sus permisos, y el
-   * esquema de las cargas. Se puede correr las veces que haga falta: deja todo igual. Vuelve a
-   * dar los permisos que una restauración pierde (las copias se restauran sin permisos) y
-   * después comprueba que el rol está aislado. Una conexión cuyo lugar se borró no se prepara.
+   * Prepares a place: the role (with its password), its schema and permissions, and the loads
+   * schema. It can be run as many times as needed: it leaves everything the same. It grants again
+   * the permissions that a restore loses (backups are restored without permissions) and then checks
+   * that the role is isolated. A connection whose place was deleted is not prepared.
    */
   const prepare = async (owner: StorePlaceOwner): Promise<StorePlace> => {
     const place = await placeOf(owner);
@@ -1063,8 +1077,8 @@ export function createPostgresMaterializationStore(
     const database = await currentDatabase();
     const verifier = verifierOf(role);
     const failed = (error: unknown): AppError => {
-      // Si las tablas con que la app se ordena ya no están (una restauración), se crean de nuevo
-      // en el intento que sigue.
+      // If the tables the app orders itself with are no longer there (a restore), they are created
+      // again in the next attempt.
       storeTables = undefined;
       const state = sqlStateOf(error);
       logger.error("materialization.prepare_failed", {
@@ -1094,8 +1108,8 @@ export function createPostgresMaterializationStore(
           `create role ${q(role)} with login nosuperuser nocreatedb nocreaterole noinherit noreplication nobypassrls password '${verifier}'`,
         );
       } else {
-        // Sin tocar los atributos que solo cambia un superusuario: si alguien se los dio, la
-        // comprobación de abajo lo encuentra.
+        // Without touching the attributes that only a superuser changes: if someone gave them, the
+        // check below finds it.
         await client.query(`alter role ${q(role)} with login password '${verifier}'`);
       }
       await client.query(`alter role ${q(role)} set default_transaction_read_only = on`);
@@ -1131,10 +1145,10 @@ export function createPostgresMaterializationStore(
     return place;
   };
 
-  /** Cuándo se comprobó el aislamiento de cada credencial de un dataset encadenado. */
+  /** When the isolation of each credential of a chained dataset was checked. */
   const readingChecked = new Map<string, number>();
 
-  /** Si la credencial ya puede leer exactamente lo que se le pide. */
+  /** Whether the credential can already read exactly what is asked of it. */
   const canRead = async (place: StorePlace, owner: SavedReadingOwner): Promise<boolean> => {
     if (!(await hasRole(pool, place.role))) return false;
     const tables = owner.sources.flatMap((s) => s.columns.map(() => s.table));
@@ -1148,16 +1162,16 @@ export function createPostgresMaterializationStore(
       );
       return found.rows[0]?.ok === true;
     } catch (error) {
-      // El esquema todavía no existe: preparar dice qué falta.
+      // The schema does not exist yet: preparing says what is missing.
       if (sqlStateOf(error) === "3F000") return false;
       throw toStoreError(error);
     }
   };
 
   /**
-   * La credencial de un dataset encadenado: leer esas columnas de esas copias, y comprobarlo. Los
-   * permisos solo se agregan: otra sesión que todavía lee la copia anterior no los pierde, y la
-   * copia retirada se los lleva al borrarse.
+   * The credential of a chained dataset: reading those columns of those copies, and checking it.
+   * Permissions are only added: another session still reading the previous copy does not lose them,
+   * and the retired copy takes them with it when deleted.
    */
   const prepareReading = async (place: StorePlace, owner: SavedReadingOwner): Promise<void> => {
     const { schema, role } = place;
@@ -1186,7 +1200,7 @@ export function createPostgresMaterializationStore(
       await begin(client);
       await lock(client, STORE_LOCK);
       await lock(client, savedLock(owner.workspaceId));
-      // Con el candado del lugar ninguna copia se pone ni se quita: lo que está, sigue.
+      // With the place lock no copy is put or removed: what is there, stays.
       for (const source of owner.sources) {
         const found = await client.query<{ present: boolean }>(
           "select to_regclass(format('%I.%I', $1::text, $2::text)) is not null as present",
@@ -1274,7 +1288,7 @@ export function createPostgresMaterializationStore(
     return createStoreSession(acquired.client, place.schema, acquired.release);
   };
 
-  /** La nota de cada credencial de un dataset encadenado de esta base. */
+  /** The note of each credential of a chained dataset of this database. */
   const readingRoles = async (): Promise<{ role: string; ref: ReadingRef }[]> => {
     const database = await currentDatabase();
     const prefix = `${READING_NOTE}${database}/`;
@@ -1293,9 +1307,9 @@ export function createPostgresMaterializationStore(
   };
 
   /**
-   * Quita una credencial de lectura, con lo que se le dio. Con `idleOnly`, solo si ya no lee
-   * ninguna columna de ninguna tabla: se mira con el candado del espacio, así ninguna que se esté
-   * preparando se va a medias.
+   * Removes a read credential, with what it was given. With `idleOnly`, only if it no longer reads
+   * any column of any table: it is looked at with the workspace lock, so none that is being
+   * prepared is taken halfway.
    */
   const dropReadingRole = async (
     role: string,
@@ -1353,8 +1367,8 @@ export function createPostgresMaterializationStore(
   };
 
   /**
-   * Un lugar convertido (el de una conexión), preparado y comprobado. Se repite cada tanto, o
-   * cuando se pide.
+   * A converted place (that of a connection), prepared and checked. It is repeated every so often,
+   * or when asked.
    */
   const ready = (owner: StorePlaceOwner, again = false): Promise<StorePlace> => {
     if (closed) throw new AppError("internal", "The materialization store is closed");
@@ -1371,7 +1385,7 @@ export function createPostgresMaterializationStore(
     return place;
   };
 
-  /** Borra las cargas que quedaron a medias hace mucho (un proceso que se cayó cargando). */
+  /** Deletes the loads left halfway long ago (a process that crashed while loading). */
   const sweep = async (): Promise<void> => {
     if (now() - lastSweep < SWEEP_EVERY_MS) return;
     lastSweep = now();
@@ -1408,13 +1422,13 @@ export function createPostgresMaterializationStore(
     const loadId =
       request.loadId === undefined ? undefined : checkId(request.loadId, "invalid_load");
     if (loadId !== undefined && isSaved(owner)) {
-      // El número de carga es de la cuenta de las conexiones (`materialization`).
+      // The load number belongs to the connections' ledger (`materialization`).
       throw new AppError("validation_failed", "The load is not valid", {
         details: { reason: "invalid_load" },
       });
     }
     checkTableName(table, isReservedTable);
-    // La posición de cada fila va como una columna más, al final.
+    // The position of each row goes as one more column, at the end.
     const columns: readonly StoreColumn[] =
       positionColumn === undefined
         ? request.columns
@@ -1440,12 +1454,15 @@ export function createPostgresMaterializationStore(
     const staging = `${q(LOAD_SCHEMA)}.${q(loadName)}`;
     const loader = createLoader(columns);
     let created = false;
-    /** El error del paso de la cuenta sigue tal cual: es de quien llama, no del almacén. */
+    /** The error of the ledger step goes on as is: it is the caller's, not the store's. */
     let accountFailure: { readonly error: unknown } | undefined;
-    /** Falló quien entrega las filas: su error sigue tal cual, no es del almacén. */
+    /** Whoever delivers the rows failed: their error goes on as is, it is not the store's. */
     let sourceFailed = false;
     const batches = batchesOf(request.rows);
-    /** El lote siguiente, sin dejar de escuchar la cancelación aunque la fuente no conteste. */
+    /**
+     * The next batch, without ceasing to listen for cancellation even if the source does not
+     * answer.
+     */
     const nextBatch = async () => {
       try {
         return await untilAborted(batches.next(), signal, () => {});
@@ -1457,7 +1474,7 @@ export function createPostgresMaterializationStore(
     try {
       let rowCount = 0;
       let bytes: number | undefined;
-      /** Mide lo cargado contra el tope, con sus índices y sus valores largos. */
+      /** Measures what was loaded against the cap, with its indexes and long values. */
       const measure = async () => {
         if (maxBytes === undefined) return;
         const size = await pool.query<{ bytes: string }>(
@@ -1473,7 +1490,7 @@ export function createPostgresMaterializationStore(
           await pool.query(`create table ${staging} (${loader.definition()})`);
           created = true;
         } else {
-          // Una columna de fechas y horas vacía hasta ahora, que resultó ser de instantes.
+          // A column of dates and times empty until now, which turned out to be of instants.
           for (const index of widened) {
             const name = q(columns[index]?.name ?? "");
             await pool.query(
@@ -1518,12 +1535,13 @@ export function createPostgresMaterializationStore(
         ...(bytes === undefined ? {} : { bytes }),
       };
       await inTransaction(swapLocks, async (client) => {
-        // El lugar pudo borrarse mientras se cargaba: la tabla no se pone donde nadie la quitaría.
+        // The place may have been deleted while loading: the table is not put where no one would
+        // remove it.
         if (await isPlaceGone(client, owner)) throw connectionGone();
-        // Una carga de la cuenta pone su tabla solo si la fila todavía la nombra. Si otra tomó el
-        // nombre mientras esta corría, manda la otra: esta no deja una tabla que la fila no
-        // describe, y el número que cada tabla lleva anotado es siempre el de una carga que era
-        // la de la fila al ponerla.
+        // A ledger load puts its table only if the row still names it. If another took the name
+        // while this one was running, the other rules: this one does not leave a table that the row
+        // does not describe, and the number each table has noted is always that of a load that was
+        // the row's when putting it.
         if (loadId !== undefined && !isSaved(owner)) {
           const named = await client.query(
             "select 1 from materialization where workspace_id = $1 and table_name = $2 and connection_id = $3 and load_id = $4",
@@ -1531,8 +1549,8 @@ export function createPostgresMaterializationStore(
           );
           if ((named.rowCount ?? 0) === 0) throw superseded();
         }
-        // Esta carga reemplaza a la tabla, esté donde esté: también a una copia en el esquema
-        // anterior del espacio.
+        // This load replaces the table, wherever it is: also a copy in the workspace's previous
+        // schema.
         if (!isSaved(owner) && legacyPlace !== null) {
           await dropLegacyCopy(client, swapLocks, owner, legacyPlace, table);
         }
@@ -1541,9 +1559,9 @@ export function createPostgresMaterializationStore(
         await client.query(`alter table ${q(place.schema)}.${q(loadName)} rename to ${q(table)}`);
         await client.query(`grant select on ${q(place.schema)}.${q(table)} to ${q(place.role)}`);
         if (loadId !== undefined) await noteLoad(client, place.schema, table, loadId);
-        // La fila de la cuenta queda al día en esta misma transacción, con el mismo candado: se
-        // confirman las dos o ninguna (ADR 0069). Va al final, después del cambio de tabla, que
-        // es donde se espera a quien la lee: la fila no queda tomada mientras tanto.
+        // The ledger row is up to date in this same transaction, with the same lock: both are
+        // committed or neither (ADR 0069). It goes at the end, after the table swap, which is where
+        // whoever reads it is waited for: the row is not held taken meanwhile.
         if (account !== undefined) {
           try {
             await account(drizzle(client, { schema: accountSchema }), loaded);
@@ -1556,12 +1574,13 @@ export function createPostgresMaterializationStore(
       created = false;
       return loaded;
     } catch (error) {
-      // Se avisa a la fuente que no se leerá más, sin esperarla: puede estar sin contestar.
+      // The source is told that nothing more will be read, without waiting for it: it may not be
+      // answering.
       if (!sourceFailed) batches.return?.().catch(() => {});
       if (accountFailure !== undefined && error === accountFailure.error) throw error;
       if (sourceFailed || (signal?.aborted && error === signal.reason)) throw error;
       const state = sqlStateOf(error);
-      // Un valor que la base no aceptó para su tipo: un entero fuera de rango, un año cero.
+      // A value the database did not accept for its type: an integer out of range, a year zero.
       if (state?.startsWith("22")) throw rejectedValue(state);
       throw toStoreError(error);
     } finally {
@@ -1575,7 +1594,10 @@ export function createPostgresMaterializationStore(
     }
   };
 
-  /** Lo que queda del lugar anterior de un espacio: si tiene su rol y cuántas tablas con dueña. */
+  /**
+   * What is left of a workspace's previous place: whether it has its role and how many owned
+   * tables.
+   */
   const legacyLeft = async (
     db: Queryable,
     ws: string,
@@ -1603,7 +1625,10 @@ export function createPostgresMaterializationStore(
     };
   };
 
-  /** El espacio de un esquema del formato anterior (`mixto_data_` y su identificador sin guiones). */
+  /**
+   * The workspace of a schema of the previous format (`mixto_data_` and its identifier without
+   * hyphens).
+   */
   const workspaceOfSchema = (name: string): string => {
     const hex = name.slice(STORE_SCHEMA_PREFIX.length);
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
@@ -1614,7 +1639,8 @@ export function createPostgresMaterializationStore(
       const schemas = await pool.query<{ name: string }>(
         `select nspname::text as name from pg_namespace where nspname ~ '^mixto_data_[0-9a-f]{32}$' order by 1`,
       );
-      // Solo lee: una instalación que nunca usó el almacén no tiene la tabla, y no se le crea.
+      // It only reads: an installation that never used the store does not have the table, and it is
+      // not created for it.
       const marks = (await hasRetiredTable(pool))
         ? await pool.query<{ id: string }>(
             `select workspace_id::text as id from ${retired} order by 1`,
@@ -1627,13 +1653,13 @@ export function createPostgresMaterializationStore(
       }
       const pending: string[] = [];
       for (const ws of [...all].sort()) {
-        // Sin retirar: la cola lo convierte y lo retira.
+        // Not retired: the queue converts and retires it.
         if (!retiredIds.has(ws)) {
           pending.push(ws);
           continue;
         }
-        // Ya retirado: solo vuelve si apareció de nuevo el código anterior, para que la cola lo
-        // diga. Lo que quedó sin dueña al retirarlo no lo trae de vuelta.
+        // Already retired: it only comes back if the previous code appeared again, so that the
+        // queue says so. What was left unowned on retiring it does not bring it back.
         const seen = await traceOf(pool, await legacyPlaceOf(ws));
         if (seen.role || seen.tables > 0) pending.push(ws);
       }
@@ -1644,8 +1670,8 @@ export function createPostgresMaterializationStore(
       const ws = checkWorkspaceId(workspaceId);
       const place = await legacyPlaceOf(ws);
       if (await isRetired(pool, ws)) {
-        // Nada pasa de un esquema ya retirado. Si el código anterior volvió a escribir, es un
-        // error que quien opera tiene que ver: no se toca ninguna de las dos copias.
+        // Nothing moves from an already retired schema. If the previous code wrote again, it is an
+        // error that whoever operates has to see: neither of the two copies is touched.
         const seen = await traceOf(pool, place);
         if (seen.role || seen.tables > 0) throw reappeared(ws, seen);
         return { moved: 0, replaced: 0, unsettled: 0 };
@@ -1661,7 +1687,7 @@ export function createPostgresMaterializationStore(
       }
       const { unsettled } = await legacyLeft(pool, ws, place);
       if (unsettled > 0) {
-        // Dos copias con el mismo nombre y nada que diga cuál vale: no se tocó ninguna.
+        // Two copies with the same name and nothing that says which counts: neither was touched.
         logger.warn("materialization.legacy_unsettled", { workspaceId: ws, tables: unsettled });
       }
       return { moved, replaced, unsettled };
@@ -1680,15 +1706,15 @@ export function createPostgresMaterializationStore(
             if (seen.role || seen.tables > 0) throw reappeared(ws, seen);
             return { retired: true, orphans: left.total, removed: false };
           }
-          // Mientras quede una tabla con dueña, o una de la que no se sabe cuál copia vale, el
-          // lugar sigue: la conversión todavía tiene algo que hacer allá.
+          // As long as there is an owned table left, or one of which it is not known which copy
+          // counts, the place stays: the conversion still has something to do there.
           const pending = left.owned + left.unsettled;
           if (pending > 0) return { retired: false, pending };
           if (!left.schema && !left.role) return { retired: true, orphans: 0, removed: false };
           if (left.role) {
-            // Sin `drop owned`: borraría lo que el rol tuviera a su nombre. Se le quita cada
-            // permiso que el formato anterior le dio; si tiene algo más, la base no deja borrarlo
-            // y queda en el registro.
+            // Without `drop owned`: it would delete whatever the role had in its name. Each
+            // permission the previous format gave it is taken away; if it has something else, the
+            // database does not let it be deleted and it is left in the log.
             if (left.schema) {
               await client.query(
                 `revoke all on all tables in schema ${q(place.schema)} from ${q(place.role)}`,
@@ -1698,8 +1724,9 @@ export function createPostgresMaterializationStore(
             await client.query(`revoke all on database ${q(database)} from ${q(place.role)}`);
             await client.query(`drop role ${q(place.role)}`);
           }
-          // Sin `cascade`: el esquema se borra solo si quedó vacío. Lo que no tiene dueña se
-          // queda, con la nota de la retirada: lo que aparezca después sin ella lo puso otro.
+          // Without `cascade`: the schema is deleted only if it was left empty. What has no owner
+          // stays, with the retirement note: whatever appears later without it was put by someone
+          // else.
           if (left.schema && left.total === 0) {
             await client.query(`drop schema ${q(place.schema)}`);
           } else if (left.schema) {
@@ -1709,7 +1736,7 @@ export function createPostgresMaterializationStore(
               [place.schema],
             );
             for (const { name } of kept.rows) {
-              // Una nota fija: no trae nada que escapar.
+              // A fixed note: it brings nothing to escape.
               await client.query(
                 `comment on table ${q(place.schema)}.${q(name)} is '${RETIRED_NOTE}'`,
               );
@@ -1735,34 +1762,35 @@ export function createPostgresMaterializationStore(
       const id = checkPlaceOwner(owner);
       checkTableName(table, isReservedTable);
       const { account } = dropOptions;
-      // Si la tabla sigue en el esquema del espacio, primero pasa al de la conexión: si no, se
-      // borraría la fila y la tabla quedaría allá, sin nadie que la quitara.
+      // If the table is still in the workspace schema, it first moves to the connection's:
+      // otherwise, the row would be deleted and the table would be left there, with no one to
+      // remove it.
       if (!isSaved(id)) await ensureConverted(id);
       const { schema } = await placeOf(id);
       const legacyPlace = isSaved(id) ? null : await legacyPlaceOf(id.workspaceId);
-      /** El error de la cuenta sigue tal cual: es de quien llama, no del almacén. */
+      /** The ledger error goes on as is: it is the caller's, not the store's. */
       let accountFailure: { readonly error: unknown } | undefined;
       try {
-        // Sin preparar: quitar nunca crea el lugar. Si el esquema ya no existe, no hay nada que
-        // quitar (la base lo dice como un aviso, no como un error).
+        // Without preparing: removing never creates the place. If the schema no longer exists,
+        // there is nothing to remove (the database says it as a notice, not as an error).
         const dropLocks =
           isSaved(id) || legacyPlace === null
             ? [placeLock(id)]
             : await tableLocks(id, legacyPlace, table);
         await inTransaction(dropLocks, async (client) => {
-          // También la copia que haya en el esquema anterior del espacio (una que no se pasó
-          // porque su fila nunca cargó, o que dejó después una instancia con el código anterior):
-          // si no, quedaría allá sin fila, donde nadie la quita. Va antes del paso de la cuenta,
-          // porque mira la fila.
+          // Also the copy there may be in the workspace's previous schema (one that did not move
+          // because its row never loaded, or that an instance with the previous code left
+          // afterwards): otherwise, it would be left there without a row, where no one removes it.
+          // It goes before the ledger step, because it looks at the row.
           if (!isSaved(id) && legacyPlace !== null) {
             await dropLegacyCopy(client, dropLocks, id, legacyPlace, table);
           }
           if (isSaved(id)) await claimUnread(client, schema, table);
           await client.query(`drop table if exists ${q(schema)}.${q(table)}`);
           if (account === undefined) return;
-          // La fila se va con la tabla, en esta transacción y con el candado de la conexión, el
-          // mismo que espera una carga para poner su tabla (ADR 0069). Va después de quitar la
-          // tabla, que es donde se espera a quien la lee: la fila no queda tomada mientras tanto.
+          // The row goes with the table, in this transaction and with the connection lock, the same
+          // one a load waits for to put its table (ADR 0069). It goes after removing the table,
+          // which is where whoever reads it is waited for: the row is not held taken meanwhile.
           try {
             await account(drizzle(client, { schema: accountSchema }));
           } catch (error) {
@@ -1797,9 +1825,9 @@ export function createPostgresMaterializationStore(
       } catch (error) {
         if (signal?.aborted) throw signal.reason;
         if (!isAuthFailure(error)) throw toStoreError(error);
-        // La clave o el rol cambiaron por fuera (otra instancia con otro secreto, una base
-        // restaurada en otro servidor, o el lugar se borró): se prepara de nuevo y se intenta una
-        // vez más. Si el lugar se borró, preparar lo dice y no crea nada.
+        // The password or the role changed from outside (another instance with another secret, a
+        // database restored on another server, or the place was deleted): it is prepared again and
+        // tried once more. If the place was deleted, preparing says so and creates nothing.
         await ready(id, true);
         try {
           acquired = await connect();
@@ -1809,7 +1837,7 @@ export function createPostgresMaterializationStore(
         }
       }
       const session = createStoreSession(acquired.client, place.schema, acquired.release);
-      // Los datasets guardados nacieron con este formato: no hay nada que pasarles antes de leer.
+      // Saved datasets were born with this format: there is nothing to move to them before reading.
       if (isSaved(id)) return session;
       return {
         async introspect(request, call) {
@@ -1826,7 +1854,8 @@ export function createPostgresMaterializationStore(
 
     async dropConnection(owner) {
       const id = checkOwner(owner);
-      // Lo que siga en el esquema del espacio pasa antes al de la conexión, que se borra entero.
+      // What is still in the workspace schema moves first to the connection's, which is deleted
+      // whole.
       await ensureConverted(id, true);
       const { schema, role } = await placeOf(id);
       const database = await currentDatabase();
@@ -1840,8 +1869,8 @@ export function createPostgresMaterializationStore(
             await client.query(`revoke all on database ${q(database)} from ${q(role)}`);
             await client.query(`drop role ${q(role)}`);
           }
-          // La marca va con el borrado: una preparación que esperaba este candado la ve y no
-          // vuelve a crear el rol ni el esquema.
+          // The mark goes with the deletion: a preparation that was waiting for this lock sees it
+          // and does not create the role or the schema again.
           await client.query(
             `insert into ${gone} (connection_id) values ($1) on conflict do nothing`,
             [id.connectionId],
@@ -1850,8 +1879,9 @@ export function createPostgresMaterializationStore(
       } catch (error) {
         throw toStoreError(error);
       }
-      // Una sesión pudo abrir una conexión entre el primer retiro y el borrado del rol: esa
-      // tampoco debe quedar guardada, porque el rol con que entró ya no existe.
+      // A session may have opened a connection between the first retirement and the deletion of the
+      // role: that one must not be kept either, because the role it signed in with no longer
+      // exists.
       await readerPool.evictRole(role);
     },
 
@@ -1868,13 +1898,14 @@ export function createPostgresMaterializationStore(
 }
 
 /**
- * El almacén con el plazo de lo largo en todo lo que le pide a la base de la app (ADR 0088): espera
- * candados (hasta `lockTimeoutMs`), carga de a mucho y borra esquemas enteros, y no puede caer por
- * el plazo pensado para una consulta corta. Lo pide quien sea: una petición o una tarea. Va también
- * en los métodos de la sesión, que el motor llama después de abrirla: antes de leer, convierten lo
- * que quede del formato anterior. Lo que la sesión lee va por el pool de lectura, con sus plazos.
+ * The store with the deadline of the long work in everything it asks of the app database (ADR
+ * 0088): it waits for locks (up to `lockTimeoutMs`), loads a lot at a time and deletes whole
+ * schemas, and cannot fall to the deadline meant for a short query. Whoever asks: a request or a
+ * task. It also goes in the session methods, which the engine calls after opening it: before
+ * reading, they convert what is left of the previous format. What the session reads goes through
+ * the read pool, with its own deadlines.
  *
- * Cada miembro se nombra aquí: uno nuevo del almacén que no se nombre no compila.
+ * Each member is named here: a new one of the store that is not named does not compile.
  */
 function onLongDeadline(store: PostgresMaterializationStore): PostgresMaterializationStore {
   const long = <T>(work: () => Promise<T>): Promise<T> => withQueryDeadline("long", work);
@@ -1908,11 +1939,10 @@ function onLongDeadline(store: PostgresMaterializationStore): PostgresMaterializ
 }
 
 /**
- * Cómo se escriben las consultas sobre el almacén. Es un Postgres, y declara lo mismo que el
- * conector de Postgres (ADR 0066): los textos repiten la comilla, dos sentencias necesitan su
- * punto y coma, y cada parámetro va con el nombre de su tipo, porque el almacén también recibe
- * los valores como texto. Así un dataset de archivos se comporta igual que uno de una base, también
- * con las fórmulas (ADR 0228).
+ * How queries over the store are written. It is a Postgres, and declares the same as the Postgres
+ * connector (ADR 0066): texts repeat the quote, two statements need their semicolon, and each
+ * parameter goes with the name of its type, because the store also receives the values as text.
+ * That way a file dataset behaves the same as one of a database, also with formulas (ADR 0228).
  */
 export const POSTGRES_STORE_DIALECT: SqlDialect = {
   name: "postgresql",
@@ -1932,8 +1962,8 @@ export const POSTGRES_STORE_DIALECT: SqlDialect = {
     time: "time",
   },
   rowLimit: "limit",
-  // El texto como lo escribe el servidor (el de un `char(n)` con sus espacios) y comparado por
-  // sus bytes, tenga la columna la intercalación que tenga (ADR 0226).
+  // The text as the server writes it (that of a `char(n)` with its spaces) and compared by its
+  // bytes, whatever collation the column has (ADR 0226).
   grouping: {
     exactText: `CASE WHEN num_nulls({x}) = 0 THEN format('%s', {x}) COLLATE "C" END`,
   },
@@ -1941,9 +1971,9 @@ export const POSTGRES_STORE_DIALECT: SqlDialect = {
 };
 
 /**
- * Lo que sabe hacer una sesión del almacén. Cancelar suelta la conexión y pide a la base que corte
- * lo que corría (ADR 0069), pero todavía no dice `cancel`: sumarlo cambia lo que la app espera de
- * la sesión, y queda como propuesta del ADR. Tampoco `estimate`.
+ * What a store session knows how to do. Cancelling releases the connection and asks the database to
+ * cancel what was running (ADR 0069), but it does not say `cancel` yet: adding it changes what the
+ * app expects of the session, and it stays as a proposal of the ADR. Nor `estimate`.
  */
 export const POSTGRES_STORE_CAPABILITIES: readonly Capability[] = [
   "catalog",
@@ -1952,13 +1982,13 @@ export const POSTGRES_STORE_CAPABILITIES: readonly Capability[] = [
 ];
 
 /**
- * Arma las inserciones de una carga: junta filas por columna y las manda en una sola sentencia,
- * con un arreglo de textos por columna como parámetro (`unnest`), que la base convierte al tipo
- * de cada columna. Ningún valor va pegado en el texto de la sentencia.
+ * Builds the inserts of a load: it gathers rows by column and sends them in a single statement,
+ * with one array of texts per column as a parameter (`unnest`), which the database converts to the
+ * type of each column. No value goes pasted into the statement text.
  *
- * Una columna de fechas y horas toma la forma de su primer valor no vacío (instante o sin zona).
- * Mientras no tenga ninguno, se crea sin zona; si el primero llega después y es un instante, la
- * columna se cambia (toda vacía hasta ahí, así que no se pierde nada).
+ * A column of dates and times takes the form of its first non-empty value (instant or without
+ * zone). As long as it has none, it is created without zone; if the first one arrives later and is
+ * an instant, the column is changed (all empty until then, so nothing is lost).
  */
 function createLoader(columns: readonly StoreColumn[]) {
   type Form = "instant" | "local" | undefined;
@@ -1976,7 +2006,7 @@ function createLoader(columns: readonly StoreColumn[]) {
   };
 
   return {
-    /** Suma una fila. `created` dice si la tabla ya existe con las formas que había. */
+    /** Adds a row. `created` says whether the table already exists with the forms there were. */
     add(row: readonly CommonValue[], created: boolean): void {
       if (!Array.isArray(row) || row.length !== columns.length) {
         throw new AppError("internal", "A row to load does not have one value per column", {
@@ -2003,13 +2033,13 @@ function createLoader(columns: readonly StoreColumn[]) {
     full(): boolean {
       return rows >= CHUNK_ROWS || bytes >= CHUNK_BYTES;
     },
-    /** Las columnas de la tabla, para crearla. */
+    /** The columns of the table, to create it. */
     definition(): string {
       return columns
         .map((column, index) => `${q(column.name)} ${storageOf(index).sourceType}`)
         .join(", ");
     },
-    /** Lo juntado hasta ahora, listo para insertar, y lo vacía. */
+    /** What has been gathered so far, ready to insert, and empties it. */
     take(): {
       sql: string;
       values: (string | null)[][] | undefined;
