@@ -31,6 +31,8 @@
  * armada que venga, llega más allá de lo que el rol puede leer.
  */
 import {
+  assertExecutionLimits,
+  assertMaxResources,
   type CallOptions,
   type Catalog,
   type CatalogResource,
@@ -402,14 +404,20 @@ export function createStoreSession(
 
   return {
     async introspect(request, call): Promise<Catalog> {
+      // The store does not go through the connector contract, so its limits are checked here. With a
+      // `NaN`, "am I over?" is false and everything is returned.
+      const maxResources = assertMaxResources(request, {
+        connector: "materialization",
+        method: "introspect",
+      });
       enter(call);
       try {
         await guarded(call, () => client.query(beginRead(schema, INTROSPECT_TIMEOUT_MS)));
         try {
           return await guarded(call, async () => {
-            const found = await textQuery(TABLES_SQL, [schema, request.maxResources + 1]);
-            const truncated = found.rows.length > request.maxResources;
-            const rows = found.rows.slice(0, request.maxResources);
+            const found = await textQuery(TABLES_SQL, [schema, maxResources + 1]);
+            const truncated = found.rows.length > maxResources;
+            const rows = found.rows.slice(0, maxResources);
             const columns = new Map<string, ColumnInfo[]>();
             if (rows.length > 0) {
               const described = await textQuery(COLUMNS_SQL, [rows.map((row) => row[2] ?? "")]);
@@ -449,6 +457,10 @@ export function createStoreSession(
     },
 
     async execute(request, call) {
+      const limits = assertExecutionLimits(request.limits, {
+        connector: "materialization",
+        method: "execute",
+      });
       enter(call);
       let released = false;
       const release = async (): Promise<void> => {
@@ -465,7 +477,6 @@ export function createStoreSession(
         }
       };
       try {
-        const { limits } = request;
         const batchRows = Math.max(1, limits.maxBatchRows);
         const deadline = performance.now() + serverTimeout(limits.timeoutMs);
         let delivered = 0;
