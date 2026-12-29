@@ -3,9 +3,10 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     environment: "node",
-    // Cada archivo crea una base y cuentas en el servidor: de a pocos a la vez.
+    // Each file creates a database and accounts on the server: a few at a time.
     maxWorkers: 2,
-    // Crear bases y cuentas en el servidor toma segundos, y más con la máquina cargada.
+    // Creating databases and accounts on the server takes seconds, and more with the machine
+    // loaded.
     hookTimeout: 120_000,
     testTimeout: 60_000,
   },

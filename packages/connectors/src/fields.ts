@@ -1,18 +1,18 @@
 /**
- * Campos declarados. Un conector no trae pantallas: declara una lista de campos y de ella salen
- * el formulario, la validación y qué se guarda cifrado. La misma lista sirve para los datos de
- * la conexión y para las opciones de un recurso.
+ * Declared fields. A connector brings no screens: it declares a list of fields and from it come the
+ * form, the validation and what is stored encrypted. The same list serves for the connection data
+ * and for the options of a resource.
  *
- * Cinco clases de campo: texto, secreto, entero, sí o no y lista cerrada. Un secreto es un
- * texto que se guarda cifrado y que ninguna ruta devuelve.
+ * Five kinds of field: text, secret, integer, yes or no and closed list. A secret is a text that is
+ * stored encrypted and that no route returns.
  *
- * Reglas al validar:
- * - Un texto vacío cuenta como ausente.
- * - Un campo con `visibleWhen` solo existe cuando se cumple su condición: si no se cumple, no
- *   es obligatorio y su valor se descarta.
- * - Un campo de una línea no acepta saltos de línea ni otros caracteres de control. Así un
- *   valor nunca parte en dos una cabecera o una dirección.
- * - Un problema nombra el campo y el motivo, nunca el valor: el valor puede ser un secreto.
+ * Rules on validating:
+ * - An empty text counts as absent.
+ * - A field with `visibleWhen` only exists when its condition is met: if it is not met, it is not
+ *   required and its value is discarded.
+ * - A single-line field does not accept line breaks or other control characters. That way a value
+ *   never splits a header or an address in two.
+ * - A problem names the field and the reason, never the value: the value may be a secret.
  *
  * An address field also declares its form (`format`), and `assertTypedValues` checks it on what a
  * person types. What was already stored is read without that check (ADR 0295).
@@ -25,23 +25,23 @@ import { hasControlCharacters, type LocalizedText, localizedTextSchema } from ".
 export const FIELD_KINDS = ["text", "secret", "integer", "boolean", "select"] as const;
 export type FieldKind = (typeof FIELD_KINDS)[number];
 
-/** El valor de un campo. Los secretos y las listas cerradas también son texto. */
+/** The value of a field. Secrets and closed lists are also text. */
 export type FieldValue = string | number | boolean;
 export type FieldValues = { readonly [key: string]: FieldValue };
 
-/** Muestra el campo solo cuando otro campo, declarado antes, tiene uno de estos valores. */
+/** Shows the field only when another field, declared before, has one of these values. */
 export interface FieldCondition {
   readonly field: string;
   readonly equals: FieldValue | readonly FieldValue[];
 }
 
 interface FieldBase {
-  /** Nombre estable del campo: es la clave con que se guarda su valor. */
+  /** Stable name of the field: it is the key its value is stored with. */
   readonly key: string;
   readonly label: LocalizedText;
   readonly help?: LocalizedText;
   readonly required: boolean;
-  /** El formulario lo muestra plegado, junto a los demás campos avanzados. */
+  /** The form shows it folded, along with the other advanced fields. */
   readonly advanced?: boolean;
   readonly visibleWhen?: FieldCondition;
 }
@@ -50,9 +50,9 @@ export interface TextField extends FieldBase {
   readonly kind: "text";
   readonly default?: string;
   readonly maxLength?: number;
-  /** Acepta varias líneas, como un certificado. */
+  /** Accepts several lines, like a certificate. */
   readonly multiline?: boolean;
-  /** Un valor de ejemplo que el formulario muestra en gris. No es un texto que se traduzca. */
+  /** An example value the form shows in gray. It is not a text to be translated. */
   readonly example?: string;
   /**
    * The field is an address, and this is the form it accepts (ADR 0295). Declare it in every address
@@ -64,7 +64,7 @@ export interface TextField extends FieldBase {
 export interface SecretField extends FieldBase {
   readonly kind: "secret";
   readonly maxLength?: number;
-  /** Acepta varias líneas, como una llave o el archivo de una cuenta de servicio. */
+  /** Accepts several lines, like a key or the file of a service account. */
   readonly multiline?: boolean;
 }
 
@@ -84,8 +84,9 @@ export interface SelectOption {
   readonly value: string;
   readonly label: LocalizedText;
   /**
-   * Con esta opción, los datos y la credencial viajan sin cifrar (ADR 0286). Opcional: la pantalla lo
-   * advierte al elegirla, y se puede elegir igual. Solo vale en los datos de la conexión.
+   * With this option, the data and the credential travel unencrypted (ADR 0286). Optional: the screen
+   * warns of it on choosing it, and it can be chosen all the same. It only holds in the connection
+   * data.
    */
   readonly unencrypted?: true;
 }
@@ -98,7 +99,7 @@ export interface SelectField extends FieldBase {
 
 export type ConnectorField = TextField | SecretField | IntegerField | BooleanField | SelectField;
 
-/** Un campo de las opciones de un recurso. Los secretos van solo en la conexión. */
+/** A field of the options of a resource. Secrets go only in the connection. */
 export type ResourceField = Exclude<ConnectorField, SecretField>;
 
 export const MAX_FIELDS = 64;
@@ -106,14 +107,15 @@ export const DEFAULT_TEXT_MAX_LENGTH = 1000;
 export const DEFAULT_SECRET_MAX_LENGTH = 10_000;
 export const MAX_FIELD_LENGTH = 100_000;
 
-// ── El esquema de la declaración ───────────────────────────────────────────────────────
+// ── The schema of the declaration ───────────────────────────────────────────────────────
 
 const KEY = /^[a-z][a-zA-Z0-9]{0,39}$/;
 const fieldValueSchema = z.union([z.string().max(MAX_FIELD_LENGTH), z.number(), z.boolean()]);
 const maxLengthSchema = z.number().int().min(1).max(MAX_FIELD_LENGTH).optional();
 
 const base = {
-  // Una clave que ya existe en todo objeto (`constructor`, `toString`) se prestaría a confusión.
+  // A key that already exists in every object (`constructor`, `toString`) would lend itself to
+  // confusion.
   key: z
     .string()
     .regex(KEY)
@@ -177,7 +179,7 @@ export const fieldSchema = z.discriminatedUnion("kind", [
 
 export const fieldListSchema = z.array(fieldSchema).max(MAX_FIELDS);
 
-// ── Validar valores ────────────────────────────────────────────────────────────────────
+// ── Validating values ────────────────────────────────────────────────────────────────────
 
 export const FIELD_PROBLEMS = [
   "required",
@@ -197,7 +199,7 @@ export const FIELD_PROBLEMS = [
 export type FieldProblemCode = (typeof FIELD_PROBLEMS)[number];
 
 export interface FieldProblem {
-  /** La clave del campo. Vacía si lo recibido ni siquiera es un objeto. */
+  /** The key of the field. Empty if what was received is not even an object. */
   readonly field: string;
   readonly problem: FieldProblemCode;
 }
@@ -224,7 +226,7 @@ function defaultOf(field: ConnectorField): FieldValue | undefined {
   return field.kind === "secret" ? undefined : field.default;
 }
 
-/** Revisa un valor presente contra su campo. Devuelve el problema, o null si está bien. */
+/** Checks a present value against its field. Returns the problem, or null if it is fine. */
 function problemOf(field: ConnectorField, raw: unknown): FieldProblemCode | null {
   switch (field.kind) {
     case "text":
@@ -250,8 +252,8 @@ function problemOf(field: ConnectorField, raw: unknown): FieldProblemCode | null
 }
 
 /**
- * Valida lo recibido contra una lista de campos. Devuelve los valores con sus valores por
- * defecto puestos y sin los campos que no aplican, o la lista de problemas.
+ * Validates what was received against a list of fields. Returns the values with their default
+ * values set and without the fields that do not apply, or the list of problems.
  */
 export function parseFieldValues(
   fields: readonly ConnectorField[],
@@ -278,7 +280,7 @@ export function parseFieldValues(
       problems.push({ field: field.key, problem });
       continue;
     }
-    // `problemOf` ya comprobó que es texto, número entero o booleano.
+    // `problemOf` already checked that it is text, an integer or a boolean.
     if (typeof raw === "string" || typeof raw === "number" || typeof raw === "boolean") {
       values[field.key] = raw;
     }
@@ -288,7 +290,7 @@ export function parseFieldValues(
     : { ok: true, values: Object.freeze(values) };
 }
 
-/** Igual que `parseFieldValues`, pero lanza un error que nombra cada campo con problema. */
+/** Like `parseFieldValues`, but throws an error that names each field with a problem. */
 export function assertFieldValues(fields: readonly ConnectorField[], input: unknown): FieldValues {
   const result = parseFieldValues(fields, input);
   if (result.ok) return result.values;
@@ -352,7 +354,7 @@ export function assertTypedValues(
   return values;
 }
 
-// ── Coherencia de una lista de campos ──────────────────────────────────────────────────
+// ── Consistency of a list of fields ──────────────────────────────────────────────────
 
 function conditionProblem(
   field: ConnectorField,
@@ -371,8 +373,8 @@ function conditionProblem(
 }
 
 /**
- * Problemas de una lista de campos que el esquema, campo por campo, no ve: claves repetidas,
- * condiciones que apuntan a un campo que no existe, valores por defecto imposibles.
+ * Problems of a list of fields that the schema, field by field, does not see: repeated keys,
+ * conditions pointing to a field that does not exist, impossible default values.
  */
 export function fieldListProblems(fields: readonly ConnectorField[]): string[] {
   const problems: string[] = [];
@@ -409,12 +411,12 @@ export function fieldListProblems(fields: readonly ConnectorField[]): string[] {
   return problems;
 }
 
-/** Las claves de los campos secretos: lo que se guarda cifrado y nunca se devuelve. */
+/** The keys of the secret fields: what is stored encrypted and never returned. */
 export function secretKeysOf(fields: readonly ConnectorField[]): string[] {
   return fields.filter((field) => field.kind === "secret").map((field) => field.key);
 }
 
-// ── Tipos que salen de la declaración ──────────────────────────────────────────────────
+// ── Types that come out of the declaration ──────────────────────────────────────────────────
 
 type ValueOfField<F> = F extends { readonly kind: "integer" }
   ? number
@@ -427,7 +429,9 @@ type ValueOfField<F> = F extends { readonly kind: "integer" }
       ? V
       : string;
 
-/** Un campo tiene valor siempre si es obligatorio o trae valor por defecto, y no es condicional. */
+/**
+ * A field always has a value if it is required or brings a default value, and is not conditional.
+ */
 type AlwaysPresent<F> = F extends { readonly visibleWhen: object }
   ? false
   : F extends { readonly required: true }
@@ -439,8 +443,8 @@ type AlwaysPresent<F> = F extends { readonly visibleWhen: object }
 type Simplify<T> = { [K in keyof T]: T[K] } & {};
 
 /**
- * Los valores ya validados de una lista de campos, con el tipo de cada uno. Con una lista que
- * el compilador no conoce al detalle, es un objeto de valores sueltos.
+ * The already validated values of a list of fields, with the type of each. With a list the compiler
+ * does not know in detail, it is an object of loose values.
  */
 export type FieldValuesOf<Fs extends readonly ConnectorField[]> = string extends Fs[number]["key"]
   ? FieldValues

@@ -1,8 +1,8 @@
 /**
- * Lleva lo que falla en el controlador de MongoDB a las clases de error del contrato.
+ * Carries what fails in the MongoDB driver to the error classes of the contract.
  *
- * El mensaje fijo es nuestro y no repite nada de lo que se le mandó a la fuente. El original va
- * aparte (`sourceMessage`) y solo lo ve quien administra la conexión.
+ * The fixed message is ours and repeats nothing of what was sent to the source. The original goes
+ * apart (`sourceMessage`) and only whoever administers the connection sees it.
  */
 import { SourceError, type SourceErrorClass } from "@mixto/connectors";
 import {
@@ -51,23 +51,23 @@ const UNREACHABLE: Classified = {
   message: "The server could not be reached",
 };
 
-/** Los números de error del servidor que no son un problema de lo que se pidió. */
+/** The server error numbers that are not a problem of what was asked. */
 const BY_CODE: ReadonlyMap<number, Classified> = new Map([
-  // Credencial rechazada: el servidor y, con otro número, el servicio administrado.
+  // Rejected credential: the server and, with another number, the managed service.
   [18, REJECTED],
   [8000, REJECTED],
   [13, NOT_ALLOWED],
-  // Su plazo.
+  // Its deadline.
   [50, TOO_SLOW],
   [262, TOO_SLOW],
   [146, NO_RESOURCE],
   [292, NO_RESOURCE],
-  // Cortada o con el cursor perdido.
+  // Cut off or with the cursor lost.
   [43, INTERRUPTED],
   [237, INTERRUPTED],
   [175, INTERRUPTED],
   [11601, INTERRUPTED],
-  // Apagándose, o cambiando de servidor principal.
+  // Shutting down, or changing primary server.
   [6, NOT_AVAILABLE],
   [7, NOT_AVAILABLE],
   [89, NOT_AVAILABLE],
@@ -81,13 +81,13 @@ const BY_CODE: ReadonlyMap<number, Classified> = new Map([
   [13436, NOT_AVAILABLE],
 ]);
 
-/** El número con que contestó el servidor, si fue él quien falló. */
+/** The number the server answered with, if it was the one that failed. */
 export function serverCodeOf(error: unknown): number | undefined {
   if (!(error instanceof MongoServerError)) return undefined;
   return typeof error.code === "number" ? error.code : 0;
 }
 
-/** Los códigos de red y de cifrado del error y de lo que lo causó. */
+/** The network and encryption codes of the error and of what caused it. */
 function codesOf(error: unknown): string[] {
   const codes: string[] = [];
   let current: unknown = error;
@@ -99,7 +99,7 @@ function codesOf(error: unknown): string[] {
   return codes;
 }
 
-/** El otro lado cerró la conexión sin decir por qué. */
+/** The other side closed the connection without saying why. */
 export function wasCut(error: unknown): boolean {
   return codesOf(underlying(error)).some((code) => code === "ECONNRESET" || code === "EPIPE");
 }
@@ -136,7 +136,7 @@ function classify(error: unknown): Classified {
   return NOT_AVAILABLE;
 }
 
-/** La falla de verdad detrás de «no hay ningún servidor». */
+/** The real failure behind "there is no server". */
 function underlying(error: unknown): unknown {
   const reason: unknown =
     error instanceof Error && error.name === "MongoServerSelectionError"
@@ -153,14 +153,14 @@ function underlying(error: unknown): unknown {
 }
 
 /**
- * Convierte cualquier falla en un error de la fuente. Lo que ya lo es pasa tal cual; lo que no se
- * reconoce se trata como una fuente que no está disponible, con el mensaje original aparte.
+ * Turns any failure into a source error. What already is one passes as is; what is not recognized
+ * is treated as a source that is not available, with the original message apart.
  */
 export function toSourceError(error: unknown): SourceError {
   if (error instanceof SourceError) return error;
   const real = underlying(error);
   const { errorClass, message } = classify(real);
-  // No se guarda el error original como causa: trae lo que se pidió y datos de la fuente.
+  // The original error is not kept as cause: it brings what was asked and data of the source.
   return new SourceError(errorClass, message, {
     sourceMessage: real instanceof Error ? real.message : "The source failed",
   });

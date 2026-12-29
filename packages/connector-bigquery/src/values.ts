@@ -1,11 +1,11 @@
 /**
- * Cómo se llevan los tipos de la bodega a los diez tipos comunes del contrato, y los valores de
- * un lado al otro.
+ * How the warehouse types are carried to the ten common types of the contract, and the values from
+ * one side to the other.
  *
- * Las filas llegan por la API en JSON, con cada valor escrito como texto: así un entero grande,
- * un decimal o una fecha no pasan por un número de máquina. Los instantes se piden como
- * microsegundos enteros (`useInt64Timestamp`) para no perder la fracción. Aquí se convierte cada
- * valor, por columna, a la forma única de su tipo.
+ * The rows arrive through the API in JSON, with each value written as text: that way a large
+ * integer, a decimal or a date do not go through a machine number. Instants are requested as
+ * integer microseconds (`useInt64Timestamp`) so as not to lose the fraction. Here each value is
+ * converted, per column, to the single form of its type.
  */
 import {
   type ColumnInfo,
@@ -18,7 +18,7 @@ import {
 import { AppError } from "@mixto/core";
 import { asRecord } from "./api";
 
-/** Una columna del esquema que entrega la fuente. */
+/** A column of the schema the source delivers. */
 export interface SchemaField {
   readonly name: string;
   readonly type: string;
@@ -26,7 +26,9 @@ export interface SchemaField {
   readonly fields: readonly SchemaField[];
 }
 
-/** Lee el esquema de una respuesta de la fuente. Lo que no calza queda como texto sin nombre. */
+/**
+ * Reads the schema of a response of the source. What does not match is left as text without a name.
+ */
 export function schemaFieldsOf(schema: unknown): SchemaField[] {
   const list = asRecord(schema)?.fields;
   if (!Array.isArray(list)) return [];
@@ -43,7 +45,7 @@ export function schemaFieldsOf(schema: unknown): SchemaField[] {
 
 const STRUCT_TYPES = new Set(["RECORD", "STRUCT"]);
 
-/** El tipo común de una columna. Un arreglo o un registro llega como JSON. */
+/** The common type of a column. An array or a record arrives as JSON. */
 export function commonTypeOf(field: SchemaField): CommonType {
   if (field.mode === "REPEATED" || STRUCT_TYPES.has(field.type)) return "json";
   switch (field.type) {
@@ -73,7 +75,7 @@ export function commonTypeOf(field: SchemaField): CommonType {
     case "BYTES":
       return "binary";
     default:
-      // Texto, geografía, intervalos y rangos: tal como los escribe la fuente.
+      // Text, geography, intervals and ranges: just as the source writes them.
       return "text";
   }
 }
@@ -87,13 +89,13 @@ export function columnOf(field: SchemaField): ColumnInfo {
   };
 }
 
-// ── Valores ────────────────────────────────────────────────────────────────────────────
+// ── Values ─────────────────────────────────────────────────────────────────────────────
 
-/** Los instantes que la fuente admite: de 0001-01-01 a 9999-12-31, en microsegundos. */
+/** The instants the source admits: from 0001-01-01 to 9999-12-31, in microseconds. */
 const MIN_MICROS = -62_135_596_800_000_000n;
 const MAX_MICROS = 253_402_300_799_999_999n;
 
-/** Microsegundos desde 1970 a un instante en UTC. Fuera de rango, nulo. */
+/** Microseconds since 1970 to an instant in UTC. Out of range, null. */
 export function instantOf(micros: bigint): string | null {
   if (micros < MIN_MICROS || micros > MAX_MICROS) return null;
   let seconds = micros / 1_000_000n;
@@ -113,7 +115,7 @@ function timestampOf(raw: string): CommonValue<"datetime"> {
     const instant = instantOf(BigInt(raw));
     return instant === null ? null : toCommonValue("datetime", instant);
   }
-  // Una versión de la API que escribe segundos con decimales (`1.7E9`).
+  // A version of the API that writes seconds with decimals (`1.7E9`).
   const seconds = Number(raw);
   if (!Number.isFinite(seconds)) return null;
   const instant = instantOf(BigInt(Math.round(seconds * 1_000_000)));
@@ -125,7 +127,7 @@ function jsonOf(raw: string): CommonValue<"json"> {
   try {
     parsed = JSON.parse(raw);
   } catch {
-    // Un JSON que la fuente entrega mal escrito no se puede representar: llega como nulo.
+    // A JSON the source delivers badly written cannot be represented: it arrives as null.
     return null;
   }
   return toCommonValue("json", parsed);
@@ -137,7 +139,7 @@ function invalidCell(): AppError {
   });
 }
 
-/** Un valor escalar tal como lo escribe la fuente, a su tipo común. */
+/** A scalar value as the source writes it, to its common type. */
 function scalarOf(field: SchemaField, raw: unknown): CommonValue {
   if (raw === null || raw === undefined) return null;
   if (typeof raw !== "string") throw invalidCell();
@@ -175,7 +177,7 @@ function scalarOf(field: SchemaField, raw: unknown): CommonValue {
   }
 }
 
-/** Un valor con su forma de JSON: lo que va dentro de un arreglo o de un registro. */
+/** A value with its JSON shape: what goes inside an array or a record. */
 function nestedOf(field: SchemaField, raw: unknown): JsonValue {
   if (raw === null || raw === undefined) return null;
   if (field.mode === "REPEATED") {
@@ -195,14 +197,14 @@ function nestedOf(field: SchemaField, raw: unknown): JsonValue {
   return scalarOf(field, raw) as JsonValue;
 }
 
-/** Una celda de una fila (`{ v: ... }`) a su valor común. */
+/** A cell of a row (`{ v: ... }`) to its common value. */
 export function cellOf(field: SchemaField, raw: unknown): CommonValue {
   if (raw === null || raw === undefined) return null;
   if (field.mode === "REPEATED" || STRUCT_TYPES.has(field.type)) return nestedOf(field, raw);
   return scalarOf(field, raw);
 }
 
-/** Convierte las filas de una página, tal como llegan, a filas de tipos comunes. */
+/** Converts the rows of a page, as they arrive, into rows of common types. */
 export function rowsOf(
   fields: readonly SchemaField[],
   rows: unknown,
@@ -215,12 +217,12 @@ export function rowsOf(
   });
 }
 
-// ── Parámetros ─────────────────────────────────────────────────────────────────────────
+// ── Parameters ─────────────────────────────────────────────────────────────────────────
 
-/** Una cifra de un decimal cabe en el tipo corto de la fuente: 29 enteras y 9 decimales. */
+/** A figure of a decimal fits in the short type of the source: 29 integer digits and 9 decimals. */
 const NUMERIC_SHAPE = /^-?\d{1,29}(?:\.\d{1,9})?$/;
 
-/** El tipo de la fuente para un parámetro. */
+/** The source type for a parameter. */
 export function parameterTypeOf(param: QueryParam): string {
   switch (param.type) {
     case "text":
@@ -238,7 +240,7 @@ export function parameterTypeOf(param: QueryParam): string {
     case "date":
       return "DATE";
     case "datetime":
-      // Con `Z` es un instante; sin ella, una hora de reloj sin zona.
+      // With `Z` it is an instant; without it, a clock time without a zone.
       return typeof param.value === "string" && param.value.endsWith("Z")
         ? "TIMESTAMP"
         : "DATETIME";
@@ -247,7 +249,7 @@ export function parameterTypeOf(param: QueryParam): string {
   }
 }
 
-/** El valor de un parámetro como lo recibe la fuente: texto, o nulo. */
+/** The value of a parameter as the source receives it: text, or null. */
 function parameterValueOf(param: QueryParam): string | null {
   const { value } = param;
   if (value === null) return null;
@@ -255,7 +257,7 @@ function parameterValueOf(param: QueryParam): string | null {
   return String(value);
 }
 
-/** Un parámetro de la consulta, en el orden de sus marcas `?`. */
+/** A query parameter, in the order of its `?` placeholders. */
 export function queryParameterOf(param: QueryParam) {
   return {
     parameterType: { type: parameterTypeOf(param) },

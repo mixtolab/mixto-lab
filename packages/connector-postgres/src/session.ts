@@ -1,29 +1,30 @@
 /**
- * La sesión de Postgres: una conexión, un llamado a la vez.
+ * The Postgres session: one connection, one call at a time.
  *
- * - Cada consulta corre en una transacción de solo lectura, con el plazo que le queda. La
- *   transacción es el candado: aunque la credencial pueda escribir, la sesión no escribe.
- * - Con una cuenta que llega a los archivos o a los programas del servidor no corre nada: la
- *   transacción no impide eso. Se mira en cada transacción, antes de la consulta (ADR 0234,
+ * - Each query runs in a read-only transaction, with the deadline it has left. The transaction is
+ *   the lock: even if the credential can write, the session does not write.
+ * - With an account that reaches the server's files or programs nothing runs: the transaction does
+ *   not prevent that. It is looked at in each transaction, before the query (ADR 0234,
  *   `server-access.ts`).
- * - Un resultado se lee por lotes con un cursor de la base (`declare … cursor for`, `fetch`):
- *   no se carga entero en memoria.
- * - La consulta puede cambiar sus propios plazos (`set_config(…, true)`), y el servidor vuelve a
- *   mirar el plazo en cada lote. Por eso la sesión los fija de nuevo antes de cada lote, con el
- *   tiempo que queda, y otra vez al terminar el lote: ningún lote corre sin plazo y ninguna
- *   espera entre lotes queda con lo que puso la consulta (ADR 0059).
- * - Los textos llegan siempre en UTF-8, que es como los lee la librería, y los decimales de punto
- *   flotante llegan completos. La consulta puede cambiar los dos ajustes de los que eso depende
- *   (`client_encoding` y `extra_float_digits`, con `set_config` o con una función que lo haga), y
- *   el servidor escribe las filas de un `fetch` recién cuando lo terminó, con los valores que haya
- *   entonces. Por eso cada pedido de lote los fija antes del `fetch` y los lee después, en el
- *   mismo pedido: si alguno quedó cambiado, el lote no se entrega y el llamado falla (ADR 0059,
- *   "Cambios del arreglo" y "Cambios de la revisión del arreglo").
- * - El texto de quien escribe la consulta viaja siempre dentro de una sentencia preparada, donde
- *   el servidor no acepta más de una sentencia: nunca en un pedido simple.
- * - Lo que no cabe en un cursor (lo que no es una lectura) corre una sola vez, para que el
- *   servidor diga por qué no es una lectura, y nunca entrega filas.
- * - Cancelar corta lo que corre en el servidor (desde otra conexión) y deja la sesión usable.
+ * - A result is read in batches with a database cursor (`declare … cursor for`, `fetch`): it is not
+ *   loaded whole into memory.
+ * - The query can change its own deadlines (`set_config(…, true)`), and the server looks at the
+ *   deadline again in each batch. That is why the session sets them again before each batch, with
+ *   the time left, and again on finishing the batch: no batch runs without a deadline and no wait
+ *   between batches is left with what the query set (ADR 0059).
+ * - Texts always arrive in UTF-8, which is how the library reads them, and floating point decimals
+ *   arrive in full. The query can change the two settings that depend on (`client_encoding` and
+ *   `extra_float_digits`, with `set_config` or with a function that does it), and the server writes
+ *   the rows of a `fetch` only when it has finished it, with the values there are then. That is why
+ *   each batch request sets them before the `fetch` and reads them after, in the same request: if
+ *   either was left changed, the batch is not delivered and the call fails (ADR 0059, "Cambios del
+ *   arreglo" and "Cambios de la revisión del arreglo").
+ * - The text of whoever writes the query always travels inside a prepared statement, where the
+ *   server does not accept more than one statement: never in a simple request.
+ * - What does not fit in a cursor (what is not a read) runs only once, so that the server says why
+ *   it is not a read, and never delivers rows.
+ * - Cancelling cuts what runs on the server (from another connection) and leaves the session
+ *   usable.
  */
 import {
   type CallOptions,
@@ -65,7 +66,9 @@ import {
   type ResultField,
 } from "./values";
 
-/** Cuánto se espera a que el servidor suelte lo que tenía antes de dar la conexión por perdida. */
+/**
+ * How long is waited for the server to release what it had before giving the connection up as lost.
+ */
 const RELEASE_TIMEOUT_MS = 5000;
 
 type Text = string | null;
@@ -77,7 +80,9 @@ export interface PostgresSession {
   close(): Promise<void>;
 }
 
-/** Espera una promesa un tiempo; si no llega, falla. Para lo que no debe colgar a nadie. */
+/**
+ * Waits for a promise for a while; if it does not arrive, it fails. For what must not hang anyone.
+ */
 function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   return Promise.race([
     work,
@@ -87,16 +92,19 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   ]);
 }
 
-/** El plazo más largo que el servidor acepta, en milisegundos (casi 25 días). */
+/** The longest deadline the server accepts, in milliseconds (almost 25 days). */
 const MAX_STATEMENT_TIMEOUT_MS = 2_147_483_647;
 
-/** El plazo de una estimación: el plan no ejecuta la consulta, pero tampoco corre sin plazo. */
+/**
+ * The deadline of an estimate: the plan does not run the query, but it does not run without a
+ * deadline either.
+ */
 const ESTIMATE_TIMEOUT_MS = 30_000;
 
 /**
- * El plazo como lo acepta el servidor: un entero de milisegundos, de 1 al tope. Uno más largo se
- * recorta al tope (escrito tal cual, el servidor rechazaría la transacción). Sin tiempo, o sin un
- * número, queda en el mínimo: un llamado nunca corre sin plazo.
+ * The deadline as the server accepts it: an integer of milliseconds, from 1 to the cap. A longer
+ * one is trimmed to the cap (written as is, the server would reject the transaction). Without time,
+ * or without a number, it is left at the minimum: a call never runs without a deadline.
  */
 function serverTimeout(timeoutMs: number): number {
   if (Number.isNaN(timeoutMs)) return 1;
@@ -104,55 +112,58 @@ function serverTimeout(timeoutMs: number): number {
 }
 
 /**
- * El plazo de transacción de la fuente (`transaction_timeout`, desde la versión 17), leído al
- * abrir la sesión, antes de que corra ninguna consulta.
+ * The source's transaction deadline (`transaction_timeout`, since version 17), read on opening the
+ * session, before any query runs.
  */
 export interface TransactionTimeout {
-  /** ¿Lo tiene el servidor? Si no lo tiene, la sesión no lo nombra: el servidor lo rechazaría. */
+  /**
+   * Does the server have it? If it does not, the session does not name it: the server would reject
+   * it.
+   */
   readonly exists: boolean;
-  /** El que puso quien administra la fuente, en milisegundos. 0 es que no puso ninguno. */
+  /** The one set by whoever administers the source, in milliseconds. 0 is that they set none. */
   readonly ms: number;
 }
 
 /**
- * Lo que la sesión lee de la fuente al abrir: su plazo de transacción y cuánto texto muestra de
- * lo que corre cada conexión.
+ * What the session reads from the source on opening: its transaction deadline and how much text it
+ * shows of what each connection runs.
  */
 interface SourceSettings {
   readonly transaction: TransactionTimeout;
-  /** Cuántos bytes de lo que corre muestra el servidor en `pg_stat_activity`. */
+  /** How many bytes of what runs the server shows in `pg_stat_activity`. */
   readonly shownBytes: number;
 }
 
 /**
- * Los dos ajustes, en su unidad de base (milisegundos y bytes). Sin la fila de
- * `transaction_timeout`, el servidor no lo tiene.
+ * The two settings, in their base unit (milliseconds and bytes). Without the `transaction_timeout`
+ * row, the server does not have it.
  */
 const SOURCE_SETTINGS_SQL = `
 select name, setting from pg_catalog.pg_settings
 where name in ('transaction_timeout', 'track_activity_query_size')`;
 
-/** Lo que muestra el servidor si no dice otra cosa (`track_activity_query_size`). */
+/** What the server shows if it does not say otherwise (`track_activity_query_size`). */
 const DEFAULT_SHOWN_BYTES = 1024;
 
 /**
- * Mientras `transaction_timeout` vale más que 0, el servidor da por hecho que ese plazo corta
- * antes que los otros dos si es igual o menor que ellos, y no los arma. Una consulta puede
- * dejarlo así: lo sube al tope (el servidor arma ese plazo en casi 25 días) y lo baja a 1 (no lo
- * vuelve a armar). En 0, el servidor desarma ese plazo y arma siempre los otros dos. El plazo de
- * transacción que puso quien administra la fuente no se pierde: la sesión lo cuenta en el suyo
- * (`execute`, ADR 0059).
+ * While `transaction_timeout` is more than 0, the server takes it for granted that that deadline
+ * cuts before the other two if it is equal to or less than them, and does not arm them. A query can
+ * leave it like that: it raises it to the cap (the server arms that deadline at almost 25 days) and
+ * lowers it to 1 (it does not arm it again). At 0, the server disarms that deadline and always arms
+ * the other two. The transaction deadline set by whoever administers the source is not lost: the
+ * session counts it in its own (`execute`, ADR 0059).
  */
 function withoutTransactionTimeout(transaction: TransactionTimeout): string[] {
   return transaction.exists ? ["set local transaction_timeout = 0"] : [];
 }
 
 /**
- * Los dos plazos de lo que sigue: cuánto puede correr una sentencia y cuánto puede quedar la
- * transacción abierta sin hacer nada (si quien lee desaparece sin cerrar, el servidor cierra la
- * conexión). No fija `lock_timeout`: esperar un candado pasa siempre dentro de una sentencia, que
- * ya tiene su plazo, y uno propio solo podría alargar el que puso quien administra la fuente
- * (ADR 0059).
+ * The two deadlines of what follows: how long a statement can run and how long the transaction can
+ * stay open without doing anything (if the reader disappears without closing, the server closes the
+ * connection). It does not set `lock_timeout`: waiting for a lock always happens inside a
+ * statement, which already has its deadline, and one of its own could only lengthen the one set by
+ * whoever administers the source (ADR 0059).
  */
 function setTimeouts(timeoutMs: number, transaction: TransactionTimeout): string {
   const ms = serverTimeout(timeoutMs);
@@ -164,13 +175,13 @@ function setTimeouts(timeoutMs: number, transaction: TransactionTimeout): string
 }
 
 /**
- * Abre la transacción de solo lectura, con el plazo que queda. Su último `select` pregunta si la
- * cuenta llega al servidor (`SERVER_ACCESS_SQL`) y de paso fija la transacción en solo lectura:
- * antes de la primera consulta, el servidor deja pasar un `set transaction read write`, y esta
- * sesión no debe dejárselo a quien escribe la consulta.
+ * Opens the read-only transaction, with the deadline left. Its last `select` asks whether the
+ * account reaches the server (`SERVER_ACCESS_SQL`) and along the way fixes the transaction as
+ * read-only: before the first query, the server lets a `set transaction read write` through, and
+ * this session must not let whoever writes the query do it.
  *
- * Un cursor se planifica, por defecto, para entregar rápido las primeras filas. Aquí se leen
- * todas las que se piden: se planifica como una consulta cualquiera (`cursor_tuple_fraction`).
+ * A cursor is planned, by default, to deliver the first rows fast. Here all the requested ones are
+ * read: it is planned like any query (`cursor_tuple_fraction`).
  */
 export function beginReadOnly(timeoutMs: number, transaction: TransactionTimeout): string {
   return [
@@ -181,21 +192,21 @@ export function beginReadOnly(timeoutMs: number, transaction: TransactionTimeout
   ].join("; ");
 }
 
-/** El cursor con que la sesión lee una consulta. Vive lo que su transacción. */
+/** The cursor with which the session reads a query. It lives as long as its transaction. */
 const READ_CURSOR = '"mixto_read"';
 
 /**
- * Una consulta que la librería manda siempre como sentencia preparada, aunque no traiga valores:
- * el servidor no acepta ahí más de una sentencia.
+ * A query the library always sends as a prepared statement, even if it brings no values: the server
+ * does not accept more than one statement there.
  */
 interface PreparedStatement extends QueryConfig<unknown[]> {
   readonly queryMode: "extended";
 }
 
 /**
- * Deja la consulta dentro de un cursor de la base, sin correrla todavía. Va como sentencia
- * preparada aunque no traiga valores: así el servidor rechaza un texto con más de una sentencia,
- * y lo que sigue a `for` solo puede ser una lectura.
+ * Leaves the query inside a database cursor, without running it yet. It goes as a prepared
+ * statement even if it brings no values: that way the server rejects a text with more than one
+ * statement, and what follows `for` can only be a read.
  */
 function declareRead(sql: string, values: Text[]): PreparedStatement {
   return {
@@ -205,51 +216,53 @@ function declareRead(sql: string, values: Text[]): PreparedStatement {
   };
 }
 
-/** La copia de la consulta que va con cada lote, ya limpia. Solo la arma `activityCopy`. */
+/**
+ * The copy of the query that goes with each batch, already cleaned. Only `activityCopy` builds it.
+ */
 export interface ActivityCopy {
   readonly line: string;
 }
 
-/** Cuántos bytes ocupa en UTF-8 un punto de código. Uno suelto de un par vale 3, como U+FFFD. */
+/** How many bytes a code point takes up in UTF-8. A lone one of a pair counts 3, like U+FFFD. */
 function utf8Bytes(codePoint: number): number {
   if (codePoint < 0x80) return 1;
   if (codePoint < 0x800) return 2;
   return codePoint < 0x10000 ? 3 : 4;
 }
 
-/** Cuántas filas se piden en un lote: un entero, de 1 en adelante. */
+/** How many rows are requested in a batch: an integer, from 1 upwards. */
 function batchRowsOf(count: number): number {
   return Number.isFinite(count) ? Math.max(1, Math.floor(count)) : 1;
 }
 
-/** Lo que la sesión escribe en el pedido de un lote antes de la copia de la consulta. */
+/** What the session writes in a batch request before the copy of the query. */
 function fetchHead(count: number): string {
   return `fetch forward ${batchRowsOf(count)} from ${READ_CURSOR} -- `;
 }
 
 /**
- * Cuántos bytes de la copia alcanza a mostrar el servidor en un lote de hasta `count` filas: lo
- * que muestra (`track_activity_query_size`) menos lo que la sesión escribe antes y el final del
- * texto.
+ * How many bytes of the copy the server gets to show in a batch of up to `count` rows: what it
+ * shows (`track_activity_query_size`) minus what the session writes before and the end of the text.
  */
 export function activityCopyRoom(shownBytes: number, count: number): number {
   return Math.max(0, Math.floor(shownBytes) - 1 - fetchHead(count).length);
 }
 
 /**
- * La copia de la consulta que lleva cada pedido de lote, solo para que quien administra la fuente
- * la vea en `pg_stat_activity` mientras corre. Lo que corre es el `fetch`, y sin la copia el
- * servidor muestra solo eso.
+ * The copy of the query each batch request carries, only so that whoever administers the source
+ * sees it in `pg_stat_activity` while it runs. What runs is the `fetch`, and without the copy the
+ * server shows only that.
  *
- * Es texto de quien escribe la consulta. Viaja como comentario de línea (`--`) al final del
- * `fetch`, dentro de una sentencia preparada (`fetchStatements`):
- * - de la copia salen los saltos de línea (`\n` y `\r`), que terminarían el comentario, y el
- *   carácter nulo, que cortaría el pedido. Así el servidor lee el `fetch` y nada más;
- * - si algo de ella quedara igual fuera del comentario, no se ejecuta: en una sentencia preparada
- *   el servidor no acepta más de una sentencia, y lo que siga al `fetch` sin separarse es un
- *   error de sintaxis. Eso no depende de cómo lea el servidor un comentario;
- * - se recorta a `room` bytes (`activityCopyRoom`), sin partir un carácter. Mandar más no se
- *   vería.
+ * It is text of whoever writes the query. It travels as a line comment (`--`) at the end of the
+ * `fetch`, inside a prepared statement (`fetchStatements`):
+ * - the line breaks (`\n` and `\r`), which would end the comment, and the null character, which
+ *   would cut the request, are removed from the copy. That way the server reads the `fetch` and
+ *   nothing more;
+ * - if something of it were still left outside the comment, it is not run: in a prepared statement
+ *   the server does not accept more than one statement, and what follows the `fetch` without being
+ *   separated is a syntax error. That does not depend on how the server reads a comment;
+ * - it is trimmed to `room` bytes (`activityCopyRoom`), without splitting a character. Sending more
+ *   would not be seen.
  */
 export function activityCopy(sql: string, room: number): ActivityCopy {
   const available = Math.max(0, Math.floor(room));
@@ -264,34 +277,35 @@ export function activityCopy(sql: string, room: number): ActivityCopy {
   return { line: sql.slice(0, end).replace(/[\n\r\0]/g, " ") };
 }
 
-/** La codificación con que se piden y se leen todos los textos: la que la librería decodifica. */
+/** The encoding in which all texts are requested and read: the one the library decodes. */
 export const READ_ENCODING = "UTF8";
 
 /**
- * Un ajuste de la sesión del que depende cómo escribe el servidor los valores de una fila, y que
- * la consulta puede cambiar mientras corre.
+ * A session setting on which how the server writes the values of a row depends, and which the query
+ * can change while it runs.
  */
 export interface PinnedSetting {
   readonly name: string;
-  /** El valor que fija la sesión, escrito como lo dice el servidor en un `show`. */
+  /** The value the session sets, written as the server says it in a `show`. */
   readonly value: string;
-  /** Qué le pasaría al resultado con otro valor. Va en el mensaje de la fuente. */
+  /** What would happen to the result with another value. It goes in the source message. */
   readonly harm: string;
 }
 
 /**
- * Los ajustes que cada pedido de lote fija antes del `fetch` y lee después. Son los que, cambiados,
- * entregan un valor distinto del que hay en la fuente sin dar error:
+ * The settings each batch request sets before the `fetch` and reads after. They are the ones that,
+ * changed, deliver a value different from the one in the source without giving an error:
  *
- * - `client_encoding`: la librería lee siempre UTF-8, y con otra codificación el texto llega mal
- *   decodificado.
- * - `extra_float_digits`: de 0 para abajo el servidor redondea los decimales de punto flotante al
- *   escribirlos (`123456.789` sale como `100000`).
+ * - `client_encoding`: the library always reads UTF-8, and with another encoding text arrives badly
+ *   decoded.
+ * - `extra_float_digits`: from 0 downwards the server rounds floating point decimals on writing
+ *   them (`123456.789` comes out as `100000`).
  *
- * Lo demás que la sesión pide al abrirse (`DateStyle`, `bytea_output`) da error en el conversor si
- * la consulta lo cambia, y `TimeZone` no cambia el instante que llega: no van aquí.
+ * Everything else the session asks on opening (`DateStyle`, `bytea_output`) gives an error in the
+ * converter if the query changes it, and `TimeZone` does not change the instant that arrives: they
+ * do not go here.
  *
- * El orden importa solo para leer lo que contesta el pedido (`BatchPlan.reads`).
+ * The order matters only to read what the request answers (`BatchPlan.reads`).
  */
 export const PINNED_SETTINGS: readonly PinnedSetting[] = [
   { name: "client_encoding", value: READ_ENCODING, harm: "its text would be read wrongly" },
@@ -303,53 +317,54 @@ export const PINNED_SETTINGS: readonly PinnedSetting[] = [
 ];
 
 /**
- * Fija un ajuste para lo que sigue. Va antes del `fetch`. Con la codificación, así el servidor lee
- * la copia de la consulta (que va en el `fetch`) y escribe el `RowDescription` con ella. Con los
- * dos, así el lote no sale con lo que haya dejado un plan que la consulta cambió al armarse,
- * ni depende de que la fuente haya tomado lo que la sesión pidió al conectar.
+ * Sets a setting for what follows. It goes before the `fetch`. With the encoding, that way the
+ * server reads the copy of the query (which goes in the `fetch`) and writes the `RowDescription`
+ * with it. With both, that way the batch does not come out with whatever a plan that the query
+ * changed while being built may have left, nor depends on the source having taken what the session
+ * asked on connecting.
  */
 const pinSetting = (setting: PinnedSetting): string =>
   `set local ${setting.name} = '${setting.value}'`;
 
 /**
- * Lee un ajuste después del `fetch`. Es `show` y no `current_setting(…)`: un `show` no resuelve
- * ningún nombre, y la consulta puede cambiar el `search_path` de la transacción.
+ * Reads a setting after the `fetch`. It is `show` and not `current_setting(…)`: a `show` resolves
+ * no name, and the query can change the transaction's `search_path`.
  */
 const showSetting = (setting: PinnedSetting): string => `show ${setting.name}`;
 
 /**
- * El pedido de un lote: sus sentencias en orden y cuáles son las que importan. El resto fija
- * plazos y ajustes y no entrega nada.
+ * The request of a batch: its statements in order and which are the ones that matter. The rest set
+ * deadlines and settings and deliver nothing.
  */
 export interface BatchPlan {
   readonly statements: readonly string[];
-  /** La posición del `fetch`, la única sentencia que entrega filas y se describe. */
+  /** The position of the `fetch`, the only statement that delivers rows and is described. */
   readonly fetch: number;
   /**
-   * La posición de la sentencia que lee cada ajuste después del `fetch`, en el orden de
+   * The position of the statement that reads each setting after the `fetch`, in the order of
    * `PINNED_SETTINGS`.
    */
   readonly reads: readonly number[];
 }
 
 /**
- * Las sentencias del pedido de un lote, en orden. Cada una va como sentencia preparada, y todas
- * en un solo pedido (`BatchRequest`).
+ * The statements of a batch request, in order. Each one goes as a prepared statement, and all in a
+ * single request (`BatchRequest`).
  *
- * - Las primeras fijan los ajustes de `PINNED_SETTINGS` (`pinSetting`).
- * - Después va el `fetch`, con la copia de la consulta como comentario al final
- *   (`activityCopy`): la sesión no escribe nada después del texto de la persona.
- * - Después se lee cada ajuste (`showSetting`), sin que corra nada de la consulta entre el
- *   `fetch` y estas lecturas. El servidor corre el `fetch` entero y recién entonces escribe sus
- *   filas (pasa cada valor a texto y lo convierte a la codificación del cliente), así que todas
- *   las filas del lote salen con los valores que estas lecturas devuelven.
- * - Las que siguen vuelven a fijar el plazo de la transacción sin hacer nada: el servidor lo toma
- *   del valor que hay cuando termina de contestar el pedido, y la consulta lo pudo cambiar
- *   mientras corría el lote (a él o a `transaction_timeout`).
+ * - The first ones set the settings of `PINNED_SETTINGS` (`pinSetting`).
+ * - Then goes the `fetch`, with the copy of the query as a comment at the end (`activityCopy`): the
+ *   session writes nothing after the person's text.
+ * - Then each setting is read (`showSetting`), without anything of the query running between the
+ *   `fetch` and these reads. The server runs the whole `fetch` and only then writes its rows (turns
+ *   each value into text and converts it to the client encoding), so all the rows of the batch come
+ *   out with the values these reads return.
+ * - The ones that follow set the transaction deadline again without doing anything: the server
+ *   takes it from the value there is when it finishes answering the request, and the query could
+ *   have changed it while the batch ran (it or `transaction_timeout`).
  *
- * El plazo de la sentencia se fija antes, en otro pedido (`setTimeouts`): el servidor arma el
- * plazo del `fetch` cuando empieza a leerlo, con el valor que haya en ese momento, y ahí la
- * consulta todavía no corrió (las sentencias que van antes en este pedido son de la sesión).
+ * The statement deadline is set earlier, in another request (`setTimeouts`): the server arms the
+ * `fetch` deadline when it starts reading it, with the value there is at that moment, and there the
+ * query has not run yet (the statements that go before in this request are the session's).
  */
 export function fetchStatements(
   count: number,
@@ -371,48 +386,48 @@ export function fetchStatements(
   };
 }
 
-/** Lo que entrega un lote: sus filas como texto, los campos que describe el resultado y los ajustes. */
+/** What a batch delivers: its rows as text, the fields the result describes and the settings. */
 interface Fetched {
   readonly rows: Text[][];
   readonly fields: ResultField[];
   /**
-   * Lo que dijo el servidor de cada ajuste después del `fetch`, en el orden de `BatchPlan.reads`:
-   * los valores con que escribió las filas.
+   * What the server said of each setting after the `fetch`, in the order of `BatchPlan.reads`: the
+   * values with which it wrote the rows.
    */
   readonly settings: readonly string[];
 }
 
 /**
- * El pedido de un lote: varias sentencias preparadas, una detrás de otra, y un solo cierre
- * (`Sync`). El servidor las corre en orden y contesta una vez. Si una falla, se salta las que
- * siguen, igual que en un pedido simple.
+ * The request of a batch: several prepared statements, one after another, and a single close
+ * (`Sync`). The server runs them in order and answers once. If one fails, it skips the following
+ * ones, the same as in a simple request.
  *
- * Va así, y no como un pedido simple con varias sentencias, porque la del `fetch` lleva texto de
- * quien escribe la consulta: en una sentencia preparada el servidor no acepta más de una sentencia.
- * Y va en un solo pedido, y no en varios, por dos razones: el plazo ocioso tiene que quedar fijado
- * antes de que el servidor se ponga a esperar (entre dos pedidos esperaría con el que puso la
- * consulta), y los ajustes se leen en el mismo pedido que el `fetch`, sin nada de la consulta
- * entre el `fetch` y sus lecturas.
+ * It goes like this, and not as a simple request with several statements, because the `fetch` one
+ * carries text of whoever writes the query: in a prepared statement the server does not accept more
+ * than one statement. And it goes in a single request, and not in several, for two reasons: the
+ * idle deadline has to be set before the server starts waiting (between two requests it would wait
+ * with what the query set), and the settings are read in the same request as the `fetch`, without
+ * anything of the query between the `fetch` and its reads.
  *
- * La librería le pasa a este objeto lo que contesta el servidor, como hace con su propio cursor.
+ * The library passes to this object what the server answers, as it does with its own cursor.
  */
 export class BatchRequest implements Submittable {
   /**
-   * Lo que contestó el `fetch` y los ajustes que se leyeron después, cuando el servidor termina
-   * el pedido. Queda sin valor si el pedido no corrió como se mandó (no contestó un `fetch`, no
-   * contestó alguno de los ajustes, o no llegó hasta la última sentencia): tomar eso por un lote
-   * vacío terminaría la lectura corta y sin error.
+   * What the `fetch` answered and the settings read afterwards, when the server finishes the
+   * request. It is left without a value if the request did not run as sent (a `fetch` did not
+   * answer, one of the settings did not answer, or it did not reach the last statement): taking
+   * that for an empty batch would end the read short and without an error.
    */
   readonly answer: Promise<Fetched | undefined>;
   readonly #plan: BatchPlan;
   readonly #rows: Text[][] = [];
   #fields: ResultField[] = [];
   /**
-   * Lo que contestó cada sentencia que lee un ajuste, por su posición: las filas que trajo y si
-   * terminó como un `show`. Solo vale si trajo una fila, una vez, y con texto.
+   * What each statement that reads a setting answered, by its position: the rows it brought and
+   * whether it finished as a `show`. It only counts if it brought one row, once, and with text.
    */
   readonly #reads: Map<number, { readonly values: Text[]; shown: boolean }>;
-  /** Cuántas sentencias terminó el servidor, y si la del `fetch` fue la pedida. */
+  /** How many statements the server finished, and whether the `fetch` one was the requested one. */
   #completed = 0;
   #fetched = false;
   #settle: { resolve(value: Fetched | undefined): void; reject(error: unknown): void } | undefined;
@@ -426,13 +441,14 @@ export class BatchRequest implements Submittable {
   }
 
   submit(connection: Connection): void {
-    // Todo sale en una sola escritura, con el cierre al final.
+    // Everything goes out in a single write, with the close at the end.
     connection.stream.cork();
     try {
       this.#plan.statements.forEach((text, index) => {
         connection.parse({ name: "", text, types: [] }, true);
         connection.bind({}, true);
-        // Solo el `fetch` entrega filas de la consulta: es el único del que se pide la descripción.
+        // Only the `fetch` delivers rows of the query: it is the only one whose description is
+        // requested.
         if (index === this.#plan.fetch) connection.describe({ type: "P" }, true);
         connection.execute({}, true);
       });
@@ -446,7 +462,10 @@ export class BatchRequest implements Submittable {
     this.#fields = message.fields;
   }
 
-  /** Las filas llegan antes de que el servidor termine su sentencia: `#completed` dice de cuál son. */
+  /**
+   * The rows arrive before the server finishes its statement: `#completed` says which one they belong
+   * to.
+   */
   handleDataRow(message: { fields: Text[] }): void {
     if (this.#completed === this.#plan.fetch) this.#rows.push(message.fields);
     else this.#reads.get(this.#completed)?.values.push(message.fields[0] ?? null);
@@ -459,13 +478,13 @@ export class BatchRequest implements Submittable {
     this.#completed += 1;
   }
 
-  /** Una sentencia vacía no cuenta como terminada: el pedido no corrió como se mandó. */
+  /** An empty statement does not count as finished: the request did not run as sent. */
   handleEmptyQuery(): void {}
 
-  /** El `fetch` se pide sin tope de filas: el servidor no lo deja a medias. */
+  /** The `fetch` is requested without a row cap: the server does not leave it halfway. */
   handlePortalSuspended(): void {}
 
-  /** Esta sesión solo entrega filas: una copia hacia adentro se rechaza ahí mismo. */
+  /** This session only delivers rows: an inward copy is rejected right there. */
   handleCopyInResponse(connection: { sendCopyFail(message: string): void }): void {
     connection.sendCopyFail("This session only reads rows");
   }
@@ -496,9 +515,9 @@ export class BatchRequest implements Submittable {
 }
 
 /**
- * Lo que un cursor de la base no acepta (lo que no es una lectura: `delete`, `set`, `copy`,
- * `show`, dos sentencias) el servidor lo rechaza como mal escrito, o como algo que un cursor no
- * sabe hacer (un `with` que escribe).
+ * What a database cursor does not accept (what is not a read: `delete`, `set`, `copy`, `show`, two
+ * statements) the server rejects as badly written, or as something a cursor does not know how to do
+ * (a `with` that writes).
  */
 function notInACursor(error: unknown): boolean {
   const state = sqlStateOf(error);
@@ -506,9 +525,9 @@ function notInACursor(error: unknown): boolean {
 }
 
 /**
- * La consulta dejó cambiado un ajuste con el que el servidor escribe las filas: lo que llegó no es
- * lo que hay en la fuente. El mensaje nombra el ajuste y su valor, que son de la sesión: nada de
- * la consulta ni de sus filas.
+ * The query left changed a setting with which the server writes rows: what arrived is not what is
+ * in the source. The message names the setting and its value, which are the session's: nothing of
+ * the query or of its rows.
  */
 function settingChanged(setting: PinnedSetting): SourceError {
   return new SourceError("syntax", "The source could not run the query", {
@@ -520,7 +539,7 @@ function timedOut(): SourceError {
   return new SourceError("timeout", "The source took too long");
 }
 
-/** Lo que corrió sin fallar, pero no es una lectura que se pueda entregar por lotes. */
+/** What ran without failing, but is not a read that can be delivered in batches. */
 function notARead(): SourceError {
   return new SourceError("syntax", "The source could not run the query", {
     sourceMessage:
@@ -529,14 +548,14 @@ function notARead(): SourceError {
 }
 
 /**
- * El cursor de la librería, más lo que le falta para una copia (`COPY`). La librería le avisa al
- * resultado en curso cuando el servidor contesta con una copia en vez de filas, y su cursor no
- * tiene con qué recibir el aviso: el error salta fuera de todo llamado y tumba el proceso entero.
- * Esta sesión solo entrega filas, así que una copia hacia afuera se avisa a quien abrió el cursor
- * (que la corta) y una hacia adentro se rechaza ahí mismo.
+ * The library cursor, plus what it lacks for a copy (`COPY`). The library warns the result in
+ * progress when the server answers with a copy instead of rows, and its cursor has nothing to
+ * receive the notice with: the error jumps outside any call and brings down the whole process. This
+ * session only delivers rows, so an outward copy is reported to whoever opened the cursor (who cuts
+ * it) and an inward one is rejected right there.
  */
 class ReadCursor extends Cursor<Text[]> {
-  /** Se llama una vez, con el primer trozo de una copia hacia afuera. */
+  /** Called once, with the first chunk of an outward copy. */
   onCopy: (() => void) | undefined;
 
   handleCopyData(): void {
@@ -556,14 +575,15 @@ function copyRefused(): SourceError {
   });
 }
 
-/** Lee hasta `count` filas del cursor. Devuelve también los campos que describe el resultado. */
+/** Reads up to `count` rows of the cursor. It also returns the fields the result describes. */
 function readRows(
   cursor: ReadCursor,
   count: number,
 ): Promise<{ rows: Text[][]; fields: ResultField[] }> {
   return new Promise((resolve, reject) => {
     cursor.read(count, (error, rows, result: { fields: ResultField[] } | undefined) => {
-      // Un cursor que ya terminó contesta sin resultado: no quedan filas ni campos que decir.
+      // A cursor that already finished answers without a result: there are no rows or fields left
+      // to say.
       if (error) reject(error);
       else resolve({ rows, fields: result?.fields ?? [] });
     });
@@ -571,9 +591,9 @@ function readRows(
 }
 
 /**
- * Una consulta de catálogo o de estimación: filas como texto, en el orden de las columnas. Va
- * siempre como sentencia preparada, también sin valores: así el servidor no acepta más de una
- * sentencia (con el pedido simple, `explain … ; rollback; …` saldría de la transacción).
+ * A catalog or estimate query: rows as text, in the order of the columns. It always goes as a
+ * prepared statement, also without values: that way the server does not accept more than one
+ * statement (with the simple request, `explain … ; rollback; …` would get out of the transaction).
  */
 function textQuery(client: Client, text: string, values: unknown[] = []) {
   const query: PreparedStatement & QueryArrayConfig<unknown[]> = {
@@ -587,9 +607,9 @@ function textQuery(client: Client, text: string, values: unknown[] = []) {
 }
 
 /**
- * Lee los ajustes de la fuente que la sesión necesita. Corre al abrir, antes de cualquier
- * consulta: lo que lee es lo que puso quien administra la fuente (para la cuenta, la base o el
- * servidor). Se espera lo mismo que al conectar: es parte de abrir la sesión.
+ * Reads the source settings the session needs. It runs on opening, before any query: what it reads
+ * is what whoever administers the source set (for the account, the database or the server). It is
+ * waited for as long as on connecting: it is part of opening the session.
  */
 async function sourceSettingsOf(client: Client, signal: AbortSignal): Promise<SourceSettings> {
   const found = await untilAborted(
@@ -615,12 +635,12 @@ async function sourceSettingsOf(client: Client, signal: AbortSignal): Promise<So
 }
 
 const RELATION_KINDS = "'r','p','v','m','f'";
-/** Los esquemas del sistema: el catálogo no los lista. */
+/** The system schemas: the catalog does not list them. */
 const USER_SCHEMA = "n.nspname <> 'information_schema' and n.nspname !~ '^pg_'";
 
 /**
- * Lo que la credencial puede leer. Cuenta también el permiso dado columna por columna: una tabla
- * de la que solo se pueden leer algunas columnas se lista, con esas columnas y no las otras.
+ * What the credential can read. The permission given column by column also counts: a table of which
+ * only some columns can be read is listed, with those columns and not the others.
  */
 const RESOURCES_SQL = `
 select n.nspname, c.relname, c.relkind::text, c.reltuples::float8::text,
@@ -655,11 +675,11 @@ export async function openPostgresSession(
   let closed = false;
   let busy = false;
   let broken: unknown;
-  /** Lo que hay que soltar cuando se cierra la sesión con un resultado abierto. */
+  /** What has to be released when the session is closed with a result open. */
   let releaseOpenResult: (() => Promise<void>) | undefined;
 
-  // El estado de la sesión ya existe cuando se empieza a escuchar: la conexión puede caerse
-  // mientras se leen los ajustes de la fuente, y este aviso llega fuera de todo llamado.
+  // The session state already exists when listening starts: the connection may drop while the
+  // source settings are being read, and this notice arrives outside any call.
   client.on("error", (error) => {
     broken = error;
   });
@@ -670,9 +690,9 @@ export async function openPostgresSession(
     },
   );
   /**
-   * El plazo de un llamado, como lo cuenta la sesión: el que se pide, pero nunca más largo que el
-   * plazo de transacción que puso quien administra la fuente. La sesión desarma ese plazo en el
-   * servidor (`withoutTransactionTimeout`) y lo sigue cumpliendo con los suyos.
+   * The deadline of a call, as the session counts it: the requested one, but never longer than the
+   * transaction deadline set by whoever administers the source. The session disarms that deadline
+   * on the server (`withoutTransactionTimeout`) and keeps meeting it with its own.
    */
   const callTimeout = (timeoutMs: number): number => {
     const ms = serverTimeout(timeoutMs);
@@ -693,9 +713,9 @@ export async function openPostgresSession(
   };
 
   /**
-   * Corre algo contra el servidor. Si se cancela mientras corre, le pide al servidor que lo corte
-   * y espera a que eso ocurra antes de seguir, para que el corte no le caiga a lo que viene
-   * después.
+   * Runs something against the server. If it is cancelled while running, it asks the server to cut
+   * it and waits for that to happen before going on, so that the cut does not fall on what comes
+   * next.
    */
   const guarded = async <T>(call: CallOptions, work: () => Promise<T>): Promise<T> => {
     let cutting: Promise<void> | undefined;
@@ -722,14 +742,14 @@ export async function openPostgresSession(
   };
 
   /**
-   * Abre la transacción de una consulta. Con una cuenta que llega al servidor falla aquí, antes
-   * de que corra nada de la consulta: quien llama deshace la transacción.
+   * Opens the transaction of a query. With an account that reaches the server it fails here, before
+   * anything of the query runs: the caller rolls back the transaction.
    */
   const begin = async (call: CallOptions, timeoutMs: number): Promise<void> => {
     const answers: unknown = await guarded(call, () =>
       client.query(beginReadOnly(timeoutMs, transaction)),
     );
-    // Varias sentencias en un pedido: la librería contesta una respuesta por cada una.
+    // Several statements in one request: the library answers one response for each.
     const last: unknown = Array.isArray(answers) ? answers.at(-1) : undefined;
     const rows: unknown = last && typeof last === "object" ? Reflect.get(last, "rows") : undefined;
     if (reachesServer(Array.isArray(rows) ? rows[0] : undefined)) {
@@ -737,7 +757,7 @@ export async function openPostgresSession(
     }
   };
 
-  /** Una transacción de solo lectura con el plazo que queda, que siempre termina deshaciéndose. */
+  /** A read-only transaction with the deadline left, which always ends by being rolled back. */
   const readOnly = async <T>(
     call: CallOptions,
     timeoutMs: number,
@@ -747,7 +767,7 @@ export async function openPostgresSession(
       await begin(call, callTimeout(timeoutMs));
       return await work();
     } finally {
-      // Con la conexión perdida no queda nada que deshacer.
+      // With the connection lost there is nothing left to roll back.
       if (broken === undefined) {
         await withTimeout(client.query("rollback"), RELEASE_TIMEOUT_MS).catch(lose);
       }
@@ -787,7 +807,7 @@ export async function openPostgresSession(
               kind: kindOf(relkind ?? ""),
               columns: columns.get(oid ?? "") ?? [],
               ...(description === null || description === undefined ? {} : { description }),
-              // -1 es lo que dice la fuente de una tabla que nunca analizó.
+              // -1 is what the source says of a table it never analyzed.
               ...(Number.isFinite(estimated) && estimated >= 0
                 ? { rowCount: Math.round(estimated) }
                 : {}),
@@ -821,8 +841,8 @@ export async function openPostgresSession(
     async execute(request, call) {
       enter(call);
       const { limits } = request;
-      // El plazo corre desde aquí. El servidor lo recibe antes de cada lote, con lo que queda, y
-      // sin tiempo no se le pide nada más.
+      // The deadline runs from here. The server receives it before each batch, with what is left,
+      // and without time nothing more is asked of it.
       const deadline = performance.now() + callTimeout(limits.timeoutMs);
       const batchRows = Math.max(1, limits.maxBatchRows);
       const copy = activityCopy(request.sql, activityCopyRoom(shownBytes, batchRows));
@@ -837,8 +857,8 @@ export async function openPostgresSession(
         released = true;
         releaseOpenResult = undefined;
         try {
-          // Deshacer la transacción cierra su cursor y todo lo que la consulta fijó en ella. Con
-          // la conexión perdida no queda nada que deshacer: el servidor ya no contesta.
+          // Rolling back the transaction closes its cursor and everything the query set in it. With
+          // the connection lost there is nothing left to roll back: the server no longer answers.
           if (broken === undefined) await withTimeout(client.query("rollback"), RELEASE_TIMEOUT_MS);
         } catch {
           lose();
@@ -847,38 +867,39 @@ export async function openPostgresSession(
         }
       };
 
-      /** Pide el lote siguiente, con los plazos fijados de nuevo justo antes. */
+      /** Requests the next batch, with the deadlines set again just before. */
       const readBatch = async (count: number): Promise<Fetched> => {
         try {
           return await guarded(call, async () => {
             await client.query(setTimeouts(left(), transaction));
-            // Cancelado entre los dos pedidos: el servidor no tiene nada que cortar todavía, y
-            // el lote no debe salir.
+            // Cancelled between the two requests: the server has nothing to cut yet, and the batch
+            // must not go out.
             call.signal.throwIfAborted();
             const fetched = await client.query(
               new BatchRequest(fetchStatements(count, left(), transaction, copy)),
             ).answer;
             if (fetched === undefined) throw lostConnection();
-            // Las filas salieron con los ajustes que dice el servidor ahora: con otra codificación
-            // vendrían mal decodificadas, y con menos dígitos, redondeadas. Las dos, sin error.
+            // The rows came out with the settings the server says now: with another encoding they
+            // would come badly decoded, and with fewer digits, rounded. Both, without an error.
             PINNED_SETTINGS.forEach((setting, index) => {
               if (fetched.settings[index] !== setting.value) throw settingChanged(setting);
             });
             return fetched;
           });
         } catch (error) {
-          // Un lote que falla deja la transacción abortada: se deshace ya, y no cuando quien lee
-          // cierre, para que no quede esperando con el plazo que haya puesto la consulta.
+          // A batch that fails leaves the transaction aborted: it is rolled back now, and not when
+          // the reader closes, so that it is not left waiting with the deadline the query may have
+          // set.
           await release();
           throw error;
         }
       };
 
       /**
-       * Lo que no cabe en un cursor corre una sola vez, en una transacción de solo lectura nueva
-       * y con el plazo que queda, para que el servidor diga por qué no es una lectura: una
-       * escritura sale como `permission`, algo mal escrito como `syntax`. Nunca entrega filas ni
-       * pide un segundo lote: todo lo que hace corre dentro de ese único plazo.
+       * What does not fit in a cursor runs only once, in a new read-only transaction and with the
+       * deadline left, so that the server says why it is not a read: a write comes out as
+       * `permission`, something badly written as `syntax`. It never delivers rows or asks for a
+       * second batch: everything it does runs within that single deadline.
        */
       const runOnceAndRefuse = async (values: Text[]): Promise<never> => {
         await guarded(call, () => client.query("rollback"));
@@ -886,9 +907,9 @@ export async function openPostgresSession(
         const once = client.query(
           new ReadCursor(request.sql, values, { rowMode: "array", types: RAW_TEXT_TYPES }),
         );
-        // Una copia hacia afuera no se puede rechazar a medias: solo se corta soltando la
-        // conexión. Después de eso el cursor de la librería puede no avisar nunca que terminó,
-        // así que la lectura pendiente se rechaza desde aquí.
+        // An outward copy cannot be rejected halfway: it is only cut by releasing the connection.
+        // After that the library cursor may never report that it finished, so the pending read is
+        // rejected from here.
         const copying = new Promise<never>((_, reject) => {
           once.onCopy = () => {
             lose();
@@ -897,7 +918,7 @@ export async function openPostgresSession(
         });
         copying.catch(() => {});
         await guarded(call, () => Promise.race([readRows(once, 1), copying]));
-        // Corrió sin fallar, así que no es una lectura: se suelta lo que haya quedado abierto.
+        // It ran without failing, so it is not a read: whatever was left open is released.
         await withTimeout(once.close(), RELEASE_TIMEOUT_MS).catch(lose);
         throw notARead();
       };
@@ -928,7 +949,7 @@ export async function openPostgresSession(
             if (rows.length === 0) return;
             delivered += rows.length;
             yield rows.map(convert);
-            // Menos filas que las pedidas: no hay más.
+            // Fewer rows than requested: there are no more.
             if (delivered >= limits.maxRows || rows.length < asked) return;
             call.signal.throwIfAborted();
             asked = wanted();
@@ -953,7 +974,9 @@ export async function openPostgresSession(
   };
 }
 
-/** Lo que dice el plan del servidor: cuántas filas y cuántos bytes calcula que va a mover. */
+/**
+ * What the server's plan says: how many rows and how many bytes it calculates it is going to move.
+ */
 function estimateOf(planText: Text | undefined): Estimate {
   const parsed: unknown = planText === null || planText === undefined ? null : JSON.parse(planText);
   const first: unknown = Array.isArray(parsed) ? parsed[0] : undefined;

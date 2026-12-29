@@ -1,13 +1,15 @@
 /**
- * Abrir una conexión a MongoDB por la puerta a la red del contexto, y elegir de qué servidor leer.
+ * Opening a connection to MongoDB through the context's network gateway, and choosing which server
+ * to read from.
  *
- * El controlador sabe descubrir solo los servidores de un conjunto de réplicas y conectarse a cada
- * uno con el nombre que ellos anuncian. Aquí no se le deja: esos nombres los dice la fuente, y
- * seguirlos se saltaría la revisión de destinos (una fuente podría anunciar un servicio interno).
- * Por eso cada servidor, lo haya escrito la persona, lo anuncie otro o lo diga el DNS, se pide a
- * `context.network.endpoint`, y el controlador recibe una sola dirección, ya revisada, con
- * `directConnection`. Una sesión lee de un servidor y no cambia: si deja de atender, la lectura
- * falla y se vuelve a pedir, porque un cursor tampoco sobrevive a ese cambio.
+ * The driver knows how to discover on its own the servers of a replica set and connect to each one
+ * with the name they announce. Here it is not allowed to: those names are said by the source, and
+ * following them would skip the destination check (a source could announce an internal service).
+ * That is why each server, whether the person wrote it, another announces it or the DNS says it, is
+ * requested from `context.network.endpoint`, and the driver receives a single address, already
+ * checked, with `directConnection`. A session reads from one server and does not change: if it
+ * stops serving, the read fails and is requested again, because a cursor does not survive that
+ * change either.
  */
 import { X509Certificate } from "node:crypto";
 import {
@@ -20,14 +22,16 @@ import { type Document, MongoClient, type MongoClientOptions } from "mongodb";
 import { serverCodeOf, toSourceError, wasCut } from "./errors";
 import { belongsTo, MAX_SERVERS, type MongodbSettings, serverOf } from "./settings";
 
-/** Cuánto se espera a que un servidor conteste al conectar. */
+/** How long is waited for a server to answer on connecting. */
 export const CONNECT_TIMEOUT_MS = 15_000;
-/** Cuánto se espera, en total, a encontrar un servidor del que leer. */
+/** How long is waited, in total, to find a server to read from. */
 export const FIND_SERVER_TIMEOUT_MS = 30_000;
-/** Cuánto se espera a que el servidor reciba un corte, o a que se cierre una conexión. */
+/** How long is waited for the server to receive a cut, or for a connection to close. */
 export const CLOSE_TIMEOUT_MS = 5000;
 
-/** Espera una promesa hasta que se cancele: después, lo que pase con ella ya no importa. */
+/**
+ * Waits for a promise until it is cancelled: after that, what happens with it no longer matters.
+ */
 export async function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   let onAbort = () => {};
   const aborted = new Promise<never>((_, reject) => {
@@ -47,7 +51,7 @@ function isIpLiteral(host: string): boolean {
   return /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":");
 }
 
-/** ¿El certificado es de `serverName`? Devuelve por qué no, o `undefined` si lo es. */
+/** Is the certificate for `serverName`? Returns why not, or `undefined` if it is. */
 export function identityProblem(raw: unknown, serverName: string): Error | undefined {
   if (raw instanceof Uint8Array) {
     const certificate = new X509Certificate(raw);
@@ -65,23 +69,23 @@ function tlsOf(settings: MongodbSettings, serverName: string): MongoClientOption
   if (settings.sslMode === "disable") return { tls: false };
   return {
     tls: true,
-    // El nombre que se anuncia al servidor. Una dirección no se anuncia.
+    // The name announced to the server. An address is not announced.
     ...(isIpLiteral(serverName) ? {} : { servername: serverName }),
     ...(settings.sslMode === "require"
       ? { rejectUnauthorized: false }
       : {
           rejectUnauthorized: true,
-          // Contra lo que escribió la persona (o anunció el conjunto), nunca contra la dirección.
+          // Against what the person wrote (or the set announced), never against the address.
           checkServerIdentity: (_host: string, certificate: { raw?: unknown }) =>
             identityProblem(certificate.raw, serverName),
         }),
   };
 }
 
-/** Hasta qué paso de la prueba de conexión se llegó con un servidor. */
+/** Up to which step of the connection test it got with a server. */
 export type ReachStep = "resolve" | "connect" | "authenticate";
 
-/** Lo que no dejó usar un servidor, y en qué paso. */
+/** What did not let a server be used, and at which step. */
 export class ReachError extends Error {
   constructor(
     readonly step: ReachStep,
@@ -91,14 +95,16 @@ export class ReachError extends Error {
   }
 }
 
-/** Una conexión abierta a un servidor. */
+/** An open connection to a server. */
 export interface Link {
   readonly client: MongoClient;
-  /** Lo que el servidor dice de sí mismo. */
+  /** What the server says of itself. */
   readonly hello: Document;
 }
 
-/** Un MongoDB que no cifra corta la conexión al pedírselo, sin explicar nada. */
+/**
+ * A MongoDB that does not encrypt cuts the connection when asked to, without explaining anything.
+ */
 function cutWhileEncrypting(error: unknown): SourceError {
   return new SourceError(
     "unavailable",
@@ -115,7 +121,7 @@ function cutWhileEncrypting(error: unknown): SourceError {
   );
 }
 
-/** Cierra sin fallar, y sin esperar de más a un servidor que no contesta. */
+/** Closes without failing, and without waiting too long for a server that does not answer. */
 export async function dispose(client: MongoClient): Promise<void> {
   await untilAborted(client.close(true), AbortSignal.timeout(CLOSE_TIMEOUT_MS)).catch(() => {});
 }
@@ -145,14 +151,14 @@ async function reach(
           authSource: credential.database,
         }),
     ...tlsOf(settings, endpoint.serverName),
-    // Una para leer y otra para pedir el corte mientras la primera espera.
+    // One to read and another to ask for the cut while the first waits.
     maxPoolSize: 2,
     serverMonitoringMode: "poll",
     heartbeatFrequencyMS: 30_000,
     connectTimeoutMS: CONNECT_TIMEOUT_MS,
     serverSelectionTimeoutMS: CONNECT_TIMEOUT_MS,
     waitQueueTimeoutMS: CONNECT_TIMEOUT_MS,
-    // Una falla se dice de inmediato. Quien llama decide si vuelve a pedir.
+    // A failure is said at once. The caller decides whether to ask again.
     retryReads: false,
     retryWrites: false,
   });
@@ -160,7 +166,8 @@ async function reach(
   client.on("serverHeartbeatSucceeded", () => {
     answered = true;
   });
-  // El controlador reintenta hasta su plazo; con la primera falla ya se sabe por qué no se llega.
+  // The driver retries until its deadline; with the first failure it is already known why it is not
+  // reached.
   const failed = new Promise<never>((_, reject) => {
     client.once("serverHeartbeatFailed", (event) => reject(event.failure));
   });
@@ -175,13 +182,16 @@ async function reach(
     if (settings.sslMode !== "disable" && !answered && wasCut(error)) {
       throw new ReachError("connect", cutWhileEncrypting(error));
     }
-    // Si el servidor ya había contestado, lo que rechazó es la credencial.
+    // If the server had already answered, what it rejected is the credential.
     const step = answered || serverCodeOf(error) !== undefined ? "authenticate" : "connect";
     throw new ReachError(step, toSourceError(error));
   }
 }
 
-/** Qué es un servidor para quien quiere leer. `any`: no es parte de un conjunto, o reparte solo. */
+/**
+ * What a server is to whoever wants to read. `any`: it is not part of a set, or distributes on its
+ * own.
+ */
 export function roleOf(hello: Document): "any" | "primary" | "secondary" | "none" {
   if (hello.msg === "isdbgrid") return "any";
   if (hello.isreplicaset === true || hello.arbiterOnly === true) return "none";
@@ -190,7 +200,7 @@ export function roleOf(hello: Document): "any" | "primary" | "secondary" | "none
   return hello.secondary === true ? "secondary" : "none";
 }
 
-/** Los servidores que anuncia un conjunto de réplicas, primero el principal. */
+/** The servers a replica set announces, the primary first. */
 function membersOf(hello: Document): NetworkTarget[] {
   const lists: unknown[] = [[hello.primary], hello.hosts, hello.passives];
   return lists
@@ -198,7 +208,7 @@ function membersOf(hello: Document): NetworkTarget[] {
     .flatMap((name) => (typeof name === "string" ? (serverOf(name) ?? []) : []));
 }
 
-/** El conjunto contestó, pero su servidor principal no se alcanza. */
+/** The set answered, but its primary server cannot be reached. */
 function noPrimary(hello: Document, failure: ReachError | undefined): SourceError {
   const name = typeof hello.primary === "string" ? hello.primary : undefined;
   const why = failure?.error.sourceMessage ?? failure?.error.message;
@@ -250,11 +260,11 @@ async function startingServers(
 }
 
 /**
- * Busca el servidor del que leer, partiendo por los que escribió la persona (o los que hay detrás del
- * nombre que escribió) y siguiendo por los que anuncia el conjunto. Con «una copia, si hay» y ninguna
- * a mano, sirve el principal.
+ * Looks for the server to read from, starting with those the person wrote (or those behind the name
+ * they wrote) and going on with those the set announces. With "a copy, if there is one" and none at
+ * hand, the primary serves.
  *
- * Lanza `ReachError`, salvo que se cancele.
+ * It throws `ReachError`, unless cancelled.
  */
 export async function openLink(
   settings: MongodbSettings,
@@ -280,7 +290,7 @@ export async function openLink(
       try {
         link = await reach(settings, target, context, signal);
       } catch (error) {
-        // La misma credencial vale para todos: si uno la rechaza, no se prueba con los demás.
+        // The same credential is good for all: if one rejects it, the others are not tried.
         if (!(error instanceof ReachError) || error.step === "authenticate") throw error;
         failures.set(key, error);
         continue;

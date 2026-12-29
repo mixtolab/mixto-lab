@@ -1,11 +1,11 @@
 /**
- * Las filas de una consulta, de a una, con freno: si quien lee va más lento que la fuente, se deja
- * de leer del socket y la fuente espera. La librería no tiene cursores en el servidor.
+ * The rows of a query, one at a time, with a brake: if the reader goes slower than the source, the
+ * socket stops being read and the source waits. The library has no server cursors.
  */
 import type { Connection } from "mysql2";
 import type { ResultField } from "./values";
 
-/** Lo que la librería emite mientras corre una sentencia preparada. */
+/** What the library emits while a prepared statement runs. */
 export interface RunningStatement {
   on(event: "fields", listener: (fields: readonly ResultField[]) => void): void;
   on(event: "result", listener: (row: unknown) => void): void;
@@ -13,7 +13,7 @@ export interface RunningStatement {
   on(event: "error", listener: (error: unknown) => void): void;
 }
 
-/** Cuántas filas se guardan sin entregar antes de frenar. */
+/** How many rows are kept undelivered before braking. */
 const HIGH_WATER = 1000;
 
 export class RowFeed {
@@ -46,11 +46,11 @@ export class RowFeed {
       this.#ended = true;
       this.#notify();
     });
-    // Se escucha siempre: un aviso de error sin nadie que lo oiga tumba el proceso.
+    // It is always listened to: an error notice with no one to hear it brings down the process.
     statement.on("error", (error) => this.fail(error));
   }
 
-  /** ¿Terminó la sentencia en el servidor, bien o mal? */
+  /** Did the statement finish on the server, well or badly? */
   get done(): boolean {
     return this.#ended || this.#failure !== undefined;
   }
@@ -67,7 +67,7 @@ export class RowFeed {
     this.#connection.resume();
   }
 
-  /** Deja de guardar filas y lee lo que quede, para que la conexión vuelva a servir. */
+  /** Stops keeping rows and reads what is left, so that the connection is useful again. */
   discard(): void {
     this.#discarding = true;
     this.#queue = [];
@@ -75,19 +75,19 @@ export class RowFeed {
     this.resume();
   }
 
-  /** Espera a que la sentencia termine, bien o mal. */
+  /** Waits for the statement to finish, well or badly. */
   async settled(): Promise<void> {
     while (!this.done) await this.#changed();
   }
 
-  /** Las columnas del resultado, o `undefined` si la sentencia terminó sin resultado. */
+  /** The result columns, or `undefined` if the statement finished without a result. */
   async fields(): Promise<readonly ResultField[] | undefined> {
     while (this.#fields === undefined && !this.done) await this.#changed();
     if (this.#fields === undefined && this.#failure) throw this.#failure.error;
     return this.#fields;
   }
 
-  /** La fila siguiente, o `undefined` al final. */
+  /** The next row, or `undefined` at the end. */
   async next(): Promise<unknown[] | undefined> {
     for (;;) {
       const row = this.#queue[this.#head];

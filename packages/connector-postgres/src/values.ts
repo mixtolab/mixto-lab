@@ -1,10 +1,10 @@
 /**
- * Cómo se llevan los tipos de Postgres a los diez tipos comunes del contrato, y los valores de
- * un lado al otro.
+ * How Postgres types are carried to the ten common types of the contract, and the values from one
+ * side to the other.
  *
- * Las filas se piden a la fuente como texto y se convierten aquí, por columna. La librería de
- * Postgres no decide nada: así un entero grande, un decimal o una fecha llegan en la forma única
- * del tipo, sin pasar por un número de máquina ni por una zona horaria del servidor.
+ * Rows are requested from the source as text and converted here, per column. The Postgres library
+ * decides nothing: that way a large integer, a decimal or a date arrive in the single form of the
+ * type, without going through a machine number or a server time zone.
  */
 import {
   type ColumnInfo,
@@ -14,7 +14,7 @@ import {
   toCommonValue,
 } from "@mixto/connectors";
 
-/** El tipo común de cada tipo de Postgres que se reconoce, por su número (OID). */
+/** The common type of each Postgres type that is recognized, by its number (OID). */
 const TYPE_BY_OID: ReadonlyMap<number, CommonType> = new Map<number, CommonType>([
   [16, "boolean"], // bool
   [17, "binary"], // bytea
@@ -34,14 +34,14 @@ const TYPE_BY_OID: ReadonlyMap<number, CommonType> = new Map<number, CommonType>
 ]);
 
 /**
- * El tipo común de un tipo de Postgres. Lo que no se reconoce (uuid, intervalos, rangos,
- * arreglos, tipos propios) llega como texto, tal como lo escribe la fuente.
+ * The common type of a Postgres type. What is not recognized (uuid, intervals, ranges, arrays,
+ * custom types) arrives as text, just as the source writes it.
  */
 export function commonTypeOfOid(oid: number): CommonType {
   return TYPE_BY_OID.get(oid) ?? "text";
 }
 
-/** Un campo de resultado, con lo único que se necesita de él. */
+/** A result field, with only what is needed of it. */
 export interface ResultField {
   readonly name: string;
   readonly dataTypeID: number;
@@ -51,16 +51,17 @@ export function columnsOf(fields: readonly ResultField[]): ColumnInfo[] {
   return fields.map((field) => ({ name: field.name, type: commonTypeOfOid(field.dataTypeID) }));
 }
 
-/** Un `bytea` escrito en hexadecimal (`\x0102`) a bytes. */
+/** A `bytea` written in hexadecimal (`\x0102`) to bytes. */
 function bytesOf(text: string): Uint8Array {
   if (!text.startsWith("\\x")) {
-    // La salida `escape` no se pide: si llegara, es un error del conector, no de los datos.
+    // The `escape` output is not requested: if it arrived, it is an error of the connector, not of
+    // the data.
     throw new TypeError("A binary value did not come in hexadecimal form");
   }
   return Uint8Array.from(Buffer.from(text.slice(2), "hex"));
 }
 
-/** Un valor tal como lo escribe Postgres en texto a la forma única de su tipo común. */
+/** A value as Postgres writes it in text to the single form of its common type. */
 function convert(type: CommonType, text: string): CommonValue {
   switch (type) {
     case "text":
@@ -76,7 +77,7 @@ function convert(type: CommonType, text: string): CommonValue {
   }
 }
 
-/** Convierte las filas que llegaron como texto, una por una, según el tipo de cada columna. */
+/** Converts the rows that arrived as text, one by one, according to the type of each column. */
 export function createRowConverter(
   columns: readonly ColumnInfo[],
 ): (raw: readonly (string | null)[]) => readonly CommonValue[] {
@@ -87,7 +88,9 @@ export function createRowConverter(
     });
 }
 
-/** El valor de un parámetro como texto, que es como Postgres lo recibe y lo tipa por su lugar. */
+/**
+ * The value of a parameter as text, which is how Postgres receives it and types it by its place.
+ */
 export function paramText(param: QueryParam): string | null {
   const { value } = param;
   if (value === null) return null;
@@ -96,8 +99,8 @@ export function paramText(param: QueryParam): string | null {
 }
 
 /**
- * Un lector de tipos que no convierte nada: deja cada valor como texto. Se le pasa a cada
- * consulta para que la librería no interprete fechas ni números por su cuenta.
+ * A type reader that converts nothing: it leaves each value as text. It is passed to each query so
+ * that the library does not interpret dates or numbers on its own.
  */
 export const RAW_TEXT_TYPES = {
   getTypeParser: () => (value: string) => value,

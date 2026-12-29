@@ -1,15 +1,15 @@
 /**
- * Lee los datos de la conexión y las opciones de un recurso, y arma las direcciones. Todo lo que
- * escribió una persona se revisa aquí, antes de pedir nada a la red:
+ * Reads the connection data and the options of a resource, and builds the addresses. Everything a
+ * person wrote is checked here, before requesting anything from the network:
  *
- * - Una ruta siempre cuelga de la dirección del servicio. Una ruta que cambia de servidor
- *   (`//otro.ejemplo`, `https://otro.ejemplo`) o que sube de carpeta (`/../`, también escrita
- *   codificada, como `/..%2F`) se rechaza: la credencial viaja en cada petición y solo debe llegar
- *   al servicio que la persona eligió.
- * - La credencial va en una cabecera, nunca en la dirección. Una cabecera propia no puede ser
- *   una de las que manejan la conexión. Viaja solo al origen del servicio: las redirecciones y
- *   los enlaces a otro origen no se siguen.
- * - Los errores nombran el campo, nunca el valor.
+ * - A path always hangs from the service address. A path that changes server (`//otro.ejemplo`,
+ *   `https://otro.ejemplo`) or goes up a folder (`/../`, also written encoded, like `/..%2F`) is
+ *   rejected: the credential travels in each request and must only reach the service the person
+ *   chose.
+ * - The credential goes in a header, never in the address. A custom header cannot be one of those
+ *   that handle the connection. It travels only to the service's origin: redirects and links to
+ *   another origin are not followed.
+ * - Errors name the field, never the value.
  */
 import {
   type ConfigOf,
@@ -30,7 +30,7 @@ import {
 export type ApiConfig = ConfigOf<typeof API_MANIFEST>;
 export type ApiResourceOptions = ResourceOptionsOf<typeof API_MANIFEST>;
 
-/** Cabeceras que maneja la conexión misma: una clave no puede viajar en ellas. */
+/** Headers the connection itself handles: a key cannot travel in them. */
 const RESERVED_HEADERS = new Set([
   "host",
   "content-length",
@@ -55,12 +55,12 @@ const HEADER_NAME = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
 const MAX_QUERY_LENGTH = 2000;
 
 export interface ApiSettings {
-  /** La dirección del servicio, como la lee `URL`. Para pedir una ruta se usa `serviceUrl`. */
+  /** The service address, as `URL` reads it. To request a path `serviceUrl` is used. */
   readonly base: URL;
   readonly port: number;
-  /** La ruta que pide la prueba de conexión. */
+  /** The path the connection test requests. */
   readonly testPath: string;
-  /** La cabecera que lleva la credencial, si hay. */
+  /** The header that carries the credential, if any. */
   readonly credential: { readonly name: string; readonly value: string } | null;
 }
 
@@ -119,13 +119,13 @@ function credentialOf(
   try {
     new Headers().set(name, value);
   } catch {
-    // El error de `Headers` puede repetir el valor: no se guarda.
+    // The error of `Headers` may repeat the value: it is not stored.
     throw invalid("The token or key has characters a header cannot carry");
   }
   return { name, value };
 }
 
-/** Los datos de la conexión ya validados por el manifiesto, listos para pedir. */
+/** The connection data already validated by the manifest, ready to request. */
 export function settingsOf(config: ApiConfig): ApiSettings {
   const base = serviceAddress(config.baseUrl, config.allowPlainHttp === true);
   const settings: ApiSettings = {
@@ -134,23 +134,23 @@ export function settingsOf(config: ApiConfig): ApiSettings {
     testPath: config.testPath ?? "/",
     credential: credentialOf(config.authType ?? "bearer", config.headerName, config.token),
   };
-  // La ruta de prueba se revisa cada vez que se leen los datos de la conexión, antes de pedir
-  // nada: al probarla y al abrirla. Guardar no llama al conector (ADR 0156).
+  // The test path is checked every time the connection data is read, before requesting anything: on
+  // testing it and on opening it. Saving does not call the connector (ADR 0156).
   serviceUrl(settings.base, settings.testPath);
   return settings;
 }
 
-// ── Direcciones ────────────────────────────────────────────────────────────────────────
+// ── Addresses ──────────────────────────────────────────────────────────────────────────
 
 /**
- * La dirección de una ruta dentro del servicio. La ruta empieza con una barra, no trae
- * parámetros (van en su propio campo) ni sube de carpeta, tampoco con barras o puntos codificados,
- * y el resultado es siempre del origen de la dirección del servicio.
+ * The address of a path inside the service. The path starts with a slash, carries no parameters
+ * (they go in their own field) and does not go up a folder, not with encoded slashes or dots
+ * either, and the result is always of the origin of the service address.
  *
- * Entre la dirección del servicio y la ruta queda una sola barra: la de la ruta. Las barras del
- * final de la dirección se quitan aquí, al unir, y no antes: una dirección sin ruta tiene ruta
- * `/` para `URL`, aunque se le asigne una vacía. Lo demás de las dos queda como se escribió,
- * también una `//` por dentro (ADR 0155).
+ * Between the service address and the path a single slash is left: that of the path. The slashes at
+ * the end of the address are removed here, on joining, and not before: an address without a path
+ * has path `/` for `URL`, even if an empty one is assigned to it. The rest of both is left as
+ * written, also a `//` inside (ADR 0155).
  */
 export function serviceUrl(base: URL, path: string): URL {
   const bad = !path.startsWith("/") || path.startsWith("//") || /[?#\\\s]/.test(path);
@@ -164,7 +164,7 @@ export function serviceUrl(base: URL, path: string): URL {
   return url;
 }
 
-/** Los parámetros fijos de un recurso, en el orden en que se escribieron. */
+/** The fixed parameters of a resource, in the order they were written. */
 export function fixedParameters(text: string | undefined): [string, string][] {
   if (text === undefined || text === "") return [];
   if (text.length > MAX_QUERY_LENGTH) throw invalid("The fixed parameters are too long");
@@ -173,7 +173,7 @@ export function fixedParameters(text: string | undefined): [string, string][] {
   return entries;
 }
 
-/** Las claves de una ruta dentro de una respuesta (`datos.items`). */
+/** The keys of a path inside a response (`data.items`). */
 export function keysOf(text: string | undefined): string[] {
   const clean = text?.trim() ?? "";
   if (clean === "") return [];
@@ -182,7 +182,7 @@ export function keysOf(text: string | undefined): string[] {
   return keys;
 }
 
-// ── Opciones de un recurso ─────────────────────────────────────────────────────────────
+// ── Options of a resource ──────────────────────────────────────────────────────────────
 
 export interface PaginationSettings {
   readonly style: PaginationStyle;
@@ -192,7 +192,7 @@ export interface PaginationSettings {
   readonly firstPage: number;
   readonly offsetParam: string;
   readonly cursorParam: string;
-  /** Dónde está, en la respuesta, el cursor o el enlace de la siguiente página. */
+  /** Where, in the response, the cursor or the link of the next page is. */
   readonly nextPath: readonly string[];
 }
 
@@ -201,7 +201,7 @@ export interface ResourceSettings {
   readonly fixed: readonly [string, string][];
   readonly recordsPath: readonly string[];
   readonly pagination: PaginationSettings;
-  /** Cuántas peticiones puede hacer una lectura, como mucho. */
+  /** How many requests a read can make, at most. */
   readonly maxPages: number;
   readonly flattenDepth: number;
 }
@@ -217,10 +217,10 @@ function numberOf(values: FieldValues, key: string, fallback: number): number {
 }
 
 /**
- * Las opciones de un recurso en la forma en que las usa el lector. Llegan ya validadas y
- * completas: lo hace el contrato antes de llamar a `read` (ADR 0066). Aquí se leen de nuevo para
- * tener cada valor con su tipo, y se revisa lo que una lista de campos no dice: lo que una
- * paginación exige de las demás opciones, y que la ruta no cambie de servidor.
+ * The options of a resource in the form the reader uses them. They arrive already validated and
+ * complete: the contract does it before calling `read` (ADR 0066). Here they are read again to have
+ * each value with its type, and what a list of fields does not say is checked: what a pagination
+ * requires of the other options, and that the path does not change server.
  */
 export function resourceSettingsOf(options: unknown): ResourceSettings {
   const parsed = parseFieldValues(API_RESOURCE_FIELDS, options);
@@ -233,7 +233,7 @@ export function resourceSettingsOf(options: unknown): ResourceSettings {
     throw invalid("Say where the next page is in the answer");
   }
   const path = textOf(values, "path", "");
-  // Se revisa ahora para fallar antes de pedir; la dirección se arma con la del servicio.
+  // It is checked now to fail before requesting; the address is built with the service one.
   serviceUrl(new URL("https://check.invalid"), path);
   return {
     path,

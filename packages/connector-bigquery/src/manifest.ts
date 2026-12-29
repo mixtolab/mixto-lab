@@ -1,23 +1,23 @@
 /**
- * Lo que el conector de la bodega declara de sí mismo. Del manifiesto salen el formulario de la
- * conexión, la validación y qué campo se guarda cifrado: este conector no trae pantalla propia.
+ * What the warehouse connector declares about itself. From the manifest come the connection form,
+ * the validation and which field is stored encrypted: this connector brings no screen of its own.
  *
- * Los destinos de red (la dirección de la API y la de la ficha de acceso) son campos legibles y
- * no van dentro del archivo de la credencial: así cambiarlos obliga a escribir de nuevo la
- * credencial (ADR 0024) y una llave guardada nunca se manda a un destino que otro eligió.
+ * The network destinations (the API address and that of the access token) are readable fields and
+ * do not go inside the credential file: that way changing them forces writing the credential again
+ * (ADR 0024) and a stored key is never sent to a destination someone else chose.
  */
 import type { ConnectorField, ConnectorManifest } from "@mixto/connectors";
 
 export const BIGQUERY_CONNECTOR_ID = "bigquery";
 
-/** Dirección pública de la API de la bodega. Se usa cuando el campo queda vacío. */
+/** Public address of the warehouse API. Used when the field is left empty. */
 export const DEFAULT_API_URL = "https://bigquery.googleapis.com";
-/** Dirección pública donde se pide la ficha de acceso. Se usa cuando el campo queda vacío. */
+/** Public address where the access token is requested. Used when the field is left empty. */
 export const DEFAULT_TOKEN_URL = "https://oauth2.googleapis.com/token";
-/** El permiso que se pide con la ficha de acceso. */
+/** The permission requested with the access token. */
 export const ACCESS_SCOPE = "https://www.googleapis.com/auth/bigquery";
 
-/** Tope del archivo de la credencial: una llave de servicio pesa unos 2.500 caracteres. */
+/** Cap of the credential file: a service key weighs about 2,500 characters. */
 export const CREDENTIALS_MAX_LENGTH = 20_000;
 
 export const BIGQUERY_CONNECTION_FIELDS = [
@@ -99,24 +99,26 @@ export const BIGQUERY_MANIFEST = {
   dialect: {
     name: "googlesql",
     identifierQuote: "backtick",
-    // La documentación léxica de la fuente: dentro de un nombre entre comillas invertidas, la
-    // barra invertida escapa (`\\` y `` \` ``). No se repite la comilla.
+    // The lexical documentation of the source: inside a name between backticks, the backslash
+    // escapes (`\\` and `` \` ``). The quote is not repeated.
     identifierEscape: "backslash",
-    // La misma documentación: en un texto entre comillas la barra invertida también escapa
-    // (`\\`, `\'`), y la comilla no se repite.
+    // The same documentation: in a text between quotes the backslash also escapes (`\\`, `\'`), and
+    // the quote is not repeated.
     stringEscape: "backslash",
-    // Una segunda sentencia necesita su punto y coma: sin él es un error de sintaxis. Y un guion
-    // de varias sentencias tampoco pasa: el ensayo lo llama `SCRIPT` y la sesión lo rechaza.
+    // A second statement needs its semicolon: without it it is a syntax error. And a script of
+    // several statements does not get through either: the dry run calls it `SCRIPT` and the session
+    // rejects it.
     statementSeparator: "semicolon",
     parameters: { style: "positional" },
-    // Sin `parameterTypes`: cada parámetro viaja con su tipo por el protocolo (`parameterType`),
-    // no hay que escribirlo en la marca.
+    // Without `parameterTypes`: each parameter travels with its type through the protocol
+    // (`parameterType`), there is no need to write it in the placeholder.
     rowLimit: "limit",
   },
-  // `read_only_session`: la fuente no abre sesiones de solo lectura, pero clasifica cada
-  // sentencia antes de ejecutarla (el ensayo dice qué es) y la sesión rechaza, sin lanzarla, la
-  // que no es un `SELECT` y la que la fuente no clasificó. Es la segunda forma que admite la
-  // capacidad desde el ADR 0066: decide la fuente, no un filtro del conector que lee el texto.
+  // `read_only_session`: the source does not open read-only sessions, but it classifies each
+  // statement before running it (the dry run says what it is) and the session rejects, without
+  // launching it, one that is not a `SELECT` and one the source did not classify. It is the second
+  // form the capability admits since ADR 0066: the source decides, not a connector filter that
+  // reads the text.
   capabilities: ["catalog", "estimate", "cancel", "streaming", "read_only_session", "async_jobs"],
   requirements: ["outbound_network"],
 } as const satisfies ConnectorManifest;

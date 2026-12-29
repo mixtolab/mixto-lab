@@ -1,9 +1,9 @@
 /**
- * Cómo se llevan los tipos de MySQL y MariaDB a los diez tipos comunes del contrato, y los valores
- * de un lado al otro.
+ * How MySQL and MariaDB types are carried to the ten common types of the contract, and the values
+ * from one side to the other.
  *
- * La librería entrega enteros grandes, decimales, fechas y horas como texto (ver
- * `connection.ts`): así no pasan por un número de máquina ni por una zona horaria del cliente.
+ * The library delivers large integers, decimals, dates and times as text (see `connection.ts`):
+ * that way they do not go through a machine number or a client time zone.
  */
 import {
   type ColumnInfo,
@@ -15,7 +15,7 @@ import {
   toCommonValue,
 } from "@mixto/connectors";
 
-/** Los números de tipo del protocolo de MySQL que se distinguen. */
+/** The type numbers of the MySQL protocol that are told apart. */
 export const MYSQL_TYPE = {
   decimal: 0,
   tiny: 1,
@@ -39,25 +39,25 @@ export const MYSQL_TYPE = {
   geometry: 255,
 } as const;
 
-/** El juego de caracteres que marca bytes sin texto (`binary`). */
+/** The character set that marks bytes without text (`binary`). */
 const BINARY_CHARSET = 63;
 
-/** Un campo de resultado, con lo único que se necesita de él. */
+/** A result field, with only what is needed of it. */
 export interface ResultField {
   readonly name: string;
   readonly columnType: number;
   readonly characterSet: number;
   readonly columnLength: number;
-  /** MariaDB guarda JSON como texto largo y solo lo dice aquí (`json`). */
+  /** MariaDB stores JSON as long text and only says it here (`json`). */
   readonly extendedFormat?: string;
 }
 
 /**
- * El tipo común de una columna de resultado.
+ * The common type of a result column.
  *
- * - `TINYINT(1)` es un entero, no un booleano: admite de -128 a 127, y llamarlo booleano perdería
- *   el valor. Booleano es `BIT(1)`.
- * - `TIME` es texto: en MySQL es una duración de hasta ±838 horas, que no cabe en `time`.
+ * - `TINYINT(1)` is an integer, not a boolean: it admits from -128 to 127, and calling it boolean
+ *   would lose the value. Boolean is `BIT(1)`.
+ * - `TIME` is text: in MySQL it is a duration of up to ±838 hours, which does not fit in `time`.
  */
 export function commonTypeOf(field: ResultField): CommonType {
   if (field.extendedFormat === "json") return "json";
@@ -100,21 +100,21 @@ export function columnsOf(fields: readonly ResultField[]): ColumnInfo[] {
   return fields.map((field) => ({ name: field.name, type: commonTypeOf(field) }));
 }
 
-/** Un valor tal como lo entrega la librería a la forma única de su tipo común. */
+/** A value as the library delivers it to the single form of its common type. */
 function convert(type: CommonType, field: ResultField, raw: unknown): CommonValue {
   if (type === "boolean" && raw instanceof Uint8Array) return raw.some((byte) => byte !== 0);
   if (type === "float" && field.columnType === MYSQL_TYPE.float && typeof raw === "number") {
     return toCommonValue("float", shortestFloat32(raw));
   }
   if (type === "datetime" && field.columnType === MYSQL_TYPE.timestamp && typeof raw === "string") {
-    // La sesión pide los instantes en UTC (`time_zone = '+00:00'`).
+    // The session asks for instants in UTC (`time_zone = '+00:00'`).
     return toCommonValue("datetime", `${raw}Z`);
   }
   if (type === "json" && typeof raw === "string") return toCommonValue("json", JSON.parse(raw));
   return toCommonValue(type, raw);
 }
 
-/** Convierte las filas tal como llegan, una por una, según el tipo de cada columna. */
+/** Converts the rows as they arrive, one by one, according to the type of each column. */
 export function createRowConverter(
   fields: readonly ResultField[],
 ): (raw: readonly unknown[]) => readonly CommonValue[] {
@@ -127,7 +127,7 @@ export function createRowConverter(
     });
 }
 
-/** Cuántas cifras guardan los tipos con que se marcan los números (ver el manifiesto). */
+/** How many digits the types that numbers are marked with hold (see the manifest). */
 const MAX_DIGITS = 65;
 const MAX_FRACTION = 30;
 
@@ -137,7 +137,10 @@ function outOfRange(): SourceError {
   });
 }
 
-/** El servidor recorta callado un número que no cabe en el tipo de la marca: se rechaza antes. */
+/**
+ * The server silently trims a number that does not fit in the placeholder type: it is rejected
+ * beforehand.
+ */
 function numberText(value: string, fraction: number): string {
   const match = /^-?(\d+)(?:\.(\d+))?$/.exec(value);
   if (!match) throw outOfRange();
@@ -146,7 +149,7 @@ function numberText(value: string, fraction: number): string {
   return value;
 }
 
-/** El valor de un parámetro como texto, que es como se manda; la marca le da su tipo. */
+/** The value of a parameter as text, which is how it is sent; the placeholder gives it its type. */
 export function paramText(param: QueryParam): string | null {
   const { value, type } = param;
   if (value === null) return null;
@@ -154,7 +157,7 @@ export function paramText(param: QueryParam): string | null {
   const text = String(value);
   if (type === "integer") return numberText(text, 0);
   if (type === "decimal") return numberText(text, MAX_FRACTION);
-  // La sesión está en UTC: un instante se manda como su hora de UTC, sin la `Z`.
+  // The session is in UTC: an instant is sent as its UTC time, without the `Z`.
   if (type === "datetime") return text.replace("T", " ").replace(/Z$/, "");
   return text;
 }

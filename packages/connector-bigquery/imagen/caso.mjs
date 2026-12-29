@@ -1,15 +1,15 @@
-// El caso de este conector para la prueba de la imagen del modo servidor
-// (`deploy/server/image-connectors.test.mjs`): firma la llave, pide la ficha y ejecuta una
-// consulta contra la bodega de mentira (`fuente-simulada.mjs`) dentro de la imagen real. Qué tiene
-// que probar un caso: `docs/connectors/guide.md`, "The image case".
+// This connector's case for the server mode image test (`deploy/server/image-connectors.test.mjs`):
+// signs the key, asks for the token and runs a query against the fake warehouse
+// (`fuente-simulada.mjs`) inside the real image. What a case has to test:
+// `docs/connectors/guide.md`, "The image case".
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
 import { BQ_PROJECT_ID } from "./fuente-simulada.mjs";
 
-/** El `id` del manifiesto del conector. */
+/** The `id` of the connector manifest. */
 export const connectorId = "bigquery";
 
-/** `ctx`: ver `packages/connector-postgres/imagen/caso.mjs`. */
+/** `ctx`: see `packages/connector-postgres/imagen/caso.mjs`. */
 export async function run(ctx) {
   const { privateKey } = generateKeyPairSync("rsa", {
     modulusLength: 2048,

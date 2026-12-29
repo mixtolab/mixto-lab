@@ -1,17 +1,17 @@
 /**
- * El nombre de un archivo dentro del lugar que eligió la persona (una carpeta de un enlace, el
- * prefijo de un almacén de objetos), revisado sin tocar la red. Un nombre que no se pueda leer sin
- * ambigüedad no llega a la fuente: así ningún nombre escrito en un recurso sale del lugar elegido.
+ * The name of a file within the place the person chose (a folder of a link, the prefix of an object
+ * store), checked without touching the network. A name that cannot be read without ambiguity does
+ * not reach the source: that way no name written in a resource leaves the chosen place.
  *
- * Reglas: partes separadas por `/`, ninguna vacía, ninguna `.` ni `..`, sin `\` y sin caracteres de
- * control (el contrato ya los rechaza en un campo de una línea; aquí se miran igual). Un nombre
- * nunca empieza con `/`. Tampoco puede subir de carpeta para un servidor que lo decodifique de
- * más (`..%2F`), con la misma regla que el conector de API.
+ * Rules: parts separated by `/`, none empty, none `.` or `..`, without `\` and without control
+ * characters (the contract already rejects them in a single-line field; here they are looked at
+ * anyway). A name never starts with `/`. It cannot go up a folder for a server that decodes it too
+ * much either (`..%2F`), with the same rule as the API connector.
  */
 import { SourceError } from "@mixto/connectors";
 import { climbs } from "@mixto/source-kit/climbs";
 
-/** Lo más largo que puede ser un nombre, en bytes UTF-8 (el tope de una clave de un almacén). */
+/** The longest a name can be, in UTF-8 bytes (the cap of a key of a store). */
 export const MAX_NAME_BYTES = 1024;
 
 const CONTROL = /[\p{Cc}\p{Zl}\p{Zp}\p{Cs}]/u;
@@ -20,7 +20,7 @@ function invalid(message: string): SourceError {
   return new SourceError("configuration", message);
 }
 
-/** Las partes de un nombre relativo, ya revisadas. Lanza `configuration` si no sirve. */
+/** The parts of a relative name, already checked. It throws `configuration` if it is no good. */
 export function nameParts(text: string, what: string): string[] {
   if (text === "") throw invalid(`Write the ${what}`);
   if (Buffer.byteLength(text, "utf8") > MAX_NAME_BYTES) {
@@ -42,15 +42,15 @@ export function nameParts(text: string, what: string): string[] {
   return parts;
 }
 
-/** La última parte de un nombre: con ella se sabe el formato por la extensión. */
+/** The last part of a name: the format is known from it by the extension. */
 export function baseName(parts: readonly string[]): string {
   return parts[parts.length - 1] ?? "";
 }
 
 /**
- * Codifica una parte de una ruta como pide la firma de un almacén de objetos (y sirve para toda
- * dirección): todo byte salvo `A-Z a-z 0-9 - _ . ~` va como `%XX`, con la letra en mayúscula.
- * `encodeURIComponent` deja sin codificar `! ' ( ) *`, que la firma sí pide codificados.
+ * Encodes a part of a path as the signature of an object store asks (and it serves for any
+ * address): every byte except `A-Z a-z 0-9 - _ . ~` goes as `%XX`, with the letter in uppercase.
+ * `encodeURIComponent` leaves `! ' ( ) *` unencoded, which the signature does ask encoded.
  */
 export function encodePart(part: string): string {
   return encodeURIComponent(part).replace(

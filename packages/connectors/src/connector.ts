@@ -1,35 +1,37 @@
 /**
- * El contrato del conector: lo que el producto le pide a cualquier fuente de datos.
+ * The connector contract: what the product asks of any data source.
  *
- * Un conector son tres cosas:
- * - Su manifiesto (`manifest.ts`): lo que declara de sí mismo.
- * - `test`: prueba una conexión y devuelve un diagnóstico por pasos.
- * - `open`: abre una sesión contra la fuente. Sobre la sesión van los demás métodos.
+ * A connector is three things:
+ * - Its manifest (`manifest.ts`): what it declares about itself.
+ * - `test`: tests a connection and returns a diagnosis by steps.
+ * - `open`: opens a session against the source. The other methods go on the session.
  *
- * Reglas de la sesión, iguales para todos los conectores:
- * - Una sesión atiende un llamado a la vez, y mientras un resultado sigue abierto la sesión
- *   está ocupada: no recibe otro llamado hasta que ese resultado se cierre. Para consultar en
- *   paralelo se abren más sesiones; cuántas y por cuánto tiempo lo decide quien llama, no el
- *   conector.
- * - Quien abre una sesión siempre la cierra, también después de un error o de cancelar. Cerrar
- *   la sesión suelta además los resultados que hayan quedado abiertos.
- * - El conector no guarda nada entre sesiones y no ve nada de la app: ni la base, ni la caché,
- *   ni otras conexiones. Recibe sus datos de conexión ya validados y un contexto.
- * - Nunca abre una conexión de red por su cuenta: pide el destino a `context.network`.
- * - Nunca escribe un secreto en un error ni en el registro.
+ * Session rules, the same for all connectors:
+ * - A session serves one call at a time, and while a result stays open the session is busy: it
+ *   receives no other call until that result is closed. To query in parallel more sessions are
+ *   opened; how many and for how long is decided by the caller, not the connector.
+ * - Whoever opens a session always closes it, also after an error or cancelling. Closing the
+ *   session also releases the results that were left open.
+ * - The connector keeps nothing between sessions and sees nothing of the app: not the database, not
+ *   the cache, not other connections. It receives its connection data already validated and a
+ *   context.
+ * - It never opens a network connection on its own: it asks for the destination from
+ *   `context.network`.
+ * - It never writes a secret in an error or in the log.
  *
- * Qué métodos tiene la sesión depende de lo que declara el manifiesto:
- * - Familia `sql`: `execute`. Familias `tabular` y `api`: `read`.
+ * Which methods the session has depends on what the manifest declares:
+ * - `sql` family: `execute`. `tabular` and `api` families: `read`.
  * - `catalog`: `introspect`. `estimate`: `estimate`.
- * - `async_jobs`: `start`, `check`, `collect` y `stop`.
+ * - `async_jobs`: `start`, `check`, `collect` and `stop`.
  *
- * Errores: un problema de la fuente se lanza como `SourceError`, con una de las siete clases.
- * Cualquier otra cosa que lance el conector se trata como una falla suya. El mensaje original
- * de la fuente no sale por la API por su cuenta: lo entrega la ruta a quien tiene permiso.
+ * Errors: a problem of the source is thrown as `SourceError`, with one of the seven classes.
+ * Anything else the connector throws is treated as a failure of its own. The original message of
+ * the source does not go out through the API on its own: the route delivers it to whoever has
+ * permission.
  *
- * Cancelar: cada llamado recibe una señal. Cuando se activa, el llamado pendiente debe terminar
- * pronto, con cualquier error, y soltar lo que tenía. Con la capacidad `cancel`, además se
- * detiene el trabajo en la fuente; sin ella, quien llama abandona el resultado.
+ * Cancelling: each call receives a signal. When it fires, the pending call must end soon, with any
+ * error, and release what it had. With the `cancel` capability, the work at the source is also
+ * stopped; without it, the caller abandons the result.
  */
 import { AppError, isAppError, type Logger } from "@mixto/core";
 import type { SourceErrorData } from "./errors";
@@ -45,20 +47,20 @@ import {
 } from "./manifest";
 import type { ColumnInfo, CommonType, CommonValue, JsonValue, Row } from "./values";
 
-// ── Lo que recibe el conector ──────────────────────────────────────────────────────────
+// ── What the connector receives ─────────────────────────────────────────────────────────
 
-/** A dónde quiere conectarse el conector, tal como lo escribió la persona. */
+/** Where the connector wants to connect, just as the person wrote it. */
 export interface NetworkTarget {
   readonly host: string;
   readonly port: number;
 }
 
-/** A dónde debe conectarse de verdad. */
+/** Where it really must connect. */
 export interface NetworkEndpoint {
-  /** Una dirección ya revisada, o un extremo local si hay un transporte de por medio. */
+  /** An already checked address, or a local end if there is a transport in between. */
   readonly host: string;
   readonly port: number;
-  /** El nombre que escribió la persona: es el que se comprueba en el certificado. */
+  /** The name the person wrote: it is the one checked in the certificate. */
   readonly serverName: string;
 }
 
@@ -70,14 +72,14 @@ export interface NetworkService {
 }
 
 /**
- * La única puerta de un conector a la red. Quien la implementa revisa cada destino después de
- * resolver el nombre y antes de conectar, y es también el punto donde se suma un transporte (un
- * túnel) sin tocar ningún conector.
+ * A connector's only gateway to the network. Whoever implements it checks each destination after
+ * resolving the name and before connecting, and it is also the point where a transport (a tunnel)
+ * is added without touching any connector.
  */
 export interface ConnectorNetwork {
   /**
-   * Prepara el camino hasta un servidor y dice a dónde conectarse. Un destino no permitido se
-   * rechaza con un `SourceError` de clase `configuration`.
+   * Prepares the path to a server and says where to connect. A destination not permitted is
+   * rejected with a `SourceError` of class `configuration`.
    */
   endpoint(target: NetworkTarget): Promise<NetworkEndpoint>;
   /**
@@ -89,34 +91,34 @@ export interface ConnectorNetwork {
    * it; whoever uses it says what happens when it is missing.
    */
   discover?(service: NetworkService): Promise<readonly NetworkTarget[]>;
-  /** Un `fetch` que revisa el destino en cada salto, también después de una redirección. */
+  /** A `fetch` that checks the destination on each hop, also after a redirect. */
   fetch(url: string | URL, init?: RequestInit): Promise<Response>;
 }
 
-/** El registro de la app. Oculta secretos, pero el conector igual no debe escribirlos. */
+/** The app's log. It hides secrets, but the connector must not write them all the same. */
 export type ConnectorLog = Pick<Logger, "debug" | "info" | "warn" | "error">;
 
-/** Lo que recibe un conector al probar una conexión o abrir una sesión. */
+/** What a connector receives on testing a connection or opening a session. */
 export interface ConnectorContext {
   /**
-   * Cancela la prueba o la apertura, y nada más: una vez abierta, la sesión no depende de esta
-   * señal. Cada llamado sobre la sesión trae la suya.
+   * Cancels the test or the opening, and nothing else: once open, the session does not depend on
+   * this signal. Each call on the session brings its own.
    */
   readonly signal: AbortSignal;
-  /** Sirve mientras dure la sesión, por si el conector necesita volver a conectarse. */
+  /** It serves as long as the session lasts, in case the connector needs to connect again. */
   readonly network: ConnectorNetwork;
-  /** Sirve mientras dure la sesión. */
+  /** It serves as long as the session lasts. */
   readonly log: ConnectorLog;
 }
 
-/** Lo que acompaña a cada llamado sobre una sesión. */
+/** What comes with each call on a session. */
 export interface CallOptions {
   readonly signal: AbortSignal;
 }
 
-// ── Consultas ──────────────────────────────────────────────────────────────────────────
+// ── Queries ──────────────────────────────────────────────────────────────────────────
 
-/** Tipos que puede tener el valor de un parámetro. */
+/** Types the value of a parameter can have. */
 export const PARAM_TYPES = [
   "text",
   "integer",
@@ -131,12 +133,13 @@ export const PARAM_TYPES = [
 export type ParamType = (typeof PARAM_TYPES)[number];
 
 /**
- * Un valor que acompaña a la consulta. Viaja aparte del texto, con su tipo, para que la fuente
- * lo reciba como parámetro propio. El valor va en la forma única de su tipo común.
+ * A value that goes along with the query. It travels apart from the text, with its type, so that
+ * the source receives it as a parameter of its own. The value goes in the single form of its common
+ * type.
  */
 export type QueryParam = {
   [T in ParamType]: {
-    /** Nombre puesto por el motor (`p1`, `p2`), no por la persona. */
+    /** Name set by the engine (`p1`, `p2`), not by the person. */
     readonly name: string;
     readonly type: T;
     readonly value: CommonValue<T>;
@@ -144,34 +147,34 @@ export type QueryParam = {
 }[ParamType];
 
 /**
- * Límites de una ejecución. Quien llama los hace cumplir de todos modos; el conector los recibe
- * para pedirle menos trabajo a la fuente cuando puede.
+ * Limits of an execution. The caller enforces them anyway; the connector receives them to ask less
+ * work of the source when it can.
  *
- * Cada uno es un número finito y mayor que 0. Lo hace cumplir el contrato antes de llamar al
- * conector (`checkConnector`, ADR 0106): un `NaN`, un infinito, un 0, un negativo o algo que no
- * es un número no llega nunca al conector, en ningún método que reciba límites (`execute`,
- * `read`, `start` y `collect`; `introspect` revisa igual su `maxResources`). Lo que llega es una
- * copia congelada con solo estos cuatro.
+ * Each one is a finite number greater than 0. The contract enforces it before calling the connector
+ * (`checkConnector`, ADR 0106): a `NaN`, an infinity, a 0, a negative or something that is not a
+ * number never reaches the connector, in any method that receives limits (`execute`, `read`,
+ * `start` and `collect`; `introspect` checks its `maxResources` the same way). What arrives is a
+ * frozen copy with only these four.
  */
 export interface ExecutionLimits {
   /**
-   * Filas que se van a leer, incluida la fila de más con que se detecta el corte. El conector
-   * puede dejar de producir filas después de esta cantidad, nunca antes.
+   * Rows that are going to be read, including the extra row with which the cut is detected. The
+   * connector may stop producing rows after this amount, never before.
    */
   readonly maxRows: number;
-  /** Filas por lote, como máximo. */
+  /** Rows per batch, at most. */
   readonly maxBatchRows: number;
-  /** Tiempo que queda para terminar, en milisegundos. Al cumplirse, se cancela el llamado. */
+  /** Time left to finish, in milliseconds. When it is up, the call is cancelled. */
   readonly timeoutMs: number;
-  /** Tope de bytes que la fuente puede leer, para las fuentes que cobran por lectura. */
+  /** Cap of bytes the source may read, for sources that charge per read. */
   readonly maxBytesRead?: number;
 }
 
-/** Una consulta lista para la fuente: una sola sentencia de lectura. */
+/** A query ready for the source: a single read statement. */
 export interface ExecuteRequest {
-  /** El texto final, con las marcas de parámetro en el estilo del dialecto. */
+  /** The final text, with the parameter placeholders in the dialect style. */
   readonly sql: string;
-  /** Los valores, en el orden de sus marcas. */
+  /** The values, in the order of their placeholders. */
   readonly params: readonly QueryParam[];
   readonly limits: ExecutionLimits;
 }
@@ -181,105 +184,107 @@ export interface EstimateRequest {
   readonly params: readonly QueryParam[];
 }
 
-/** Lo que costaría una consulta, sin ejecutarla. Trae al menos uno de los dos datos. */
+/** What a query would cost, without running it. It brings at least one of the two figures. */
 export interface Estimate {
   readonly bytesRead?: number;
   readonly rows?: number;
 }
 
-/** Lo que la fuente informa de una ejecución. */
+/** What the source reports of an execution. */
 export interface SourceStats {
   readonly bytesRead?: number;
 }
 
 /**
- * Un resultado que se lee por lotes. Quien lo pide siempre llama a `close`, haya leído todo, una
- * parte o nada.
+ * A result that is read in batches. Whoever asks for it always calls `close`, whether they read all
+ * of it, a part or nothing.
  */
 export interface ResultCursor {
   readonly columns: readonly ColumnInfo[];
   /**
-   * El lote siguiente, con al menos una fila, o `null` cuando no quedan más. Cada fila trae un
-   * valor por columna, en la forma única de su tipo. Se llama de a una vez.
+   * The next batch, with at least one row, or `null` when there are no more. Each row brings one
+   * value per column, in the single form of its type. It is called one at a time.
    */
   next(): Promise<readonly Row[] | null>;
-  /** Lo que la fuente informó hasta ahora. Queda completo cuando `next` devolvió `null`. */
+  /** What the source reported so far. It is complete when `next` returned `null`. */
   stats(): SourceStats;
-  /** Suelta todo lo que el resultado tenía tomado. Llamarlo dos veces no es un error. */
+  /** Releases everything the result had taken. Calling it twice is not an error. */
   close(): Promise<void>;
 }
 
-// ── Catálogo ───────────────────────────────────────────────────────────────────────────
+// ── Catalog ───────────────────────────────────────────────────────────────────────────
 
 export const RESOURCE_KINDS = ["table", "view", "other"] as const;
 export type ResourceKind = (typeof RESOURCE_KINDS)[number];
 
-/** Algo de la fuente que tiene filas y columnas: una tabla, una vista, un archivo, una hoja. */
+/** Something of the source that has rows and columns: a table, a view, a file, a sheet. */
 export interface CatalogResource {
   /**
-   * Dónde está, de lo general a lo particular, con los nombres de la fuente:
-   * `["ventas", "pedidos"]`. Cada fuente tiene la profundidad que tenga.
+   * Where it is, from the general to the particular, with the source's names:
+   * `["ventas", "pedidos"]`. Each source has whatever depth it has.
    */
   readonly path: readonly string[];
   readonly kind: ResourceKind;
-  /** Sus columnas, si se conocen sin leer el recurso. */
+  /** Its columns, if they are known without reading the resource. */
   readonly columns?: readonly ColumnInfo[];
-  /** El comentario que tenga en la fuente. */
+  /** The comment it has in the source. */
   readonly description?: string;
-  /** Cuántas filas tiene, más o menos, si la fuente lo dice sin contarlas. */
+  /** How many rows it has, more or less, if the source says it without counting them. */
   readonly rowCount?: number;
 }
 
 export interface IntrospectRequest {
   /**
-   * Cuántos recursos devolver como máximo. Un número finito y mayor que 0, como los límites de
-   * una ejecución: lo revisa el contrato antes de llamar al conector (ADR 0106).
+   * How many resources to return at most. A finite number greater than 0, like the limits of an
+   * execution: the contract checks it before calling the connector (ADR 0106).
    */
   readonly maxResources: number;
 }
 
 export interface Catalog {
   readonly resources: readonly CatalogResource[];
-  /** La fuente tiene más recursos que los devueltos. */
+  /** The source has more resources than those returned. */
   readonly truncated: boolean;
 }
 
-// ── Lectura de un recurso (familias tabular y api) ─────────────────────────────────────
+// ── Reading a resource (tabular and api families) ─────────────────────────────────────
 
-/** Un contenido que subió una persona, por ejemplo un archivo. */
+/** Content a person uploaded, for example a file. */
 export interface UploadedContent {
-  /** El nombre con que se subió. */
+  /** The name it was uploaded with. */
   readonly name: string;
-  /** Tamaño en bytes. */
+  /** Size in bytes. */
   readonly size: number;
-  /** El contenido, de principio a fin. Se puede pedir más de una vez. */
+  /** The content, from start to end. It can be asked for more than once. */
   stream(): AsyncIterable<Uint8Array>;
 }
 
 export interface ReadRequest<Options = FieldValues> {
-  /** El recurso del catálogo que se lee. Falta cuando lo definen las opciones o lo subido. */
+  /**
+   * The catalog resource being read. It is missing when the options or what was uploaded define it.
+   */
   readonly resource?: readonly string[];
   /**
-   * Las opciones del recurso, ya validadas contra los campos del manifiesto y con sus valores
-   * por defecto. Lo hace el contrato antes de llamar al conector (`checkConnector`): con
-   * opciones que no calzan, `read` ni siquiera se llama.
+   * The resource options, already validated against the manifest fields and with their default
+   * values. The contract does it before calling the connector (`checkConnector`): with options that
+   * do not match, `read` is not even called.
    */
   readonly options: Options;
   /**
-   * Tipos que una persona corrigió, por nombre de columna. El conector entrega esas columnas
-   * con ese tipo, o falla con un error de clase `configuration` si el contenido no lo permite.
+   * Types a person corrected, by column name. The connector delivers those columns with that type,
+   * or fails with a `configuration` class error if the content does not allow it.
    */
   readonly typeOverrides?: Readonly<Record<string, CommonType>>;
-  /** El contenido subido, cuando el manifiesto declara `resource.upload`. */
+  /** The uploaded content, when the manifest declares `resource.upload`. */
   readonly upload?: UploadedContent;
   readonly limits: ExecutionLimits;
 }
 
-// ── Trabajos que se recogen después (capacidad `async_jobs`) ───────────────────────────
+// ── Jobs collected later (`async_jobs` capability) ───────────────────────────
 
 /**
- * El comprobante de un trabajo lanzado. Es un dato llano y chico que se guarda entre llamados.
- * No lleva secretos, y sirve desde cualquier sesión de la misma conexión.
+ * The receipt of a launched job. It is small plain data that is kept between calls. It carries no
+ * secrets, and serves from any session of the same connection.
  */
 export type JobTicket = JsonValue;
 
@@ -290,18 +295,19 @@ export interface CollectRequest {
   readonly limits: ExecutionLimits;
 }
 
-// ── Prueba de conexión ─────────────────────────────────────────────────────────────────
+// ── Connection test ─────────────────────────────────────────────────────────────────
 
 /**
- * Los pasos de una prueba de conexión, en orden. Un conector informa los que le aplican:
- * - `resolve`: encontrar el servidor por su nombre.
- * - `connect`: abrir la conexión.
- * - `authenticate`: presentar la credencial.
- * - `read`: comprobar que la credencial puede leer.
- * - `write_check`: averiguar si la credencial además puede escribir.
+ * The steps of a connection test, in order. A connector reports those that apply to it:
+ * - `resolve`: finding the server by its name.
+ * - `connect`: opening the connection.
+ * - `authenticate`: presenting the credential.
+ * - `read`: checking that the credential can read.
+ * - `write_check`: finding out whether the credential can also write.
  *
- * Los que no le aplican no se informan: una fuente local, sin red, no tiene `resolve`, y una sin
- * credencial no tiene `authenticate`. Ningún paso es obligatorio, salvo que haya al menos uno.
+ * Those that do not apply to it are not reported: a local source, without a network, has no
+ * `resolve`, and one without a credential has no `authenticate`. No step is mandatory, except that
+ * there is at least one.
  */
 export const TEST_STEPS = ["resolve", "connect", "authenticate", "read", "write_check"] as const;
 export type TestStep = (typeof TEST_STEPS)[number];
@@ -313,38 +319,38 @@ export interface TestStepResult {
   readonly step: TestStep;
   readonly status: TestStepStatus;
   /**
-   * Por qué falló, cuando falló, con el mensaje original de la fuente: el diagnóstico es para
-   * quien administra la conexión.
+   * Why it failed, when it failed, with the original message of the source: the diagnosis is for
+   * whoever administers the connection.
    */
   readonly error?: SourceErrorData;
 }
 
 /**
- * Si la credencial puede escribir en la fuente. El producto solo lee, y la credencial es la
- * única garantía real de eso: por eso la prueba lo averigua y la interfaz lo advierte.
+ * Whether the credential can write to the source. The product only reads, and the credential is the
+ * only real guarantee of that: that is why the test finds it out and the interface warns about it.
  *
- * - `detected`: se encontró al menos un permiso de escritura.
- * - `not_detected`: el conector revisó todo lo que su fuente deja revisar y no encontró ninguno.
- *   No es una garantía (una función de la fuente puede escribir), pero sí una revisión completa.
- * - `unknown`: no se pudo averiguar, o se revisó solo una parte y ahí no había ninguno. Quien
- *   mira una sola tabla, o corta en un tope, no dice `not_detected`.
+ * - `detected`: at least one write permission was found.
+ * - `not_detected`: the connector checked everything its source lets be checked and found none. It
+ *   is not a guarantee (a function of the source may write), but it is a complete check.
+ * - `unknown`: it could not be found out, or only a part was checked and there was none there.
+ *   Whoever looks at a single table, or cuts at a cap, does not say `not_detected`.
  */
 export const WRITE_ACCESS = ["detected", "not_detected", "unknown"] as const;
 export type WriteAccess = (typeof WRITE_ACCESS)[number];
 
 export interface TestReport {
-  /** Ningún paso falló. */
+  /** No step failed. */
   readonly ok: boolean;
   readonly steps: readonly TestStepResult[];
   readonly writeAccess: WriteAccess;
-  /** La versión que informa la fuente, para mostrar. */
+  /** The version the source reports, to show. */
   readonly sourceVersion?: string;
 }
 
 /**
- * ¿Queda sin consultar una conexión que pasó su prueba? Pasa si el conector pide una credencial que
- * no escriba (`requiresReadOnlyCredential`) y la prueba no terminó confirmándolo. Una prueba que
- * falló ya dice por qué no sirve.
+ * Is a connection that passed its test left unqueried? It happens if the connector asks for a
+ * credential that does not write (`requiresReadOnlyCredential`) and the test did not end up
+ * confirming it. A test that failed already says why it is no good.
  */
 export function refusesQueries(
   manifest: Pick<ConnectorManifest, "requiresReadOnlyCredential">,
@@ -357,7 +363,7 @@ export function refusesQueries(
   );
 }
 
-/** Arma el diagnóstico a partir de sus pasos. */
+/** Builds the diagnosis from its steps. */
 export function testReport(
   steps: readonly TestStepResult[],
   extra: { readonly writeAccess?: WriteAccess; readonly sourceVersion?: string } = {},
@@ -371,8 +377,8 @@ export function testReport(
 }
 
 /**
- * El resultado de un paso que falló. Solo acepta errores de la fuente: cualquier otro es una
- * falla del conector y sigue su camino.
+ * The result of a step that failed. It only accepts source errors: any other is a connector failure
+ * and goes on its way.
  */
 export function failedStep(step: TestStep, error: unknown): TestStepResult {
   const data = toSourceErrorData(error);
@@ -380,31 +386,33 @@ export function failedStep(step: TestStep, error: unknown): TestStepResult {
   return { step, status: "failed", error: data };
 }
 
-// ── Sesión ─────────────────────────────────────────────────────────────────────────────
+// ── Session ─────────────────────────────────────────────────────────────────────────────
 
-/** Todos los métodos que una sesión puede tener. Cada conector tiene los que declara. */
+/** All the methods a session can have. Each connector has those it declares. */
 export interface SessionMethods<Options = FieldValues> {
-  /** Los recursos de la fuente con sus columnas. */
+  /** The source's resources with their columns. */
   introspect(request: IntrospectRequest, call: CallOptions): Promise<Catalog>;
-  /** Cuánto costaría la consulta, sin ejecutarla. */
+  /** How much the query would cost, without running it. */
   estimate(request: EstimateRequest, call: CallOptions): Promise<Estimate>;
-  /** Ejecuta la consulta en la fuente y entrega el resultado por lotes. */
+  /** Runs the query at the source and delivers the result in batches. */
   execute(request: ExecuteRequest, call: CallOptions): Promise<ResultCursor>;
-  /** Entrega las filas de un recurso por lotes. */
+  /** Delivers the rows of a resource in batches. */
   read(request: ReadRequest<Options>, call: CallOptions): Promise<ResultCursor>;
-  /** Lanza la consulta en la fuente y vuelve de inmediato con su comprobante. */
+  /** Launches the query at the source and returns at once with its receipt. */
   start(request: ExecuteRequest, call: CallOptions): Promise<JobTicket>;
-  /** Dice si el trabajo sigue corriendo o terminó. Si falló, lanza el error de la fuente. */
+  /**
+   * Says whether the job is still running or finished. If it failed, it throws the source error.
+   */
   check(ticket: JobTicket, call: CallOptions): Promise<JobState>;
-  /** Entrega el resultado de un trabajo terminado. */
+  /** Delivers the result of a finished job. */
   collect(ticket: JobTicket, request: CollectRequest, call: CallOptions): Promise<ResultCursor>;
-  /** Detiene el trabajo en la fuente. Detener uno que ya terminó no es un error. */
+  /** Stops the job at the source. Stopping one that already finished is not an error. */
   stop(ticket: JobTicket, call: CallOptions): Promise<void>;
 }
 
 export type SessionMethodName = keyof SessionMethods;
 
-/** Todos los métodos que una sesión puede tener, además de `close`. */
+/** All the methods a session can have, besides `close`. */
 export const SESSION_METHOD_NAMES: readonly SessionMethodName[] = [
   "introspect",
   "estimate",
@@ -416,9 +424,9 @@ export const SESSION_METHOD_NAMES: readonly SessionMethodName[] = [
   "stop",
 ];
 
-/** Una sesión vista por quien llama, sin saber de qué conector es. */
+/** A session seen by the caller, without knowing which connector it belongs to. */
 export interface ConnectorSession extends Partial<SessionMethods> {
-  /** Cierra la sesión y suelta sus conexiones. Llamarlo dos veces no es un error. */
+  /** Closes the session and releases its connections. Calling it twice is not an error. */
   close(): Promise<void>;
 }
 
@@ -434,14 +442,14 @@ type MethodNamesOf<M extends ConnectorManifest> =
   | (Declares<M, "async_jobs"> extends true ? "start" | "check" | "collect" | "stop" : never);
 
 /**
- * La sesión que corresponde a un manifiesto: exactamente los métodos que declara. Así un
- * conector que declara una capacidad y no la implementa no compila.
+ * The session that corresponds to a manifest: exactly the methods it declares. That way a connector
+ * that declares a capability and does not implement it does not compile.
  */
 export type SessionOf<M extends ConnectorManifest> = string extends M["id"]
   ? ConnectorSession
   : Pick<SessionMethods<ResourceOptionsOf<M>>, MethodNamesOf<M>> & { close(): Promise<void> };
 
-/** Los métodos de sesión que exige un manifiesto. */
+/** The session methods a manifest requires. */
 export function sessionMethodsOf(manifest: ConnectorManifest): SessionMethodName[] {
   const names: SessionMethodName[] = [manifest.family === "sql" ? "execute" : "read"];
   const declared: readonly Capability[] = manifest.capabilities;
@@ -451,7 +459,7 @@ export function sessionMethodsOf(manifest: ConnectorManifest): SessionMethodName
   return names;
 }
 
-/** Los métodos que el manifiesto promete y la sesión no tiene. Vacío si cumple. */
+/** The methods the manifest promises and the session does not have. Empty if it complies. */
 export function missingSessionMethods(
   manifest: ConnectorManifest,
   session: ConnectorSession,
@@ -459,45 +467,45 @@ export function missingSessionMethods(
   return sessionMethodsOf(manifest).filter((name) => typeof session[name] !== "function");
 }
 
-// ── Lo guardado y su conversión ────────────────────────────────────────────────────────
+// ── What is stored and its conversion ────────────────────────────────────────────────────────
 
-/** Convierte lo guardado con una versión a la forma de la versión siguiente. */
+/** Converts what was stored with one version to the shape of the next version. */
 export type SettingsUpgrade = (
   values: Readonly<Record<string, unknown>>,
 ) => Record<string, unknown>;
 
 /**
- * La conversión de cada versión de lo guardado a la siguiente: `upgrades[1]` lleva de la 1 a la
- * 2. Cada paso dice cómo cambian los datos de la conexión, las opciones de un recurso, o ambos.
- * Lo que no cambió en un paso se deja sin función.
+ * The conversion of each version of what is stored to the next: `upgrades[1]` takes from 1 to 2.
+ * Each step says how the connection data, the options of a resource, or both change. What did not
+ * change in a step is left without a function.
  */
 export type SettingsUpgrades = Readonly<
   Record<number, { readonly config?: SettingsUpgrade; readonly resource?: SettingsUpgrade }>
 >;
 
-// ── Conector ───────────────────────────────────────────────────────────────────────────
+// ── Connector ───────────────────────────────────────────────────────────────────────────
 
 export interface Connector<M extends ConnectorManifest = ConnectorManifest> {
   readonly manifest: M;
   /**
-   * Prueba la conexión y devuelve el diagnóstico por pasos. Un problema de la fuente no se
-   * lanza: va en el paso que falló.
+   * Tests the connection and returns the diagnosis by steps. A problem of the source is not thrown:
+   * it goes in the step that failed.
    */
   test(config: ConfigOf<M>, context: ConnectorContext): Promise<TestReport>;
-  /** Abre una sesión. Si la fuente la rechaza, lanza un `SourceError`. */
+  /** Opens a session. If the source rejects it, it throws a `SourceError`. */
   open(config: ConfigOf<M>, context: ConnectorContext): Promise<SessionOf<M>>;
   /**
-   * Escribe un valor como texto seguro dentro de una consulta. Solo lo tienen los conectores
-   * cuyo dialecto declara parámetros `inline`.
+   * Writes a value as safe text inside a query. Only connectors whose dialect declares `inline`
+   * parameters have it.
    */
   readonly literal?: (param: QueryParam) => string;
   readonly upgrades: SettingsUpgrades;
 }
 
 /**
- * Un conector cualquiera, como lo ve quien no sabe cuál es: el registro, el motor, las rutas.
- * Todo `Connector<M>` es también un `AnyConnector`. Quien lo usa así valida antes los datos de
- * la conexión contra el manifiesto y pregunta por cada método antes de llamarlo.
+ * Any connector, as seen by whoever does not know which it is: the registry, the engine, the
+ * routes. Every `Connector<M>` is also an `AnyConnector`. Whoever uses it like this first validates
+ * the connection data against the manifest and asks about each method before calling it.
  */
 export interface AnyConnector {
   readonly manifest: ConnectorManifest;
@@ -507,7 +515,7 @@ export interface AnyConnector {
   readonly upgrades: SettingsUpgrades;
 }
 
-/** Lo que escribe quien hace un conector. */
+/** What whoever makes a connector writes. */
 export type ConnectorDefinition<M extends ConnectorManifest> = {
   readonly manifest: M;
   test(config: ConfigOf<M>, context: ConnectorContext): Promise<TestReport>;
@@ -519,7 +527,7 @@ export type ConnectorDefinition<M extends ConnectorManifest> = {
 
 const UPGRADE_KEY = /^[1-9]\d*$/;
 
-/** Problemas de un conector que el manifiesto solo no muestra. */
+/** Problems of a connector that the manifest alone does not show. */
 function definitionProblems(manifest: ConnectorManifest, definition: object): string[] {
   const problems: string[] = [];
   const read = (key: string): unknown => Reflect.get(definition, key);
@@ -563,12 +571,15 @@ function definitionProblems(manifest: ConnectorManifest, definition: object): st
   return problems;
 }
 
-/** Los conectores que ya pasaron por `checkConnector`. Como nadie los puede cambiar, valen. */
+/**
+ * The connectors that already went through `checkConnector`. Since no one can change them, they
+ * hold.
+ */
 const CHECKED = new WeakSet<object>();
 
 /**
- * Comprueba que lo que devolvió `open` sea una sesión con todo lo que el manifiesto promete.
- * Si no, la cierra si puede y falla: es un error del conector, no de la fuente.
+ * Checks that what `open` returned is a session with everything the manifest promises. If not, it
+ * closes it if it can and fails: it is an error of the connector, not of the source.
  */
 async function assertSession(manifest: ConnectorManifest, session: unknown): Promise<void> {
   const isObject = session !== null && typeof session === "object";
@@ -582,7 +593,7 @@ async function assertSession(manifest: ConnectorManifest, session: unknown): Pro
     try {
       await Reflect.apply(Reflect.get(session, "close"), session, []);
     } catch {
-      // Lo que importa es el error de abajo: la sesión no sirve.
+      // What matters is the error below: the session is no good.
     }
   }
   throw new AppError(
@@ -593,8 +604,8 @@ async function assertSession(manifest: ConnectorManifest, session: unknown): Pro
 }
 
 /**
- * Los métodos que reciben límites, con la posición del pedido que los trae: `collect` recibe
- * primero el comprobante del trabajo. `introspect` trae su tope en `maxResources`.
+ * The methods that receive limits, with the position of the request that brings them: `collect`
+ * receives the job receipt first. `introspect` brings its cap in `maxResources`.
  */
 const LIMITED_REQUEST_AT: Readonly<Partial<Record<SessionMethodName, number>>> = {
   introspect: 0,
@@ -609,13 +620,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Deja en el registro un pedido que el contrato rechazó por sus límites: el conector, el método,
- * el problema de cada límite y el mensaje del error, que no repite ningún texto de quien llamó.
+ * Leaves in the log a request the contract rejected for its limits: the connector, the method, the
+ * problem of each limit and the error message, which repeats no text of the caller.
  *
- * El error es interno, así que quien pidió no ve su detalle, y quien llama al conector puede
- * cambiarlo por otro o no anotarlo (la API responde un error interno sin escribir nada). Por eso
- * lo anota quien lo detecta: un límite malo es una falla de la plataforma, y sin esta línea no
- * queda rastro de cuál fue ni de dónde salió.
+ * The error is internal, so whoever asked does not see its detail, and whoever calls the connector
+ * may change it for another or not note it (the API answers an internal error without writing
+ * anything). That is why whoever detects it notes it: a bad limit is a platform failure, and
+ * without this line no trace is left of which one it was or where it came from.
  */
 function logInvalidLimits(log: ConnectorLog, error: unknown): void {
   if (!isAppError(error) || error.details.reason !== "invalid_limits") return;
@@ -624,18 +635,17 @@ function logInvalidLimits(log: ConnectorLog, error: unknown): void {
 }
 
 /**
- * La misma sesión, con cada pedido revisado antes de llegar al conector:
- * - En `execute`, `read`, `start` y `collect`, los límites tienen que ser números finitos y
- *   mayores que 0 (`assertExecutionLimits`). El conector recibe una copia nueva con solo los
- *   límites del contrato. En `introspect`, lo mismo para `maxResources`. Vale también para un
- *   método que el manifiesto no declara: quien llama puede preguntar por el método y usarlo
- *   igual. Cada rechazo queda en el registro (`log`, el del contexto con que se abrió la
- *   sesión) antes de lanzar el error.
- * - En `read` de un conector `tabular` o `api`, las opciones se validan contra los campos del
- *   recurso y se completan con sus valores por defecto.
+ * The same session, with each request checked before reaching the connector:
+ * - In `execute`, `read`, `start` and `collect`, the limits have to be finite numbers greater than
+ *   0 (`assertExecutionLimits`). The connector receives a new copy with only the contract limits.
+ *   In `introspect`, the same for `maxResources`. It holds also for a method the manifest does not
+ *   declare: the caller can ask about the method and use it all the same. Each rejection is left in
+ *   the log (`log`, that of the context the session was opened with) before throwing the error.
+ * - In `read` of a `tabular` or `api` connector, the options are validated against the resource
+ *   fields and completed with their default values.
  *
- * Los demás métodos pasan tal cual, también los que el manifiesto no declara: que una sesión
- * traiga métodos de más lo sigue viendo quien la revise.
+ * The other methods pass as they are, also those the manifest does not declare: that a session
+ * brings extra methods is still seen by whoever checks it.
  */
 function guardedSession(
   manifest: ConnectorManifest,
@@ -656,7 +666,7 @@ function guardedSession(
     methods[name] = async (...args: unknown[]): Promise<unknown> => {
       const request: unknown = args[at];
       const where = { connector: manifest.id, method: name };
-      // Sin pedido no hay límites: falla igual que un pedido sin `limits`.
+      // Without a request there are no limits: it fails just like a request without `limits`.
       const given = isRecord(request) ? request : {};
       let checked: Record<string, unknown>;
       try {
@@ -665,8 +675,8 @@ function guardedSession(
             ? { ...given, maxResources: assertMaxResources(given, where) }
             : { ...given, limits: assertExecutionLimits(Reflect.get(given, "limits"), where) };
       } catch (error) {
-        // Solo la revisión de los límites: lo que falle después (las opciones, el conector) no
-        // es un rechazo del contrato por límites y sigue su camino sin esta línea.
+        // Only the check of the limits: what fails afterwards (the options, the connector) is not a
+        // rejection of the contract for limits and goes on its way without this line.
         logInvalidLimits(log, error);
         throw error;
       }
@@ -678,28 +688,28 @@ function guardedSession(
       return Reflect.apply(method, session, forwarded);
     };
   }
-  // `assertSession` ya comprobó que la sesión trae `close` y cada método declarado.
+  // `assertSession` already checked that the session brings `close` and each declared method.
   return Object.freeze(methods) as unknown as ConnectorSession;
 }
 
 /**
- * Revisa algo que dice ser un conector y lo devuelve en una forma que nadie puede cambiar. Sirve
- * también para lo que no pasó por el compilador, como un conector escrito por un tercero.
+ * Checks something that says it is a connector and returns it in a form no one can change. It
+ * serves also for what did not go through the compiler, like a connector written by a third party.
  *
- * Lo que devuelve hace cumplir cuatro promesas del contrato en cada llamado, aunque quien llama
- * o el conector se descuiden:
- * - `test` y `open` reciben los datos de la conexión validados contra los campos del
- *   manifiesto, con sus valores por defecto. Con datos que no calzan, ni siquiera se llama al
- *   conector: falla con `validation_failed` y el problema de cada campo, sin su valor.
- * - La sesión que entrega `open` tiene `close` y cada método que el manifiesto declara. Si no,
- *   se cierra y falla con un error interno.
- * - `read` recibe las opciones del recurso validadas y completadas igual que los datos de la
- *   conexión, contra `resource.fields`. Con opciones que no calzan tampoco se llama al conector.
- * - `execute`, `read`, `start` y `collect` reciben límites que son números finitos y mayores
- *   que 0, e `introspect` un `maxResources` igual. Con uno que no lo es, no se llama al
- *   conector: falla con un error interno, motivo `invalid_limits`, que nombra cada límite y su
- *   problema, y deja lo mismo en el registro del contexto (`connector.invalid_limits`), porque
- *   un error interno llega sin detalle a quien pidió (ADR 0106).
+ * What it returns enforces four promises of the contract on each call, even if the caller or the
+ * connector are careless:
+ * - `test` and `open` receive the connection data validated against the manifest fields, with their
+ *   default values. With data that does not match, the connector is not even called: it fails with
+ *   `validation_failed` and the problem of each field, without its value.
+ * - The session `open` delivers has `close` and each method the manifest declares. If not, it is
+ *   closed and fails with an internal error.
+ * - `read` receives the resource options validated and completed like the connection data, against
+ *   `resource.fields`. With options that do not match the connector is not called either.
+ * - `execute`, `read`, `start` and `collect` receive limits that are finite numbers greater than 0,
+ *   and `introspect` a `maxResources` likewise. With one that is not, the connector is not called:
+ *   it fails with an internal error, reason `invalid_limits`, which names each limit and its
+ *   problem, and leaves the same in the context log (`connector.invalid_limits`), because an
+ *   internal error reaches whoever asked without detail (ADR 0106).
  */
 export function checkConnector(definition: unknown): AnyConnector {
   if (definition === null || typeof definition !== "object") {
@@ -707,7 +717,7 @@ export function checkConnector(definition: unknown): AnyConnector {
       details: { reason: "invalid_connector" },
     });
   }
-  // Ya revisado y congelado: revisarlo de nuevo solo lo envolvería otra vez.
+  // Already checked and frozen: checking it again would only wrap it once more.
   if (CHECKED.has(definition)) return definition as AnyConnector;
   const manifest = parseManifest(Reflect.get(definition, "manifest"));
   const problems = definitionProblems(manifest, definition);
@@ -717,7 +727,7 @@ export function checkConnector(definition: unknown): AnyConnector {
       details: { reason: "invalid_connector", connector: manifest.id, problems },
     });
   }
-  // `definitionProblems` ya comprobó que cada pieza existe y es una función: de ahí su tipo.
+  // `definitionProblems` already checked that each piece exists and is a function: hence its type.
   const source = definition as {
     readonly test: AnyConnector["test"];
     readonly open: AnyConnector["open"];
@@ -728,7 +738,8 @@ export function checkConnector(definition: unknown): AnyConnector {
   for (const [key, step] of Object.entries(source.upgrades ?? {})) {
     upgrades[Number(key)] = Object.freeze({ ...step });
   }
-  // Las funciones se toman ahora: cambiar después lo que se entregó no cambia el conector.
+  // The functions are taken now: changing afterwards what was delivered does not change the
+  // connector.
   const { test, open, literal } = source;
   const { fields } = manifest.config;
   const checked: AnyConnector = Object.freeze({
@@ -751,12 +762,12 @@ export function checkConnector(definition: unknown): AnyConnector {
 }
 
 /**
- * Declara un conector. Revisa el manifiesto y que el conector tenga lo que el manifiesto
- * promete, y lo devuelve en una forma que nadie puede cambiar.
+ * Declares a connector. It checks the manifest and that the connector has what the manifest
+ * promises, and returns it in a form no one can change.
  */
 export function defineConnector<const M extends ConnectorManifest>(
   definition: ConnectorDefinition<M>,
 ): Connector<M> {
-  // La copia revisada tiene la misma forma que lo declarado: por eso conserva su tipo.
+  // The checked copy has the same shape as what was declared: that is why it keeps its type.
   return checkConnector(definition) as unknown as Connector<M>;
 }

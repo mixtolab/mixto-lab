@@ -1,30 +1,30 @@
 /**
- * La puerta a la red de los conectores (`ConnectorNetwork`), con la revisión de destinos.
+ * The connectors' gateway to the network (`ConnectorNetwork`), with the check of destinations.
  *
- * Cada destino se revisa después de resolver el nombre y antes de conectar, y el conector se
- * conecta a la dirección revisada, no al nombre: así un nombre que cambia de dirección entre la
- * revisión y la conexión no la salta. Si un nombre resuelve a varias direcciones, todas tienen
- * que estar permitidas.
+ * Each destination is checked after resolving the name and before connecting, and the connector
+ * connects to the checked address, not to the name: that way a name that changes address between
+ * the check and the connection does not skip it. If a name resolves to several addresses, all have
+ * to be allowed.
  *
- * Con la lista de la instalación (`installation`), un destino que lleva a uno de sus servicios
- * (su base, su almacén, la app...) se rechaza siempre, con las redes privadas abiertas o no
- * (ADR 0121). Cómo se compara está en `installation.ts`. Ningún error de esa regla nombra un
- * servidor ni una dirección de la configuración que la persona no haya escrito.
+ * With the installation list (`installation`), a destination that leads to one of its services (its
+ * database, its store, the app...) is always rejected, with private networks open or not (ADR
+ * 0121). How it is compared is in `installation.ts`. No error of that rule names a server or an
+ * address of the configuration that the person did not write.
  *
  * `discover` only asks: what the DNS answers are unchecked destinations, and each one goes through
  * `endpoint` before connecting, with the same rules as one typed by hand (ADR 0293).
  *
- * `fetch` sigue las redirecciones por su cuenta, y revisa el destino de cada salto igual que el
- * primero. Al pasar a otro origen no lleva la credencial ni las cookies del anterior.
+ * `fetch` follows redirects on its own, and checks the destination of each hop the same as the
+ * first. On moving to another origin it does not carry the previous one's credential or cookies.
  *
- * La conexión sale directo de este proceso a la dirección revisada, con agentes propios: no usa
- * el agente global de Node, que puede estar armado para salir por un intermediario del entorno.
- * A un intermediario la petición le llega con el nombre, y es él quien lo resuelve y conecta, sin
- * pasar por esta revisión.
+ * The connection goes straight out from this process to the checked address, with its own agents:
+ * it does not use Node's global agent, which may be set up to go out through an intermediary of the
+ * environment. To an intermediary the request arrives with the name, and it is the one that
+ * resolves it and connects, without going through this check.
  *
- * Una dirección puede traer una credencial (en el usuario, en la ruta o en un parámetro), así que
- * ningún error de aquí la escribe entera, ni guarda como causa un error que la traiga: de un
- * destino se nombra solo el servidor.
+ * An address may bring a credential (in the user, in the path or in a parameter), so no error here
+ * writes it whole, or keeps as cause an error that brings it: of a destination only the server is
+ * named.
  */
 import dns, { lookup as dnsLookup } from "node:dns/promises";
 import {
@@ -59,7 +59,7 @@ import {
 } from "./installation";
 import { type AddressVerdict, checkIp, type NetworkPolicy } from "./policy";
 
-/** Resuelve un nombre a todas sus direcciones. */
+/** Resolves a name to all its addresses. */
 export type Resolver = (host: string) => Promise<readonly string[]>;
 
 /** A server of a service, as the DNS lists it. */
@@ -73,45 +73,45 @@ export interface ServiceRecord {
 /** The SRV records of a name that is already built (`_service._tcp.name`). */
 export type ServiceResolver = (name: string) => Promise<readonly ServiceRecord[]>;
 
-/** Un nombre de la lista de la instalación que no se pudo resolver: para el registro. */
+/** A name of the installation list that could not be resolved: for the log. */
 export interface InstallationUnresolved {
-  /** El nombre, como lo dice la configuración. */
+  /** The name, as the configuration says it. */
   readonly host: string;
   readonly service: InstallationService;
-  /** La variable de donde sale, para saber qué arreglar. */
+  /** The variable it comes from, to know what to fix. */
   readonly variable: string;
-  /** El código de la falla (`ENOTFOUND`, `EAI_AGAIN`...), si lo trae. */
+  /** The failure code (`ENOTFOUND`, `EAI_AGAIN`...), if it brings one. */
   readonly code: string | undefined;
 }
 
 export interface GuardedNetworkOptions {
   readonly policy: NetworkPolicy;
   /**
-   * Los servicios de la propia instalación, que no se alcanzan nunca (ADR 0121). Sin esto,
-   * ninguno: es lo que reciben las pruebas y los arneses de los conectores.
+   * The services of the installation itself, which are never reached (ADR 0121). Without this,
+   * none: it is what the tests and the harnesses of the connectors receive.
    */
   readonly installation?: Installation;
   /**
-   * Avisa cuando un nombre de la lista de la instalación no se pudo resolver. La puerta no escribe
-   * en el registro: quien la arma decide dónde va.
+   * Warns when a name of the installation list could not be resolved. The gateway does not write to
+   * the log: whoever builds it decides where it goes.
    */
   readonly onInstallationUnresolved?: (problem: InstallationUnresolved) => void;
   /**
-   * No llegar nunca a esta máquina: además de `127.0.0.0/8` y `::1`, cada dirección de sus
-   * interfaces, también las públicas. La regla de `policy` mira la clase de la dirección, y la
-   * pública de la propia máquina es `public`. La usan las imágenes (ADR 0212), cuyas direcciones
-   * las escribe cualquiera; una conexión la configura quien administra.
+   * Never reaching this machine: besides `127.0.0.0/8` and `::1`, each address of its interfaces,
+   * also the public ones. The `policy` rule looks at the kind of the address, and the public one of
+   * the machine itself is `public`. It is used by images (ADR 0212), whose addresses anyone writes;
+   * a connection is configured by whoever administers.
    */
   readonly denyThisMachine?: boolean;
-  /** Las direcciones de esta máquina. Para las pruebas; por defecto, las de sus interfaces. */
+  /** The addresses of this machine. For tests; by default, those of its interfaces. */
   readonly localAddresses?: () => readonly string[];
-  /** Para las pruebas. Por defecto, el del sistema. */
+  /** For tests. The system's by default. */
   readonly resolve?: Resolver;
   /** For tests. The system's by default. */
   readonly resolveService?: ServiceResolver;
-  /** Cuánto se espera sin respuesta, al resolver un nombre o en una petición, antes de cortar. */
+  /** How long is waited without a response, on resolving a name or in a request, before cutting. */
   readonly timeoutMs?: number;
-  /** Cuántas redirecciones sigue `fetch` como máximo. */
+  /** How many redirects `fetch` follows at most. */
   readonly maxRedirects?: number;
 }
 
@@ -120,11 +120,11 @@ export const DEFAULT_MAX_REDIRECTS = 5;
 
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const NULL_BODY = new Set([204, 205, 304]);
-/** Lo que no viaja a otro origen después de una redirección. */
+/** What does not travel to another origin after a redirect. */
 const CREDENTIAL_HEADERS = ["authorization", "cookie", "proxy-authorization"];
-/** Lo que describe un cuerpo, y se va con él cuando una redirección lo quita. */
+/** What describes a body, and goes with it when a redirect removes it. */
 const BODY_HEADERS = ["content-type", "content-encoding", "content-language", "content-location"];
-/** Fallas al conectar o al hablar con el servidor: no se pudo llegar a la fuente. */
+/** Failures on connecting or talking to the server: the source could not be reached. */
 const UNREACHABLE = new Set([
   "ECONNREFUSED",
   "ECONNRESET",
@@ -139,8 +139,8 @@ const UNREACHABLE = new Set([
   "EPROTO",
 ]);
 /**
- * Como el agente global de Node, pero propio de cada puerta: una conexión que queda abierta se
- * vuelve a usar solo para el mismo nombre y puerto, y siempre fue a una dirección revisada.
+ * Like Node's global agent, but each gateway's own: a connection that stays open is reused only for
+ * the same name and port, and it always went to a checked address.
  */
 const AGENT_OPTIONS = { keepAlive: true, scheduling: "lifo", timeout: 5_000 } as const;
 
@@ -180,11 +180,11 @@ const INSTALLATION_DESCRIPTIONS: Readonly<Record<InstallationService, string>> =
   declared: "a service of this installation",
 };
 
-/** Las direcciones de las interfaces de esta máquina, leídas ahora: pueden cambiar. */
+/** The addresses of the interfaces of this machine, read now: they can change. */
 const systemLocalAddresses = (): string[] =>
   Object.values(networkInterfaces()).flatMap((list) => (list ?? []).map((one) => one.address));
 
-/** El mismo error de un destino prohibido, nombrando el servicio de la instalación. */
+/** The same error of a forbidden destination, naming the service of the installation. */
 function installationNotAllowed(host: string, service: InstallationService) {
   return new SourceError("configuration", "That destination is not allowed", {
     sourceMessage: `${host} leads to ${INSTALLATION_DESCRIPTIONS[service]}, which connections cannot reach`,
@@ -203,7 +203,7 @@ function notAllowed(host: string, verdict: Exclude<AddressVerdict, { allowed: tr
   });
 }
 
-/** El mismo error de un destino prohibido, para `denyThisMachine`. */
+/** The same error of a forbidden destination, for `denyThisMachine`. */
 function thisMachineNotAllowed(host: string) {
   return new SourceError("configuration", "That destination is not allowed", {
     sourceMessage: `${host} leads to this machine, which connections cannot reach`,
@@ -216,7 +216,7 @@ function codeOf(error: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
-/** Quita los corchetes de una IPv6 y el punto final de un nombre. */
+/** Removes the brackets of an IPv6 and the final dot of a name. */
 function hostOf(text: string): string {
   const host = text.trim();
   if (host.startsWith("[") && host.endsWith("]")) return host.slice(1, -1);
@@ -242,7 +242,8 @@ function translateError(error: unknown, host: string): unknown {
     });
   }
   if (code?.startsWith("HPE_")) {
-    // El error de leer la respuesta trae pegados los bytes que mandó el servidor: no se guarda.
+    // The error of reading the response comes with the bytes the server sent stuck to it: it is not
+    // kept.
     return new SourceError("unavailable", "The server's answer could not be read", {
       sourceMessage: `${code} ${host}`,
     });
@@ -282,8 +283,8 @@ function serviceError(error: unknown, name: string): unknown {
 }
 
 /**
- * Espera un trabajo que no se puede detener (preguntar por un nombre), pero no más allá del plazo
- * ni de la cancelación: pasado eso se deja de esperar y lo que llegue después se descarta.
+ * Waits for a job that cannot be stopped (asking for a name), but not beyond the deadline or the
+ * cancellation: past that it stops being awaited and what arrives later is discarded.
  */
 function within<T>(
   work: () => Promise<T>,
@@ -336,7 +337,7 @@ interface Hop {
 function send(hop: Hop, timeoutMs: number, agents: Agents): Promise<IncomingMessage> {
   const { url, endpoint } = hop;
   const secure = url.protocol === "https:";
-  // El nombre se resuelve a la dirección ya revisada: la conexión no vuelve a preguntar.
+  // The name is resolved to the already checked address: the connection does not ask again.
   const lookup: LookupFunction = (_hostname, options, callback) => {
     const family = parseIp(endpoint.host)?.version ?? 4;
     if (options.all) callback(null, [{ address: endpoint.host, family }]);
@@ -357,7 +358,7 @@ function send(hop: Hop, timeoutMs: number, agents: Agents): Promise<IncomingMess
     lookup,
     agent: secure ? agents.https : agents.http,
     ...(hop.signal ? { signal: hop.signal } : {}),
-    // El certificado se comprueba contra el nombre que escribió la persona.
+    // The certificate is checked against the name the person wrote.
     ...(secure && parseIp(endpoint.serverName) === null ? { servername: endpoint.serverName } : {}),
   };
   return new Promise((resolve, reject) => {
@@ -386,7 +387,7 @@ function toResponse(message: IncomingMessage, url: URL, redirected: boolean): Re
   return response;
 }
 
-/** La puerta a la red con la revisión de destinos de esta regla. */
+/** The gateway to the network with the destination check of this rule. */
 export function createGuardedNetwork(options: GuardedNetworkOptions): ConnectorNetwork {
   const resolve = options.resolve ?? systemResolver;
   const resolveService = options.resolveService ?? systemServiceResolver;
@@ -399,7 +400,7 @@ export function createGuardedNetwork(options: GuardedNetworkOptions): ConnectorN
   const installation = options.installation;
   const readLocal = options.localAddresses ?? systemLocalAddresses;
 
-  /** Pregunta por un nombre dentro del plazo y de la cancelación, como por el del destino. */
+  /** Asks for a name within the deadline and the cancellation, as for the destination's. */
   function lookup(host: string, signal: AbortSignal | undefined): Promise<readonly string[]> {
     return within(
       () => resolve(host),
@@ -413,14 +414,14 @@ export function createGuardedNetwork(options: GuardedNetworkOptions): ConnectorN
   }
 
   /**
-   * Resuelve ahora cada nombre de la lista de la instalación. Nada se guarda de un intento a otro:
-   * un contenedor que vuelve con otra dirección o un cambio de DNS cuentan desde el intento
-   * siguiente. Si un nombre no se puede resolver, no se adivina: el intento se rechaza.
+   * Resolves now each name of the installation list. Nothing is kept from one attempt to another: a
+   * container that comes back with another address or a DNS change count from the next attempt. If
+   * a name cannot be resolved, it is not guessed: the attempt is rejected.
    *
-   * A la persona se le dice de qué variable sale y con qué código falló, nunca el nombre: es de la
-   * configuración de la instalación (el servidor de su base, por ejemplo), y el mensaje de la
-   * fuente lo lee quien prueba una conexión o ejecuta una consulta. El nombre va a quien arma la
-   * puerta (`onInstallationUnresolved`), que lo anota en el registro.
+   * The person is told which variable it comes from and with which code it failed, never the name:
+   * it is of the installation's configuration (the server of its database, for example), and the
+   * source message is read by whoever tests a connection or runs a query. The name goes to whoever
+   * builds the gateway (`onInstallationUnresolved`), who notes it in the log.
    */
   async function resolveInstallation(
     list: Installation,
@@ -458,12 +459,13 @@ export function createGuardedNetwork(options: GuardedNetworkOptions): ConnectorN
   }
 
   /**
-   * Si el destino lleva a un servicio de la propia instalación, cuál. Por nombre, siempre; y además
-   * por dirección si alguna de sus direcciones no es pública o es de esta máquina.
+   * If the destination leads to a service of the installation itself, which one. By name, always;
+   * and also by address if any of its addresses is not public or is of this machine.
    *
-   * El nombre va primero y no depende de nada: el destino y la lista se preguntan por separado, y
-   * un DNS que reparte (o que cambia entre las dos preguntas) le da una dirección a uno y otra a
-   * la otra. El nombre de un servicio es ese servicio, resuelva a lo que resuelva.
+   * The name goes first and depends on nothing: the destination and the list are asked about
+   * separately, and a DNS that rotates (or that changes between the two questions) gives one
+   * address to one and another to the other. The name of a service is that service, whatever it
+   * resolves to.
    */
   async function installationServiceOf(
     host: string,
@@ -498,20 +500,20 @@ export function createGuardedNetwork(options: GuardedNetworkOptions): ConnectorN
       found = [host];
     } else {
       try {
-        // La pregunta por el nombre entra en el plazo y en la cancelación, igual que la petición.
+        // The question about the name falls within the deadline and the cancellation, like the
+        // request.
         found = await lookup(host, signal);
       } catch (error) {
         if (signal?.aborted) throw signal.reason;
         throw translateError(error, host);
       }
     }
-    // Todas tienen que pasar: un nombre que apunta también a una dirección prohibida no se usa.
+    // All have to pass: a name that also points to a forbidden address is not used.
     const ips: IpAddress[] = [];
     for (const text of found) {
       const ip = parseIp(text);
       if (!ip) throw notAllowed(host, { allowed: false, kind: null, reason: "invalid" });
-      // Lo que se bloquea siempre (metadatos, enlace local...) no espera a la lista de la
-      // instalación.
+      // What is always blocked (metadata, link-local...) does not wait for the installation list.
       if (ALWAYS_BLOCKED_KINDS.has(classifyIp(ip))) {
         const verdict = checkIp(ip, options.policy);
         if (!verdict.allowed) throw notAllowed(host, verdict);
@@ -523,7 +525,7 @@ export function createGuardedNetwork(options: GuardedNetworkOptions): ConnectorN
         sourceMessage: `no addresses for ${host}`,
       });
     }
-    // Los servicios de la propia instalación, diga lo que diga la regla de las redes privadas.
+    // The services of the installation itself, whatever the private networks rule says.
     const service = await installationServiceOf(host, ips, target.port, signal);
     if (service !== null) throw installationNotAllowed(host, service);
     const addresses: string[] = [];
@@ -532,12 +534,12 @@ export function createGuardedNetwork(options: GuardedNetworkOptions): ConnectorN
       const verdict = checkIp(ip, options.policy);
       if (!verdict.allowed) throw notAllowed(host, verdict);
       if (here !== null && isThisMachine(ip, here)) throw thisMachineNotAllowed(host);
-      // Se entrega la dirección que se revisó, escrita de nuevo, no el texto que llegó.
+      // The address that was checked is delivered, written again, not the text that arrived.
       addresses.push(formatIp(ip));
     }
     const [first] = addresses;
     if (first === undefined) {
-      // No pasa: `ips` no está vacía y cada una dio una dirección o un error.
+      // Does not happen: `ips` is not empty and each one gave an address or an error.
       throw new SourceError("unavailable", "Could not find the server by its name", {
         sourceMessage: `no addresses for ${host}`,
       });
@@ -586,7 +588,7 @@ export function createGuardedNetwork(options: GuardedNetworkOptions): ConnectorN
     try {
       url = new URL(String(input));
     } catch {
-      // El error de `URL` trae la dirección entera: no se guarda como causa.
+      // The `URL` error brings the whole address: it is not kept as cause.
       throw new SourceError("configuration", "The address is not valid");
     }
     const assertPlain = (target: URL) => {
@@ -598,8 +600,8 @@ export function createGuardedNetwork(options: GuardedNetworkOptions): ConnectorN
       }
     };
     assertPlain(url);
-    // `Request` lee cualquier forma de cuerpo y pone su tipo; se guarda en bytes para poder
-    // mandarlo de nuevo si una redirección lo pide.
+    // `Request` reads any form of body and sets its type; it is kept in bytes to be able to send it
+    // again if a redirect asks for it.
     const prepared = new Request(url, { ...init, redirect: "manual" });
     let method = prepared.method;
     const headers = new Headers(prepared.headers);
@@ -625,7 +627,7 @@ export function createGuardedNetwork(options: GuardedNetworkOptions): ConnectorN
       }
       const status = message.statusCode ?? 0;
       if (status < 200 || status > 599) {
-        // Una respuesta no puede llevar un estado así: se corta aquí, con un error propio.
+        // A response cannot carry such a status: it is cut here, with an error of its own.
         message.destroy();
         throw new SourceError("unavailable", "The server answered with an invalid status", {
           sourceMessage: `status ${status} from ${target.serverName}`,

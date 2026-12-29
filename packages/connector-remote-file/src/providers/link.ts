@@ -1,31 +1,31 @@
 /**
- * El adaptador de enlace: un archivo, o una carpeta de archivos, que entrega un servidor por HTTPS a
- * quien tiene el enlace. No sabe de ningún proveedor.
+ * The link adapter: a file, or a folder of files, that a server delivers over HTTPS to whoever has the
+ * link. It knows of no provider.
  *
- * El enlace se guarda como secreto de la conexión, no como opción del recurso: un enlace compartido
- * es una credencial (quien lo tiene lee el archivo), y las opciones de un recurso se guardan en
- * claro y se muestran (ADR 0108). Por eso ningún error, registro ni resultado repite su ruta ni sus
- * parámetros, que es donde va lo secreto. De él se nombra, a lo más, el nombre del archivo y el
- * servidor: la puerta a la red dice qué servidor rechazó cuando no deja llegar a un destino.
+ * The link is stored as a secret of the connection, not as a resource option: a shared link is a
+ * credential (whoever has it reads the file), and a resource's options are stored in the clear and
+ * shown (ADR 0108). That is why no error, log or result repeats its path or its parameters, which is
+ * where the secret goes. Of it, at most, the file name and the server are named: the network gateway
+ * says which server it rejected when it does not let a destination be reached.
  *
- * Dos clases de enlace:
- * - **A un archivo** (lo normal): el enlace es el archivo, y el recurso no nombra ninguno.
- * - **A una carpeta**: un enlace que termina en `/` y no trae parámetros. El recurso nombra el
- *   archivo dentro de ella (`ventas.csv`, `2031/ventas.csv`), y nunca uno de afuera: el nombre se
- *   revisa (`paths.ts`) y la dirección que resulta tiene que quedar dentro de la carpeta.
+ * Two kinds of link:
+ * - **To a file** (the usual): the link is the file, and the resource names none.
+ * - **To a folder**: a link that ends in `/` and brings no parameters. The resource names the file
+ *   within it (`ventas.csv`, `2031/ventas.csv`), and never one outside: the name is checked
+ *   (`paths.ts`) and the resulting address has to stay within the folder.
  *
- * Una redirección se sigue, hasta cinco, y cada salto es una petición nueva por la puerta a la red,
- * que revisa su destino como el del primero (tarea 4): un servidor público que redirige a una red
- * interna o a una dirección de metadatos no llega. Un salto a `http` se rechaza si la conexión no
- * permite direcciones sin cifrado.
+ * A redirect is followed, up to five, and each hop is a new request through the network gateway, which
+ * checks its destination like the first one's (task 4): a public server that redirects to an internal
+ * network or to a metadata address does not get there. A hop to `http` is rejected if the connection
+ * does not allow unencrypted addresses.
  *
- * Con una carpeta, el archivo de prueba es lo único que dice que la clave sirve: la prueba de conexión
- * y cada sesión que se abre lo piden, y si ya no está la conexión falla como `authentication` y lo
- * dice. Sin archivo de prueba, una carpeta no se puede probar y sus lecturas dicen que el archivo
- * no está.
+ * With a folder, the test file is the only thing that says the key works: the connection test and each
+ * session that is opened request it, and if it is no longer there the connection fails as
+ * `authentication` and says so. Without a test file, a folder cannot be tested and its reads say the
+ * file is not there.
  *
- * Si la credencial puede escribir no se puede saber desde el enlace (un enlace puede ser de los que
- * dejan editar en el sitio del proveedor): la prueba de conexión dice `unknown`.
+ * Whether the credential can write cannot be known from the link (a link may be one of those that
+ * allow editing on the provider's site): the connection test says `unknown`.
  */
 import {
   type ConnectorField,
@@ -49,9 +49,9 @@ import { addressOf, assertAddressAllowed, plainHttpAllowed, targetOfUrl, textOf 
 
 export const LINK_ID = "link";
 
-/** Cuántas redirecciones se siguen, como mucho. */
+/** How many redirects are followed, at most. */
 export const MAX_REDIRECTS = 5;
-/** Lo más largo que puede ser un enlace. */
+/** The longest a link can be. */
 const LINK_MAX_LENGTH = 4000;
 const USER_AGENT = "mixto-connector-remote-file/1.0";
 
@@ -77,9 +77,9 @@ function invalid(message: string): SourceError {
 }
 
 /**
- * El enlace no se aceptó: puede estar mal escrito, haber vencido o no compartirse más. Con una
- * carpeta lo que se probó es su archivo de prueba, y también puede ser que ese archivo ya no esté:
- * desde afuera, una clave mala y un archivo que falta responden igual.
+ * The link was not accepted: it may be badly written, have expired or no longer be shared. With a
+ * folder what was tested is its test file, and it may also be that that file is no longer there:
+ * from outside, a bad key and a missing file answer the same.
  */
 function linkRejected(status: number, folder: boolean): SourceError {
   return new SourceError("authentication", "The link was not accepted", {
@@ -90,8 +90,8 @@ function linkRejected(status: number, folder: boolean): SourceError {
 }
 
 /**
- * La dirección de cada `FileTarget` que armó este adaptador. Va aparte, y no en el objeto que se
- * devuelve, para que la dirección (un secreto) nunca viaje con él.
+ * The address of each `FileTarget` this adapter built. It goes apart, and not in the object
+ * returned, so that the address (a secret) never travels with it.
  */
 const URLS = new WeakMap<FileTarget, URL>();
 
@@ -131,20 +131,20 @@ class LinkSession implements ProviderSession {
       try {
         name = decodeURIComponent(parts[parts.length - 1] ?? "");
       } catch {
-        // Un nombre que no se puede leer no da formato: queda vacío.
+        // A name that cannot be read gives no format: it is left empty.
       }
       return linkTarget(name, this.link);
     }
     const parts = nameParts(file, "name of the file");
     const url = new URL(parts.map(encodePart).join("/"), this.link);
-    // La dirección que resulta queda dentro de la carpeta del enlace, en el mismo servidor.
+    // The resulting address stays within the link folder, on the same server.
     if (url.origin !== this.link.origin || !url.pathname.startsWith(this.link.pathname)) {
       throw invalid("The file is outside the folder of the link");
     }
     return linkTarget(baseName(parts), url);
   }
 
-  /** Pide una dirección siguiendo las redirecciones, cada una por la puerta a la red. */
+  /** Requests an address following the redirects, each one through the network gateway. */
   private async get(start: URL, signal: AbortSignal): Promise<Response> {
     let current = start;
     for (let hop = 0; ; hop += 1) {
@@ -178,7 +178,7 @@ class LinkSession implements ProviderSession {
     }
   }
 
-  /** Lo que se prueba al identificarse: el enlace a un archivo, o el archivo de prueba de la carpeta. */
+  /** What is tested on identifying itself: the link to a file, or the test file of the folder. */
   private probe(): URL | null {
     if (!this.folder) return this.link;
     if (this.testFile === undefined) return null;
@@ -187,7 +187,7 @@ class LinkSession implements ProviderSession {
 
   async authenticate(signal: AbortSignal): Promise<boolean> {
     const probe = this.probe();
-    // Sin nada que leer, se mira solo que el servidor responda: cualquier respuesta sirve.
+    // With nothing to read, only that the server answers is looked at: any response will do.
     const response = await this.get(probe ?? this.link, signal);
     await discardBody(response);
     if (probe === null) return false;
@@ -201,7 +201,8 @@ class LinkSession implements ProviderSession {
   }
 
   async checkRead(): Promise<boolean> {
-    // Identificarse ya leyó el archivo: con un enlace, poder entrar es poder leer.
+    // Identifying itself already read the file: with a link, being able to get in is being able to
+    // read.
     return this.probe() !== null;
   }
 

@@ -1,16 +1,16 @@
 /**
- * Textos del conector que ve una persona: su nombre, las etiquetas de sus campos, las ayudas.
+ * Connector texts a person sees: its name, the labels of its fields, the help texts.
  *
- * Un conector trae sus propios textos en el manifiesto, en todos los idiomas del producto. Así
- * sumar un conector no toca los archivos de idioma de la app: todo lo suyo vive en su carpeta.
+ * A connector brings its own texts in the manifest, in all the product's languages. That way adding
+ * a connector does not touch the app's language files: everything of its own lives in its folder.
  */
 import { z } from "zod";
 
-/** Idiomas que todo texto de un conector debe traer. */
+/** Languages every text of a connector must bring. */
 export const REQUIRED_LOCALES = ["en", "es"] as const;
 export type RequiredLocale = (typeof REQUIRED_LOCALES)[number];
 
-/** Un texto en cada idioma. Puede traer más idiomas que los obligatorios. */
+/** A text in each language. It may bring more languages than the mandatory ones. */
 export type LocalizedText = {
   readonly en: string;
   readonly es: string;
@@ -28,8 +28,8 @@ export const localizedTextSchema = z
   });
 
 /**
- * El texto en el idioma pedido. Si el conector no trae esa variante (`es-419`), sale el idioma
- * sin región (`es`); si tampoco, en inglés.
+ * The text in the requested language. If the connector does not bring that variant (`es-419`), the
+ * language without region (`es`) comes out; if not either, in English.
  */
 export function localize(text: LocalizedText, locale: string): string {
   const own = (key: string) => (Object.hasOwn(text, key) ? text[key] : undefined);
@@ -38,9 +38,9 @@ export function localize(text: LocalizedText, locale: string): string {
 }
 
 /**
- * Dice si un texto trae caracteres de control: los de siempre (del 0 al 31 y el 127), los del
- * segundo bloque (128 a 159) y los separadores de línea y de párrafo. Con `allowLineBreaks`
- * se aceptan el salto de línea, el retorno de carro y la tabulación.
+ * Says whether a text brings control characters: the usual ones (0 to 31 and 127), those of the
+ * second block (128 to 159) and the line and paragraph separators. With `allowLineBreaks` the line
+ * break, carriage return and tab are accepted.
  */
 export function hasControlCharacters(text: string, allowLineBreaks = false): boolean {
   for (let index = 0; index < text.length; index += 1) {

@@ -1,7 +1,7 @@
 /**
- * El conector de la bodega: la referencia de la familia con costo por lectura. Declara su
- * manifiesto, prueba la conexión por pasos y abre sesiones. Todo lo demás (el formulario, qué
- * se guarda cifrado, los límites) sale del manifiesto o del motor.
+ * The warehouse connector: the reference of the family with cost per read. It declares its
+ * manifest, tests the connection step by step and opens sessions. Everything else (the form, what
+ * is stored encrypted, the limits) comes from the manifest or the engine.
  */
 import {
   type ConnectorContext,
@@ -29,7 +29,7 @@ import { answeredBySource } from "./errors";
 import { BIGQUERY_MANIFEST } from "./manifest";
 import { createBigQuerySession } from "./session";
 
-/** Todo lo que se arma al abrir: la API lista para pedir y la ficha de acceso. */
+/** Everything that is set up on opening: the API ready to request and the access token. */
 interface Connection {
   readonly api: Api;
   readonly tokens: Tokens;
@@ -64,32 +64,32 @@ function connect(settings: BigQuerySettings, context: ConnectorContext): Connect
   return { api, tokens };
 }
 
-/** Los permisos que, de tenerlos sobre una tabla, dicen que la credencial puede escribir. */
+/** The permissions that, if held on a table, say that the credential can write. */
 const WRITE_PERMISSIONS = ["bigquery.tables.updateData", "bigquery.tables.delete"];
 
 /**
- * Cuántas tablas se miran, como mucho, para decir que la credencial no puede escribir. Con más
- * tablas que estas la revisión queda a medias, y eso se dice: `unknown`, no `not_detected`.
+ * How many tables are looked at, at most, to say that the credential cannot write. With more tables
+ * than these the check is left halfway, and that is said: `unknown`, not `not_detected`.
  */
 export const WRITE_CHECK_MAX_TABLES = 500;
 /**
- * Cuánto dura, como mucho, la revisión de permisos. Listar y preguntar tabla por tabla son muchos
- * pedidos seguidos, y cuántos son lo decide el proyecto (también uno con miles de conjuntos de
- * datos casi vacíos). Al cumplirse este tiempo la revisión queda a medias, y eso se dice:
- * `unknown`. Sin este tope, el que cortaba era el plazo de la prueba de conexión entera, y una
- * conexión que conecta y lee salía como una prueba fallida.
+ * How long, at most, the permission check lasts. Listing and asking table by table are many
+ * requests in a row, and how many is decided by the project (also one with thousands of nearly
+ * empty datasets). When this time is up the check is left halfway, and that is said: `unknown`.
+ * Without this cap, what cut was the deadline of the whole connection test, and a connection that
+ * connects and reads came out as a failed test.
  */
 export const WRITE_CHECK_MAX_MS = 10_000;
-/** Cuántas tablas se preguntan a la vez. */
+/** How many tables are asked about at once. */
 const WRITE_CHECK_PARALLEL = 8;
-/** Cuántos conjuntos de datos o tablas se piden por página al listar. */
+/** How many datasets or tables are requested per page when listing. */
 const WRITE_CHECK_PAGE = 200;
 
 const enc = encodeURIComponent;
 
 type TableName = readonly [dataset: string, table: string];
 
-/** Una lista de la API, página por página, hasta que se acaba. */
+/** A list of the API, page by page, until it runs out. */
 async function* listed(
   api: Api,
   path: string,
@@ -116,8 +116,8 @@ async function* listed(
 }
 
 /**
- * Las tablas del proyecto, de todos sus conjuntos de datos, hasta `max`. `complete` dice si son
- * todas: si había más que el tope, quedaron tablas sin mirar.
+ * The project's tables, of all its datasets, up to `max`. `complete` says whether they are all: if
+ * there were more than the cap, tables were left unlooked at.
  */
 async function tablesOf(
   api: Api,
@@ -140,7 +140,7 @@ async function tablesOf(
   return { tables, complete: true };
 }
 
-/** Lo que se supo de una tabla: puede escribir, no puede, o la fuente no dejó preguntar. */
+/** What was learned of a table: it can write, it cannot, or the source did not let it be asked. */
 type TableAnswer = "writes" | "reads" | "unanswered";
 
 async function askTable(api: Api, table: TableName, signal: AbortSignal): Promise<TableAnswer> {
@@ -156,31 +156,33 @@ async function askTable(api: Api, table: TableName, signal: AbortSignal): Promis
     const granted = Array.isArray(answer.permissions) ? answer.permissions : [];
     return granted.length > 0 ? "writes" : "reads";
   } catch (error) {
-    // Una prueba cancelada no es una tabla sin respuesta: sale con el motivo de quien canceló.
+    // A cancelled test is not a table without an answer: it comes out with the reason of whoever
+    // cancelled.
     if (signal.aborted || !(error instanceof SourceError)) throw error;
     return "unanswered";
   }
 }
 
 /**
- * ¿Puede escribir? El producto solo lee y la credencial es la única garantía real de eso: la
- * prueba lo averigua para que la pantalla lo advierta. Se le pregunta a la fuente qué permisos
- * tiene la cuenta sobre cada tabla del proyecto.
+ * Can it write? The product only reads and the credential is the only real guarantee of that: the
+ * test finds it out so that the screen warns about it. The source is asked what permissions the
+ * account has on each table of the project.
  *
- * - Con una sola tabla en que pueda escribir, `detected`, y no se sigue preguntando.
- * - `not_detected` solo si se preguntó por todas y en ninguna puede: es una revisión completa
- *   (ADR 0066). Mirar una sola tabla no lo es: una cuenta que escribe en otra saldría como que no
- *   puede escribir.
- * - `unknown` si la revisión quedó a medias: hay más tablas que el tope, la fuente no dejó
- *   preguntar por alguna, no hay ninguna tabla a la que preguntar, o se acabó su tiempo
- *   (`maxMs`) antes de terminar.
+ * - With a single table on which it can write, `detected`, and no more is asked.
+ * - `not_detected` only if all were asked about and on none can it: it is a complete check (ADR
+ *   0066). Looking at a single table is not: an account that writes to another would come out as
+ *   one that cannot write.
+ * - `unknown` if the check was left halfway: there are more tables than the cap, the source did not
+ *   let one be asked about, there is no table to ask about, or its time (`maxMs`) ran out before
+ *   finishing.
  *
- * Si quien pidió la prueba la corta (`signal`), no queda a medias: sale con su motivo.
+ * If whoever asked for the test cuts it (`signal`), it is not left halfway: it comes out with their
+ * reason.
  */
 async function writeAccessOf(api: Api, signal: AbortSignal, maxMs: number): Promise<WriteAccess> {
   const budget = AbortSignal.timeout(maxMs);
-  // Los pedidos se cortan con lo que pase primero: quien pidió la prueba, o el tiempo de la
-  // revisión.
+  // The requests are cut by whatever happens first: whoever asked for the test, or the check's
+  // time.
   const within = AbortSignal.any([signal, budget]);
   try {
     const { tables, complete } = await tablesOf(api, within, WRITE_CHECK_MAX_TABLES);
@@ -194,7 +196,7 @@ async function writeAccessOf(api: Api, signal: AbortSignal, maxMs: number): Prom
     if (tables.length === 0 || unanswered || !complete) return "unknown";
     return "not_detected";
   } catch (error) {
-    // Se acabó el tiempo de la revisión, no el de quien pidió la prueba: quedó a medias.
+    // The check's time ran out, not that of whoever asked for the test: it was left halfway.
     if (budget.aborted && !signal.aborted) return "unknown";
     throw error;
   }
@@ -210,7 +212,7 @@ async function testBigQuery(
   try {
     connection = connect(settings, context);
   } catch (error) {
-    // Una credencial que no se puede leer se presenta mal: no llega ni a resolver.
+    // A credential that cannot be read is badly presented: it does not even get to resolving.
     steps.push(failedStep("authenticate", error));
     return testReport(steps);
   }
@@ -231,9 +233,9 @@ async function testBigQuery(
   try {
     await tokens.get(context.signal);
   } catch (error) {
-    // Cancelada no es un paso que falló: sale con el motivo de quien canceló.
+    // Cancelled is not a step that failed: it comes out with the reason of whoever cancelled.
     if (context.signal.aborted) throw error;
-    // Si la fuente contestó y fue ella quien rechazó la credencial, se llegó hasta ahí.
+    // If the source answered and it was the one that rejected the credential, it got that far.
     const answered = answeredBySource(error);
     if (answered) steps.push({ step: "connect", status: "passed" });
     steps.push(failedStep(answered ? "authenticate" : "connect", error));
@@ -242,7 +244,8 @@ async function testBigQuery(
   steps.push({ step: "connect", status: "passed" }, { step: "authenticate", status: "passed" });
 
   try {
-    // Poder leer es poder listar los datos y poder lanzar una consulta (un ensayo, sin costo).
+    // Being able to read is being able to list the datasets and to launch a query (a dry run, at no
+    // cost).
     await api.call({
       method: "GET",
       path: `projects/${encodeURIComponent(api.projectId)}/datasets`,
@@ -270,14 +273,14 @@ async function testBigQuery(
     return testReport(steps, { writeAccess });
   } catch (error) {
     if (context.signal.aborted) throw error;
-    // No poder averiguarlo no es un fallo: la interfaz muestra que no se sabe.
+    // Not being able to find out is not a failure: the interface shows that it is not known.
     steps.push({ step: "write_check", status: "skipped" });
     return testReport(steps);
   }
 }
 
 export interface BigQueryConnectorOptions {
-  /** Cuánto dura, como mucho, la revisión de permisos de la prueba. Sin él, `WRITE_CHECK_MAX_MS`. */
+  /** How long, at most, the permission check of the test lasts. Without it, `WRITE_CHECK_MAX_MS`. */
   readonly writeCheckMaxMs?: number;
 }
 
@@ -285,7 +288,7 @@ export function createBigQueryConnector(options: BigQueryConnectorOptions = {}) 
   const writeCheckMaxMs = options.writeCheckMaxMs ?? WRITE_CHECK_MAX_MS;
   return defineConnector({
     manifest: BIGQUERY_MANIFEST,
-    // Primera versión de lo guardado: todavía no hay nada que convertir.
+    // First version of what is stored: there is nothing to convert yet.
     upgrades: {},
 
     test(config, context) {
@@ -293,7 +296,7 @@ export function createBigQueryConnector(options: BigQueryConnectorOptions = {}) 
       try {
         settings = settingsOf(config);
       } catch (error) {
-        // Una dirección mal escrita se informa como paso fallido, no como una falla del conector.
+        // A badly written address is reported as a failed step, not as a connector failure.
         return Promise.resolve(testReport([failedStep("resolve", error)]));
       }
       return testBigQuery(settings, context, writeCheckMaxMs);
@@ -301,8 +304,8 @@ export function createBigQueryConnector(options: BigQueryConnectorOptions = {}) 
 
     async open(config, context) {
       const { api, tokens } = connect(settingsOf(config), context);
-      // Se pide la ficha al abrir: una credencial mala o un servidor sin nadie fallan aquí, no
-      // en la primera consulta.
+      // The token is requested on opening: a bad credential or a server with no one there fail
+      // here, not on the first query.
       await tokens.get(context.signal);
       return createBigQuerySession(api, context.log);
     },

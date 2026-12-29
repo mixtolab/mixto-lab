@@ -1,17 +1,17 @@
 /**
- * ¿La cuenta puede llegar al servidor? (ADR 0234). Una cuenta superusuaria, o con uno de los
- * roles que leen y escriben archivos o ejecutan programas, puede hacerlo desde un `select`, y la
- * transacción de solo lectura no lo impide. Prohibir los nombres de esas funciones no basta: la
- * consulta los puede armar mientras corre (`query_to_xml('select pg_' || 'read_file(…)')`). Por
- * eso con una cuenta así no corre ninguna consulta: quien lo hace cumplir es el servidor, con los
- * permisos de una cuenta que no los tiene.
+ * Can the account reach the server? (ADR 0234). A superuser account, or one with one of the roles
+ * that read and write files or run programs, can do it from a `select`, and the read-only
+ * transaction does not prevent it. Forbidding the names of those functions is not enough: the query
+ * can assemble them while it runs (`query_to_xml('select pg_' || 'read_file(…)')`). That is why
+ * with such an account no query runs: the one that enforces it is the server, with the permissions
+ * of an account that does not have them.
  *
- * `dblink_connect_u` es de la extensión `dblink`, que puede estar en cualquier esquema: se
- * reconoce por su biblioteca. Deja abrir conexiones sin contraseña.
+ * `dblink_connect_u` belongs to the `dblink` extension, which may be in any schema: it is
+ * recognized by its library. It lets connections be opened without a password.
  */
 import { SourceError, type SourceErrorHelp } from "@mixto/connectors";
 
-/** Los roles de la base que dan acceso a los archivos y a los programas del servidor. */
+/** The database roles that give access to the server's files and programs. */
 export const SERVER_ROLES = [
   "pg_read_server_files",
   "pg_write_server_files",
@@ -19,11 +19,11 @@ export const SERVER_ROLES = [
 ] as const;
 
 /**
- * Funciones de la base (`pg_catalog`, donde también las pone `adminpack` hasta la 16) que leen,
- * escriben o borran archivos del servidor. Nadie fuera de un superusuario las puede ejecutar si
- * no se le dio el permiso. Se miran solo ahí: una función propia que se llame igual en otro
- * esquema no llega a nada. No están las que solo listan nombres (`pg_ls_dir`, `pg_stat_file`): a
- * esas las rechaza el filtro de solo lectura.
+ * Database functions (`pg_catalog`, where `adminpack` also puts them up to 16) that read, write or
+ * delete server files. No one but a superuser can run them if not given the permission. Only there
+ * are they looked at: a function of one's own with the same name in another schema reaches nothing.
+ * Those that only list names are not here (`pg_ls_dir`, `pg_stat_file`): those are rejected by the
+ * read-only filter.
  */
 const SERVER_FUNCTIONS = [
   "pg_read_file",
@@ -37,10 +37,11 @@ const SERVER_FUNCTIONS = [
 const list = (names: readonly string[]) => names.map((name) => `'${name}'`).join(", ");
 
 /**
- * Una fila, una columna (`reaches`). Se mira cada rol que la cuenta puede llegar a ser, y no solo
- * el actual: la consulta puede cambiar de rol mientras corre (`set_config('role', …)`), también a
- * uno que no hereda. Desde la versión 16 un rol se puede dar sin permiso para asumirlo (`SET`), y
- * ese no cuenta. Todo va con su esquema: la cuenta puede traer su propio `search_path`.
+ * One row, one column (`reaches`). Each role the account can get to be is looked at, and not only
+ * the current one: the query can change role while it runs (`set_config('role', …)`), also to one
+ * it does not inherit. Since version 16 a role can be given without permission to assume it
+ * (`SET`), and that one does not count. Everything goes with its schema: the account may bring its
+ * own `search_path`.
  */
 export const SERVER_ACCESS_SQL = `
 select exists (
@@ -65,7 +66,7 @@ select exists (
   .replace(/\s+/g, " ")
   .trim();
 
-/** Un nombre citado, como lo escribe el servidor. */
+/** A quoted name, as the server writes it. */
 const quoteName = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 const HELP_TEXT = {
@@ -73,7 +74,7 @@ const HELP_TEXT = {
   en: "This account administers the server: it can read its files or run programs, so it is not used to query. Ask whoever administers the database to create a read-only account with these commands (change the password and repeat the last three for each schema), and use that account in the connection.",
 } as const;
 
-/** Las órdenes que crean una cuenta de solo lectura en la base de la conexión. */
+/** The commands that create a read-only account in the connection's database. */
 export function readerAccountCommands(database: string): string {
   return [
     "create role mixto_reader login password 'change-this-password';",
@@ -100,7 +101,7 @@ export function serverAccessError(database: string): SourceError {
   );
 }
 
-/** Lo que contesta `SERVER_ACCESS_SQL`. Todo lo que no sea un "no" claro cuenta como que sí. */
+/** What `SERVER_ACCESS_SQL` answers. Anything that is not a clear "no" counts as yes. */
 export function reachesServer(row: unknown): boolean {
   return !(row !== null && typeof row === "object" && Reflect.get(row, "reaches") === false);
 }

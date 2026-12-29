@@ -1,23 +1,23 @@
-// La fuente de mentira del caso de la imagen: una carpeta compartida por enlace, con dos archivos
-// inventados que guardan la misma tabla: un CSV y un libro de Excel. La prueba la corre en un
-// contenedor de la misma red que la app, bajo `/remote-file/`. No importa nada (se carga como un
-// módulo suelto); la carga también el caso, para leer las constantes.
+// The fake source of the image case: a folder shared by link, with two invented files that hold the
+// same table: a CSV and an Excel workbook. The test runs it in a container on the same network as
+// the app, under `/remote-file/`. It imports nothing (it is loaded as a standalone module); the
+// case also loads it, to read the constants.
 //
-// Responde como cualquier servidor que comparte archivos con quien tiene el enlace: con la clave
-// buena entrega el archivo; con otra, o un archivo que no está, 404. La carpeta no se lista (403).
-// Cualquier método que no sea `GET` responde 405: el conector nunca debería mandar ninguno.
+// It answers like any server that shares files with whoever has the link: with the good key it
+// delivers the file; with another, or a file that is not there, 404. The folder is not listed
+// (403). Any method other than `GET` answers 405: the connector should never send any.
 export const LINK_KEY = "clave-inventada-del-enlace-de-la-imagen-0123456789";
 export const FILE_NAME = "pedidos.csv";
 export const WORKBOOK_NAME = "pedidos.xlsx";
 
-/** El archivo: el encabezado y tres filas (la última, con valores vacíos). */
+/** The file: the header and three rows (the last one, with empty values). */
 const CSV = "id,region,monto\n1,norte,100\n2,sur,250.5\n3,,\n";
 
 /**
- * Las mismas filas en un libro de Excel, con una hoja «Pedidos», textos compartidos y sus partes
- * comprimidas: la carga ejercita, dentro de la imagen, las dependencias del lector de libros. Lo
- * armó `workbookBytes` de `@mixto/source-kit/testing/workbook` con
- * `[["id", "region", "monto"], [1, "norte", 100], [2, "sur", 250.5], [3, null, null]]`, en base64.
+ * The same rows in an Excel workbook, with a `Pedidos` sheet, shared strings and its parts
+ * compressed: the load exercises, inside the image, the dependencies of the workbook reader. It was
+ * built by `workbookBytes` of `@mixto/source-kit/testing/workbook` with
+ * `[["id", "region", "monto"], [1, "norte", 100], [2, "sur", 250.5], [3, null, null]]`, in base64.
  */
 const WORKBOOK = [
   "UEsDBBQAAAAIACWMdl2Q2rrLAAEAADoCAAAYAAAAeGwvd29ya3NoZWV0cy9zaGVldDEueG1sjdHRTsMgFAbge5+CcG",
@@ -56,7 +56,10 @@ const WORKBOOK = [
   "YAAF9yZWxzLy5yZWxzUEsFBgAAAAAHAAcAwgEAAP8GAAAAAA==",
 ].join("");
 
-/** `p`: `{ path, method, headers, readJson(req), sendJson(res, status, body) }`. Devuelve si respondió. */
+/**
+ * `p`: `{ path, method, headers, readJson(req), sendJson(res, status, body) }`. Returns whether it
+ * answered.
+ */
 export default async function atender(_req, res, p) {
   const { path, method } = p;
   if (method !== "GET") {

@@ -1,23 +1,26 @@
 /**
- * El registro de conectores instalados. La app arma uno al arrancar y anota ahí cada conector;
- * desde entonces nadie pregunta por una fuente en particular: se pide un conector por su `id` y
- * se lee su manifiesto.
+ * The registry of installed connectors. The app builds one on startup and notes each connector
+ * there; from then on no one asks about a source in particular: a connector is requested by its
+ * `id` and its manifest is read.
  *
- * Anotar un conector lo revisa entero: manifiesto válido, escrito para esta versión del
- * contrato, con lo que promete, y con un `id` que nadie más usa.
+ * Noting a connector checks it whole: valid manifest, written for this version of the contract,
+ * with what it promises, and with an `id` no one else uses.
  */
 import { AppError } from "@mixto/core";
 import { type AnyConnector, checkConnector } from "./connector";
 import type { ConnectorManifest } from "./manifest";
 
 export interface ConnectorRegistry {
-  /** Anota un conector. Lanza un error si no cumple el contrato o si su `id` ya está tomado. */
+  /**
+   * Notes a connector. Throws an error if it does not meet the contract or if its `id` is already
+   * taken.
+   */
   register(connector: AnyConnector): void;
-  /** El conector con ese `id`, o `undefined`. */
+  /** The connector with that `id`, or `undefined`. */
   get(id: string): AnyConnector | undefined;
-  /** El conector con ese `id`. Lanza `not_found` si no está instalado. */
+  /** The connector with that `id`. Throws `not_found` if it is not installed. */
   require(id: string): AnyConnector;
-  /** Los manifiestos de los conectores instalados, ordenados por `id`. */
+  /** The manifests of the installed connectors, ordered by `id`. */
   list(): readonly ConnectorManifest[];
 }
 
@@ -26,7 +29,7 @@ export function createConnectorRegistry(): ConnectorRegistry {
 
   return Object.freeze({
     register(connector: AnyConnector) {
-      // Se revisa de nuevo aquí: lo que llega pudo no pasar por `defineConnector`.
+      // It is checked again here: what arrives may not have gone through `defineConnector`.
       const checked = checkConnector(connector);
       const { id } = checked.manifest;
       if (connectors.has(id)) {

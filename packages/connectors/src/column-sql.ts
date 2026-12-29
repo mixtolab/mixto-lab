@@ -2,13 +2,13 @@ import { AppError } from "@mixto/core";
 import type { SqlDialect } from "./manifest";
 import type { CommonType } from "./values";
 
-/** Los límites de lo que un valor puede ser: fuera de ellos el conector entrega nulo. */
+/** The limits of what a value can be: outside them the connector delivers null. */
 const DATE_BOUNDS = {
   date: ["date", "0001-01-01", "9999-12-31"],
   datetime: ["timestamp", "0001-01-01 00:00:00", "9999-12-31 23:59:59.999999"],
 } as const;
 
-/** La primera y la última fecha que el conector entrega, escritas para la fuente. */
+/** The first and last date the connector delivers, written for the source. */
 export function dateBoundsSql(
   dialect: SqlDialect,
   type: "date" | "datetime",
@@ -19,9 +19,10 @@ export function dateBoundsSql(
 }
 
 /**
- * Un valor escrito de forma que la fuente lo compare letra por letra o byte por byte (`distinctText`,
- * `distinctBinary`). `written` es la columna ya leída (`columnValueSql`) o la marca de un parámetro. El de
- * los demás tipos, y donde la fuente no junta valores distintos, queda igual.
+ * A value written in such a way that the source compares it letter by letter or byte by byte
+ * (`distinctText`, `distinctBinary`). `written` is the already read column (`columnValueSql`) or a
+ * parameter placeholder. That of other types, and where the source does not merge different values, stays
+ * the same.
  */
 export function comparedSql(dialect: SqlDialect, type: CommonType, written: string): string {
   const { distinctText, distinctBinary } = dialect.grouping ?? {};
@@ -30,9 +31,10 @@ export function comparedSql(dialect: SqlDialect, type: CommonType, written: stri
 }
 
 /**
- * El valor de una columna escrito en la fuente como lo entregaría el conector (ADR 0226): un `NaN`,
- * un infinito, un `null` de JSON o una fecha fuera de los años 0001 a 9999 es nulo, y el texto se
- * compara letra por letra. `quoted` es el nombre ya citado. Pide un dialecto con `grouping`.
+ * The value of a column written in the source as the connector would deliver it (ADR 0226): a
+ * `NaN`, an infinity, a JSON `null` or a date outside years 0001 to 9999 is null, and text is
+ * compared letter by letter. `quoted` is the already quoted name. It asks for a dialect with
+ * `grouping`.
  */
 export function columnValueSql(dialect: SqlDialect, type: CommonType, quoted: string): string {
   const template = dialect.grouping?.exactText;
@@ -45,8 +47,8 @@ export function columnValueSql(dialect: SqlDialect, type: CommonType, quoted: st
     case "text":
       return exactText();
     case "json": {
-      // Sin los espacios de JSON, que el tipo `json` guarda tal como se escribieron. Con
-      // `replace` porque no todas las fuentes leen igual `trim` de varios caracteres.
+      // Without the JSON spaces, which the `json` type keeps as they were written. With `replace`
+      // because not all sources read a `trim` of several characters the same way.
       const bare = [" ", "\t", "\n", "\r"].reduce(
         (text, blank) => `REPLACE(${text}, '${blank}', '')`,
         exactText(),
@@ -54,13 +56,14 @@ export function columnValueSql(dialect: SqlDialect, type: CommonType, quoted: st
       return `CASE WHEN ${bare} = 'null' THEN NULL ELSE ${quoted} END`;
     }
     case "decimal":
-      // `x - x = 0` solo lo cumple un número finito.
+      // `x - x = 0` is met only by a finite number.
       return `CASE WHEN ${quoted} - ${quoted} = 0 THEN ${quoted} END`;
     case "float": {
-      // Si el texto de la fuente redondea, el valor tal cual es el que entrega el conector.
+      // If the source's text rounds, the value as is is what the connector delivers.
       if (dialect.grouping?.textRoundsFloats === true) return quoted;
-      // Por su texto: así un número de precisión corta suma lo mismo que en el motor. Escribirlo y
-      // volver a leerlo es lo más caro de la fila: va una vez, y si es finito se mira en el número.
+      // By its text: that way a short precision number adds up the same as in the engine. Writing
+      // it and reading it again is the most expensive thing of the row: it goes once, and if it is
+      // finite it is looked at in the number.
       const named = dialect.parameterTypes?.float ?? "double precision";
       return `CASE WHEN ${quoted} - ${quoted} = 0 THEN CAST(${exactText()} AS ${named}) END`;
     }

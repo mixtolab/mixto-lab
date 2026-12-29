@@ -1,45 +1,46 @@
 /**
- * El adaptador de Google Sheets: lo único del conector que sabe de ese proveedor.
+ * The Google Sheets adapter: the only thing in the connector that knows about that provider.
  *
- * Cómo se identifica: con una cuenta de servicio. Su llave firma un pedido (JWT, RS256) que el
- * proveedor cambia por una ficha de acceso de corta vida. Esa cuenta solo ve las planillas que
- * alguien comparte con ella: la persona elige cuáles dándole acceso de lector, y el conector no
- * puede ver ninguna otra. La lectura de la llave y la firma son las que usa el conector de la
- * bodega, del paquete compartido (`@mixto/source-kit/service-account`): es la misma credencial.
+ * How it identifies itself: with a service account. Its key signs a request (JWT, RS256) that the
+ * provider exchanges for a short-lived access token. That account only sees the spreadsheets
+ * someone shares with it: the person chooses which ones by giving it reader access, and the
+ * connector cannot see any other. Reading the key and signing are those the warehouse connector
+ * uses, from the shared package (`@mixto/source-kit/service-account`): it is the same credential.
  *
- * El permiso que se pide es el de solo lectura de planillas (`ACCESS_SCOPE`), el más chico que
- * deja leer valores. Con él, el proveedor rechaza toda escritura aunque la cuenta sea editora de
- * la planilla.
+ * The permission requested is the read-only one for spreadsheets (`ACCESS_SCOPE`), the smallest
+ * that lets values be read. With it, the provider rejects every write even if the account is an
+ * editor of the spreadsheet.
  *
- * Cómo lee (ADR 0128): `spreadsheets.values.get` con los valores calculados y sin formato
- * (`UNFORMATTED_VALUE`) y las fechas y horas como número de serie (`SERIAL_NUMBER`: los días desde
- * el 30 de diciembre de 1899, sin zona, igual en cualquier idioma). Un número llega como número
- * (sin símbolos de moneda ni separadores de miles que dependan del idioma de la planilla) y un sí
- * o no como booleano. Pero un número de serie es un número como cualquier otro: qué celda es una
- * fecha lo dice su formato (`effectiveFormat.numberFormat.type`: `DATE`, `TIME`, `DATE_TIME`), y se
- * pide con `spreadsheets.get`, con el mismo permiso.
+ * How it reads (ADR 0128): `spreadsheets.values.get` with the computed values, unformatted
+ * (`UNFORMATTED_VALUE`), and dates and times as serial numbers (`SERIAL_NUMBER`: the days since 30
+ * December 1899, without a zone, the same in any language). A number arrives as a number (without
+ * currency symbols or thousands separators that depend on the spreadsheet language) and a yes or no
+ * as a boolean. But a serial number is a number like any other: which cell is a date is said by its
+ * format (`effectiveFormat.numberFormat.type`: `DATE`, `TIME`, `DATE_TIME`), and it is requested
+ * with `spreadsheets.get`, with the same permission.
  *
- * Valores y formatos son dos pedidos, y dos pedidos no son una foto. Por eso el pedido de celdas
- * trae, de cada celda, su formato **y su valor** (`effectiveValue`) en la misma respuesta, y cada
- * valor se compara con el de la lectura de valores: un formato solo se usa con el valor que lo
- * acompañaba. Y como dos filas idénticas no se distinguen por sus valores, cada intento pide
- * primero el tamaño de la cuadrícula de la hoja, y cada pedido de celdas lo trae de nuevo: insertar
- * o borrar una fila o una columna lo cambia siempre. Si alguna celda difiere o el tamaño cambió, la
- * planilla cambió en medio y se lee todo de nuevo, hasta tres veces. Una hoja sin ningún número
- * no pide celdas (una fecha llega como número). Las celdas se piden solo de las columnas que traen
- * algún número, sin sangría (`prettyPrint=false`) y, si no caben en el tope de una respuesta, por
- * trozos de filas. El proveedor omite las celdas vacías del final de cada fila y las filas vacías
- * del final: el lector lo toma en cuenta.
+ * Values and formats are two requests, and two requests are not a snapshot. That is why the cells
+ * request brings, of each cell, its format **and its value** (`effectiveValue`) in the same
+ * response, and each value is compared with that of the values read: a format is only used with the
+ * value that came along with it. And since two identical rows cannot be told apart by their values,
+ * each attempt first asks for the size of the sheet grid, and each cells request brings it again:
+ * inserting or deleting a row or a column always changes it. If some cell differs or the size
+ * changed, the spreadsheet changed in between and everything is read again, up to three times. A
+ * sheet without any number asks for no cells (a date arrives as a number). Cells are requested only
+ * of the columns that bring some number, without indentation (`prettyPrint=false`) and, if they do
+ * not fit in the cap of one response, by chunks of rows. The provider omits the empty cells at the
+ * end of each row and the empty rows at the end: the reader takes that into account.
  *
- * La prueba de conexión, y solo ella, pide además un segundo permiso, también de solo lectura
- * (`FILES_SCOPE`: ver los datos de los archivos compartidos con la cuenta, no su contenido), para
- * una sola cosa: ver si la cuenta puede editar alguna planilla (`capabilities.canEdit` de la API
- * de archivos). Va con una ficha aparte: la que usan la carga, la vista previa y el refresco
- * nunca lleva ese permiso. Esa API es otro servidor que el de planillas (`driveUrl`).
+ * The connection test, and only it, also asks for a second permission, also read-only
+ * (`FILES_SCOPE`: seeing the data of the files shared with the account, not their content), for a
+ * single thing: seeing whether the account can edit some spreadsheet (`capabilities.canEdit` of the
+ * files API). It goes with a separate token: the one the load, the preview and the refresh use
+ * never carries that permission. That API is a different server from the spreadsheets one
+ * (`driveUrl`).
  *
- * Lo que nunca sale: la llave, el pedido firmado y la ficha de acceso. Ningún mensaje de error
- * repite una respuesta del proveedor, y de las planillas que la cuenta ve en esa revisión no se
- * pide ni se guarda ningún nombre, identificador ni dirección: solo si pueden editarse.
+ * What never comes out: the key, the signed request and the access token. No error message repeats
+ * a provider response, and of the spreadsheets the account sees in that check no name, identifier
+ * or address is asked for or stored: only whether they can be edited.
  */
 import {
   type ConnectorField,
@@ -67,35 +68,37 @@ import { canonicalRange, cornerOf, type DateKind, rectangleOf, textOfSerial } fr
 
 export const GOOGLE_SHEETS_ID = "google-sheets";
 
-/** Dirección pública de la API de planillas. Se usa cuando el campo queda vacío. */
+/** Public address of the spreadsheets API. Used when the field is left empty. */
 export const DEFAULT_API_URL = "https://sheets.googleapis.com";
-/** Dirección pública donde se pide la ficha de acceso. Se usa cuando el campo queda vacío. */
+/** Public address where the access token is requested. Used when the field is left empty. */
 export const DEFAULT_TOKEN_URL = "https://oauth2.googleapis.com/token";
-/** El permiso que se pide con la ficha de acceso: leer planillas, nada más. */
+/** The permission requested with the access token: reading spreadsheets, nothing more. */
 export const ACCESS_SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly";
 /**
- * El segundo permiso, solo para la prueba de conexión: ver los datos (no el contenido) de los
- * archivos compartidos con la cuenta. Es de solo lectura y el más chico que entrega
+ * The second permission, only for the connection test: seeing the data (not the content) of the
+ * files shared with the account. It is read-only and the smallest that delivers
  * `capabilities.canEdit`.
  */
 export const FILES_SCOPE = "https://www.googleapis.com/auth/drive.metadata.readonly";
-/** Dirección pública de la API de archivos. Se usa cuando el campo queda vacío. */
+/** Public address of the files API. Used when the field is left empty. */
 export const DEFAULT_FILES_URL = "https://www.googleapis.com";
-/** El tipo de archivo de una planilla, para listar solo planillas. */
+/** The file type of a spreadsheet, to list only spreadsheets. */
 export const SPREADSHEET_FILE_TYPE = "application/vnd.google-apps.spreadsheet";
-/** Cuántos archivos se piden por página al revisar permisos (el proveedor da hasta 1.000). */
+/**
+ * How many files are requested per page when checking permissions (the provider gives up to 1,000).
+ */
 const FILES_PAGE = 100;
 
-/** Tope del archivo de la credencial: una llave de servicio pesa unos 2.500 caracteres. */
+/** Cap of the credential file: a service key weighs about 2,500 characters. */
 const CREDENTIALS_MAX_LENGTH = 20_000;
-/** Cuánto antes de que venza se pide una ficha nueva, en milisegundos. */
+/** How long before it expires a new token is requested, in milliseconds. */
 const RENEW_BEFORE_MS = 60_000;
-/** Lo más que se lee de la respuesta de un error, que solo se mira para clasificarlo. */
+/** The most read from the response of an error, which is only looked at to classify it. */
 const ERROR_BODY_BYTES = 64 * 1024;
 
 const ONLY_HERE = { field: "provider", equals: GOOGLE_SHEETS_ID } as const;
 
-/** Los campos de la conexión que son de este proveedor. */
+/** The connection fields that belong to this provider. */
 export const GOOGLE_SHEETS_FIELDS = [
   {
     key: "credentials",
@@ -176,7 +179,7 @@ function textOf(config: FieldValues, key: string): string | undefined {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
 }
 
-/** Una dirección escrita por la persona: `https`, o `http` solo si lo permitió. */
+/** An address written by the person: `https`, or `http` only if they allowed it. */
 function addressOf(
   text: string | undefined,
   fallback: string,
@@ -204,14 +207,14 @@ function targetOfUrl(url: URL): { host: string; port: number } {
   return { host: url.hostname, port };
 }
 
-// ── Lo que escribe la persona ──────────────────────────────────────────────────────────
+// ── What the person writes ─────────────────────────────────────────────────────────────
 
 const SPREADSHEET_ID = /^[A-Za-z0-9_-]{10,128}$/;
 const SHEET_URL_HOST = "docs.google.com";
 const SHEET_URL_PATH = /^\/spreadsheets\/d\/([A-Za-z0-9_-]{10,128})(?:\/|$)/;
-/** Lo más que mide el nombre de una hoja. */
+/** The longest a sheet name is. */
 const SHEET_NAME_MAX = 100;
-// Una celda (`B2`), un rango (`A1:D500`), columnas (`A:D`) o filas (`3:20`).
+// A cell (`B2`), a range (`A1:D500`), columns (`A:D`) or rows (`3:20`).
 const RANGE = /^(?:[A-Za-z]{1,3}[0-9]{0,7}(?::[A-Za-z]{1,3}[0-9]{0,7})?|[0-9]{1,7}:[0-9]{1,7})$/;
 const CONTROL = /[\p{Cc}\p{Zl}\p{Zp}\p{Cs}]/u;
 
@@ -228,7 +231,7 @@ function spreadsheetOf(text: string): string {
     const match = SHEET_URL_PATH.exec(url.pathname);
     if (match?.[1] !== undefined) return match[1];
   }
-  // No se repite lo escrito: puede ser una dirección con un permiso de enlace.
+  // What was written is not repeated: it may be an address with a link permission.
   throw invalid("The spreadsheet is not an identifier or an address of the provider");
 }
 
@@ -243,38 +246,38 @@ function targetOf(options: {
   }
   const written = options.range.trim().replaceAll("$", "");
   if (written !== "" && !RANGE.test(written)) throw invalid("The range is not valid");
-  // El rango se pide ordenado (`D10:A1` es `A1:D10`): la esquina de donde llegan los valores, que
-  // es de donde se piden los formatos, no depende de cómo lea el proveedor un rango al revés. El
-  // que no se puede ubicar (`A:D5`) no se pide.
+  // The range is requested ordered (`D10:A1` is `A1:D10`): the corner where the values arrive from,
+  // which is where the formats are requested from, does not depend on how the provider reads a
+  // reversed range. One that cannot be located (`A:D5`) is not requested.
   const range = written === "" ? null : canonicalRange(written);
   if (written !== "" && range === null) throw invalid("The range is not valid");
   return { spreadsheet: spreadsheetOf(options.spreadsheet), sheet, range };
 }
 
-/** El rango en la notación del proveedor: `'Hoja'!A1:D500`, con el nombre entre comillas. */
+/** The range in the provider's notation: `'Hoja'!A1:D500`, with the name between quotes. */
 function a1Of(target: GridTarget): string {
   const name = `'${target.sheet.replaceAll("'", "''")}'`;
   return target.range === null ? name : `${name}!${target.range}`;
 }
 
-// ── Valores ────────────────────────────────────────────────────────────────────────────
+// ── Values ─────────────────────────────────────────────────────────────────────────────
 
-/** Cuántas veces se lee una hoja que cambia mientras se lee, contando la primera. */
+/** How many times a sheet that changes while being read is read, counting the first. */
 export const MAX_READ_ATTEMPTS = 3;
 
 /**
- * El tamaño de la cuadrícula de la hoja: cuántas filas y columnas tiene, con datos o sin ellos.
- * Insertar o borrar una fila o una columna lo cambia siempre. Se pide solo antes de leer los
- * valores y otra vez en cada pedido de celdas: si es el mismo en todos, nada se corrió entre
- * ellos, aunque las filas corridas fueran idénticas a sus vecinas.
+ * The size of the sheet grid: how many rows and columns it has, with or without data. Inserting or
+ * deleting a row or a column always changes it. It is requested on its own before reading the
+ * values and again in each cells request: if it is the same in all, nothing shifted between them,
+ * even if the shifted rows were identical to their neighbors.
  */
 const SIZE_FIELDS = "properties(gridProperties(rowCount,columnCount))";
 
 /**
- * Qué se pide de cada celda: su valor (un número, un texto, un sí o no, o el tipo de su error) y
- * el tipo de su formato. Nada más: ni el patrón del formato ni el mensaje de un error. Y la esquina
- * de cada bloque, para saber de qué rango es, y el tamaño de la cuadrícula. Con una máscara, el
- * proveedor ignora `includeGridData`.
+ * What is requested of each cell: its value (a number, a text, a yes or no, or the type of its
+ * error) and the type of its format. Nothing more: neither the format pattern nor the message of an
+ * error. And the corner of each block, to know which range it is from, and the grid size. With a
+ * mask, the provider ignores `includeGridData`.
  */
 const CELL_FIELDS =
   `sheets(${SIZE_FIELDS},data(startRow,startColumn,rowData(values(` +
@@ -282,18 +285,17 @@ const CELL_FIELDS =
   "effectiveFormat/numberFormat/type))))";
 
 /**
- * Cuánto se busca que pese la respuesta de un pedido de celdas: la mitad del tope de una
- * respuesta, para que una hoja más densa de lo calculado todavía quepa. Si no cabe, el trozo se
- * parte en dos.
+ * How much the response of a cells request is aimed to weigh: half the cap of one response, so that
+ * a sheet denser than calculated still fits. If it does not fit, the chunk is split in two.
  */
 const CELLS_TARGET_BYTES = MAX_RESPONSE_BYTES / 2;
-/** Lo más que pesa una celda en la respuesta, sin su valor: las llaves y el formato más largo. */
+/** The most a cell weighs in the response, without its value: the keys and the longest format. */
 const CELL_OVERHEAD_BYTES = 100;
-/** Cuántos rangos de columnas lleva un pedido de celdas, y cuánto mide su texto en la dirección. */
+/** How many column ranges a cells request carries, and how long their text is in the address. */
 const MAX_COLUMN_RUNS = 12;
 const MAX_RANGES_CHARS = 2000;
 
-/** Lo que dice el formato de una celda de cada lugar de la lectura: fila y columna desde cero. */
+/** What the format of a cell says for each place of the read: row and column from zero. */
 type Kinds = (DateKind | undefined)[][];
 
 const DATE_KINDS: ReadonlySet<string> = new Set<DateKind>(["DATE", "TIME", "DATE_TIME"]);
@@ -302,7 +304,7 @@ function unavailable(message: string): SourceError {
   return new SourceError("unavailable", message);
 }
 
-/** Las filas de una respuesta de valores, tal como vienen. */
+/** The rows of a values response, as they come. */
 function rowsOf(text: string): unknown[][] {
   const json = parseJson(text);
   if (json === null || typeof json !== "object" || Array.isArray(json)) {
@@ -319,17 +321,17 @@ function rowsOf(text: string): unknown[][] {
   });
 }
 
-/** Un tramo de columnas seguidas de la lectura, desde cero y con las dos puntas adentro. */
+/** A stretch of consecutive columns of the read, from zero and with both ends included. */
 interface Run {
   readonly from: number;
   readonly to: number;
 }
 
 /**
- * Las columnas que traen algún número, en tramos de columnas seguidas: solo de ellas se piden las
- * celdas, porque solo un número puede ser una fecha. Si los tramos son muchos se juntan los más
- * cercanos (el pedido lleva un rango por tramo y la dirección tiene un largo): las columnas de
- * texto que quedan adentro se piden y se comparan igual.
+ * The columns that bring some number, in stretches of consecutive columns: cells are requested only
+ * of them, because only a number can be a date. If there are many stretches the closest are joined
+ * (the request carries one range per stretch and the address has a length): the text columns that
+ * end up inside are requested and compared all the same.
  */
 function numericRuns(rows: readonly (readonly unknown[])[], rangeChars: number): Run[] {
   const numeric: boolean[] = [];
@@ -345,7 +347,7 @@ function numericRuns(rows: readonly (readonly unknown[])[], rangeChars: number):
   }
   const most = Math.max(1, Math.min(MAX_COLUMN_RUNS, Math.floor(MAX_RANGES_CHARS / rangeChars)));
   while (runs.length > most) {
-    // Se cierra el hueco más chico entre dos tramos.
+    // The smallest gap between two stretches is closed.
     let at = 1;
     for (let index = 2; index < runs.length; index += 1) {
       const gap = (runs[index]?.from ?? 0) - (runs[index - 1]?.to ?? 0);
@@ -360,7 +362,7 @@ function numericRuns(rows: readonly (readonly unknown[])[], rangeChars: number):
   return runs;
 }
 
-/** Cuánto puede pesar, a lo más, una fila en la respuesta de celdas: para el primer trozo. */
+/** How much a row can weigh, at most, in the cells response: for the first chunk. */
 function heaviestRow(row: readonly unknown[], runs: readonly Run[]): number {
   let bytes = 0;
   for (const run of runs) {
@@ -376,11 +378,11 @@ function heaviestRow(row: readonly unknown[], runs: readonly Run[]): number {
 }
 
 /**
- * Dice si lo que trae una celda del pedido de celdas es el valor que trajo la lectura de valores
- * en ese lugar. Un número, un texto y un sí o no tienen que ser idénticos. Una celda vacía en una
- * tiene que estar vacía (o ser un texto vacío) en la otra. Un error se compara por lo que es (un
- * texto en la lectura de valores, un error aquí) y no por su texto, que la documentación no dice
- * que sea el mismo en los dos pedidos.
+ * Says whether what a cell of the cells request brings is the value the values read brought in that
+ * place. A number, a text and a yes or no have to be identical. A cell empty in one has to be empty
+ * (or be an empty text) in the other. An error is compared by what it is (a text in the values
+ * read, an error here) and not by its text, which the documentation does not say is the same in
+ * both requests.
  */
 function sameValue(value: unknown, cell: unknown): boolean {
   if (cell !== null && cell !== undefined && typeof cell !== "object") {
@@ -402,16 +404,16 @@ function sameValue(value: unknown, cell: unknown): boolean {
     if (errorValue !== undefined && errorValue !== null) return true;
     return stringValue === value;
   }
-  // Vacía: sin valor en la celda, o un texto vacío (lo que da una fórmula que no muestra nada).
+  // Empty: without a value in the cell, or an empty text (what a formula that shows nothing gives).
   if (numberValue !== undefined || boolValue !== undefined) return false;
   if (errorValue !== undefined && errorValue !== null) return false;
   return stringValue === undefined || stringValue === "";
 }
 
-/** Qué clase de valor es, sin el valor: lo único de una celda que puede ir al registro. */
+/** What kind of value it is, without the value: the only thing of a cell that can go to the log. */
 type ValueKind = "number" | "text" | "boolean" | "error" | "empty" | "other";
 
-/** La clase del valor que trajo la lectura de valores. */
+/** The kind of the value the values read brought. */
 function readKind(value: unknown): ValueKind {
   if (value === null || value === undefined || value === "") return "empty";
   if (typeof value === "number") return "number";
@@ -420,7 +422,7 @@ function readKind(value: unknown): ValueKind {
   return "other";
 }
 
-/** La clase del valor que trae una celda del pedido de celdas. */
+/** The kind of the value a cell of the cells request brings. */
 function answeredKind(cell: unknown): ValueKind {
   const seen = (cell as { effectiveValue?: Record<string, unknown> | null } | null | undefined)
     ?.effectiveValue;
@@ -433,9 +435,9 @@ function answeredKind(cell: unknown): ValueKind {
 }
 
 /**
- * En qué se notó que la planilla cambió mientras se leía, para el registro: el tamaño de la
- * cuadrícula, o una celda (su fila y su columna dentro de lo leído, desde 1, y la clase de valor
- * de cada lado). Nunca un valor de la planilla.
+ * How it was noticed that the spreadsheet changed while being read, for the log: the grid size, or
+ * a cell (its row and column within what was read, from 1, and the kind of value on each side).
+ * Never a value of the spreadsheet.
  */
 type Difference =
   | { readonly changed: "size" }
@@ -447,26 +449,26 @@ type Difference =
       readonly answered: ValueKind;
     };
 
-/** El tipo del formato de una celda del pedido de celdas, si es de fecha. */
+/** The format type of a cell of the cells request, if it is a date one. */
 function kindOf(cell: unknown): DateKind | undefined {
   const type = (cell as { effectiveFormat?: { numberFormat?: { type?: unknown } } } | null)
     ?.effectiveFormat?.numberFormat?.type;
   return typeof type === "string" && DATE_KINDS.has(type) ? (type as DateKind) : undefined;
 }
 
-/** Lo que trae una respuesta de `spreadsheets.get` de la hoja pedida. */
+/** What a `spreadsheets.get` response brings of the requested sheet. */
 interface SheetAnswer {
-  /** El tamaño de su cuadrícula, `filas x columnas`. */
+  /** The size of its grid, `rows x columns`. */
   readonly size: string;
-  /** Sus bloques de celdas, por la esquina donde empieza cada uno. */
+  /** Its cell blocks, by the corner where each one starts. */
   readonly blocks: Map<string, readonly unknown[]>;
 }
 
 /**
- * La hoja de una respuesta de `spreadsheets.get`: el tamaño de su cuadrícula y sus bloques de
- * celdas. Con `ranges`, el proveedor entrega solo lo que toca los rangos pedidos (su
- * documentación): tiene que venir una sola hoja, y con su tamaño. Si no, no se sabe de qué hoja
- * es lo que llegó ni si cambió de tamaño: `unavailable`.
+ * The sheet of a `spreadsheets.get` response: the size of its grid and its cell blocks. With
+ * `ranges`, the provider delivers only what touches the requested ranges (its documentation): a
+ * single sheet has to come, and with its size. If not, it is not known which sheet what arrived
+ * belongs to or whether it changed size: `unavailable`.
  */
 function sheetOf(text: string): SheetAnswer {
   const notGrid = () => unavailable("The service answered something that is not a grid");
@@ -505,7 +507,7 @@ function sheetOf(text: string): SheetAnswer {
         startColumn?: unknown;
         rowData?: unknown;
       };
-      // Un valor que no se escribe vale cero, como en cualquier mensaje de este proveedor.
+      // A value that is not written is zero, as in any message of this provider.
       if (typeof (startRow ?? 0) !== "number" || typeof (startColumn ?? 0) !== "number") {
         throw notGrid();
       }
@@ -524,9 +526,9 @@ function cellOf(value: unknown, kind: DateKind | undefined): Cell {
   if (value === null || value === undefined || value === "") return null;
   if (typeof value === "string") return value;
   if (typeof value === "number") {
-    // Un número que no es finito no existe en una planilla: se trata como vacío.
+    // A number that is not finite does not exist in a spreadsheet: it is treated as empty.
     if (!Number.isFinite(value)) return null;
-    // Una fecha sale como texto ISO; lo que no cabe en su formato queda como el número.
+    // A date comes out as ISO text; what does not fit its format stays as the number.
     return (kind === undefined ? null : textOfSerial(value, kind)) ?? String(value);
   }
   if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
@@ -540,7 +542,7 @@ function gridOf(rows: readonly (readonly unknown[])[], kinds: Kinds, bytes: numb
   };
 }
 
-// ── La sesión ──────────────────────────────────────────────────────────────────────────
+// ── The session ────────────────────────────────────────────────────────────────────────
 
 function createSession(
   config: FieldValues,
@@ -562,7 +564,8 @@ function createSession(
   );
   const key = parseCredentials(textOf(config, "credentials") ?? "");
 
-  // Una ficha por permiso: la de lectura de planillas y la de la prueba de conexión no se mezclan.
+  // One token per permission: the one for reading spreadsheets and the connection test one are not
+  // mixed.
   const current = new Map<string, { readonly value: string; readonly expiresAt: number }>();
 
   async function exchange(scope: string, signal: AbortSignal): Promise<string> {
@@ -589,11 +592,11 @@ function createSession(
     );
     if (response.status < 200 || response.status > 299) {
       await discardBody(response);
-      // Un 4xx del cambio de ficha es la credencial: llave que no es de la cuenta, cuenta
-      // borrada, reloj desfasado. Un 5xx es del proveedor.
+      // A 4xx of the token exchange is the credential: a key that is not the account's, a deleted
+      // account, a skewed clock. A 5xx is the provider's.
       if (response.status >= 400 && response.status < 500 && response.status !== 429) {
-        // Con el segundo permiso, la llave ya se aceptó para leer: lo que se rechaza es ese
-        // permiso, no la credencial.
+        // With the second permission, the key was already accepted for reading: what is rejected is
+        // that permission, not the credential.
         if (scope === FILES_SCOPE) {
           throw new SourceError("permission", "The service did not grant the second permission", {
             sourceMessage: `HTTP ${response.status} on the access token exchange for the files`,
@@ -633,7 +636,10 @@ function createSession(
     return url;
   }
 
-  /** Pide con la ficha de ese permiso; si el proveedor la rechaza, pide otra y vuelve a intentar. */
+  /**
+   * Requests with the token of that permission; if the provider rejects it, requests another and
+   * tries again.
+   */
   async function authorized(url: URL, scope: string, signal: AbortSignal): Promise<Response> {
     for (let attempt = 0; ; attempt += 1) {
       const bearer = await token(scope, signal);
@@ -647,13 +653,14 @@ function createSession(
         signal,
       );
       if (response.status !== 401 || attempt >= 1) return response;
-      // La ficha venció o se revocó antes de lo esperado: se descarta y se pide una nueva.
+      // The token expired or was revoked sooner than expected: it is discarded and a new one is
+      // requested.
       await discardBody(response);
       current.delete(scope);
     }
   }
 
-  /** El error de una respuesta que no es de éxito, mirando el motivo que da el proveedor. */
+  /** The error of a response that is not a success, looking at the reason the provider gives. */
   async function failure(
     response: Response,
     what: string,
@@ -677,7 +684,9 @@ function createSession(
     return errorForStatus(response.status, response.headers, what);
   }
 
-  /** La dirección de la API de archivos. Se revisa solo al usarla: un error aquí no estorba a la lectura. */
+  /**
+   * The files API address. It is checked only on using it: an error here does not get in the way of reading.
+   */
   function filesUrl(path: string): URL {
     const base = addressOf(
       textOf(config, "driveUrl"),
@@ -690,11 +699,12 @@ function createSession(
     return url;
   }
 
-  /** Pide a la API de archivos con la ficha del segundo permiso. */
+  /** Requests from the files API with the token of the second permission. */
   async function askFiles(url: URL, signal: AbortSignal): Promise<unknown> {
-    // La credencial solo viaja a un destino que la puerta a la red dejó pasar. Revisarlo es
-    // preguntar por un nombre, y la puerta no recibe la señal: se espera sin pasar del plazo de la
-    // revisión ni de la cancelación. Un nombre que no se resuelve no puede tumbar la prueba.
+    // The credential only travels to a destination the network gateway let through. Checking it is
+    // asking for a name, and the gateway does not receive the signal: it is awaited without going
+    // past the check's deadline or the cancellation. A name that does not resolve cannot bring down
+    // the test.
     await untilAborted(network.endpoint(targetOfUrl(url)), signal);
     const response = await authorized(url, FILES_SCOPE, signal);
     if (response.status < 200 || response.status > 299) {
@@ -727,19 +737,20 @@ function createSession(
 
     async checkWrite(options) {
       const { spreadsheet, maxFiles, signal } = options;
-      // Sin pedir nombres ni identificadores: de cada archivo solo importa si se puede editar.
+      // Without asking for names or identifiers: of each file it only matters whether it can be
+      // edited.
       const editable = (entry: unknown): boolean => {
         const flag = (entry as { capabilities?: { canEdit?: unknown } } | null)?.capabilities
           ?.canEdit;
-        // Un dato que no es sí o no no permite decir que no se puede editar.
+        // A piece of data that is not yes or no does not allow saying it cannot be edited.
         if (typeof flag !== "boolean") {
           throw new SourceError("unavailable", "The service did not say whether it can be edited");
         }
         return flag;
       };
 
-      // Primero la planilla de prueba, si la hay: es lo que la persona eligió, y se revisa aunque
-      // la cuenta vea más archivos que el tope.
+      // First the test spreadsheet, if there is one: it is what the person chose, and it is checked
+      // even if the account sees more files than the cap.
       if (spreadsheet !== null) {
         const url = filesUrl(`files/${encodeURIComponent(spreadsheet)}`);
         url.searchParams.set("fields", "capabilities/canEdit");
@@ -747,13 +758,13 @@ function createSession(
         if (editable(await askFiles(url, signal))) return "detected";
       }
 
-      // Después, todas las planillas que la cuenta ve, hasta el tope.
+      // Then, all the spreadsheets the account sees, up to the cap.
       let seen = 0;
       let pageToken: string | undefined;
       for (;;) {
         const url = filesUrl("files");
-        // También las de la papelera: siguen compartidas con la cuenta, y si las edita, puede
-        // escribir. Dejarlas fuera sería decir `not_detected` sin haberlas mirado.
+        // Also those in the trash: they are still shared with the account, and if it edits them, it
+        // can write. Leaving them out would be saying `not_detected` without having looked at them.
         url.searchParams.set("q", `mimeType='${SPREADSHEET_FILE_TYPE}'`);
         url.searchParams.set("fields", "nextPageToken,incompleteSearch,files/capabilities/canEdit");
         url.searchParams.set(
@@ -772,8 +783,9 @@ function createSession(
         if (page === null || typeof page !== "object" || !Array.isArray(page.files)) {
           throw new SourceError("unavailable", "The service answered something that is not a list");
         }
-        // Solo una búsqueda que el proveedor dice completa permite decir que ninguna se edita. Si
-        // dice que quedó incompleta, si no lo dice o si dice otra cosa, no se sabe si se vio todo.
+        // Only a search the provider says is complete allows saying that none can be edited. If it
+        // says it was left incomplete, if it does not say or if it says something else, it is not
+        // known whether everything was seen.
         if (page.incompleteSearch !== false) {
           throw new SourceError(
             "unavailable",
@@ -787,7 +799,7 @@ function createSession(
         }
         seen += page.files.length;
         if (page.nextPageToken === undefined || page.nextPageToken === null) {
-          // Sin ninguna planilla que mirar no hay nada que decir: ni `not_detected`.
+          // With no spreadsheet to look at there is nothing to say: not even `not_detected`.
           if (seen === 0) return "unknown";
           return "not_detected";
         }
@@ -812,13 +824,13 @@ function createSession(
       let used = 0;
 
       /**
-       * El cuerpo de un pedido, con lo que queda del presupuesto: el menor entre el tope de una
-       * respuesta y él. `null` si pasó del tope de una respuesta (no del presupuesto) y quien
-       * llama dijo que puede partir el pedido: lo que pesó cuenta igual.
+       * The body of a request, with what is left of the budget: the lesser of the cap of one
+       * response and it. `null` if it went over the cap of one response (not the budget) and the
+       * caller said it can split the request: what it weighed counts all the same.
        */
       async function body(response: Response, splittable = false): Promise<string | null> {
-        // Se pregunta `left < MAX` para que un presupuesto que no es un número caiga del lado del
-        // tope. Los bytes de cada pedido de esta lectura cuentan, también los de las celdas.
+        // `left < MAX` is asked so that a budget that is not a number falls on the side of the cap.
+        // The bytes of every request of this read count, also those of the cells.
         const left = maxBytes === undefined ? undefined : Math.max(0, maxBytes - used);
         const limited = left !== undefined && left < MAX_RESPONSE_BYTES;
         let over = false;
@@ -855,7 +867,7 @@ function createSession(
         url.searchParams.set("majorDimension", "ROWS");
         url.searchParams.set("valueRenderOption", "UNFORMATTED_VALUE");
         url.searchParams.set("dateTimeRenderOption", "SERIAL_NUMBER");
-        // Sin sangría ni saltos de línea: pesa menos, y el tope cuenta bytes.
+        // Without indentation or line breaks: it weighs less, and the cap counts bytes.
         url.searchParams.set("prettyPrint", "false");
         const response = await authorized(url, ACCESS_SCOPE, signal);
         if (response.status < 200 || response.status > 299) {
@@ -866,7 +878,7 @@ function createSession(
 
       const corner = cornerOf(target.range);
 
-      /** El tamaño de la cuadrícula de la hoja, pedido solo: lo primero de cada intento. */
+      /** The size of the sheet grid, requested on its own: the first thing of each attempt. */
       async function gridSize(): Promise<string> {
         const url = spreadsheetUrl(target.spreadsheet, "");
         url.searchParams.set("ranges", a1Of(target));
@@ -880,9 +892,9 @@ function createSession(
       }
 
       /**
-       * Las celdas de unas filas (`from` adentro, `to` afuera) en los tramos de columnas pedidos:
-       * el valor y el formato de cada una, en una sola respuesta. `null` si la respuesta no cabe
-       * en el tope y hay que pedir menos filas.
+       * The cells of some rows (`from` included, `to` excluded) in the requested column stretches:
+       * the value and format of each one, in a single response. `null` if the response does not fit
+       * in the cap and fewer rows have to be requested.
        */
       async function cells(
         runs: readonly Run[],
@@ -913,9 +925,9 @@ function createSession(
       }
 
       /**
-       * Compara las celdas de un trozo con la lectura de valores y anota sus formatos de fecha.
-       * Devuelve la primera celda que no trae el valor que trajo la lectura (la planilla cambió), o
-       * `null` si todas lo traen.
+       * Compares the cells of a chunk with the values read and notes their date formats. Returns
+       * the first cell that does not bring the value the read brought (the spreadsheet changed), or
+       * `null` if all bring it.
        */
       function matches(
         rows: readonly (readonly unknown[])[],
@@ -970,14 +982,13 @@ function createSession(
       }
 
       /**
-       * Los formatos de fecha de la lectura, o en qué se notó que la planilla cambió mientras se
-       * pedían.
-       * Cada pedido trae el valor y el formato de sus celdas en una misma respuesta, y los valores
-       * se comparan uno por uno con la lectura: un formato solo se usa con el valor que lo
-       * acompañaba. Cada pedido trae además el tamaño de la cuadrícula, que tiene que ser el de
-       * antes de leer los valores (`size`): una fila o una columna insertada o borrada lo cambia
-       * aunque las celdas corridas sean idénticas a sus vecinas. Si una respuesta no cabe en el
-       * tope, se piden menos filas.
+       * The date formats of the read, or how it was noticed that the spreadsheet changed while they
+       * were being requested. Each request brings the value and format of its cells in one same
+       * response, and the values are compared one by one with the read: a format is only used with
+       * the value that came along with it. Each request also brings the grid size, which has to be
+       * that from before reading the values (`size`): an inserted or deleted row or column changes
+       * it even if the shifted cells are identical to their neighbors. If a response does not fit
+       * in the cap, fewer rows are requested.
        */
       async function formats(
         rows: readonly (readonly unknown[])[],
@@ -985,12 +996,12 @@ function createSession(
       ): Promise<Kinds | Difference> {
         let width = 1;
         for (const row of rows) if (row.length > width) width = row.length;
-        // Lo más que mide un rango de esta lectura en la dirección del pedido.
+        // The longest a range of this read is in the request address.
         const longest = rectangleOf(target.sheet, corner, rows.length, width);
         const runs = numericRuns(rows, encodeURIComponent(longest).length + "&ranges=".length);
         const kinds: Kinds = [];
-        // El primer trozo se calcula por lo más que puede pesar cada fila; los siguientes, por lo
-        // que pesaron de verdad las filas del anterior.
+        // The first chunk is calculated by the most each row can weigh; the following ones, by what
+        // the rows of the previous one really weighed.
         let chunk = 0;
         for (let bytes = 0; chunk < rows.length; chunk += 1) {
           bytes += heaviestRow(rows[chunk] ?? [], runs);
@@ -1000,8 +1011,8 @@ function createSession(
           const to = Math.min(rows.length, from + Math.max(1, chunk));
           const answer = await cells(runs, from, to);
           if (answer === null) {
-            // No cupo en el tope de una respuesta: la mitad de las filas. Una sola fila que no
-            // cabe no se puede partir más.
+            // It did not fit in the cap of one response: half the rows. A single row that does not
+            // fit cannot be split further.
             if (to - from <= 1) {
               throw new SourceError("limit_exceeded", "The answer is bigger than the limit", {
                 sourceMessage: `the cells of one row went over ${MAX_RESPONSE_BYTES} bytes`,
@@ -1020,20 +1031,21 @@ function createSession(
       }
 
       for (let attempt = 1; attempt <= MAX_READ_ATTEMPTS; attempt += 1) {
-        // El tamaño de la cuadrícula se pide antes que los valores: así ata también la lectura de
-        // valores, y no solo los pedidos de celdas entre sí.
+        // The grid size is requested before the values: that way it also ties the values read, and
+        // not only the cells requests among themselves.
         const size = await gridSize();
         const rows = rowsOf(await values());
-        // Sin ningún número no hay fecha posible: una fecha llega como número.
+        // Without any number there is no possible date: a date arrives as a number.
         if (!rows.some((row) => row.some((value) => typeof value === "number"))) {
           return gridOf(rows, [], used);
         }
-        // Valores y celdas son pedidos distintos: si la planilla cambió entre ellos, alguna celda
-        // ya no trae el valor de la lectura o la cuadrícula ya no mide lo mismo, y se lee todo de
-        // nuevo.
+        // Values and cells are different requests: if the spreadsheet changed between them, some
+        // cell no longer brings the value of the read or the grid no longer has the same size, and
+        // everything is read again.
         const kinds = await formats(rows, size);
         if (Array.isArray(kinds)) return gridOf(rows, kinds, used);
-        // Qué difirió y dónde, nunca un valor: para saber qué pasó sin mirar la planilla.
+        // What differed and where, never a value: to know what happened without looking at the
+        // spreadsheet.
         log?.warn("The spreadsheet changed while it was read", { attempt, ...kinds });
       }
       throw unavailable("The spreadsheet kept changing while it was read");

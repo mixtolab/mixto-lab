@@ -1,6 +1,7 @@
 /**
- * La puerta a la red de los conectores, con la revisión de destinos (tarea 4 de F1, ADR 0025).
- * Va aparte del contrato porque usa la red de Node: el contrato no depende de un entorno.
+ * The connectors' gateway to the network, with the check of destinations (task 4 of F1, ADR 0025).
+ * It goes apart from the contract because it uses Node's network: the contract does not depend on
+ * an environment.
  */
 export * from "./addresses";
 export * from "./guarded-network";

@@ -1,12 +1,13 @@
 /**
- * Leer una colección: mirar documentos para decidir las columnas, y después entregarla por lotes.
+ * Reading a collection: looking at documents to decide the columns, and then delivering it in
+ * batches.
  *
- * - Todo lo de una lectura corre en una misma sesión del servidor. Cancelar la mata
- *   (`killSessions`): el servidor deja de trabajar en ese momento, y una cuenta siempre puede matar
- *   las suyas. Cortar solo la conexión no basta: el servidor sigue hasta que intenta contestar.
- * - El plazo de la lectura corta aquí aunque el servidor no conteste, y él también lo recibe, por si
- *   el corte no le llega.
- * - Nada de lo leído queda en memoria más allá del lote que se está armando.
+ * - Everything of a read runs in one same server session. Cancelling kills it (`killSessions`): the
+ *   server stops working at that moment, and an account can always kill its own. Cutting only the
+ *   connection is not enough: the server goes on until it tries to answer.
+ * - The read deadline cuts here even if the server does not answer, and it also receives it, in case
+ *   the cut does not reach it.
+ * - Nothing of what is read stays in memory beyond the batch being built.
  */
 import {
   cursorFromBatches,
@@ -29,9 +30,9 @@ import { toSourceError } from "./errors";
 import type { ReadFrom } from "./manifest";
 import type { CollectionSettings } from "./settings";
 
-/** Lo más que se junta en un lote, medido en lo que pesan sus documentos en la fuente. */
+/** The most gathered in a batch, measured in what its documents weigh in the source. */
 const MAX_BATCH_BYTES = 8 * 1024 * 1024;
-/** Documentos por pedido al servidor, que además corta cada respuesta en 16 MB. */
+/** Documents per request to the server, which also cuts each response at 16 MB. */
 const MAX_FETCH = 1000;
 const MAX_INT32 = 2_147_483_647;
 
@@ -46,9 +47,9 @@ export interface ReadOptions {
   readonly typeOverrides: Readonly<Record<string, unknown>> | undefined;
   readonly limits: ExecutionLimits;
   readonly signal: AbortSignal;
-  /** Se llama una vez, cuando la lectura soltó todo. */
+  /** Called once, when the read released everything. */
   readonly onClose: () => void;
-  /** Recibe cada corte pedido al servidor: la conexión no se cierra antes de que salga. */
+  /** Receives each cut asked of the server: the connection is not closed before it goes out. */
   readonly onKill: (kill: Promise<void>) => void;
 }
 
@@ -56,17 +57,17 @@ function timedOut(): SourceError {
   return new SourceError("timeout", "The source took too long");
 }
 
-/** Los nombres que se muestran a quien se equivocó de colección. */
+/** The names shown to whoever got the collection wrong. */
 const SHOWN_COLLECTIONS = 30;
 
-/** Una lectura en curso: su sesión en el servidor, su corte y lo que ha leído. */
+/** A read in progress: its session on the server, its cut and what it has read. */
 class Reading {
   bytes = 0;
   private readonly session: ClientSession;
   private readonly own = new AbortController();
   private readonly signal: AbortSignal;
   private killed: Promise<void> | undefined;
-  /** Hay un pedido sin contestar, o un cursor abierto en el servidor. */
+  /** There is an unanswered request, or an open cursor on the server. */
   private busy = false;
   private cursorOpen = false;
   private readonly started = Date.now();
@@ -80,7 +81,7 @@ class Reading {
     this.deadline = setTimeout(() => this.own.abort(timedOut()), asInt(options.limits.timeoutMs));
   }
 
-  /** Le pide al servidor que deje de trabajar en esta lectura. No falla: quedan los plazos. */
+  /** Asks the server to stop working on this read. It does not fail: the deadlines remain. */
   private kill(): Promise<void> {
     if (this.killed === undefined) {
       const { id } = this.session;
@@ -100,7 +101,7 @@ class Reading {
     return this.killed;
   }
 
-  /** Espera algo del servidor. Con cualquier falla sale un error de la fuente. */
+  /** Waits for something from the server. With any failure a source error comes out. */
   private async ask<T>(work: () => Promise<T>): Promise<T> {
     this.signal.throwIfAborted();
     this.busy = true;
@@ -121,8 +122,8 @@ class Reading {
   }
 
   /**
-   * Qué clase de colección es. MongoDB contesta vacío al leer una que no existe: aquí es un error,
-   * y a quien administra le dice cuáles hay.
+   * What kind of collection it is. MongoDB answers empty on reading one that does not exist: here
+   * it is an error, and whoever administers is told which ones there are.
    */
   async kindOfCollection(): Promise<string> {
     const { client, database, settings } = this.options;
@@ -152,7 +153,7 @@ class Reading {
     });
   }
 
-  /** Los documentos, de a grupos como los manda el servidor: a lo más `fetch` en cada pedido. */
+  /** The documents, in groups as the server sends them: at most `fetch` in each request. */
   private async *groups(
     find: Pick<FindOptions, "sort" | "limit">,
     fetch: number = MAX_FETCH,
@@ -178,7 +179,8 @@ class Reading {
         yield [first, ...cursor.readBufferedDocuments()];
       }
     } finally {
-      // Suelta el cursor del servidor. Al cortar lo suelta la sesión, que muere con lo que tenía.
+      // Releases the server cursor. On cutting, the session releases it, which dies with what it
+      // had.
       if (!this.signal.aborted) {
         await untilAborted(cursor.close(), AbortSignal.timeout(CLOSE_TIMEOUT_MS)).catch(() => {});
         this.cursorOpen = false;
@@ -187,9 +189,10 @@ class Reading {
   }
 
   /**
-   * Las columnas, mirando documentos. No se pasa del tope de bytes de la lectura: con documentos
-   * enormes decide con los que cupieron. Los pide de a muchos aunque quien lee quiera lotes chicos:
-   * estos documentos no se entregan, y una vista previa haría un viaje al servidor cada pocos.
+   * The columns, looking at documents. It does not go over the read byte cap: with huge documents
+   * it decides with those that fit. It requests them many at a time even if the reader wants small
+   * batches: these documents are not delivered, and a preview would make a trip to the server every
+   * few.
    */
   async plan(kind: string): Promise<ColumnPlan> {
     const { settings, limits, typeOverrides } = this.options;
@@ -213,18 +216,18 @@ class Reading {
       await look({});
       return planner.finish();
     }
-    // Una vista o una serie de tiempo no tienen índice de `_id`: ordenarlas costaría leerlas enteras.
+    // A view or a time series has no `_id` index: sorting them would cost reading them whole.
     const bothEnds = kind === "collection" && settings.sample > 1;
     const head = bothEnds ? Math.ceil(settings.sample / 2) : settings.sample;
     const count = await look({ limit: asInt(head) });
     if (bothEnds && count === head && looked < budget) {
-      // Los campos nuevos de una colección están en sus documentos más recientes.
+      // The new fields of a collection are in its most recent documents.
       await look({ sort: { _id: -1 }, limit: asInt(settings.sample - head) });
     }
     return planner.finish();
   }
 
-  /** Las filas, por lotes. */
+  /** The rows, in batches. */
   async *batches(plan: ColumnPlan): AsyncGenerator<Row[]> {
     const { settings, limits } = this.options;
     const maxRows = Math.max(1, Math.floor(limits.maxRows));
@@ -259,7 +262,7 @@ class Reading {
     if (rows.length > 0) yield rows;
   }
 
-  /** Corta lo que quede en curso y suelta la sesión. */
+  /** Cuts whatever is left in progress and releases the session. */
   async close(): Promise<void> {
     clearTimeout(this.deadline);
     if (this.busy || this.cursorOpen) {
@@ -274,14 +277,14 @@ class Reading {
   }
 }
 
-/** Abre la lectura de una colección. */
+/** Opens the read of a collection. */
 export async function readCollection(options: ReadOptions): Promise<ResultCursor> {
   const reading = new Reading(options);
   let plan: ColumnPlan;
   try {
     plan = await reading.plan(await reading.kindOfCollection());
   } catch (error) {
-    // Si se canceló, quien llama no espera a que el servidor confirme el corte.
+    // If it was cancelled, the caller does not wait for the server to confirm the cut.
     const closed = reading.close();
     if (!options.signal.aborted) await closed;
     throw error;
@@ -296,7 +299,7 @@ export async function readCollection(options: ReadOptions): Promise<ResultCursor
     stats: () => inner.stats(),
     close() {
       closed ??= (async () => {
-        // Cortar primero: cerrar los lotes espera al llamado que esté pendiente.
+        // Cut first: closing the batches waits for the call that is pending.
         await reading.close();
         await inner.close();
       })();

@@ -1,21 +1,22 @@
 /**
- * Hablar con el servicio: pedir una dirección por la puerta a la red del contexto, esperar
- * cuando el servicio pide ir más despacio, leer el cuerpo con tope y traducir cada falla a una de
- * las siete clases.
+ * Talking to the service: requesting an address through the context's network gateway, waiting when
+ * the service asks to go slower, reading the body with a cap and translating each failure into one
+ * of the seven classes.
  *
- * Reglas:
- * - Toda petición sale por `context.network.fetch`, que revisa el destino de cada salto. Aquí no
- *   se abre ningún otro camino a la red.
- * - Una redirección se sigue solo dentro del origen del servicio. El servicio no elige otro
- *   servidor: ni uno interno que la instalación deja alcanzar, ni uno de metadatos, ni el mismo
- *   por `http` cuando la conexión pide cifrado. Así la credencial tampoco sale de ese origen.
- * - Un mensaje de error es fijo: no trae la ruta, los parámetros ni nada de lo que respondió el
- *   servicio. El mensaje de la fuente trae el estado y la ruta que escribió la persona (nunca
- *   una dirección que dio el servicio), y nunca el cuerpo de la respuesta ni la credencial.
- * - Una petición cancelada termina con el motivo de quien canceló, también mientras espera.
- * - Cada falla `unavailable` al pedir o al leer deja una línea en el registro con lo que se sabe
- *   de fondo: la etapa y el código del error o el estado HTTP. Nada más: ni bytes del servidor, ni
- *   direcciones, ni el error entero (ADR 0145).
+ * Rules:
+ * - Every request goes out through `context.network.fetch`, which checks the destination of each
+ *   hop. No other path to the network is opened here.
+ * - A redirect is followed only within the service's origin. The service does not choose another
+ *   server: neither an internal one the installation lets be reached, nor a metadata one, nor the
+ *   same one over `http` when the connection asks for encryption. That way the credential does not
+ *   leave that origin either.
+ * - An error message is fixed: it carries neither the path, the parameters nor anything the service
+ *   answered. The source message carries the status and the path the person wrote (never an address
+ *   the service gave), and never the response body or the credential.
+ * - A cancelled request ends with the reason of whoever cancelled, also while waiting.
+ * - Each `unavailable` failure on requesting or reading leaves a line in the log with what is known
+ *   underneath: the stage and the error code or the HTTP status. Nothing else: no server bytes, no
+ *   addresses, no whole error (ADR 0145).
  */
 import {
   ByteCollector,
@@ -28,13 +29,13 @@ import {
 } from "@mixto/connectors";
 import type { ApiSettings } from "./settings";
 
-/** Tope de lo que se lee de una sola respuesta. Una página más grande es un error, no un corte. */
+/** Cap of what is read from a single response. A larger page is an error, not a cut. */
 export const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
-/** Cuántas veces se vuelve a pedir una página cuando el servicio pide esperar. */
+/** How many times a page is requested again when the service asks to wait. */
 export const MAX_RETRIES = 3;
-/** Lo más que se espera por una petición. Si el servicio pide más, la lectura se detiene. */
+/** The most waited for one request. If the service asks for more, the read stops. */
 export const MAX_RETRY_WAIT_MS = 10_000;
-/** Cuántas redirecciones seguidas se siguen dentro del servicio. */
+/** How many redirects in a row are followed within the service. */
 export const MAX_REDIRECTS = 5;
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
@@ -49,10 +50,10 @@ export interface Service {
   readonly log: ConnectorLog;
 }
 
-/** Dónde apareció una falla `unavailable`. */
+/** Where an `unavailable` failure appeared. */
 export type UnavailableStage = "request" | "redirect" | "status" | "body";
 
-/** Lo único de la falla de fondo que se guarda. */
+/** The only thing of the underlying failure that is kept. */
 export interface Underlying {
   readonly code?: string;
   readonly status?: number;
@@ -66,14 +67,14 @@ export function noteUnavailable(
   log.warn("The service was unavailable", { stage, ...underlying });
 }
 
-/** La forma de un código de error (`ECONNRESET`, `HPE_INVALID_STATUS`, `ABORT_ERR`). */
+/** The shape of an error code (`ECONNRESET`, `HPE_INVALID_STATUS`, `ABORT_ERR`). */
 const ERROR_CODE = /^[A-Z][A-Z0-9_]{1,63}$/;
-/** Cuántas causas encadenadas se miran, contando el error mismo. */
+/** How many chained causes are looked at, counting the error itself. */
 const MAX_CAUSES = 5;
 
 /**
- * El código de fondo de un error: el de la causa más honda que traiga uno. Solo sale algo con
- * forma de código, así que un texto que viniera del servidor no pasa.
+ * The underlying code of an error: that of the deepest cause that brings one. Only something shaped
+ * like a code comes out, so a text coming from the server does not get through.
  */
 export function underlyingCode(error: unknown): string | undefined {
   let found: string | undefined;
@@ -81,7 +82,7 @@ export function underlyingCode(error: unknown): string | undefined {
   for (let depth = 0; depth < MAX_CAUSES; depth += 1) {
     if (current === null || typeof current !== "object") break;
     const code: unknown = "code" in current ? current.code : undefined;
-    // `source_error` es el código de `SourceError`, y no calza con la forma: está en minúsculas.
+    // `source_error` is the code of `SourceError`, and does not match the shape: it is lowercase.
     if (typeof code === "string" && ERROR_CODE.test(code)) found = code;
     current = "cause" in current ? current.cause : undefined;
   }
@@ -89,11 +90,11 @@ export function underlyingCode(error: unknown): string | undefined {
 }
 
 /**
- * Lo que se sabe de una falla `unavailable` de la puerta a la red. Casi siempre trae como causa el
- * error con su código. Cuando no guarda la causa (una respuesta que no se pudo leer trae pegados
- * los bytes del servidor) o no la hay (un estado imposible), su mensaje de la fuente empieza con
- * el código (`HPE_... servidor`) o con el estado (`status 600 from servidor`). De ese mensaje se
- * toma solo eso.
+ * What is known of an `unavailable` failure of the network gateway. It almost always brings as
+ * cause the error with its code. When it does not keep the cause (a response that could not be read
+ * has the server bytes stuck to it) or there is none (an impossible status), its source message
+ * starts with the code (`HPE_... server`) or with the status (`status 600 from server`). Only that
+ * is taken from that message.
  */
 function underlyingOfRequest(error: unknown): Underlying {
   const code = underlyingCode(error);
@@ -111,7 +112,7 @@ function headersOf(settings: ApiSettings): Headers {
   return headers;
 }
 
-/** Espera sin pasar de la cancelación: al cancelarse, falla con el motivo. */
+/** Waits without going past cancellation: on being cancelled, it fails with the reason. */
 function pause(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
@@ -131,8 +132,8 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 /**
- * Espera algo que no se puede cancelar (preguntar por un nombre), pero no más allá de la
- * cancelación: al cancelarse, falla con el motivo y lo que llegue después se descarta.
+ * Waits for something that cannot be cancelled (asking for a name), but not beyond cancellation: on
+ * being cancelled, it fails with the reason and what arrives later is discarded.
  */
 export async function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   signal.throwIfAborted();
@@ -149,7 +150,7 @@ export async function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Pr
   }
 }
 
-/** Cuánto pide esperar el servicio, en milisegundos, o `null` si no lo dice. */
+/** How long the service asks to wait, in milliseconds, or `null` if it does not say. */
 export function retryAfterMs(headers: Headers, now = Date.now()): number | null {
   const value = headers.get("retry-after")?.trim();
   if (value === undefined || value === "") return null;
@@ -162,14 +163,14 @@ async function discard(response: Response): Promise<void> {
   try {
     await response.body?.cancel();
   } catch {
-    // Ya no importa lo que traía.
+    // What it brought no longer matters.
   }
 }
 
 /**
- * El servicio pide ir más despacio: un 429, o un 503 con `Retry-After`. Una sola regla para los
- * dos: `send` decide con ella si espera y `errorForStatus` si el error es `limit_exceeded`. Un 503
- * sin `Retry-After` es una caída, no un pedido de esperar.
+ * The service asks to go slower: a 429, or a 503 with `Retry-After`. A single rule for both: `send`
+ * decides with it whether to wait and `errorForStatus` whether the error is `limit_exceeded`. A 503
+ * without `Retry-After` is an outage, not a request to wait.
  */
 export function isThrottled(status: number, headers: Headers): boolean {
   if (status === 429) return true;
@@ -177,8 +178,8 @@ export function isThrottled(status: number, headers: Headers): boolean {
 }
 
 /**
- * Pide una dirección del servicio y sigue sus redirecciones, de a una y solo dentro del origen
- * del servicio. Cada salto vuelve a pasar por la puerta a la red, que revisa su destino.
+ * Requests an address of the service and follows its redirects, one at a time and only within the
+ * service's origin. Each hop goes through the network gateway again, which checks its destination.
  */
 async function fetchWithin(
   service: Service,
@@ -198,7 +199,8 @@ async function fetchWithin(
         signal,
       });
     } catch (error) {
-      // El error sigue igual: ya trae su clase y su mensaje. Aquí solo se anota.
+      // The error goes on as is: it already brings its class and its message. Here it is only
+      // noted.
       if (!signal.aborted && sourceErrorClass(error) === "unavailable") {
         noteUnavailable(service.log, "request", underlyingOfRequest(error));
       }
@@ -222,7 +224,7 @@ async function fetchWithin(
         "The service redirected to an address that is not valid",
       );
     }
-    // No se nombra la dirección: puede traer una credencial.
+    // The address is not named: it may carry a credential.
     if (next.origin !== base.origin) {
       throw new SourceError("configuration", "The service redirected to another server");
     }
@@ -231,13 +233,13 @@ async function fetchWithin(
 }
 
 /**
- * Pide una dirección. Si el servicio pide ir más despacio (429, o 503 con `Retry-After`) espera
- * lo que dice, hasta tres veces y sin pasar de diez segundos cada vez, y vuelve a pedir. Si sigue
- * pidiendo, o pide esperar más de lo permitido, devuelve esa respuesta para que quien llama la
- * traduzca a `limit_exceeded`.
+ * Requests an address. If the service asks to go slower (429, or 503 with `Retry-After`) it waits
+ * what it says, up to three times and never more than ten seconds each time, and requests again. If
+ * it keeps asking, or asks to wait longer than allowed, it returns that response so that the caller
+ * translates it into `limit_exceeded`.
  *
- * Devuelve la respuesta sin mirar su estado, con el cuerpo sin leer: quien llama lo lee o lo
- * descarta con `discardBody`.
+ * It returns the response without looking at its status, with the body unread: the caller reads it
+ * or discards it with `discardBody`.
  */
 export async function send(
   service: Service,
@@ -259,11 +261,10 @@ export async function send(
 export const discardBody = discard;
 
 /**
- * El error que corresponde a un estado que no es de éxito. `what` dice qué se pidió con lo que
- * escribió la persona (la ruta del recurso o la de prueba): una dirección que dio el servicio
- * puede traer una firma o una clave en la ruta, y no se repite. Las cabeceras hacen falta para
- * distinguir un 503 que pide esperar (`Retry-After`, `limit_exceeded`) de una caída
- * (`unavailable`).
+ * The error that corresponds to a status that is not a success one. `what` says what was requested
+ * with what the person wrote (the resource path or the test one): an address the service gave may
+ * carry a signature or a key in the path, and is not repeated. The headers are needed to tell a 503
+ * that asks to wait (`Retry-After`, `limit_exceeded`) from an outage (`unavailable`).
  */
 export function errorForStatus(
   status: number,
@@ -292,7 +293,7 @@ export function errorForStatus(
   return make("configuration", "The service rejected the request");
 }
 
-/** `errorForStatus` para una respuesta del servicio: si es `unavailable`, anota su estado. */
+/** `errorForStatus` for a response of the service: if it is `unavailable`, it notes its status. */
 export function statusError(
   service: Service,
   response: Response,
@@ -311,7 +312,9 @@ export interface Body {
   readonly bytes: number;
 }
 
-/** El error de un cuerpo que pasa su tope. Quien lee puede dar el suyo (el del presupuesto). */
+/**
+ * The error of a body that goes over its cap. The reader may give their own (that of the budget).
+ */
 export type OverLimit = (maxBytes: number) => SourceError;
 
 const answerOverLimit: OverLimit = (maxBytes) =>
@@ -320,21 +323,22 @@ const answerOverLimit: OverLimit = (maxBytes) =>
   });
 
 /**
- * Lee el cuerpo entero, sin pasar de `maxBytes`. Un cuerpo más grande no se corta a medias:
- * es un error, porque el JSON cortado no se puede leer.
+ * Reads the whole body, without going over `maxBytes`. A larger body is not cut halfway: it is an error,
+ * because cut JSON cannot be read.
  *
- * El tope cuenta dos cosas. Lo que viaja por la red: si `Content-Length` anuncia más que el tope,
- * se descarta sin leer nada, venga o no codificado el cuerpo. Y lo que entrega `response.body`,
- * trozo a trozo, que si la puerta a la red descomprimiera sería lo que sale de descomprimir (lo
- * que ocupa memoria; cada trozo se copia al llegar, ver `ByteCollector`): se corta en el primer trozo que pasa el tope, así que se leen a lo más
- * `maxBytes` más ese trozo y el resto no se pide.
+ * The cap counts two things. What travels over the network: if `Content-Length` announces more than the cap,
+ * it is discarded without reading anything, whether the body comes encoded or not. And what `response.body`
+ * delivers, chunk by chunk, which if the network gateway decompressed would be what comes out of
+ * decompressing (what takes up memory; each chunk is copied on arriving, see `ByteCollector`): it is cut at
+ * the first chunk that goes over the cap, so at most `maxBytes` plus that chunk are read and the rest is not
+ * asked for.
  *
- * Las dos comparaciones preguntan si cabe (`<= maxBytes`) y cortan si la respuesta no es que sí:
- * con un tope que no es un número ninguna comparación da verdadero, y preguntando si se pasó
- * (`> maxBytes`) se leería el cuerpo entero, sin tope.
+ * Both comparisons ask whether it fits (`<= maxBytes`) and cut if the answer is not yes: with a cap that is
+ * not a number no comparison is true, and asking whether it went over (`> maxBytes`) the whole body would be
+ * read, without a cap.
  *
- * Si la lectura falla por otra cosa, el error es `unavailable` y su mensaje de la fuente dice solo
- * el código de fondo, que también recibe `onCut` para el registro.
+ * If the read fails for something else, the error is `unavailable` and its source message says only the
+ * underlying code, which `onCut` also receives for the log.
  */
 export async function readBody(
   response: Response,

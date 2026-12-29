@@ -1,16 +1,16 @@
 /**
- * El conector de la plantilla: cumple el contrato (ADR 0022) sobre un `SourceDriver`. Casi todo
- * lo que hay aquí es contrato y no cambia de una fuente a otra; lo que cambia está en `driver.ts`.
+ * The template connector: it meets the contract (ADR 0022) over a `SourceDriver`. Almost everything
+ * here is contract and does not change from one source to another; what changes is in `driver.ts`.
  *
- * Lo que cumple, y la suite de conformidad comprueba:
- * - `test` no lanza por un problema de la fuente: lo informa en el paso que falló. Informa solo
- *   los pasos que le aplican a la fuente: sin red no hay `resolve`, y sin credencial no hay
- *   `authenticate`.
- * - `open` entrega una sesión con justo los métodos que declara el manifiesto, y un `close` que se
- *   puede llamar dos veces.
- * - Los lotes traen filas (nunca vacíos), no pasan de `maxBatchRows` ni de `maxRows`, y al final
- *   viene `null`. Cerrar un resultado a la mitad deja la sesión libre.
- * - Un llamado cancelado termina pronto y suelta lo que tenía tomado.
+ * What it meets, and the conformance suite checks:
+ * - `test` does not throw for a problem of the source: it reports it in the step that failed. It
+ *   reports only the steps that apply to the source: without a network there is no `resolve`, and
+ *   without a credential there is no `authenticate`.
+ * - `open` delivers a session with exactly the methods the manifest declares, and a `close` that
+ *   can be called twice.
+ * - Batches bring rows (never empty), do not go over `maxBatchRows` or `maxRows`, and at the end
+ *   comes `null`. Closing a result halfway leaves the session free.
+ * - A cancelled call ends soon and releases what it had taken.
  */
 
 import {
@@ -31,11 +31,11 @@ import { PLANTILLA_MANIFEST } from "./manifest";
 import { isLocalDriver, type SourceDriver, type SourceLink } from "./source";
 
 export interface PlantillaOptions {
-  /** La fuente a la que se conecta. La suite de conformidad pone la de mentira. */
+  /** The source connected to. The conformance suite puts the fake one. */
   readonly driver?: SourceDriver;
 }
 
-/** Junta filas en lotes de a `maxBatchRows` y corta en `maxRows`, sin cortar antes. */
+/** Gathers rows in batches of `maxBatchRows` and cuts at `maxRows`, without cutting before. */
 async function* inBatches(
   rows: AsyncIterable<Row>,
   limits: ExecutionLimits,
@@ -63,12 +63,12 @@ export function createPlantillaConnector(options: PlantillaOptions = {}) {
   return defineConnector({
     manifest: PLANTILLA_MANIFEST,
 
-    // Si algún día cambias los campos de la conexión, sube `settingsVersion` en el manifiesto y
-    // escribe aquí la conversión de la versión vieja a la nueva:
+    // If some day you change the connection fields, raise `settingsVersion` in the manifest and
+    // write here the conversion from the old version to the new one:
     //   upgrades: { 1: { config: (values) => ({ ...values, host: values.server }) } },
     upgrades: {},
 
-    /** La prueba de conexión, paso por paso. Un paso que falla corta los siguientes. */
+    /** The connection test, step by step. A step that fails cuts the following ones. */
     async test(config, context) {
       const steps: TestStepResult[] = [];
       const attempt = async <T>(step: TestStepResult["step"], run: () => Promise<T> | T) => {
@@ -77,14 +77,14 @@ export function createPlantillaConnector(options: PlantillaOptions = {}) {
           steps.push({ step, status: "passed" });
           return { value };
         } catch (error) {
-          // `failedStep` solo acepta errores de la fuente: otra cosa es una falla del conector.
+          // `failedStep` only accepts source errors: anything else is a connector failure.
           steps.push(failedStep(step, error));
           return null;
         }
       };
       let connected: { value: SourceLink } | null;
       if (isLocalDriver(driver)) {
-        // Una fuente local no tiene servidor que encontrar: el paso `resolve` no se informa.
+        // A local source has no server to find: the `resolve` step is not reported.
         connected = await attempt("connect", () => driver.open(config, context));
       } else {
         const resolved = await attempt("resolve", () => driver.resolve(config, context));
@@ -95,15 +95,15 @@ export function createPlantillaConnector(options: PlantillaOptions = {}) {
       if (!connected) return testReport(steps);
       const link = connected.value;
       try {
-        // Una fuente sin credencial no tiene qué presentar: el paso tampoco se informa.
+        // A source without a credential has nothing to present: the step is not reported either.
         const { authenticate } = link;
         if (authenticate && !(await attempt("authenticate", () => authenticate.call(link)))) {
           return testReport(steps);
         }
         if (!(await attempt("read", () => link.checkRead()))) return testReport(steps);
-        // El producto solo lee, y la credencial es la única garantía: si puede escribir, se avisa.
-        // No poder averiguarlo no es un fallo de la prueba (la interfaz muestra que no se sabe);
-        // una falla del propio conector, o una prueba cancelada, sí se lanza.
+        // The product only reads, and the credential is the only guarantee: if it can write, it is
+        // warned. Not being able to find out is not a failure of the test (the interface shows that
+        // it is not known); a failure of the connector itself, or a cancelled test, is thrown.
         let writeAccess: WriteAccess = "unknown";
         try {
           writeAccess = await link.detectWrite();
@@ -150,10 +150,10 @@ export function createPlantillaConnector(options: PlantillaOptions = {}) {
           if (!request.resource) {
             throw new SourceError("configuration", "Choose a resource to read");
           }
-          // Las opciones del recurso llegan validadas contra los campos del manifiesto y con
-          // sus valores por defecto: lo hace el contrato antes de llamar a `read` (ADR 0066). Con
-          // `firstRows` en 0 o en 1,5, este método ni siquiera se llama. Aquí es un entero de 1 o
-          // más, o no viene.
+          // The resource options arrive validated against the manifest fields and with their
+          // default values: the contract does it before calling `read` (ADR 0066). With `firstRows`
+          // at 0 or 1.5, this method is not even called. Here it is an integer of 1 or more, or it
+          // does not come.
           const { firstRows } = request.options;
           const limits: ExecutionLimits =
             firstRows === undefined

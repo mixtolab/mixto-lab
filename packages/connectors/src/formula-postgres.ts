@@ -1,32 +1,33 @@
 /**
- * Las operaciones de una fórmula en Postgres (ADR 0228, punto 9). Aquí y no en su conector porque
- * también las usa el almacén de copias, que vive en la base de la app y no conoce conectores.
+ * The operations of a formula in Postgres (ADR 0228, point 9). Here and not in its connector
+ * because the store of copies also uses them, which lives in the app database and knows no
+ * connectors.
  *
- * Una plantilla que se ve bien suele fallar en una orilla: toda la lista se prueba contra una base
- * de verdad, con fórmulas al azar y comparando con el cálculo del servidor.
+ * A template that looks right usually fails at an edge: the whole list is tested against a real
+ * database, with random formulas and comparing with the server's calculation.
  */
 import type { SourceFormulas } from "./manifest";
 
-/** Los meses desde el año 0. */
+/** The months since year 0. */
 const months = (date: string) =>
   `(CAST(EXTRACT(YEAR FROM ${date}) AS integer) * 12 + CAST(EXTRACT(MONTH FROM ${date}) AS integer) - 1)`;
-/** Las semanas desde el año 0001, que empieza un lunes. */
+/** The weeks since year 0001, which starts on a Monday. */
 const weeks = (date: string, shift: string) => `((${date} - DATE '0001-01-01' + ${shift}) / 7)`;
-/** Los días que van desde el primero de la semana: 0 a 6. */
+/** The days that go from the first of the week: 0 to 6. */
 const intoWeek = (date: string, shift: string) =>
   `MOD(CAST(EXTRACT(ISODOW FROM ${date}) AS integer) - 1 + ${shift}, 7)`;
-// `date_trunc` de una fecha pasaría por la zona de la sesión: por eso se le quita antes.
+// `date_trunc` of a date would go through the session's zone: that is why it is removed first.
 const start = (period: string) => `CAST(date_trunc('${period}', CAST({0} AS timestamp)) AS date)`;
 const firstOfMonth = "make_date(CAST({0} AS integer), CAST({1} AS integer), 1)";
 
 export const POSTGRES_FORMULAS = {
   exact: "CAST({0} AS numeric)",
   float: "CAST({0} AS double precision)",
-  // El servidor pasa un aproximado a `numeric` por sus 15 cifras.
+  // The server takes an approximate to `numeric` by its 15 digits.
   fifteen: "CAST({0} AS numeric)",
   text: `(CAST({0} AS text) COLLATE "C")`,
   divide: "({0} / NULLIF({1}, 0))",
-  // Con `OFFSET 0` la tabla de adentro no se deshace.
+  // With `OFFSET 0` the inner table is not flattened.
   once: "(SELECT {1} FROM (SELECT {0} AS v OFFSET 0) AS {2})",
   barrier: "{0}\nOFFSET 0",
 
@@ -41,13 +42,13 @@ export const POSTGRES_FORMULAS = {
   left: "LEFT({0}, {1})",
   right: "RIGHT({0}, {1})",
   mid: "SUBSTRING({0} FROM {1} FOR {2})",
-  // La intercalación "C" solo cambia las letras sin tilde.
+  // The "C" collation only changes letters without an accent.
   upper: `(UPPER({0} COLLATE "und-x-icu") COLLATE "C")`,
   lower: `(LOWER({0} COLLATE "und-x-icu") COLLATE "C")`,
   contains: "(POSITION({1} IN {0}) > 0)",
   starts_with: "(LEFT({0}, CHAR_LENGTH({1})) = {1})",
   replace: "REPLACE({0}, {1}, {2})",
-  // Un texto que no es un número: la conversión falla solo si se llega a hacer.
+  // A text that is not a number: the conversion fails only if it gets to be done.
   too_long: "CAST(CAST('formula_text_too_long ' || {0} AS integer) AS text)",
 
   instant_clock:
@@ -60,7 +61,7 @@ export const POSTGRES_FORMULAS = {
   month: "EXTRACT(MONTH FROM {0})",
   day: "EXTRACT(DAY FROM {0})",
   weekday: `(${intoWeek("{0}", "{1}")} + 1)`,
-  // El primer `CASE` asegura que el mes exista antes de armarlo; el segundo, que tenga ese día.
+  // The first `CASE` ensures the month exists before building it; the second, that it has that day.
   make_date:
     "CASE WHEN {0} = TRUNC({0}) AND {0} BETWEEN 1 AND 9999 AND {1} = TRUNC({1}) AND {1} BETWEEN 1 AND 12 " +
     `AND {2} = TRUNC({2}) THEN CASE WHEN {2} BETWEEN 1 AND EXTRACT(DAY FROM ${firstOfMonth} ` +
@@ -71,7 +72,7 @@ export const POSTGRES_FORMULAS = {
   month_start: start("month"),
   quarter_start: start("quarter"),
   year_start: start("year"),
-  // Si el resultado cabe se mira antes de sumar: la suma misma puede fallar.
+  // Whether the result fits is looked at before adding: the sum itself can fail.
   add_days: "CASE WHEN ({0} - DATE '0001-01-01') + {1} BETWEEN 0 AND 3652058 THEN {0} + {1} END",
   add_months:
     `CASE WHEN ${months("{0}")} + {1} BETWEEN 12 AND 119999 ` +

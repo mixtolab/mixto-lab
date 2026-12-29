@@ -1,16 +1,16 @@
 /**
- * Junta en un solo bloque un cuerpo que llega a trozos, sin pasar de un tope.
+ * Gathers into a single block a body that arrives in chunks, without going over a cap.
  *
- * Copia cada trozo al recibirlo y no guarda ninguno. Guardarlos (`chunks.push`) solo acota los
- * bytes, no la memoria: el tamaño de cada trozo lo elige quien manda, y cada uno cuesta cientos de
- * bytes aunque traiga uno solo, así que unos pocos MiB de a un byte ocupan más de un GiB (ADR
- * 0222). Lo mismo pasa al sumar texto trozo a trozo.
+ * It copies each chunk on receiving it and keeps none. Keeping them (`chunks.push`) only bounds the
+ * bytes, not the memory: the size of each chunk is chosen by the sender, and each one costs
+ * hundreds of bytes even if it brings a single one, so a few MiB one byte at a time take up more
+ * than a GiB (ADR 0222). The same happens when adding text chunk by chunk.
  *
- * El bloque crece al doble, así que copiar cuesta lo mismo que el total, y nunca reserva más que el
- * tope.
+ * The block grows to double, so copying costs the same as the total, and it never reserves more
+ * than the cap.
  */
 
-/** Lo que se reserva con el primer trozo, para no crecer muchas veces en un cuerpo común. */
+/** What is reserved with the first chunk, so as not to grow many times in an ordinary body. */
 const FIRST_BLOCK_BYTES = 64 * 1024;
 
 export class ByteCollector {
@@ -19,14 +19,15 @@ export class ByteCollector {
 
   constructor(private readonly maxBytes: number) {}
 
-  /** Cuántos bytes lleva. */
+  /** How many bytes it has. */
   get size(): number {
     return this.length;
   }
 
   /**
-   * Copia el trozo. Si con él no cabe en el tope, no copia nada y responde `false`. Pregunta si
-   * cabe (`<=`) y no si se pasó: con un tope que no es un número no cabe nada.
+   * Copies the chunk. If with it it does not fit in the cap, it copies nothing and answers `false`.
+   * It asks whether it fits (`<=`) and not whether it went over: with a cap that is not a number
+   * nothing fits.
    */
   add(chunk: Uint8Array): boolean {
     const needed = this.length + chunk.byteLength;
@@ -42,7 +43,7 @@ export class ByteCollector {
     return true;
   }
 
-  /** Lo juntado, en un arreglo del tamaño justo. */
+  /** What was gathered, in an array of the exact size. */
   bytes(): Uint8Array<ArrayBuffer> {
     return this.length === this.block.length ? this.block : this.block.slice(0, this.length);
   }

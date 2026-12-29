@@ -4,15 +4,15 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     environment: "node",
-    // La reserva de conexiones de cada archivo (ADR 0086). Toda la corrida comparte un tope.
+    // The connection reservation of each file (ADR 0086). The whole run shares a cap.
     ...connectionGate({
       default: 8,
       files: { "src/postgres.test.ts": 10 },
     }),
-    // Las conexiones de toda la corrida las acota la compuerta (arriba, ADR 0086), no esto. Los 4
-    // hilos acotan el trabajo de CPU a la vez: con más, los plazos de las pruebas se pasan antes.
+    // The connections of the whole run are bounded by the test gate (above, ADR 0086), not by this.
+    // The 4 threads bound the CPU work at once: with more, the test timeouts run out sooner.
     maxWorkers: 4,
-    // Las pruebas con base crean una base nueva por archivo y la cargan con los datos de la suite.
+    // Tests with a database create a new database per file and load it with the suite's data.
     hookTimeout: 30_000,
   },
 });

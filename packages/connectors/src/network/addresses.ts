@@ -1,28 +1,28 @@
 /**
- * Qué clase de dirección es una IP, para decidir si un conector puede llegar a ella. Se mira la
- * dirección ya resuelta, nunca el texto que escribió la persona: así `2130706433`, `0x7f.1` o un
- * nombre que apunta a una dirección interna terminan en la misma revisión.
+ * What kind of address an IP is, to decide whether a connector can reach it. The already resolved
+ * address is looked at, never the text the person wrote: that way `2130706433`, `0x7f.1` or a name
+ * pointing to an internal address end up in the same check.
  *
- * Una dirección IPv6 que lleva una IPv4 adentro (IPv4 escrita como IPv6, traducción NAT64, 6to4,
- * ISATAP) se juzga también por la IPv4 que lleva, y vale la más restrictiva de las dos.
+ * An IPv6 address that carries an IPv4 inside (IPv4 written as IPv6, NAT64 translation, 6to4,
+ * ISATAP) is also judged by the IPv4 it carries, and the more restrictive of the two holds.
  *
- * Quien revisa una dirección entrega después `formatIp` de lo que leyó, no el texto que recibió:
- * así lo que se conecta es, byte por byte, lo que se revisó.
+ * Whoever checks an address then delivers `formatIp` of what was read, not the text received: that
+ * way what is connected to is, byte by byte, what was checked.
  */
 
 /**
- * - `metadata`: las direcciones donde una nube entrega credenciales y datos de la máquina.
- * - `link_local`: enlace local (`169.254.0.0/16`, `fe80::/10`). Ahí viven casi todas las de
- *   metadatos.
- * - `unspecified`: `0.0.0.0/8` y `::`.
+ * - `metadata`: the addresses where a cloud delivers credentials and data of the machine.
+ * - `link_local`: link-local (`169.254.0.0/16`, `fe80::/10`). Almost all the metadata ones live
+ *   there.
+ * - `unspecified`: `0.0.0.0/8` and `::`.
  * - `multicast`.
- * - `reserved`: lo que no se enruta o no se debe usar: documentación, pruebas de rendimiento,
- *   difusión, `240.0.0.0/4`, Teredo, NAT64 local, las formas retiradas de llevar una IPv4
- *   (`::a.b.c.d`, `::ffff:0:a.b.c.d`), y todo IPv6 fuera de los bloques asignados.
- * - `loopback`: la propia máquina (`127.0.0.0/8`, `::1`).
- * - `private`: redes privadas (`10/8`, `172.16/12`, `192.168/16`, `fc00::/7`).
- * - `shared`: el espacio compartido de los proveedores de acceso (`100.64.0.0/10`).
- * - `public`: todo lo demás.
+ * - `reserved`: what is not routed or must not be used: documentation, benchmarking, broadcast,
+ *   `240.0.0.0/4`, Teredo, local NAT64, the retired forms of carrying an IPv4 (`::a.b.c.d`,
+ *   `::ffff:0:a.b.c.d`), and all IPv6 outside the assigned blocks.
+ * - `loopback`: the machine itself (`127.0.0.0/8`, `::1`).
+ * - `private`: private networks (`10/8`, `172.16/12`, `192.168/16`, `fc00::/7`).
+ * - `shared`: the shared space of access providers (`100.64.0.0/10`).
+ * - `public`: everything else.
  */
 export const ADDRESS_KINDS = [
   "metadata",
@@ -38,7 +38,7 @@ export const ADDRESS_KINDS = [
 
 export type AddressKind = (typeof ADDRESS_KINDS)[number];
 
-/** Clases que se bloquean siempre, diga lo que diga la instalación. */
+/** Kinds that are always blocked, whatever the installation says. */
 export const ALWAYS_BLOCKED_KINDS: ReadonlySet<AddressKind> = new Set<AddressKind>([
   "metadata",
   "link_local",
@@ -47,14 +47,14 @@ export const ALWAYS_BLOCKED_KINDS: ReadonlySet<AddressKind> = new Set<AddressKin
   "reserved",
 ]);
 
-/** Clases que la instalación permite o no (`CONNECTOR_PRIVATE_NETWORKS`). */
+/** Kinds the installation allows or not (`CONNECTOR_PRIVATE_NETWORKS`). */
 export const PRIVATE_KINDS: ReadonlySet<AddressKind> = new Set<AddressKind>([
   "loopback",
   "private",
   "shared",
 ]);
 
-/** Cuánto restringe cada clase: entre dos, vale la de número mayor. */
+/** How much each kind restricts: between two, the one with the higher number holds. */
 const SEVERITY: Readonly<Record<AddressKind, number>> = {
   metadata: 5,
   link_local: 4,
@@ -70,7 +70,7 @@ const SEVERITY: Readonly<Record<AddressKind, number>> = {
 export interface IpAddress {
   readonly version: 4 | 6;
   readonly bytes: Uint8Array;
-  /** La zona de una IPv6 (`fe80::1%eth0`). Solo tiene sentido en enlace local. */
+  /** The zone of an IPv6 (`fe80::1%eth0`). It only makes sense in link-local. */
   readonly zone?: string;
 }
 
@@ -80,7 +80,7 @@ export interface IpRange {
   readonly prefix: number;
 }
 
-// ── Leer direcciones y rangos ──────────────────────────────────────────────────────────
+// ── Reading addresses and ranges ──────────────────────────────────────────────────────────
 
 const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 const HEX_GROUP = /^[0-9a-f]{1,4}$/i;
@@ -91,7 +91,7 @@ function parseIpv4(text: string): Uint8Array | null {
   const bytes = new Uint8Array(4);
   for (let i = 0; i < 4; i += 1) {
     const part = match[i + 1] ?? "";
-    // Un cero a la izquierda se lee como octal en algunos lugares: no se adivina.
+    // A leading zero is read as octal in some places: it is not guessed.
     if (part.length > 1 && part.startsWith("0")) return null;
     const value = Number(part);
     if (value > 255) return null;
@@ -100,7 +100,7 @@ function parseIpv4(text: string): Uint8Array | null {
   return bytes;
 }
 
-/** Los grupos de una mitad de una IPv6. La IPv4 con puntos solo vale al final de la dirección. */
+/** The groups of one half of an IPv6. The dotted IPv4 is only valid at the end of the address. */
 function parseGroups(text: string, atEnd: boolean): number[] | null {
   if (text === "") return [];
   const groups: number[] = [];
@@ -139,7 +139,7 @@ function parseIpv6(text: string): Uint8Array | null {
   return bytes;
 }
 
-/** Lee una IP escrita en su forma de siempre. Acepta IPv6 entre corchetes. Null si no lo es. */
+/** Reads an IP written in its usual form. Accepts IPv6 between brackets. Null if it is not one. */
 export function parseIp(text: string): IpAddress | null {
   let value = text.trim();
   if (value.startsWith("[") && value.endsWith("]")) value = value.slice(1, -1);
@@ -154,8 +154,8 @@ export function parseIp(text: string): IpAddress | null {
 }
 
 /**
- * Escribe una dirección en su forma de siempre, a partir de sus bytes: IPv4 con puntos, IPv6 en
- * hexadecimal con la corrida más larga de ceros abreviada. Es lo que se entrega para conectar.
+ * Writes an address in its usual form, from its bytes: IPv4 with dots, IPv6 in hexadecimal with the
+ * longest run of zeros abbreviated. It is what is delivered to connect.
  */
 export function formatIp(ip: IpAddress): string {
   if (ip.version === 4) return Array.from(ip.bytes.subarray(0, 4)).join(".");
@@ -179,7 +179,7 @@ export function formatIp(ip: IpAddress): string {
   return ip.zone === undefined ? text : `${text}%${ip.zone}`;
 }
 
-/** Lee un rango (`10.0.0.0/8`, `fd00::/8`) o una dirección sola, que es un rango de uno. */
+/** Reads a range (`10.0.0.0/8`, `fd00::/8`) or a single address, which is a range of one. */
 export function parseIpRange(text: string): IpRange | null {
   const [address = "", prefixText, extra] = text.trim().split("/");
   if (extra !== undefined) return null;
@@ -199,7 +199,9 @@ function range(text: string): IpRange {
   return parsed;
 }
 
-/** Si la dirección cae en el rango. Una IPv4 no cae en un rango IPv6 ni al revés. */
+/**
+ * Whether the address falls in the range. An IPv4 does not fall in an IPv6 range, or the reverse.
+ */
 export function inRange(ip: IpAddress, target: IpRange): boolean {
   if (ip.version !== target.version) return false;
   const full = Math.floor(target.prefix / 8);
@@ -210,16 +212,16 @@ export function inRange(ip: IpAddress, target: IpRange): boolean {
   return ((ip.bytes[full] ?? 0) & mask) === ((target.bytes[full] ?? 0) & mask);
 }
 
-// ── Clasificar ─────────────────────────────────────────────────────────────────────────
+// ── Classifying ─────────────────────────────────────────────────────────────────────────
 
 /**
- * Direcciones de metadatos conocidas. Las de enlace local ya se bloquean por serlo; las demás
- * caen en rangos que la instalación podría permitir (privados, compartidos o públicos), y por
- * eso se nombran una por una. `fd00:ec2::/32` va entero: en ese bloque una nube pone, además de
- * los metadatos, la dirección que entrega credenciales a cada contenedor.
+ * Known metadata addresses. The link-local ones are already blocked for being so; the others fall
+ * in ranges the installation could allow (private, shared or public), and that is why they are
+ * named one by one. `fd00:ec2::/32` goes whole: in that block a cloud puts, besides the metadata,
+ * the address that delivers credentials to each container.
  *
- * La lista no puede ser completa: hay nubes que entregan los metadatos en una dirección
- * cualquiera de su red privada. Para esas está `CONNECTOR_BLOCKED_NETWORKS`.
+ * The list cannot be complete: there are clouds that deliver metadata at any address of their
+ * private network. For those there is `CONNECTOR_BLOCKED_NETWORKS`.
  */
 const METADATA = [
   "169.254.169.254/32",
@@ -239,7 +241,7 @@ function table(entries: readonly (readonly [string, AddressKind])[]): [IpRange, 
   return entries.map(([text, kind]) => [range(text), kind]);
 }
 
-/** Rangos IPv4. No se pisan entre sí; las de metadatos se revisan antes. */
+/** IPv4 ranges. They do not overlap each other; the metadata ones are checked first. */
 const IPV4_RANGES = table([
   ["0.0.0.0/8", "unspecified"],
   ["10.0.0.0/8", "private"],
@@ -258,7 +260,7 @@ const IPV4_RANGES = table([
   ["240.0.0.0/4", "reserved"],
 ]);
 
-/** Rangos IPv6 que no llevan una IPv4 adentro. */
+/** IPv6 ranges that do not carry an IPv4 inside. */
 const IPV6_RANGES = table([
   ["::/128", "unspecified"],
   ["::1/128", "loopback"],
@@ -274,14 +276,14 @@ const IPV6_RANGES = table([
   ["fe80::/10", "link_local"],
   ["fec0::/10", "reserved"],
   ["ff00::/8", "multicast"],
-  // Las direcciones públicas de IPv6 están todas aquí; lo que queda fuera no está asignado.
+  // The public IPv6 addresses are all here; what is left outside is not assigned.
   ["2000::/3", "public"],
 ]);
 
 /**
- * Rangos IPv6 que llevan una IPv4 adentro: dónde empieza y qué clase tiene la IPv6 por sí misma.
- * Las dos últimas formas están retiradas y ningún sistema las usa para llegar a la IPv4: quedan
- * reservadas, y si la IPv4 de adentro es peor, vale esa.
+ * IPv6 ranges that carry an IPv4 inside: where it starts and what kind the IPv6 has by itself. The
+ * last two forms are retired and no system uses them to reach the IPv4: they stay reserved, and if
+ * the IPv4 inside is worse, that one holds.
  */
 const EMBEDDING: readonly [IpRange, number, AddressKind][] = [
   [range("::ffff:0:0/96"), 12, "public"],
@@ -291,18 +293,18 @@ const EMBEDDING: readonly [IpRange, number, AddressKind][] = [
   [range("::/96"), 12, "reserved"],
 ];
 
-/** `::` y `::1` caen en `::/96` pero no llevan una IPv4. */
+/** `::` and `::1` fall in `::/96` but do not carry an IPv4. */
 function isUnspecifiedOrLoopback(ip: IpAddress): boolean {
   return ip.bytes.subarray(0, 15).every((b) => b === 0) && (ip.bytes[15] ?? 0) <= 1;
 }
 
-/** ISATAP: en cualquier red, los últimos 64 bits son `0000:5efe` o `0200:5efe` y la IPv4. */
+/** ISATAP: in any network, the last 64 bits are `0000:5efe` or `0200:5efe` and the IPv4. */
 function isIsatap(ip: IpAddress): boolean {
   const b = ip.bytes;
   return ((b[8] ?? 0) & 0xfd) === 0 && b[9] === 0 && b[10] === 0x5e && b[11] === 0xfe;
 }
 
-/** La IPv4 que lleva adentro una IPv6, si lleva una, y la clase de la IPv6 por sí misma. */
+/** The IPv4 an IPv6 carries inside, if it carries one, and the kind of the IPv6 by itself. */
 function embedding(ip: IpAddress): { inner: IpAddress; own: AddressKind } | null {
   if (ip.version !== 6 || isUnspecifiedOrLoopback(ip)) return null;
   for (const [target, start, own] of EMBEDDING) {
@@ -314,18 +316,18 @@ function embedding(ip: IpAddress): { inner: IpAddress; own: AddressKind } | null
   return null;
 }
 
-/** La IPv4 que lleva adentro una IPv6, si lleva una. */
+/** The IPv4 an IPv6 carries inside, if it carries one. */
 export function embeddedIpv4(ip: IpAddress): IpAddress | null {
   return embedding(ip)?.inner ?? null;
 }
 
-/** La dirección y, si es una IPv6 que lleva una IPv4 adentro, también esa. */
+/** The address and, if it is an IPv6 that carries an IPv4 inside, that one too. */
 export function addressForms(ip: IpAddress): IpAddress[] {
   const inner = embeddedIpv4(ip);
   return inner ? [ip, inner] : [ip];
 }
 
-/** Si dos direcciones son la misma, sin mirar la zona de una IPv6. */
+/** Whether two addresses are the same, without looking at the zone of an IPv6. */
 export function sameAddress(a: IpAddress, b: IpAddress): boolean {
   if (a.version !== b.version) return false;
   const size = a.version === 4 ? 4 : 16;
@@ -333,7 +335,7 @@ export function sameAddress(a: IpAddress, b: IpAddress): boolean {
   return true;
 }
 
-/** Si dos direcciones llevan al mismo lugar, en cualquiera de sus formas (`addressForms`). */
+/** Whether two addresses lead to the same place, in any of their forms (`addressForms`). */
 export function sameDestination(a: IpAddress, b: IpAddress): boolean {
   const others = addressForms(b);
   return addressForms(a).some((one) => others.some((other) => sameAddress(one, other)));
@@ -349,7 +351,7 @@ function ownKind(ip: IpAddress): AddressKind {
   return IPV6_RANGES.find(([target]) => inRange(ip, target))?.[1] ?? "reserved";
 }
 
-/** La clase de una dirección. Para una IPv6 con una IPv4 adentro, la más restrictiva. */
+/** The kind of an address. For an IPv6 with an IPv4 inside, the more restrictive. */
 export function classifyIp(ip: IpAddress): AddressKind {
   const found = embedding(ip);
   if (!found) return ownKind(ip);

@@ -1,6 +1,6 @@
 /**
- * El conector de MongoDB. La app lo descubre sola: su `package.json` dice en `mixto.factory` que
- * `createMongodbConnector()` lo crea (ADR 0081).
+ * The MongoDB connector. The app discovers it on its own: its `package.json` says in
+ * `mixto.factory` that `createMongodbConnector()` creates it (ADR 0081).
  */
 export { createMongodbConnector } from "./connector";
 export {

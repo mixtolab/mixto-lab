@@ -1,10 +1,9 @@
 /**
- * Lo que el contrato exige al compilar, y que ningún código corre. Cada `expectTypeOf` y cada
- * `@ts-expect-error` de este archivo es una comprobación de `tsc`: si una línea dejara de cumplirse
- * (o la que debe fallar dejara de fallar), `pnpm typecheck` se pone en rojo. No son pruebas de
- * vitest porque no hay nada que ejecutar: una prueba sin aserciones pasa sin comprobar nada, y la
- * compuerta de pruebas (ADR 0119) no las deja entrar. Las que sí ejecutan algo están en
- * `contract.types.test.ts`.
+ * What the contract demands on compiling, and no code runs. Each `expectTypeOf` and each
+ * `@ts-expect-error` of this file is a `tsc` check: if a line stopped holding (or the one that must
+ * fail stopped failing), `pnpm typecheck` goes red. They are not vitest tests because there is
+ * nothing to execute: a test without assertions passes without checking anything, and the test gate
+ * (ADR 0119) does not let them in. Those that do execute something are in `contract.types.test.ts`.
  */
 import { expectTypeOf } from "vitest";
 import {
@@ -64,7 +63,7 @@ const execute = async (): Promise<ResultCursor> => {
   throw new Error("sin uso");
 };
 
-/** los datos de la conexión llevan el tipo de cada campo */
+/** the connection data carries the type of each field */
 export function tipoDelManifiesto1() {
   expectTypeOf<ConfigOf<SqlManifest>>().toEqualTypeOf<{
     readonly host: string;
@@ -74,7 +73,7 @@ export function tipoDelManifiesto1() {
   }>();
 }
 
-/** un campo opcional sin valor por defecto puede faltar */
+/** an optional field without a default value may be missing */
 export function tipoDelManifiesto2() {
   expectTypeOf<ConfigOf<typeof BASE>>().toEqualTypeOf<{
     readonly host: string;
@@ -82,7 +81,7 @@ export function tipoDelManifiesto2() {
   }>();
 }
 
-/** una lista cerrada es la unión de sus opciones */
+/** a closed list is the union of its options */
 export function tipoDelManifiesto3() {
   expectTypeOf<ResourceOptionsOf<RowsManifest>>().toEqualTypeOf<{
     readonly separator: "comma" | "semicolon";
@@ -90,7 +89,7 @@ export function tipoDelManifiesto3() {
   }>();
 }
 
-/** un campo condicional puede faltar aunque sea obligatorio */
+/** a conditional field may be missing even if required */
 export function tipoDelManifiesto4() {
   const fields = [
     { key: "secure", kind: "boolean", label, required: false, default: true },
@@ -108,18 +107,18 @@ export function tipoDelManifiesto4() {
   }>();
 }
 
-/** un conector sql no tiene opciones de recurso */
+/** a sql connector has no resource options */
 export function tipoDelManifiesto5() {
   expectTypeOf<ResourceOptionsOf<SqlManifest>>().toEqualTypeOf<Record<string, never>>();
 }
 
-/** sin conocer el manifiesto al detalle, los valores van sueltos */
+/** without knowing the manifest in detail, the values go loose */
 export function tipoDelManifiesto6() {
   expectTypeOf<ConfigOf<ConnectorManifest>>().toEqualTypeOf<FieldValues>();
   expectTypeOf<SessionOf<ConnectorManifest>>().toEqualTypeOf<ConnectorSession>();
 }
 
-/** tiene exactamente los métodos declarados */
+/** it has exactly the declared methods */
 export function sesionDelManifiesto1() {
   expectTypeOf<keyof SessionOf<SqlManifest>>().toEqualTypeOf<
     "execute" | "introspect" | "estimate" | "start" | "check" | "collect" | "stop" | "close"
@@ -128,20 +127,20 @@ export function sesionDelManifiesto1() {
   expectTypeOf<keyof SessionOf<typeof BASE>>().toEqualTypeOf<"execute" | "close">();
 }
 
-/** leer un recurso recibe las opciones con su tipo */
+/** reading a resource receives the options with their type */
 export function sesionDelManifiesto2() {
   expectTypeOf<SessionOf<RowsManifest>["read"]>()
     .parameter(0)
     .toEqualTypeOf<ReadRequest<ResourceOptionsOf<RowsManifest>>>();
 }
 
-/** los conectores de mentira salen con el tipo de su manifiesto */
+/** the fake connectors come out with the type of their manifest */
 export function sesionDelManifiesto3() {
   expectTypeOf(createMemorySqlConnector([])).toEqualTypeOf<Connector<SqlManifest>>();
   expectTypeOf(createMemoryRowsConnector([])).toEqualTypeOf<Connector<RowsManifest>>();
 }
 
-/** todo conector sirve donde se espera uno cualquiera */
+/** every connector serves where any one is expected */
 export function sesionDelManifiesto4() {
   expectTypeOf<Connector<SqlManifest>>().toExtend<AnyConnector>();
   expectTypeOf<Connector<RowsManifest>>().toExtend<AnyConnector>();
@@ -150,12 +149,12 @@ export function sesionDelManifiesto4() {
   expectTypeOf<SessionOf<RowsManifest>>().toExtend<ConnectorSession>();
 }
 
-/** un conector sql sin `execute`, o uno de filas sin `read` */
+/** a sql connector without `execute`, or a row one without `read` */
 export function noCompila1() {
   defineConnector({
     manifest: BASE,
     test,
-    // @ts-expect-error A la sesión de un conector sql le falta `execute`.
+    // @ts-expect-error The session of a sql connector is missing `execute`.
     open: async () => ({ close }),
   });
   const rows = {
@@ -168,29 +167,29 @@ export function noCompila1() {
   defineConnector({
     manifest,
     test,
-    // @ts-expect-error A la sesión de un conector de filas le falta `read`.
+    // @ts-expect-error The session of a row connector is missing `read`.
     open: async () => ({ execute, close }),
   });
 }
 
-/** una sesión sin `close` */
+/** a session without `close` */
 export function noCompila2() {
   defineConnector({
     manifest: BASE,
     test,
-    // @ts-expect-error Toda sesión se cierra.
+    // @ts-expect-error Every session is closed.
     open: async () => ({ execute }),
   });
 }
 
-/** leer de la conexión un campo que el manifiesto no declara */
+/** reading from the connection a field the manifest does not declare */
 export function noCompila3() {
   defineConnector({
     manifest: BASE,
     test: async (config) => {
       expectTypeOf(config.host).toEqualTypeOf<string>();
       expectTypeOf(config.port).toEqualTypeOf<number | undefined>();
-      // @ts-expect-error `password` no está entre los campos.
+      // @ts-expect-error `password` is not among the fields.
       void config.password;
       return testReport([]);
     },
@@ -198,7 +197,7 @@ export function noCompila3() {
   });
 }
 
-/** un entero es número o texto, un decimal siempre texto, y todos pueden ser nulos */
+/** an integer is a number or text, a decimal always text, and all can be null */
 export function viajaCadaTipo1() {
   expectTypeOf<CommonValue<"integer">>().toEqualTypeOf<number | string | null>();
   expectTypeOf<CommonValue<"decimal">>().toEqualTypeOf<string | null>();

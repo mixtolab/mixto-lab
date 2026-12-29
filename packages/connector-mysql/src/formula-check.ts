@@ -1,16 +1,16 @@
 /**
- * ¿Este MariaDB calcula bien una fórmula? (ADR 0270)
+ * Does this MariaDB calculate a formula correctly? (ADR 0270)
  *
- * Lo que una fórmula nombra pasa por un `JSON_TABLE` que mira la fila de afuera, y hay versiones que ahí
- * dan otra cosa sin avisar: lo de la primera fila para todas, o las barras invertidas dobles. No se
- * lleva una lista de versiones: antes de la primera fórmula se le pide al propio servidor que pase por
- * ahí unos valores conocidos, con las mismas plantillas y los ajustes de la sesión. Si alguno no vuelve
- * igual, la fórmula no corre.
+ * What a formula names goes through a `JSON_TABLE` that looks at the outer row, and there are versions
+ * that there give something else without warning: the first row's for all, or doubled backslashes. No
+ * list of versions is kept: before the first formula the server itself is asked to pass some known
+ * values through there, with the same templates and the session settings. If any does not come back the
+ * same, the formula does not run.
  */
 import { SourceError } from "@mixto/connectors";
 import { MARIADB_FORMULAS, MARIADB_VALUE_TYPES, NAMES_A_VALUE } from "./formulas";
 
-/** Si la consulta trae una fórmula que nombra algún valor. */
+/** Whether the query brings a formula that names some value. */
 export function namesValues(sql: string): boolean {
   return sql.includes(NAMES_A_VALUE);
 }
@@ -24,10 +24,13 @@ const named = (
   body: string,
 ) => fill(MARIADB_FORMULAS.once, value, body, alias, MARIADB_VALUE_TYPES[type]);
 
-/** Un texto escrito por sus bytes: así no depende de cómo lee el servidor las comillas y las barras. */
+/**
+ * A text written by its bytes: that way it does not depend on how the server reads quotes and
+ * backslashes.
+ */
 const text = (value: string) =>
   fill(MARIADB_FORMULAS.text, `X'${Buffer.from(value, "utf8").toString("hex")}'`);
-/** Textos distintos entre sí, también solo por las mayúsculas, y con todo lo que un JSON escribe aparte. */
+/** Texts that differ from each other, also only by case, and with everything a JSON writes apart. */
 const TEXTS = ["ab", "AB", "", null, 'a\\b"c', "\\\\", "a/b\n\t\u0001", "ñ 😀 "] as const;
 const ROWS = TEXTS.map((value, at) =>
   [
@@ -49,16 +52,17 @@ const CHECKS = [
   `${named("r.d", "date", "a", "a.v")} <=> r.d`,
   `${named("r.m", "datetime", "a", "a.v")} <=> r.m`,
 ];
-/** Una fila por cada texto y un uno por cada valor que volvió igual. */
+/** One row per text and a one for each value that came back the same. */
 export const FORMULA_CHECK_SQL = `SELECT ${CHECKS.map((check) => `(${check})`).join(", ")} FROM (${ROWS}) AS r`;
 
 const LACKS_FUNCTION: ReadonlySet<string> = new Set(["syntax", "permission"]);
 
 /**
- * Si el servidor responde bien. Uno que no conoce alguna de las funciones tampoco sirve. Lo dice de dos
- * maneras: que no existe o, a una cuenta que solo lee, que no tiene permiso para correrla (la busca entre las
- * de la base). La pregunta no lee ninguna tabla: aquí no hay otro permiso que falte. Si la falla es otra (se
- * cayó, no alcanzó el plazo), no se sabe, y sale como lo que es.
+ * Whether the server answers correctly. One that does not know some of the functions is no good either. It
+ * says so in two ways: that it does not exist or, to a read-only account, that it has no permission to run it
+ * (it looks for it among those of the database). The question reads no table: there is no other permission
+ * that could be missing here. If the failure is another (it went down, the deadline was not enough), it is
+ * not known, and it comes out as what it is.
  */
 export async function calculatesFormulas(
   ask: (sql: string) => Promise<readonly (readonly unknown[])[]>,
@@ -74,7 +78,7 @@ export async function calculatesFormulas(
   }
 }
 
-/** La fórmula no corre: este servidor daría otra cifra. */
+/** The formula does not run: this server would give another figure. */
 export function cannotCalculate(version: string): SourceError {
   return new SourceError("configuration", "The server cannot calculate formulas", {
     sourceMessage:
