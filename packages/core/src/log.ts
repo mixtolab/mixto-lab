@@ -53,12 +53,23 @@ const SECRET_TEXT_KEYS: readonly { readonly name: string; readonly value: "word"
   { name: "token", value: "word" },
   { name: "api_key", value: "word" },
   { name: "private_key", value: "word" },
+  { name: "secret_key", value: "word" },
+  { name: "access_key", value: "word" },
+  { name: "encryption_key", value: "word" },
+  { name: "signing_key", value: "word" },
+  { name: "master_key", value: "word" },
+  { name: "passphrase", value: "word" },
   { name: "authorization", value: "line" },
   { name: "cookie", value: "line" },
 ];
 
 /** Usuario y contraseña dentro de una dirección: esquema://usuario:contraseña@servidor. */
 const URL_CREDENTIALS = /(:\/\/[^\s/:@]*):[^\s/]+@/g;
+/** In Redis, a lone value before the @ is the password: `redis://password@host`. */
+const REDIS_LONE_SECRET = /(rediss?:\/\/)[^\s/:@[]+@/gi;
+/** A PEM key block, whole or cut off, also when it follows its name without quotes. */
+const PEM_BLOCK =
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----(?:\\+[rn])*|$)/g;
 /**
  * Un nombre de parámetro, sin su `=`: `?token`, `&api_key`. Se lee la tirada entera desde el
  * primer `?` o `&`: contiene a cada nombre que empieza más adelante en ella (`?a?token`), así que
@@ -255,7 +266,11 @@ function scrubPairs(text: string): string {
  * reconocer algo y no termina: el costo crece con el largo del texto, no con su cuadrado.
  */
 export function scrub(text: string): string {
-  const known = text.replace(AGENT_KEY, REDACTED).replace(URL_CREDENTIALS, `$1:${REDACTED}@`);
+  const known = text
+    .replace(AGENT_KEY, REDACTED)
+    .replace(PEM_BLOCK, REDACTED)
+    .replace(URL_CREDENTIALS, `$1:${REDACTED}@`)
+    .replace(REDIS_LONE_SECRET, `$1${REDACTED}@`);
   return scrubPairs(scrubUrlParams(known));
 }
 

@@ -42,6 +42,32 @@ describe("logger", () => {
     );
   });
 
+  it("hides the other key names, a key block and the lone Redis password", () => {
+    for (const name of [
+      "secret_key",
+      "access_key",
+      "client_secret_access_key",
+      "encryption_key",
+      "signing_key",
+      "master_key",
+      "passphrase",
+    ]) {
+      expect(scrub(`fail ${name}=abc123inventado fin`), name).toBe(`fail ${name}=[redacted] fin`);
+    }
+    const block = "-----BEGIN RSA PRIVATE KEY-----\nMIIEvQinventada\n-----END RSA PRIVATE KEY-----";
+    expect(scrub(`private_key: ${block} fin`)).toBe("private_key: [redacted] fin");
+    expect(scrub(`sin nombre ${block} fin`)).toBe("sin nombre [redacted] fin");
+    // Cut in half: the header alone is enough to hide what follows.
+    expect(scrub("x -----BEGIN PRIVATE KEY-----\nMIIEvQinventada")).toBe("x [redacted]");
+    expect(scrub("redis://claveinventada@cache.example.test:6379/0")).toBe(
+      "redis://[redacted]@cache.example.test:6379/0",
+    );
+    // In other addresses, a lone value before the @ is the user name.
+    expect(scrub("postgres://app@db.example.test:5432/app")).toBe(
+      "postgres://app@db.example.test:5432/app",
+    );
+  });
+
   it("oculta la contraseña dentro de una dirección de conexión", () => {
     expect(scrub("postgres://app:s3cr3t@db.example.test:5432/app")).toBe(
       "postgres://app:[redacted]@db.example.test:5432/app",
