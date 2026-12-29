@@ -8,7 +8,7 @@ sensibles: el esquema del tema no cambia.
 
 1. **El tema de fábrica es Tinta**, en claro y en oscuro: los colores, `radius` 2, `spacingUnit` 5,
    densidad cómoda y `chartFontSize` 12. La lista es la sección «Tinta (elegida)» de
-   [`values.md`](../../packages/core/fixtures/theme/tinta-values.md). `packages/core/src/theme-tinta.test.ts` la lee y la
+   [`values.md`](../brand/mockup/values.md). `packages/core/src/theme-tinta.test.ts` la lee y la
    compara token por token con `factoryTheme`: los 39 colores en cada modo, los 4 ajustes, los
    pasos de texto nuevos, el peso 300, el radio 16 y la fila de tabla. El lector es estricto: una
    fila que no entiende da rojo. No hay tokens nuevos ni versión nueva del esquema, y la foto de la
