@@ -12,13 +12,29 @@
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
-Mixto Lab is an open source BI platform that runs on your own servers. There is no account to open with
-us and no copy of your data on our side.
+Mixto Lab is an open source BI platform that runs on your own servers. Connect your databases, define
+your metrics and publish pages your team can filter. There is no account to open with us and no copy of
+your data on our side.
+
+## One page answers the next question too
+
+Pick a store, then a channel, and every figure on the page follows. One switch compares with the year
+before.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/filters-dark.gif">
+  <img src="docs/images/filters-light.gif" alt="Filtering a sales page by store and then by channel, turning the comparison with the year before off and on, and going back to the start">
+</picture>
+</p>
+
+**Share** copies the address of the page with its filters. Whoever opens it signs in and sees only what
+their own permissions allow. The star keeps a page in your favorites, one click away in the menu.
 
 ## Connect what you already have
 
 PostgreSQL, MySQL, MariaDB, SQL Server, MongoDB, BigQuery, online spreadsheets, JSON web services, and
-CSV, Excel or JSON files.
+CSV, Excel or JSON files, uploaded or read from a link.
 
 <p>
 <picture>
@@ -27,27 +43,31 @@ CSV, Excel or JSON files.
 </picture>
 </p>
 
+Something missing? [Write a connector](docs/connectors/guide.md): there is a template and a suite of
+tests to check it with.
+
 ## Define each metric once
 
-Sales, margin or average order live in a model, with a formula when a sum is not enough. Every page that
-uses them computes them the same way.
+Sales, margin or average order live in a model, and every page computes them the same way. When a sum is
+not enough, write a formula: the editor suggests your metrics as you type and points at what is wrong.
 
 <p>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/metrics-dark.webp">
-  <img src="docs/images/metrics-light.webp" alt="A model with its shared metrics: sales, margin, orders, margin rate and average order">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/formula-dark.gif">
+  <img src="docs/images/formula-light.gif" alt="Adding a metric called Margin rate: writing the formula margin divided by sales with suggestions, showing it as a percentage and saving it to the list">
 </picture>
 </p>
 
-## Publish pages people come back to
+## Build it once, read it anywhere
 
-More than twenty widgets, drafts, a preview, and earlier versions to go back to. A page is a readable
-document: you can also edit it as code.
+Choose from more than twenty widgets, save drafts, preview, publish, and go back to an earlier version
+when you need to. The same page works on a phone, in light and dark. Underneath, a page is a readable
+document, so you can also edit it as code.
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/publish-dark.webp">
-  <img src="docs/images/publish-light.webp" alt="The page editor, with the widget gallery next to the page preview, and the same page on a phone">
+  <img src="docs/images/publish-light.webp" alt="The page editor, with the widget gallery next to the page preview, and the published page on two phones">
 </picture>
 </p>
 
@@ -79,9 +99,13 @@ and files. Then delete the `backups` folder and the `.env` file, which holds the
 
 ## Where it is going
 
-Mixto Lab is under construction and has no published releases yet. Next come **agents** that answer
-questions and prepare pages with your permissions, **your own theme** edited from the app, and **alerts**
-when a number moves.
+Mixto Lab is under construction and has no published releases yet.
+
+- **The analyst is an early version.** It answers questions about the page you are reading, with the
+  provider and key you set, and stays hidden until you set one. So far it has only been tested with a
+  simulated model, not with a real provider.
+- **Next** come agents that prepare pages with your permissions, your own theme edited from the app, and
+  alerts when a number moves.
 
 The project started in Spanish. The decision records, the code comments and some file names are still in
 Spanish while they are being translated.
