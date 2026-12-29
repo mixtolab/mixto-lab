@@ -1,35 +1,34 @@
 "use client";
 
 /**
- * La barra de una lista (ADR 0241 y 0243): el buscador liviano y sus selectores en una sola línea,
- * cada uno un botón que dice lo elegido. Filtra
- * mientras se escribe y al elegir, sin botón: lo elegido va en la dirección, que el servidor lee
- * para armar la lista y que se puede compartir o recargar. Sin JavaScript es un formulario normal
- * y Enter lo envía.
+ * The bar of a list (ADR 0241 and 0243): the light search box and its selectors on a single line,
+ * each one a button that says what is chosen. It filters while typing and on choosing, without a
+ * button: what is chosen goes in the address, which the server reads to build the list and which
+ * can be shared or reloaded. Without JavaScript it is a normal form and Enter submits it.
  */
 import { ChoiceMenu, SearchField } from "@mixto/ui";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 export interface ToolbarSelect {
-  /** El parámetro de la dirección. */
+  /** The address parameter. */
   readonly name: string;
   readonly label: string;
   readonly value: string;
-  /** La primera suele ser la que no filtra, con valor vacío. */
+  /** The first one is usually the one that does not filter, with an empty value. */
   readonly options: readonly { readonly value: string; readonly label: string }[];
 }
 
 export interface ToolbarSearch {
   readonly name: string;
   readonly label: string;
-  /** Lo que se lee dentro del campo vacío, corto: el rótulo entero no siempre cabe. */
+  /** What is read inside the empty field, short: the whole label does not always fit. */
   readonly placeholder?: string;
   readonly value: string;
   readonly maxLength?: number;
 }
 
-/** La consulta de la dirección con lo que filtra; lo vacío no se escribe. */
+/** The address query with what filters; the empty is not written. */
 export function filterQuery(values: Readonly<Record<string, string>>): string {
   const query = new URLSearchParams(
     Object.entries(values).filter(([, value]) => value.trim() !== ""),
@@ -51,11 +50,15 @@ export function ListToolbar({
     [search.name]: search.value,
     ...Object.fromEntries(selects.map((select) => [select.name, select.value])),
   };
-  /** Lo que hay en los controles. La dirección va detrás: no pisa lo que se está escribiendo. */
+  /**
+   * What there is in the controls. The address goes behind: it does not overwrite what is being
+   * typed.
+   */
   const [values, setValues] = useState(applied);
   /**
-   * La dirección también cambia sin pasar por aquí (el enlace de la barra lateral lleva a la lista
-   * entera): ahí los controles la siguen. Se mira cuando ya no hay una navegación propia en camino.
+   * The address also changes without going through here (the sidebar link leads to the whole list):
+   * there the controls follow it. It is looked at when there is no longer a navigation of one's own
+   * on the way.
    */
   const address = filterQuery(applied);
   const [seen, setSeen] = useState(address);
@@ -66,7 +69,7 @@ export function ListToolbar({
   const apply = (name: string, value: string) => {
     const next = { ...values, [name]: value };
     setValues(next);
-    // La última navegación gana: una respuesta atrasada no reemplaza a lo escrito después.
+    // The last navigation wins: a late response does not replace what was typed afterwards.
     startTransition(() => router.replace(`${pathname}${filterQuery(next)}`, { scroll: false }));
   };
 
@@ -96,7 +99,7 @@ export function ListToolbar({
             options={select.options}
             onChange={(value) => apply(select.name, value)}
           />
-          {/* Enter en el buscador, sin JavaScript, no pierde lo que ya estaba elegido. */}
+          {/* Enter in the search box, without JavaScript, does not lose what was already chosen. */}
           <input type="hidden" name={select.name} value={values[select.name] ?? ""} />
         </div>
       ))}

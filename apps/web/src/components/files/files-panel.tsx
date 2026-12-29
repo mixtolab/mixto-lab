@@ -18,9 +18,9 @@ type Stage =
   | { kind: "preview"; file: StoredFile; previous?: PreviousLoad };
 
 /**
- * La pantalla de carga de una conexión de archivos: subir (con su avance), ver cómo se leería,
- * corregir las opciones y los tipos, y cargar. Debajo, las tablas que ya quedaron cargadas. Sale
- * del manifiesto del conector: no sabe qué archivos lee.
+ * The load screen of a file connection: upload (with its progress), see how it would be read,
+ * correct the options and types, and load. Below, the tables already loaded. It comes from the
+ * connector manifest: it does not know which files it reads.
  */
 export function FilesPanel({
   slug,
@@ -31,7 +31,7 @@ export function FilesPanel({
 }: {
   slug: string;
   connectionId: string;
-  /** Las extensiones que acepta el conector, sin punto. */
+  /** The extensions the connector accepts, without the dot. */
   extensions: string[];
   fields: FormField[];
   initial: OverviewView;
@@ -161,7 +161,7 @@ export function FilesPanel({
 
       {stage.kind === "preview" ? (
         <FilePreview
-          // Otra carga del mismo archivo empieza de cero.
+          // Another load of the same file starts from zero.
           key={`${stage.file.id}-${stage.previous?.table ?? ""}`}
           base={base}
           file={stage.file}
@@ -185,7 +185,7 @@ export function FilesPanel({
           <h3 id="upload-title" className="text-subtitle font-strong">
             {tUpload("title")}
           </h3>
-          {/* biome-ignore lint/a11y/noStaticElementInteractions: arrastrar es un atajo; el botón de elegir archivo hace lo mismo con el teclado. */}
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: dragging is a shortcut; the choose-file button does the same with the keyboard. */}
           <div
             data-testid="drop-zone"
             onDragOver={(event) => {
@@ -203,7 +203,8 @@ export function FilesPanel({
               accept={accept}
               data-testid="file-input"
               aria-label={tUpload("label")}
-              // No se ve: el foco del teclado va al botón de abajo, que hace lo mismo y sí se ve.
+              // It is not seen: keyboard focus goes to the button below, which does the same and is
+              // seen.
               tabIndex={-1}
               disabled={busy}
               onChange={(event) => {

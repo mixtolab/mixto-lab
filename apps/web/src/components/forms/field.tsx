@@ -4,7 +4,7 @@ import { useMessages, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { inputClass } from "./classes";
 
-/** ¿Es una clave de error conocida? Lo que no calce se muestra como un error genérico. */
+/** Is it a known error key? What does not fit is shown as a generic error. */
 function useErrorKey() {
   const errors = useMessages().forms.errors;
   return (key: string | undefined): keyof typeof errors | null =>
@@ -14,8 +14,8 @@ function useErrorKey() {
 export { inputClass };
 
 /**
- * Campo de formulario con su etiqueta, una ayuda opcional y el error. El error llega como clave
- * de idioma bajo `forms.errors`.
+ * Form field with its label, an optional help and the error. The error arrives as a language key
+ * under `forms.errors`.
  */
 export function Field({
   id,
@@ -52,7 +52,7 @@ export function Field({
   );
 }
 
-/** Atributos de accesibilidad de un control según su error y su ayuda. */
+/** Accessibility attributes of a control according to its error and its help. */
 export function describedBy(id: string, error: string | undefined, hint?: string) {
   const ids = [error ? `${id}-error` : null, hint && !error ? `${id}-hint` : null].filter(Boolean);
   return {
@@ -61,7 +61,7 @@ export function describedBy(id: string, error: string | undefined, hint?: string
   } as const;
 }
 
-/** Mensaje de error de todo el formulario (no de un campo). */
+/** Error message of the whole form (not of a field). */
 export function FormError({ error }: { error?: string | undefined }) {
   const t = useTranslations("forms.errors");
   const known = useErrorKey()(error);

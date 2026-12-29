@@ -1,6 +1,6 @@
 "use client";
 
-/** Las versiones guardadas: cada una se puede abrir en el editor o publicar (ADR 0159). */
+/** The saved versions: each one can be opened in the editor or published (ADR 0159). */
 import { useTranslations } from "next-intl";
 import { buttonSecondary } from "@/components/forms/classes";
 import { StatusChip } from "@/components/status-chip";
@@ -9,7 +9,7 @@ import { useAppFormat } from "@/lib/use-format";
 export interface VersionItem {
   readonly id: string;
   readonly number: number;
-  /** ISO 8601: el servidor la entrega como texto. */
+  /** ISO 8601: the server delivers it as text. */
   readonly createdAt: string;
   readonly author: string | null;
   readonly published: boolean;
@@ -27,7 +27,7 @@ export function VersionList({
   onPublish: (version: VersionItem) => void;
 }) {
   const t = useTranslations("pages.versions");
-  // Usa el idioma y la zona horaria del espacio.
+  // Uses the language and time zone of the workspace.
   const format = useAppFormat();
   return (
     <ol className="divide-y text-body">

@@ -7,7 +7,10 @@ import { buttonSecondary } from "@/components/state-panel";
 import type { ChainDatasetDto } from "@/lib/dataset-api";
 import { sourceCandidates, tableNameFor } from "@/lib/dataset-chain";
 
-/** De qué datasets guardados lee este, y con qué nombre de tabla se escribe cada uno (ADR 0275). */
+/**
+ * Which saved datasets this one reads from, and with which table name each one is written (ADR
+ * 0275).
+ */
 export function SourcesPanel({
   chain,
   datasetId,
@@ -49,7 +52,7 @@ export function SourcesPanel({
           const wrong = problems.some((p) => p.path.startsWith(`references[${index}]`));
           return (
             <li
-              // biome-ignore lint/suspicious/noArrayIndexKey: el nombre y el dataset se editan; la posición no cambia.
+              // biome-ignore lint/suspicious/noArrayIndexKey: the name and the dataset are edited; the position does not change.
               key={index}
               className="flex flex-col gap-2 rounded-theme border p-3"
             >

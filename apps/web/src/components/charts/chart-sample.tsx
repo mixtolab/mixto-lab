@@ -9,13 +9,13 @@ const AXIS_TOOLTIP = { trigger: "axis" };
 const ITEM_TOOLTIP = { trigger: "item" };
 const POINTS = [1, 2, 3, 4, 5] as const;
 /**
- * Un instante por día, a mediodía en UTC. Alrededor de estas fechas varias zonas cambian de hora,
- * así que en esos espacios se ve un día de 23 o de 25 horas.
+ * One instant per day, at noon UTC. Around these dates several zones change their clocks, so in
+ * those workspaces a day of 23 or 25 hours is seen.
  */
 const DAYS = [2, 3, 4, 5, 6, 7, 8].map((day) => `2026-09-0${day}T12:00:00Z`);
 const WHOLE_MONEY = { kind: "currency", decimals: 0, compact: false } as const;
 
-/** Gráficos de muestra con datos inventados, para ver el tema aplicado a un gráfico. */
+/** Sample charts with made-up data, to see the theme applied to a chart. */
 export function ChartSample() {
   const t = useTranslations("settings.appearance.charts");
   const options = useMemo(() => {
@@ -23,12 +23,12 @@ export function ChartSample() {
     const series = [t("first"), t("second")];
     const category = { type: "category", data: periods };
     const bars: ChartOption = {
-      // Arriba: de fábrica la librería la pone abajo, sobre las barras.
+      // At the top: by factory the library puts it at the bottom, over the bars.
       legend: { top: 0 },
       tooltip: AXIS_TOOLTIP,
       grid: { top: 56, bottom: 8 },
       xAxis: category,
-      // Montos grandes, para ver los separadores y la moneda del espacio.
+      // Large amounts, to see the separators and the workspace currency.
       yAxis: { type: "value", valueFormat: WHOLE_MONEY },
       series: [
         { type: "bar", name: series[0], data: [30500, 52250, 41000, 78750, 63400] },
@@ -37,7 +37,8 @@ export function ChartSample() {
     };
     const heat: ChartOption = {
       tooltip: ITEM_TOOLTIP,
-      // Abajo van los rótulos, el valor que señala la escala y la escala: que no se encimen.
+      // Below go the labels, the value the scale points at and the scale: so that they do not
+      // overlap.
       grid: { top: 8, bottom: 96 },
       xAxis: category,
       yAxis: { type: "category", data: series },
@@ -47,7 +48,7 @@ export function ChartSample() {
           type: "heatmap",
           name: t("scale"),
           data: series.flatMap((_, y) =>
-            // Cada celda cae en un paso de la escala secuencial.
+            // Each cell falls on a step of the sequential scale.
             POINTS.map((_, x) => [x, y, ((x + y) % 5) * 25000]),
           ),
         },
@@ -56,7 +57,7 @@ export function ChartSample() {
     const time: ChartOption = {
       tooltip: AXIS_TOOLTIP,
       grid: { top: 16, bottom: 8 },
-      // Cada marca es una medianoche del espacio. En una caja angosta se muestran las que caben.
+      // Each mark is a midnight of the workspace. In a narrow box those that fit are shown.
       xAxis: { type: "time", axisLabel: { hideOverlap: true } },
       yAxis: { type: "value" },
       series: [{ type: "line", name: series[0], data: DAYS.map((day, i) => [day, 12 + i * 3]) }],

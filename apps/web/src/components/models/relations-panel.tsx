@@ -17,7 +17,7 @@ import {
   titleOf,
 } from "./shared";
 
-/** Las relaciones y las otras fechas de una tabla se piden por nombre: comparten nombres. */
+/** The relations and the other dates of a table are asked by name: they share names. */
 function relationNames(model: DataModel): Set<string> {
   return new Set([
     ...Object.keys(model.relations),
@@ -27,7 +27,9 @@ function relationNames(model: DataModel): Set<string> {
   ]);
 }
 
-/** «Uniones»: cómo se cruzan las tablas. Las sugeridas solo entran si la persona las elige. */
+/**
+ * «Uniones»: how the tables are joined. The suggested ones only get in if the person chooses them.
+ */
 export function RelationsPanel({ model, datasets, onChange }: PartProps) {
   const t = useTranslations("models.relations");
   const [form, setForm] = useState({

@@ -6,7 +6,7 @@ import { useState } from "react";
 import { buttonDanger, buttonSecondary } from "@/components/state-panel";
 import { callApi } from "@/lib/api-client";
 
-/** Eliminar una conexión. Pide una segunda confirmación en la pantalla antes de hacerlo. */
+/** Delete a connection. It asks for a second confirmation on the screen before doing it. */
 export function DeleteConnection({
   slug,
   connectionId,
@@ -40,7 +40,7 @@ export function DeleteConnection({
     setPending(false);
     const kind = result.problem.kind;
     if (kind === "not_found") {
-      // Ya no existe: volver a la lista es lo que la persona quería.
+      // It no longer exists: going back to the list is what the person wanted.
       router.push(list);
       router.refresh();
       return;

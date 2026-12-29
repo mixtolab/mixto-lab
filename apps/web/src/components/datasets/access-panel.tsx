@@ -27,14 +27,14 @@ import { useAppFormat } from "@/lib/use-format";
 type Status =
   | { kind: "idle" }
   | { kind: "saved" }
-  /** Otra persona cambió la política mientras se miraba: no se guardó nada. */
+  /** Another person changed the policy while looking: nothing was saved. */
   | { kind: "stale" }
   | { kind: "invalid" }
   | { kind: "error"; key: ErrorKey };
 
 /**
- * Los demás datasets publicados de la conexión que no tienen ninguna política: siguen entregando
- * todo (ADR 0032). La lista se puede leer entera, de a una página.
+ * The other published datasets of the connection that have no policy: they keep delivering
+ * everything (ADR 0032). The list can be read whole, one page at a time.
  */
 function OpenDatasets({
   slug,
@@ -90,9 +90,9 @@ function OpenDatasets({
 }
 
 /**
- * La clase de cada columna de un dataset: normal, sensible u oculta (ADR 0273). La ve quien
- * administra el acceso a datos. Lo que se marca vale para todas las versiones del dataset y lo
- * aplica el motor a quien lea. Habla con `/api/w/[slug]/datasets/[id]/access`.
+ * The class of each column of a dataset: normal, sensitive or hidden (ADR 0273). Whoever
+ * administers data access sees it. What is marked holds for all versions of the dataset and the
+ * engine applies it to whoever reads. It talks to `/api/w/[slug]/datasets/[id]/access`.
  */
 export function AccessPanel({
   slug,
@@ -106,34 +106,35 @@ export function AccessPanel({
   slug: string;
   client: DataAccessClient;
   datasetId: string;
-  /** La versión publicada que conoce el editor: si cambia, la ficha se vuelve a pedir. */
+  /** The published version the editor knows: if it changes, the sheet is requested again. */
   publishedId: string | null;
-  /** Las columnas del borrador de quien mira, que pueden no estar publicadas todavía. */
+  /** The draft columns of whoever looks, which may not be published yet. */
   draftColumns: readonly KnownColumn[];
   /**
-   * Lo elegido sin guardar y la última ficha leída. Lo lleva quien muestra el panel, que vive más
-   * que esta pestaña: así salir de ella no pierde lo elegido.
+   * What was chosen without saving and the last sheet read. Whoever shows the panel carries it,
+   * which lives longer than this tab: that way leaving it does not lose what was chosen.
    */
   draft: AccessDraft;
-  /** Cambia lo anterior, a partir de como esté en ese momento. */
+  /** Changes the above, starting from however it is at that moment. */
   onDraft: (change: (draft: AccessDraft) => AccessDraft) => void;
 }) {
   const t = useTranslations("datasets.access");
   const titleId = useId();
-  /** La ficha ya se leyó en esta visita a la pestaña: lo que se muestra es de ahora. */
+  /** The sheet was already read in this visit to the tab: what is shown is current. */
   const [read, setRead] = useState(false);
   const [failed, setFailed] = useState(false);
-  /** Sube para volver a pedir la ficha sin perder lo elegido en pantalla. */
+  /** It goes up to request the sheet again without losing what was chosen on screen. */
   const [reload, setReload] = useState(0);
 
-  // Qué ficha se pide. Es otra cuando el editor publica una versión nueva y cuando quien mira pide
-  // cargar lo guardado, aunque el dataset sea el mismo: por eso el pedido lleva las tres cosas.
+  // Which sheet is requested. It is another when the editor publishes a new version and when
+  // whoever looks asks to load what is saved, even if the dataset is the same: that is why the
+  // request carries all three things.
   const request = useMemo(
     () => ({ datasetId, publishedId, reload }),
     [datasetId, publishedId, reload],
   );
   const { sheet } = draft;
-  /** La ficha que hay ahora, para saber después con cuál partió cada lectura. */
+  /** The sheet there is now, to know afterwards which one each read started with. */
   const sheetNow = useRef(sheet);
   useEffect(() => {
     sheetNow.current = sheet;
@@ -146,8 +147,8 @@ export function AccessPanel({
       if (!result.ok) return setFailed(true);
       setFailed(false);
       setRead(true);
-      // Si mientras tanto un guardado dejó su ficha, esa es más nueva que esta lectura, que pudo
-      // salir del servidor antes de que el guardado entrara: no se pisa.
+      // If meanwhile a save left its sheet, that one is newer than this read, which may have left
+      // the server before the save got in: it is not overwritten.
       onDraft((previous) =>
         previous.sheet === before ? { ...previous, sheet: result.value } : previous,
       );
@@ -204,9 +205,9 @@ export function AccessPanel({
 }
 
 /**
- * La ficha ya leída: la lista de columnas con su clase, lo que hay que saber antes de cambiarla y
- * el guardado. La ficha y lo elegido en pantalla son de quien muestra el panel: se conservan si la
- * ficha se vuelve a leer y si se sale de la pestaña.
+ * The already read sheet: the list of columns with their class, what has to be known before
+ * changing it and the save. The sheet and what was chosen on screen belong to whoever shows the
+ * panel: they are kept if the sheet is read again and if one leaves the tab.
  */
 export function AccessForm({
   slug,
@@ -225,14 +226,14 @@ export function AccessForm({
   datasetId: string;
   sheet: DatasetAccessDto;
   draftColumns: readonly KnownColumn[];
-  /** Los nombres agregados a mano y lo elegido por columna, todavía sin guardar. */
+  /** The names added by hand and what was chosen per column, not yet saved. */
   added: AccessDraft["added"];
   choices: AccessDraft["choices"];
-  /** Hay un guardado en camino. */
+  /** There is a save on its way. */
   saving: boolean;
-  /** Cambia lo elegido, o deja la ficha como quedó después de guardar. */
+  /** Changes what was chosen, or leaves the sheet as it was after saving. */
   onDraft: (change: (draft: AccessDraft) => AccessDraft) => void;
-  /** Pide leer la ficha otra vez: otra persona la cambió. */
+  /** Asks to read the sheet again: another person changed it. */
   onReload: () => void;
 }) {
   const t = useTranslations("datasets.access");
@@ -245,7 +246,10 @@ export function AccessForm({
   const [addProblem, setAddProblem] = useState<"invalid" | "exists" | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [confirming, setConfirming] = useState(false);
-  /** Las páginas de datasets sin política que se pidieron de más, y de qué ficha son. */
+  /**
+   * The pages of datasets without a policy that were asked for additionally, and of which sheet
+   * they are.
+   */
   const [more, setMore] = useState<{ of: DatasetAccessDto; page: OpenDatasetsDto } | null>(null);
   const [moreState, setMoreState] = useState<"idle" | "loading" | "failed">("idle");
   const cancelConfirm = useRef<HTMLButtonElement>(null);
@@ -254,8 +258,8 @@ export function AccessForm({
     if (confirming) cancelConfirm.current?.focus();
   }, [confirming]);
 
-  // Lo pedido de más vale solo para la ficha con que se pidió: una ficha nueva parte de su
-  // primera página.
+  // What was asked for additionally holds only for the sheet it was asked with: a new sheet starts
+  // from its first page.
   const connection = sheet.connection;
   const first = connection?.open ?? { total: 0, datasets: [], next: null };
   const open: OpenDatasetsDto =
@@ -288,18 +292,18 @@ export function AccessForm({
     });
   };
 
-  /** Deja lo elegido como está guardado. */
+  /** Leaves what was chosen as it is saved. */
   const discard = () => {
     touch();
     onDraft((previous) => ({ ...previous, added: [], choices: new Map() }));
   };
 
   const add = () => {
-    // Mientras se guarda, la lista es la que se mandó: lo que se agregue ahora se perdería.
+    // While saving, the list is the one that was sent: what is added now would be lost.
     if (saving) return;
     const result = addedName(rows, typed);
     if (!result.ok) {
-      // Un campo vacío no es un error que decir: no hay nada que agregar.
+      // An empty field is not an error to tell: there is nothing to add.
       setAddProblem(result.problem === "empty" ? null : result.problem);
       return;
     }
@@ -315,15 +319,15 @@ export function AccessForm({
     void client
       .setColumnClasses(datasetId, { expectedRevision: sheet.revision, columns: toSave })
       .then((result) => {
-        // Lo que sigue vale también si quien guardó ya salió de la pestaña: el guardado es del
-        // editor. Lo que dice esta pantalla (guardado, o por qué no) lo ve solo quien sigue en ella.
+        // What follows holds also if whoever saved already left the tab: the save belongs to the
+        // editor. What this screen says (saved, or why not) is seen only by whoever is still on it.
         if (!result.ok) {
           onDraft((previous) => ({ ...previous, saving: false }));
           if (result.reason === "stale_access") return setStatus({ kind: "stale" });
           if (result.reason === "invalid_access_policy") return setStatus({ kind: "invalid" });
           return setStatus({ kind: "error", key: errorKey(result) });
         }
-        // Mientras se guarda no se puede elegir nada, así que lo elegido es justo lo que se guardó.
+        // While saving nothing can be chosen, so what was chosen is exactly what was saved.
         onDraft(() => ({ sheet: result.value, added: [], choices: new Map(), saving: false }));
         setStatus({ kind: "saved" });
       });
@@ -354,8 +358,8 @@ export function AccessForm({
     />
   );
   const confirmingNow = confirming && ask !== null;
-  // Los datasets sin política importan cuando la conexión ya protege algo o está por hacerlo.
-  // Un dataset que lee de otros no tiene conexión, y nada de esto le toca.
+  // The datasets without a policy matter when the connection already protects something or is about
+  // to. A dataset that reads from others has no connection, and none of this concerns it.
   const openMatters = connection !== null && (connection.governed || toSave.length > 0);
 
   return (
@@ -472,7 +476,7 @@ export function AccessForm({
                 setAddProblem(null);
               }}
               onKeyDown={(event) => {
-                // Intro agrega la columna: no manda el formulario de las clases.
+                // Enter adds the column: it does not submit the form of the classes.
                 if (event.key !== "Enter") return;
                 event.preventDefault();
                 add();

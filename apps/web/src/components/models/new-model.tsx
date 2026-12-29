@@ -11,7 +11,7 @@ import { useId, useMemo, useState } from "react";
 import { createModelClient } from "@/lib/model-client";
 import { workspaceHref } from "@/lib/nav";
 
-/** El botón «Nuevo modelo»: pide nombre y descripción y abre su editor. */
+/** The «Nuevo modelo» button: asks for name and description and opens its editor. */
 export function NewModel({ slug }: { slug: string }) {
   const t = useTranslations("models.create");
   const errors = useTranslations("models.errors");

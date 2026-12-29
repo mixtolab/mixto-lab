@@ -1,8 +1,8 @@
-/** Cookie con el estado de la barra lateral. La lee el servidor en `server/preferences.ts`. */
+/** Cookie with the sidebar state. The server reads it in `server/preferences.ts`. */
 export const SIDEBAR_COOKIE_NAME = "mixto-sidebar";
 
 /**
- * El formulario de salir. Vive fuera del menú de la cuenta: el menú se cierra al elegir "Salir" y
- * con él se iría un formulario que estuviera adentro.
+ * The sign-out form. It lives outside the account menu: the menu closes on choosing "Sign out" and
+ * with it a form inside would go away.
  */
 export const SIGN_OUT_FORM_ID = "mixto-sign-out";

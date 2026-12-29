@@ -2,18 +2,18 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-/** A dónde vuelve una pantalla de detalle: la dirección y el nombre de lo que hay ahí. */
+/** Where a detail screen goes back to: the address and the name of what is there. */
 export interface BackTo {
   href: string;
   label: string;
 }
 
 /**
- * La cabecera común de una pantalla: título, una línea que la explica y sus acciones. Una pantalla
- * de detalle pone además a dónde vuelve (`back`) y, si lo tiene, su ícono (`icon`).
+ * The common header of a screen: title, a line that explains it and its actions. A detail screen
+ * also sets where it goes back to (`back`) and, if it has one, its icon (`icon`).
  *
- * Si hay ancho, las acciones van siempre al lado y es el título el que se parte en líneas: así no
- * cambian de lugar según lo que diga la línea de abajo.
+ * If there is width, the actions always go beside and it is the title that breaks into lines: that
+ * way they do not move depending on what the line below says.
  */
 export function PageHeader({
   title,

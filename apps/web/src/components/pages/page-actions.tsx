@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Lo que se le hace a una página desde la lista sin abrirla (ADR 0252): cambiar el nombre y la
- * carpeta, duplicarla o borrarla.
+ * What is done to a page from the list without opening it (ADR 0252): change the name and folder,
+ * duplicate it or delete it.
  */
 import { PAGE_FOLDER_MAX_LENGTH, PAGE_TITLE_NAME_MAX_LENGTH } from "@mixto/core";
 import { Button, Dialog, Menu, TextField } from "@mixto/ui";
@@ -27,7 +27,7 @@ type Action = "rename" | "duplicate" | "delete";
 export function PageActions({ slug, page }: { slug: string; page: ActionPage }) {
   const t = useTranslations("pages.list");
   const [action, setAction] = useState<Action | null>(null);
-  /** El botón de la fila: a él vuelve el foco, porque la opción del menú ya no existe. */
+  /** The row button: focus goes back to it, because the menu option no longer exists. */
   const more = useRef<HTMLButtonElement>(null);
   return (
     <>
@@ -82,12 +82,12 @@ function PageForm({
   const [folder, setFolder] = useState(page.folder ?? "");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<PageApiFailure | null>(null);
-  /** El nombre cambió, pero la página publicada sigue con el título de antes. */
+  /** The name changed, but the published page still has the previous title. */
   const [retitled, setRetitled] = useState(false);
-  /** Lo que se veía al empezar a cambiar: el servidor rechaza si ya es otra cosa. */
+  /** What was seen on starting to change: the server rejects if it is already something else. */
   const [from, setFrom] = useState({ name: page.name, folder: page.folder });
   const nameField = useRef<HTMLInputElement>(null);
-  // Rechazado por viejo, la lista se vuelve a leer: al llegar, el formulario muestra lo de ahora.
+  // Rejected for being old, the list is read again: on arriving, the form shows what there is now.
   if (
     action === "rename" &&
     failure?.reason === "stale_page" &&
@@ -99,8 +99,8 @@ function PageForm({
   }
 
   /**
-   * La lista se lee al cerrar, no antes: la fila podría irse con el aviso. Pasa con el título
-   * cambiado y con una página que ya borró otra persona.
+   * The list is read on closing, not before: the row could go away with the notice. It happens with
+   * the changed title and with a page another person already deleted.
    */
   function close() {
     if (retitled || failure?.code === "not_found") router.refresh();
@@ -221,8 +221,8 @@ function PageForm({
 }
 
 /**
- * Pide confirmación antes de borrar y, borrada, ofrece deshacer ahí mismo. La lista se vuelve a
- * leer al cerrar: antes, la fila sigue y con ella este diálogo.
+ * Asks for confirmation before deleting and, once deleted, offers to undo right there. The list is
+ * read again on closing: before that, the row is still there and with it this dialog.
  */
 function PageDelete({
   slug,
@@ -299,7 +299,7 @@ function PageDelete({
   );
 }
 
-/** El campo que el servidor rechazó, si fue uno de los dos que se piden. */
+/** The field the server rejected, if it was one of the two asked for. */
 function fieldOf(failure: PageApiFailure | null): "name" | "folder" | null {
   const problems = failure?.details.problems;
   const first: unknown = Array.isArray(problems) ? problems[0] : undefined;

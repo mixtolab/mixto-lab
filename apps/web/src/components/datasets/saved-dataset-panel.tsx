@@ -28,13 +28,13 @@ import { ChainRefresh } from "./chain-refresh";
 import { ReadConfirmNotice } from "./estimate-notice";
 import { RunFailureList } from "./run-info";
 
-/** Cada cuánto se vuelve a mirar un refresco que pidió otra persona u otra ventana. */
+/** How often a refresh another person or another window asked for is looked at again. */
 const WATCH_MS = 3000;
 
 /**
- * Un dataset guardado (ADR 0269): elegir si se consulta en vivo o desde una copia, con qué límites
- * y cada cuánto se espera al día; ver la copia que hay y refrescarla. Habla con
- * `/api/w/[slug]/datasets/[id]/saved`, igual que el agente.
+ * A saved dataset (ADR 0269): choose whether it is queried live or from a copy, with which limits
+ * and how often it is expected up to date; see the copy there is and refresh it. It talks to
+ * `/api/w/[slug]/datasets/[id]/saved`, the same as the agent.
  */
 export function SavedDatasetPanel({
   client,
@@ -45,17 +45,20 @@ export function SavedDatasetPanel({
 }: {
   client: DatasetClient;
   datasetId: string;
-  /** Los datasets del espacio y qué lee cada uno. `null`: todavía no se sabe. */
+  /** The workspace datasets and what each one reads. `null`: not known yet. */
   chain: readonly ChainDatasetDto[] | null;
-  /** Lee de otros datasets, no de una conexión (ADR 0275). */
+  /** It reads from other datasets, not from a connection (ADR 0275). */
   derived: boolean;
-  /** Cambiar el modo cambia qué datasets entran en una cadena. */
+  /** Changing the mode changes which datasets enter a chain. */
   onSettingsSaved: () => void;
 }) {
   const t = useTranslations("datasets.saved");
   const [saved, setSaved] = useState<SavedDatasetDto | null>(null);
   const [failed, setFailed] = useState(false);
-  /** Este panel pidió el refresco en curso: su avance llega por la respuesta, no preguntando. */
+  /**
+   * This panel asked for the refresh in progress: its progress arrives through the response, not by
+   * asking.
+   */
   const [mine, setMine] = useState(false);
 
   const load = useCallback(async () => {
@@ -132,7 +135,7 @@ export function SavedDatasetPanel({
   );
 }
 
-/** Por qué la versión publicada no se puede guardar, con los nombres que lo impiden. */
+/** Why the published version cannot be saved, with the names that prevent it. */
 function BlockersNotice({ blockers }: { blockers: SavedDatasetDto["blockers"] }) {
   const t = useTranslations("datasets.saved.blockers");
   return (
@@ -228,7 +231,8 @@ function SavedForm({
                 name="saved-mode"
                 className="mt-1"
                 checked={form.enabled === enabled}
-                // Encenderlo lo rechaza también el servidor. Volver a en vivo siempre se puede.
+                // Turning it on is also rejected by the server. Going back to live is always
+                // possible.
                 disabled={enabled && blocked && !saved.settings.enabled}
                 onChange={() => change({ enabled })}
               />
@@ -341,7 +345,10 @@ function SavedForm({
   );
 }
 
-/** La copia que hay, si vale y qué pasó con el último refresco; y el botón para hacer otro. */
+/**
+ * The copy there is, whether it holds and what happened with the last refresh; and the button to
+ * make another.
+ */
 function SavedCopyState({
   client,
   datasetId,
@@ -371,10 +378,11 @@ function SavedCopyState({
   const stop = useRef<AbortController | null>(null);
   const { copy, blockers, settings } = saved;
   const blocked = blockers.parameters.length > 0 || blockers.variables.length > 0;
-  // La de antes se sigue leyendo solo si todavía vale; si no, el aviso de la copia dice qué pasa.
+  // The previous one is still read only if it still holds; if not, the copy notice says what
+  // happens.
   const kept = copy !== null && copy.outdated === null;
   const elsewhere = progress === null ? saved.refreshing : null;
-  // Elegir el alcance solo tiene sentido si este dataset lee de otros o alguno lee de él.
+  // Choosing the scope only makes sense if this dataset reads from others or some reads from it.
   const linked = chain !== null && refreshPlan(chain, datasetId, "all").length > 1;
   const order = chain === null || !linked ? [] : refreshPlan(chain, datasetId, scope);
   const chained = order.length > 1;
@@ -400,7 +408,7 @@ function SavedCopyState({
       return onChange(result.value);
     }
     if (result.confirm) setAsk(result.confirm);
-    // Cortarlo es lo que se pidió: no es una falla que haya que mostrar.
+    // Cutting it is what was asked: it is not a failure to show.
     else if (result.reason !== "cancelled") setFailure(result);
     await reload();
   };
@@ -524,7 +532,7 @@ function SavedCopyState({
       ) : null}
       {chained && chain !== null ? (
         <ChainRefresh
-          // Con otro alcance, la lista de antes no dice nada.
+          // With another scope, the previous list says nothing.
           key={scope}
           client={client}
           datasetId={datasetId}

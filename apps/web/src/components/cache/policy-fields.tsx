@@ -12,7 +12,7 @@ import {
 } from "@/lib/cache-api";
 import { POLICY_KINDS, type PolicyFormState, type PolicyKind } from "@/lib/cache-policy-form";
 
-/** "vale 15 minutos", "sin caché"…: una política dicha con palabras. */
+/** "holds 15 minutes", "no cache"…: a policy said in words. */
 export function usePolicySummary(): (policy: CachePolicyDto) => string {
   const t = useTranslations("datasets.cache.policy");
   return (policy) => {
@@ -30,9 +30,10 @@ export function usePolicySummary(): (policy: CachePolicyDto) => string {
 }
 
 /**
- * Los campos de una política de caché: qué tipo, y su cantidad o su hora. Los comparten el
- * dataset y la conexión; cada uno pone cómo llama a "heredar" y a la elección, porque heredar
- * quiere decir cosas distintas (el dataset hereda de su conexión; la conexión, de la instalación).
+ * The fields of a cache policy: which type, and its amount or its time. The dataset and the
+ * connection share them; each one sets how it calls "inherit" and the choice, because inheriting
+ * means different things (the dataset inherits from its connection; the connection, from the
+ * installation).
  */
 export function PolicyFields({
   form,
@@ -45,7 +46,7 @@ export function PolicyFields({
   onChange: (form: PolicyFormState) => void;
   choiceLabel: string;
   inheritLabel: string;
-  /** El botón de guardar y lo que lo acompaña. */
+  /** The save button and what goes with it. */
   submit: { saving: boolean; disabled: boolean; status?: ReactNode };
 }) {
   const t = useTranslations("datasets.cache.policy");

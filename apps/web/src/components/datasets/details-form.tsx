@@ -15,11 +15,11 @@ export interface DetailsChange {
   name: string;
   description: string | null;
   folder: string | null;
-  /** Falta en un dataset que lee de otros: no tiene conexión que cambiar. */
+  /** Missing in a dataset that reads from others: it has no connection to change. */
   connectionId?: string;
 }
 
-/** Nombre, descripción, carpeta y conexión del dataset. */
+/** Name, description, folder and connection of the dataset. */
 export function DetailsForm({
   dataset,
   connections,

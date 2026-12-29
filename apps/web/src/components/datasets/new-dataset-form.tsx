@@ -15,10 +15,10 @@ import type { ConnectionChoiceDto } from "@/lib/dataset-api";
 import { createDatasetClient, datasetPageHref, errorKey } from "@/lib/dataset-client";
 import { workspaceHref } from "@/lib/nav";
 
-/** El valor del selector para leer de datasets guardados: ninguna conexión tiene ese número. */
+/** The value of the selector to read from saved datasets: no connection has that number. */
 const SAVED_SOURCES = "saved-datasets";
 
-/** Crea un dataset, sobre una conexión o sobre otros datasets guardados, y abre su editor. */
+/** Creates a dataset, on a connection or on other saved datasets, and opens its editor. */
 export function NewDatasetForm({
   slug,
   connections,

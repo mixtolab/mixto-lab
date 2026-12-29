@@ -28,8 +28,8 @@ import { cursorContext, readJson, valueOfNode } from "@/lib/page-editor/json-tre
 const theme = codeTheme("24rem", "70dvh", false);
 
 /**
- * Los colores de un JSON (claves, textos, números y palabras) y su sangría, que sigue a las llaves
- * y corchetes abiertos.
+ * The colors of a JSON (keys, texts, numbers and words) and its indentation, which follows the open
+ * braces and brackets.
  */
 const jsonLanguage = StreamLanguage.define<{ depth: number }>({
   startState: () => ({ depth: 0 }),
@@ -52,7 +52,7 @@ const jsonLanguage = StreamLanguage.define<{ depth: number }>({
   },
 });
 
-/** Lo que se ofrece donde está el cursor: sale del esquema, de los tipos y de los datos. */
+/** What is offered where the cursor is: it comes from the schema, the types and the data. */
 function completionSource(sources: () => CompletionSources) {
   return (context: CompletionContext): CompletionResult | null => {
     const before = context.state.sliceDoc(Math.max(0, context.pos - 1), context.pos);
@@ -61,7 +61,7 @@ function completionSource(sources: () => CompletionSources) {
     const where = cursorContext(text, context.pos);
     if (where === null) return null;
     const typed = text.slice(where.from, context.pos).replace(/^"/, "").toLowerCase();
-    // Si la clave ya tiene sus dos puntos, no se escriben otros.
+    // If the key already has its colon, another is not written.
     const hasColon = /^\s*:/.test(text.slice(where.to));
     const options: Completion[] = suggest(sources(), valueOfNode(readJson(text)), where)
       .filter((s) => s.label.toLowerCase().includes(typed))
@@ -74,7 +74,7 @@ function completionSource(sources: () => CompletionSources) {
   };
 }
 
-/** Un tramo del texto que se quiere mostrar. `at` distingue dos pedidos del mismo tramo. */
+/** A stretch of the text to be shown. `at` distinguishes two requests of the same stretch. */
 export interface EditorJump {
   readonly from: number;
   readonly to: number;
@@ -95,9 +95,9 @@ export function JsonEditor({
   onSave: () => void;
   sources: CompletionSources;
   jump: EditorJump | null;
-  /** Nombre accesible del campo de texto. */
+  /** Accessible name of the text field. */
   label: string;
-  /** Cómo salir del editor con el teclado: dentro de él, Tab sangra el texto. */
+  /** How to leave the editor with the keyboard: inside it, Tab indents the text. */
   keyboardHint: string;
 }) {
   const hintId = useId();
@@ -106,12 +106,13 @@ export function JsonEditor({
   const latest = useRef({ onChange, onSave, sources });
   latest.current = { onChange, onSave, sources };
 
-  // El editor se crea una vez. Lo que cambia después (texto de fuera, fuentes) entra por `latest`.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: crear el editor solo al montar
+  // The editor is created once. What changes afterwards (text from outside, sources) comes in
+  // through `latest`.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: create the editor only on mount
   useEffect(() => {
     const parent = host.current;
     if (!parent) return;
-    // El editor agrega sus estilos en una etiqueta propia: lleva el nonce del documento (ADR 0058).
+    // The editor adds its styles in a tag of its own: it carries the document nonce (ADR 0058).
     const nonce = documentNonce();
     const state = EditorState.create({
       doc: value,
@@ -126,7 +127,7 @@ export function JsonEditor({
         typeOverSelection,
         jsonLanguage,
         syntaxHighlighting(codeHighlight),
-        // Sin íconos: los de la librería son signos que la letra del tema no trae.
+        // Without icons: those of the library are signs the theme font does not bring.
         autocompletion({
           icons: false,
           override: [completionSource(() => latest.current.sources)],
@@ -166,7 +167,8 @@ export function JsonEditor({
     };
   }, []);
 
-  // Un texto que llega de fuera (un widget agregado, una versión abierta) reemplaza al del editor.
+  // A text that arrives from outside (an added widget, an opened version) replaces that of the
+  // editor.
   useEffect(() => {
     const current = view.current;
     if (!current || current.state.doc.toString() === value) return;

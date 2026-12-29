@@ -3,9 +3,9 @@
 import { createContext } from "react";
 
 /**
- * El alto de fila de una tabla, en píxeles. Es el token `tableRowHeight` con la densidad del
- * tema. La tabla que dibuja solo las filas visibles lo necesita como número para hacer sus
- * cuentas, así que lo recibe del servidor junto con el tema y no lo vuelve a leer de la página.
- * Sin proveedor vale `null`: quien lo lee usa el de fábrica (`useTableRowHeight`).
+ * The row height of a table, in pixels. It is the `tableRowHeight` token with the theme density.
+ * The table that draws only the visible rows needs it as a number to do its math, so it receives it
+ * from the server together with the theme and does not read it again from the page. Without a
+ * provider it is `null`: whoever reads it uses the factory one (`useTableRowHeight`).
  */
 export const TableRowHeight = createContext<number | null>(null);

@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 import type { FileProblem } from "@/lib/file-upload";
 
-/** Un error que se muestra en la pantalla de carga, con su detalle si lo trae. */
+/** An error shown on the load screen, with its detail if it brings it. */
 export function ProblemText({ problem }: { problem: FileProblem }) {
   const t = useTranslations("files.errors");
   const key = problem.key as Parameters<typeof t>[0];

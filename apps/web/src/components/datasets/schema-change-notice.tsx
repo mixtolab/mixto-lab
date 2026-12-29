@@ -7,8 +7,9 @@ import type { DatasetSummaryDto } from "@/lib/dataset-api";
 type Change = NonNullable<DatasetSummaryDto["schemaChange"]>;
 
 /**
- * El aviso de que la fuente entrega otras columnas que las que guardó la versión publicada
- * (ADR 0038). Nombra cada columna que cambió y, si algo ya consume el dataset, qué es.
+ * The notice that the source delivers columns other than those the published version saved (ADR
+ * 0038). It names each column that changed and, if something already consumes the dataset, what it
+ * is.
  */
 export function SchemaChangeNotice({
   change,
@@ -45,7 +46,7 @@ export function SchemaChangeNotice({
       <p>{t("explain")}</p>
       <ul className="flex list-disc flex-col gap-1 pl-5">
         {change.changes.map((c, index) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: dos cambios pueden nombrar la misma columna
+          // biome-ignore lint/suspicious/noArrayIndexKey: two changes may name the same column
           <li key={index}>{line(c)}</li>
         ))}
       </ul>

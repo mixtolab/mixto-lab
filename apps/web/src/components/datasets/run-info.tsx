@@ -7,9 +7,10 @@ import { useAppFormat } from "@/lib/use-format";
 import { HelpCode } from "../connections/source-help";
 
 /**
- * El aviso de que el resultado es de antes (ADR 0111): lo guardado venció, se entregó porque el
- * dataset pidió "servir y refrescar", y se está recalculando. Dice desde cuándo venció y qué pasó
- * con el refresco. Sin esto, quien ve la tabla creería que son datos de hoy.
+ * The notice that the result is from before (ADR 0111): what was saved expired, it was delivered
+ * because the dataset asked to "serve and refresh", and it is being recalculated. It says since
+ * when it expired and what happened with the refresh. Without this, whoever sees the table would
+ * believe they are today's data.
  */
 export function StaleNotice({ last }: { last: RunResponseDto | null }) {
   const t = useTranslations("datasets.cache.staleNotice");
@@ -30,7 +31,7 @@ export function StaleNotice({ last }: { last: RunResponseDto | null }) {
   );
 }
 
-/** Qué pasó con la última corrida: de dónde vinieron los datos y cuánto tardó. */
+/** What happened with the last run: where the data came from and how long it took. */
 export function CacheInfo({ last }: { last: RunResponseDto | null }) {
   const t = useTranslations("datasets.cache");
   const format = useAppFormat();
@@ -79,14 +80,14 @@ export function CacheInfo({ last }: { last: RunResponseDto | null }) {
   );
 }
 
-/** Cuántas líneas de detalle se muestran de un rechazo; el resto se cuenta. */
+/** How many detail lines of a rejection are shown; the rest is counted. */
 const MAX_DETAIL_LINES = 8;
 
 /**
- * Lo que el motor contó de un rechazo: dónde está cada problema del texto, qué parámetro falla,
- * qué encontró el filtro de solo lectura, el tope que se pasó, el mensaje de la fuente y, si la
- * fuente no entendió la consulta, con qué tipo viajó cada parámetro y qué declarar. Nunca hay
- * valores de parámetros: el motor no los manda.
+ * What the engine told of a rejection: where each problem of the text is, which parameter fails,
+ * what the read-only filter found, the cap that was passed, the source message and, if the source
+ * did not understand the query, with what type each parameter travelled and what to declare. There
+ * are never parameter values: the engine does not send them.
  */
 export function RunFailureList({ run }: { run: RunFailureDetails }) {
   const t = useTranslations("datasets.problems");
@@ -115,7 +116,8 @@ export function RunFailureList({ run }: { run: RunFailureDetails }) {
     lines.push(t("maxMegabytes", { size: format.bytes(run.limit.max) }));
   }
   if (run.sourceMessage !== null) lines.push(t("sourceMessage", { message: run.sourceMessage }));
-  // La fuente no entendió la consulta y hay parámetros que viajan con su tipo: qué declarar.
+  // The source did not understand the query and there are parameters that travel with their type:
+  // what to declare.
   if (run.typedParameters.length > 0) {
     const names = run.typedParameters.map((p) =>
       t("typedParameter", { parameter: p.parameter, type: t(`typed.${p.type}`) }),
@@ -128,7 +130,7 @@ export function RunFailureList({ run }: { run: RunFailureDetails }) {
   return (
     <ul aria-label={t("title")} className="flex list-disc flex-col gap-1 pl-5 text-body">
       {shown.map((line, index) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: dos líneas pueden decir lo mismo y no cambian de lugar.
+        // biome-ignore lint/suspicious/noArrayIndexKey: two lines may say the same and they do not change place.
         <li key={index} className="break-words">
           {line}
         </li>

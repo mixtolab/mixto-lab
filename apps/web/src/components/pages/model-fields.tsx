@@ -2,8 +2,8 @@
 
 import { useTranslations } from "next-intl";
 /**
- * Las métricas y los cortes de cada ranura, cuando el widget pregunta a un modelo de datos (ADR
- * 0246). No se elige cómo sumar: la métrica ya lo trae.
+ * The metrics and cuts of each slot, when the widget asks a data model (ADR 0246). How to add up is
+ * not chosen: the metric already brings it.
  */
 import { useId, useState } from "react";
 import { buttonSecondary, inputClass } from "@/components/forms/classes";
@@ -51,8 +51,8 @@ export function ModelFields({
 }
 
 /**
- * Una llave propia por fila. Un campo no tiene identidad (su nombre puede repetirse y cambia al
- * elegir otro) y su lugar se corre al quitar uno anterior: con la llave, cada fila conserva lo suyo.
+ * A key of its own per row. A field has no identity (its name may repeat and changes on choosing
+ * another) and its place shifts on removing an earlier one: with the key, each row keeps its own.
  */
 function useRowKeys(length: number) {
   const [known, setKnown] = useState<readonly number[]>([]);
@@ -88,7 +88,7 @@ function ModelSlot({
   const next = picks.length < slot.max ? nextModelPick(slot, choice) : null;
   const measures = fields.filter((f) => f.role === "measure");
   const cuts = fields.filter((f) => f.role === "dimension");
-  /** La ranura acepta solo métricas, solo cortes o los dos. */
+  /** The slot accepts only metrics, only cuts or both. */
   const kind = cuts.length === 0 ? "metric" : measures.length === 0 ? "cut" : "field";
   const addLabel = { metric: "addMetric", cut: "addCut", field: "addField" } as const;
   const setPicks = (list: readonly string[]) =>

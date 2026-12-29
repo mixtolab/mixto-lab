@@ -11,11 +11,11 @@ const CHIP =
   "inline-flex items-center gap-1.5 whitespace-nowrap rounded-theme border px-2 py-0.5 text-caption font-emphasis text-foreground";
 
 /**
- * Un estado en una lista: un punto de color y la palabra, que es la que lo dice.
+ * A status in a list: a colored dot and the word, which is what says it.
  *
- * `reserve` son las palabras entre las que cambia mientras se usa la pantalla: guarda el ancho de la
- * más larga, para que al cambiar no se parta la línea ni se mueva lo que hay debajo. Van como
- * contenido de estilo, invisibles: no las lee un lector de pantalla ni las encuentra una búsqueda.
+ * `reserve` are the words it changes between while the screen is used: it keeps the width of the
+ * longest, so that on changing the line does not break and what is below does not move. They go as
+ * style content, invisible: a screen reader does not read them and a search does not find them.
  */
 export function StatusChip({
   tone,

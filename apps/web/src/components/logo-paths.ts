@@ -1,7 +1,7 @@
 /**
- * Trazos del logo de todos los días (el sólido), tomados de `docs/brand/logo/svg/mixtolab-logo-black.svg`
- * con los decimales a tres cifras. El símbolo y el nombre comparten un lienzo de 821 × 160; el
- * símbolo solo ocupa los primeros 160 de ancho. Sin color: lo pone quien dibuja (ver `Logo`).
+ * Paths of the everyday logo (the solid one), taken from `docs/brand/logo/svg/mixtolab-logo-black.svg`
+ * with decimals to three figures. The symbol and the name share a canvas of 821 × 160; the symbol alone
+ * takes the first 160 of width. Without color: whoever draws sets it (see `Logo`).
  */
 export const SYMBOL_PATH =
   "M46 0H114A46 46 0 0 1 160 46V146A14 14 0 0 1 146 160H14A14 14 0 0 1 0 146V46A46 46 0 0 1 46 0Z M40 160V67.0A15.0 15.0 0 0 1 70 67.0V160Z M90 160V107.0A15.0 15.0 0 0 1 120 107.0V160Z";

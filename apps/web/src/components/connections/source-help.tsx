@@ -3,7 +3,7 @@
 import { useLocale } from "next-intl";
 import { helpText, type SourceHelp } from "@/lib/source-help";
 
-/** Las órdenes para copiar que trae la ayuda de un error de la fuente. */
+/** The commands to copy that the help of a source error brings. */
 export function HelpCode({ help }: { help: SourceHelp }) {
   if (help.code === undefined) return null;
   return (
@@ -16,7 +16,7 @@ export function HelpCode({ help }: { help: SourceHelp }) {
   );
 }
 
-/** Qué hacer ante el error, en el idioma de la pantalla, con sus órdenes. */
+/** What to do about the error, in the screen language, with its commands. */
 export function SourceHelpBlock({ help }: { help: SourceHelp }) {
   const locale = useLocale();
   return (

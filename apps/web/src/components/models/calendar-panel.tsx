@@ -8,7 +8,7 @@ import { useMemo } from "react";
 import { askedNames, nameFor } from "@/lib/model-editor/document";
 import { Empty, Part, type PartProps } from "./shared";
 
-/** «Calendario»: con qué zona y qué semana se cortan las fechas de las tablas. */
+/** «Calendario»: with which zone and which week the dates of the tables are cut. */
 export function CalendarPanel({
   model,
   onChange,

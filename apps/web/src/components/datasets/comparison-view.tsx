@@ -12,7 +12,7 @@ const LINE_STYLE = {
 
 const LINE_SIGN = { same: " ", added: "+", removed: "-" } as const;
 
-/** Las partes de un parámetro que la comparación nombra, cada una con su texto en `compare.fields`. */
+/** The parts of a parameter the comparison names, each with its text in `compare.fields`. */
 const FIELDS = [
   "label",
   "required",
@@ -31,12 +31,12 @@ type ColumnField = (typeof COLUMN_FIELDS)[number];
 const isColumnField = (name: string): name is ColumnField =>
   (COLUMN_FIELDS as readonly string[]).includes(name);
 
-/** Lo que cambió entre dos versiones: la consulta línea por línea, los parámetros y las columnas. */
+/** What changed between two versions: the query line by line, the parameters and the columns. */
 export function ComparisonView({ comparison }: { comparison: ComparisonDto }) {
   const t = useTranslations("datasets.compare");
   const typeName = useTranslations("datasets.grid.types");
   const format = useAppFormat();
-  // Qué cambió de un parámetro, dicho en el idioma de la pantalla y no con la clave guardada.
+  // What changed in a parameter, said in the screen language and not with the saved key.
   const fieldNames = (fields: readonly string[]): string =>
     format.list([...new Set(fields.map((f) => t(`fields.${isField(f) ? f : "other"}`)))]);
   const columnFieldNames = (fields: readonly string[]): string =>
@@ -71,7 +71,7 @@ export function ComparisonView({ comparison }: { comparison: ComparisonDto }) {
               <pre className="max-h-96 overflow-auto rounded-theme border bg-surface py-1 font-mono text-caption text-surface-foreground">
                 {query.lines.map((line, index) => (
                   <div
-                    // biome-ignore lint/suspicious/noArrayIndexKey: las líneas pueden repetirse
+                    // biome-ignore lint/suspicious/noArrayIndexKey: the lines may repeat
                     key={index}
                     data-kind={line.kind}
                     className={`flex whitespace-pre-wrap px-3 ${LINE_STYLE[line.kind]}`}
@@ -114,25 +114,25 @@ export function ComparisonView({ comparison }: { comparison: ComparisonDto }) {
           <h4 className="text-body font-emphasis">{t("columns")}</h4>
           <ul className="flex list-disc flex-col gap-1 break-words pl-5 text-body">
             {columns.added.map((c, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: un nombre de columna puede repetirse
+              // biome-ignore lint/suspicious/noArrayIndexKey: a column name may repeat
               <li key={`a-${index}`}>
                 {t("columnAdded", { name: c.name, type: typeName(c.type) })}
               </li>
             ))}
             {columns.removed.map((c, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: un nombre de columna puede repetirse
+              // biome-ignore lint/suspicious/noArrayIndexKey: a column name may repeat
               <li key={`r-${index}`}>
                 {t("columnRemoved", { name: c.name, type: typeName(c.type) })}
               </li>
             ))}
             {columns.changed.map((c, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: un nombre de columna puede repetirse
+              // biome-ignore lint/suspicious/noArrayIndexKey: a column name may repeat
               <li key={`c-${index}`}>
                 {t("columnChanged", { name: c.name, from: typeName(c.from), to: typeName(c.to) })}
               </li>
             ))}
             {columns.adjusted.map((c, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: un nombre de columna puede repetirse
+              // biome-ignore lint/suspicious/noArrayIndexKey: a column name may repeat
               <li key={`j-${index}`}>
                 {t("columnAdjusted", { name: c.name, fields: columnFieldNames(c.fields) })}
               </li>

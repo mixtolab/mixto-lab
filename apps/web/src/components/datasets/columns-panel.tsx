@@ -26,7 +26,7 @@ function Labeled({ id, label, children }: { id: string; label: string; children:
   );
 }
 
-/** En qué moneda está un monto. Sin elegir, la del espacio. */
+/** What currency an amount is in. Without choosing, that of the workspace. */
 function CurrencyChoice({
   id,
   value,
@@ -60,9 +60,9 @@ function CurrencyChoice({
 const DECIMAL_CHOICES = Array.from({ length: DATASET_COLUMN_MAX_DECIMALS + 1 }, (_, i) => i);
 
 /**
- * Las columnas del último resultado medido, con los ajustes de cada una: cómo se llama para
- * quien mira, si es dimensión o medida, y cómo se muestra su valor (ADR 0038). El nombre y el
- * tipo son de la fuente y no se editan.
+ * The columns of the last measured result, with the settings of each one: what it is called for
+ * whoever looks, whether it is a dimension or a measure, and how its value is shown (ADR 0038). The
+ * name and type are the source's and are not edited.
  */
 export function ColumnsPanel({
   columns,
@@ -91,7 +91,7 @@ export function ColumnsPanel({
           const numeric = c.format !== null && isNumberFormat(c.format);
           return (
             <li
-              // biome-ignore lint/suspicious/noArrayIndexKey: un nombre de columna puede repetirse
+              // biome-ignore lint/suspicious/noArrayIndexKey: a column name may repeat
               key={index}
               className="flex flex-col gap-3 rounded-theme border bg-surface p-4 text-surface-foreground"
             >
