@@ -13,10 +13,20 @@ import { cn } from "./cn";
  */
 export type ControlSize = "default" | "small";
 
+/**
+ * How a control answers (ADR 0305): its colors change without a jump and, while it is pressed, it
+ * gives a little.
+ */
+const answers = "transition-[color,background-color,border-color,box-shadow,opacity,scale]";
+const pressed = "motion-safe:not-disabled:not-aria-disabled:active:scale-97";
+
 // Without `whitespace-nowrap`: a long text (a name coming from the data) breaks rather than stick
 // out of the button and the screen.
-const buttonBase =
-  "inline-flex items-center justify-center gap-1.5 rounded-theme font-emphasis disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
+const buttonBase = cn(
+  "inline-flex items-center justify-center gap-1.5 rounded-theme font-emphasis disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50",
+  answers,
+  pressed,
+);
 
 const buttonSizes: Record<ControlSize, string> = {
   default: "h-control text-support",
@@ -80,6 +90,8 @@ export const selectClass = cn(
 export function chipClass(active = false, size: ControlSize = "small"): string {
   return cn(
     "inline-flex max-w-full items-center gap-1.5 rounded-theme border disabled:cursor-not-allowed disabled:opacity-50",
+    answers,
+    pressed,
     size === "small" ? "h-control-small px-2 text-caption" : "h-control px-2.5 text-support",
     active
       ? "border-primary bg-accent font-emphasis text-accent-foreground"
@@ -90,21 +102,22 @@ export function chipClass(active = false, size: ControlSize = "small"): string {
 /**
  * The options of a view together in a single piece, as in the sample: a rail with the veil of what
  * is grouped and the chosen one the color of a card, with its edge and raised: that way in light it
- * is lighter than the rail and in dark, deeper. `segmentClass` is that of each option.
+ * is lighter than the rail and in dark, deeper. `segmentClass` is that of each option. The card of
+ * the chosen one goes in its `::before`, behind the names, so that it can slide (`useSlidingMark`).
  */
 export function segmentedClass(size: ControlSize = "small"): string {
   return cn(
-    "inline-flex max-w-full shrink-0 items-stretch gap-0.5 overflow-x-auto rounded-theme-large bg-accent p-0.5",
+    "isolate inline-flex max-w-full shrink-0 items-stretch gap-0.5 overflow-x-auto rounded-theme-large bg-accent p-0.5",
     size === "small" ? "h-control-small" : "h-control",
   );
 }
 export function segmentClass(active: boolean, size: ControlSize = "small"): string {
   return cn(
-    "inline-flex shrink-0 items-center gap-1.5 rounded-theme border font-emphasis whitespace-nowrap text-caption",
+    "relative inline-flex shrink-0 items-center gap-1.5 rounded-theme border border-transparent font-emphasis whitespace-nowrap text-caption motion-colors",
     size === "small" ? "px-2" : "px-2.5",
     active
-      ? "bg-surface text-surface-foreground shadow-raised"
-      : "border-transparent text-muted-foreground hover:text-foreground",
+      ? "text-surface-foreground before:absolute before:-inset-(--mx-border-thin) before:-z-10 before:rounded-theme before:border before:bg-surface before:shadow-raised"
+      : "text-muted-foreground hover:text-foreground",
   );
 }
 
@@ -113,12 +126,12 @@ export function segmentClass(active: boolean, size: ControlSize = "small"): stri
  * scrolls inside: on a phone, what is at the bottom (an «Aplicar») is always reached (ADR 0292).
  */
 const popover =
-  "layer-popover max-h-(--radix-popover-content-available-height) max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-theme border bg-menu text-menu-foreground shadow-floating";
+  "motion-menu layer-popover max-h-(--radix-popover-content-available-height) max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-theme border bg-menu text-menu-foreground shadow-floating";
 export const popoverContentClass = cn(popover, "p-3");
 /** That of a list of options: with the padding of a menu, so that the rows reach the edge. */
 export const popoverMenuClass = cn(popover, "p-1");
 export const menuContentClass =
-  "layer-popover min-w-56 max-w-[calc(100vw-2rem)] rounded-theme border bg-menu p-1 text-menu-foreground shadow-floating";
+  "motion-menu layer-popover min-w-56 max-w-[calc(100vw-2rem)] rounded-theme border bg-menu p-1 text-menu-foreground shadow-floating";
 export const menuLabelClass = "px-2 py-1.5 text-caption font-emphasis text-muted-foreground";
 export const menuItemClass =
   "flex min-h-control cursor-pointer select-none items-center gap-2 rounded-theme px-2 text-body outline-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground";
@@ -128,16 +141,17 @@ export const menuSeparatorClass = "my-1 h-px bg-border";
  * A tab of a horizontal bar, be it a button or a link.
  *
  * - The stripe of the chosen one measures 2 px (`border-b-thick`) and rests on the bottom edge of
- *   the bar (`-mb-px`), without vertical clipping in the container.
+ *   the bar (`-mb-px`), without vertical clipping in the container. It goes in its `::before`, so
+ *   that it can slide from one to another (`useSlidingMark`).
  * - The focus outline goes inside (`focus-visible:-outline-offset-2`) so that the box with
  *   horizontal scrolling does not clip it.
  */
 export function tabItemClass(active: boolean): string {
   return cn(
-    "-mb-px inline-flex h-tab shrink-0 items-center border-b-thick px-2.5 text-support font-emphasis focus-visible:-outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50 max-md:h-touch",
+    "relative -mb-px inline-flex h-tab shrink-0 items-center border-b-thick border-transparent px-2.5 text-support font-emphasis motion-colors focus-visible:-outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50 max-md:h-touch",
     active
-      ? "border-foreground text-foreground"
-      : "border-transparent text-muted-foreground not-disabled:hover:text-foreground",
+      ? "text-foreground before:absolute before:inset-x-0 before:-bottom-(--mx-border-thick) before:border-b-thick before:border-foreground"
+      : "text-muted-foreground not-disabled:hover:text-foreground",
   );
 }
 

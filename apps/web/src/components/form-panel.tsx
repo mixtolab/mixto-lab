@@ -18,6 +18,7 @@ export function FormPanel({
 }) {
   return (
     <section
+      data-enter="panel"
       aria-labelledby={titleId}
       className="flex min-w-0 flex-col gap-4 rounded-theme-large border bg-card p-4 text-card-foreground md:p-5"
     >

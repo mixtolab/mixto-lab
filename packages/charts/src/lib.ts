@@ -137,6 +137,15 @@ type Moves = Parameters<Point["animateTo"]>[1];
 export interface Drawing {
   add(point: Point): void;
   remove(point: Point): void;
+  readonly storage: { getDisplayList(): readonly DrawnPiece[] };
+}
+
+/** A piece of the drawing, with the group that uncovers it. */
+export interface DrawnPiece {
+  readonly type: string;
+  readonly parent?: {
+    getClipPath(): { readonly shape: { readonly x?: number; readonly width?: number } } | undefined;
+  };
 }
 
 /** The drawing of a chart, to put a loose point on it. */

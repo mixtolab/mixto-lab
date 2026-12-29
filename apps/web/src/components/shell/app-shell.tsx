@@ -1,8 +1,11 @@
 "use client";
 
+import { durationScale, easingScale } from "@mixto/core";
+import { ScreenEntrance } from "@mixto/widgets-kit/entrance-stage";
 import { PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { Logo } from "@/components/logo";
 import { sidebarCookie } from "@/lib/cookie-names";
 import type { Mode } from "@/lib/mode";
@@ -34,6 +37,40 @@ export interface AppShellProps {
 }
 
 /**
+ * The sidebar and what is beside it glide to their new width instead of jumping (ADR 0305). The
+ * page is laid out only once, at its final size, and what is seen moving is where it was: charts
+ * and tables are not measured again on every frame.
+ */
+function useSidebarGlide(collapsed: boolean) {
+  const sidebar = useRef<HTMLElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const width = useRef<number | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: it is measured each time it changes
+  useLayoutEffect(() => {
+    if (!sidebar.current || !content.current) return;
+    const now = sidebar.current.getBoundingClientRect().width;
+    const before = width.current;
+    width.current = now;
+    if (before === null || before === now) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const pace = {
+      duration: durationScale.panel,
+      easing: `cubic-bezier(${easingScale.panel.join(",")})`,
+    };
+    // What is inside is already laid out at its final width: to get narrower, the rest is padding;
+    // to get wider, it is uncovered.
+    const rest = Math.abs(before - now);
+    const frames =
+      now < before
+        ? [{ width: `${before}px`, paddingRight: `${rest}px`, offset: 0 }]
+        : [{ clipPath: `inset(0 ${rest}px 0 0)` }, { clipPath: "inset(0)" }];
+    sidebar.current.animate(frames, pace);
+    content.current.animate([{ transform: `translateX(${before - now}px)`, offset: 0 }], pace);
+  }, [collapsed]);
+  return { sidebar, content };
+}
+
+/**
  * App shell inside a workspace.
  *
  * - Desktop (1024 px or more): sidebar with text, which can be collapsed to icons, and a header
@@ -60,6 +97,8 @@ export function AppShell({
   const t = useTranslations("shell");
   const [collapsed, setCollapsed] = useState(initiallyCollapsed);
   const labels = collapsed ? "never" : "wide";
+  const { sidebar, content } = useSidebarGlide(collapsed);
+  const pathname = usePathname();
   const search = useCommandPalette({
     workspaceSlug: workspace.slug,
     items: nav,
@@ -75,7 +114,8 @@ export function AppShell({
   }
 
   return (
-    <div className="min-h-dvh">
+    // What glides to its place does not make the page scroll sideways.
+    <div className="min-h-dvh overflow-x-clip">
       <a
         href="#content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:layer-popover focus:rounded-theme focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground"
@@ -84,6 +124,7 @@ export function AppShell({
       </a>
 
       <aside
+        ref={sidebar}
         data-collapsed={collapsed ? "" : undefined}
         className={`fixed inset-y-0 left-0 layer-overlay hidden w-16 flex-col border-r bg-sidebar text-foreground md:flex ${
           collapsed ? "" : "lg:w-63"
@@ -156,7 +197,7 @@ export function AppShell({
       </header>
 
       {/* The header goes outside <main>: «Saltar al contenido» skips it. */}
-      <div className={`md:pl-16 ${collapsed ? "" : "lg:pl-63"}`}>
+      <div ref={content} className={`md:pl-16 ${collapsed ? "" : "lg:pl-63"}`}>
         <Topbar
           workspaceSlug={workspace.slug}
           items={nav}
@@ -171,7 +212,12 @@ export function AppShell({
           tabIndex={-1}
           className="scroll-mt-14 pb-[calc(var(--mx-nav-bar-height)+env(safe-area-inset-bottom))] [--mx-sticky-top:calc(var(--spacing)*14)] md:scroll-mt-11.5 md:pb-0 md:[--mx-sticky-top:calc(var(--spacing)*11.5)]"
         >
-          <div className="mx-auto w-full max-w-290 px-4 py-6 md:px-7 md:py-7">{children}</div>
+          <ScreenEntrance
+            screen={pathname}
+            className="mx-auto w-full max-w-290 px-4 py-6 md:px-7 md:py-7"
+          >
+            {children}
+          </ScreenEntrance>
         </main>
       </div>
 

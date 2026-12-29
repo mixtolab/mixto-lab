@@ -1,5 +1,6 @@
 import {
   customTheme,
+  durationScale,
   factoryTheme,
   THEME_COLOR_TOKENS,
   type ThemeTokens,
@@ -273,7 +274,7 @@ describe("tema como variables CSS", () => {
     const reduced = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
     expect(declarations(css, ":root").get("--mx-duration-base")).toBe("150ms");
     const values = [...reduced.matchAll(/--mx-duration-[a-z]+:([^;]+);/g)].map((m) => m[1]);
-    expect(values).toEqual(["0ms", "0ms", "0ms", "0ms"]);
+    expect(values).toEqual(Object.keys(durationScale).map(() => "0ms"));
   });
 
   it("el radio de los paneles no sigue al radio base", () => {

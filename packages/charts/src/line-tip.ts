@@ -99,8 +99,23 @@ const BOUNCE_MS = 320;
 const ARRIVED = 1;
 
 /**
- * Draws the tips over the chart while its lines are uncovered, with the same clock and the same
- * curve as the library's. It returns how to take them away.
+ * How far the library has uncovered the line of a plot that starts at `from`. It is read from its
+ * drawing: a clock of its own would start a frame later, and the point would trail behind the line.
+ */
+function uncovered(drawing: Drawing, from: number): (() => number) | null {
+  let nearest: { readonly x?: number; readonly width?: number } | null = null;
+  const away = (x = Number.POSITIVE_INFINITY) => Math.abs(x - from);
+  for (const { type, parent } of drawing.storage.getDisplayList()) {
+    const shape = type === "ec-polyline" ? parent?.getClipPath()?.shape : undefined;
+    if (shape && away(shape.x) < away(nearest?.x)) nearest = shape;
+  }
+  const found = nearest;
+  return found && (() => (found.x ?? Number.NaN) + (found.width ?? Number.NaN));
+}
+
+/**
+ * Draws the tips over the chart while its lines are uncovered, at the edge of what is seen of
+ * them. It returns how to take them away.
  */
 export function leadLines(
   drawing: Drawing,
@@ -111,6 +126,7 @@ export function leadLines(
   let left = tips.length;
   const dots = tips.map(({ points, end, style, edge }) => {
     const point = dot(chartScale.endPointRadius, style);
+    const edgeNow = uncovered(drawing, edge.from);
     point.attr({ x: edge.from, y: end.y, ignore: true });
     drawing.add(point);
     let arrived = false;
@@ -138,6 +154,8 @@ export function leadLines(
         duration: motion.duration,
         easing: cssEasing(motion.easing),
         during: () => {
+          const now = edgeNow?.();
+          if (now !== undefined && Number.isFinite(now)) point.x = now;
           if (point.x >= end.x - ARRIVED) {
             arrive();
             return;

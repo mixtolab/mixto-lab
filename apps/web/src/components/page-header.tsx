@@ -29,7 +29,7 @@ export function PageHeader({
   icon?: ReactNode;
 }) {
   return (
-    <header className="@container flex flex-col gap-2">
+    <header data-enter="panel" className="@container flex flex-col gap-2">
       {back ? (
         <Link
           href={back.href}

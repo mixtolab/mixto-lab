@@ -130,7 +130,10 @@ export default async function PagesList({
           ) : null}
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-theme-large border bg-card text-card-foreground">
+        <div
+          data-enter="panel"
+          className="overflow-x-auto rounded-theme-large border bg-card text-card-foreground"
+        >
           <table aria-label={t("table")} className="w-full text-body">
             <thead className="text-left text-muted-foreground">
               <tr className="h-10">
@@ -157,7 +160,7 @@ export default async function PagesList({
                 const state = statusOf(p);
                 const edit = workspaceHref(slug, `/pages/${p.id}`);
                 return (
-                  <tr key={p.id} className="border-t hover:bg-muted">
+                  <tr key={p.id} data-enter="row" className="border-t motion-colors hover:bg-muted">
                     <td className="px-4 py-2.5">
                       <div className="flex items-center gap-3">
                         <PageTile slug={p.slug} large />

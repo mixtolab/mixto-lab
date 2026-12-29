@@ -76,6 +76,7 @@ export function ListToolbar({
   return (
     <form
       method="get"
+      data-enter="panel"
       className="flex flex-wrap items-center gap-2"
       onSubmit={(event) => {
         event.preventDefault();

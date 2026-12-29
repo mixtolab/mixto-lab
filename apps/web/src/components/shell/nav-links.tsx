@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import type { ComponentType, ReactNode } from "react";
 import { PageTile } from "@/components/page-tile";
+import { useSlidingMark } from "@/components/tabs";
 import { createComponentLoader } from "@/lib/component-loader";
 import { isActive, isPhoneActive, type NavItem, phoneNav } from "@/lib/nav";
 import { pageHref } from "@/lib/page-href";
@@ -32,9 +33,10 @@ const GROUP_OF: Record<NavItem["id"], "main" | "data" | "bottom"> = {
 };
 
 function itemClass(active: boolean): string {
-  return `flex h-7.5 items-center gap-2 rounded-theme px-2 text-body ${
+  // The card of the chosen one goes in its `::before`, behind the name, so that it can slide.
+  return `relative flex h-7.5 items-center gap-2 rounded-theme px-2 text-body motion-colors ${
     active
-      ? "bg-sidebar-active font-emphasis text-surface-foreground shadow-raised ring-1 ring-inset ring-sidebar-active-border"
+      ? "font-emphasis text-surface-foreground before:absolute before:inset-0 before:-z-10 before:rounded-theme before:bg-sidebar-active before:shadow-raised before:ring-1 before:ring-sidebar-active-border before:ring-inset"
       : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
   }`;
 }
@@ -130,9 +132,10 @@ export function SideNav({
   // With favorites, the bar lists those; with none, the pages as they come (ADR 0299).
   const favorites = pages.filter((page) => page.favorite === true);
   const listed = favorites.length > 0 ? favorites : pages;
+  const list = useSlidingMark<HTMLDivElement>(pathname);
   return (
     <nav aria-label={t("mainNav")} className="flex min-h-0 flex-1 flex-col">
-      <div className="flex-1 overflow-y-auto px-2 py-1">
+      <div ref={list} className="isolate flex-1 overflow-y-auto px-2 py-1">
         <ul className="flex flex-col gap-0.5">{links(of("main"))}</ul>
         {data.length === 0 ? null : (
           <Group title={t("groups.data")} labels={labels}>
@@ -161,7 +164,7 @@ export function SideNav({
         )}
       </div>
       {bottom.length === 0 ? null : (
-        <ul className="flex flex-col gap-0.5 border-t px-2 py-1.5">{links(bottom)}</ul>
+        <ul className="isolate flex flex-col gap-0.5 border-t px-2 py-1.5">{links(bottom)}</ul>
       )}
     </nav>
   );

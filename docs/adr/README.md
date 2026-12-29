@@ -293,3 +293,4 @@ cerrado después: manda el código.
 | 0302 | The content of a cell arrives                             | El equipo, 29-dic   |
 | 0303 | A desktop app with everything inside                      | El equipo, 29-dic   |
 | 0304 | A page with sample data                                   | El equipo, 29-dic   |
+| 0305 | The whole app moves with one voice                        | El equipo, 29-dic   |

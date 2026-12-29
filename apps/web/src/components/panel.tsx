@@ -15,6 +15,7 @@ export function Panel({
 }) {
   return (
     <section
+      data-enter="panel"
       aria-label={title}
       className="flex min-w-0 flex-col overflow-hidden rounded-theme-large border bg-card text-card-foreground"
     >

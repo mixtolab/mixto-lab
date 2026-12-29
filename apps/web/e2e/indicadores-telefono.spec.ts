@@ -69,7 +69,7 @@ test("teléfono (390 px): las tarjetas y los medidores van de a dos y la fila a 
   expect(terminos[2] ?? 0).toBeGreaterThan(terminos[0] ?? 0);
   // La cifra del medidor cabe dentro de su arco también en la celda angosta.
   const medidor = celda(page, "Meta de la semana");
-  const arco = await medidor.locator("svg").boundingBox();
+  const arco = await medidor.locator("svg").first().boundingBox();
   const cifra = await cifraDelMedidor(page, "Meta de la semana");
   expect(cifra.left).toBeGreaterThan(arco?.x ?? 0);
   expect(cifra.right).toBeLessThan((arco?.x ?? 0) + (arco?.width ?? 0));

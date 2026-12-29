@@ -85,7 +85,7 @@ test("los indicadores se dibujan con sus números, en es y en en; las cuatro tar
 
   // El arco del medidor entra entero en su celda y su cifra queda dentro del arco.
   const medidor = celda(page, "Meta de la semana");
-  const arco = await medidor.locator("svg").boundingBox();
+  const arco = await medidor.locator("svg").first().boundingBox();
   const cifra = await cifraDelMedidor(page, "Meta de la semana");
   const celdaMedidor = await caja(page, "Meta de la semana");
   expect(arco?.width ?? 0).toBeLessThanOrEqual(celdaMedidor.width);

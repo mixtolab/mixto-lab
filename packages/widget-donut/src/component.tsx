@@ -2,6 +2,8 @@ import type { WidgetViewProps } from "@mixto/widgets";
 import { WidgetChart } from "@mixto/widgets-kit/chart";
 import { chartShape, largestOf } from "@mixto/widgets-kit/chart-shape";
 import { chartPicks, pointSelection } from "@mixto/widgets-kit/control";
+import { countUp } from "@mixto/widgets-kit/entrance";
+import { Figure } from "@mixto/widgets-kit/figure";
 import { ChartLegend } from "@mixto/widgets-kit/legend";
 import { columnLabel } from "@mixto/widgets-kit/name";
 import { writers as makeWriters } from "@mixto/widgets-kit/numbers";
@@ -73,6 +75,13 @@ export default function Donut({
     const said = { both: t("legend", { value, share: part }), value, share: part, none: null };
     return said[chosen.legendValues];
   });
+  // Each line of the list arrives when the ring gets to its part.
+  let turned = 0;
+  const arrivals = model.slices.map((slice) => {
+    const at = turned;
+    turned += slice.share;
+    return at;
+  });
   const showTotal = chosen.showTotal && chosen.shape === "donut" && model.slices.length > 0;
 
   return (
@@ -91,9 +100,12 @@ export default function Donut({
             />
             {showTotal ? (
               <p className="pointer-events-none absolute inset-0 m-0 flex flex-col items-center justify-center text-center">
-                <span className="numeric font-emphasis text-title text-foreground">
-                  {writeTotal(model.rawTotal)}
-                </span>
+                <Figure
+                  text={writeTotal(model.rawTotal)}
+                  count={countUp(model.rawTotal, writeTotal)}
+                  size="text-title font-emphasis"
+                  wholeUnit
+                />
                 <span className="text-caption text-muted-foreground">
                   {written(chosen.totalLabel) ?? t("total")}
                 </span>
@@ -102,7 +114,7 @@ export default function Donut({
           </div>
           {chosen.showLegend ? (
             <div className="min-w-0 @cell-lg:w-1/2 @cell-lg:self-center">
-              <ChartLegend names={names} details={details} list />
+              <ChartLegend names={names} details={details} arrivals={arrivals} list />
             </div>
           ) : null}
         </div>

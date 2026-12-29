@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrival, countSteps, countUp, inView, rowDelay } from "./entrance";
+import { arrival, countSteps, countUp, inTime, inView, rowDelay } from "./entrance";
 
 describe("when the uncovering line reaches a place", () => {
   it("starts at the left edge, ends at the right one and never goes back", () => {
@@ -38,10 +38,23 @@ describe("whether a cell is seen", () => {
 
 describe("the turn of each row", () => {
   it("goes one after the other and stops adding wait after twenty", () => {
-    expect([0, 1, 20, 21, 500].map((at) => rowDelay(at, "open"))).toEqual([0, 16, 320, 320, 320]);
+    const turns = [0, 1, 20, 21, 500].map((at) => rowDelay(at, 501, "open"));
+    expect(turns).toEqual([0, 16, 320, 320, 320]);
+  });
+  it("in a short list, with enough between them to be seen", () => {
+    expect([0, 1, 2, 3].map((at) => rowDelay(at, 4, "open"))).toEqual([0, 45, 90, 135]);
+    expect(rowDelay(0, 1, "open")).toBe(0);
   });
   it("is shorter when only the data changed", () => {
-    expect(rowDelay(10, "data")).toBe(90);
+    expect(rowDelay(20, 60, "data")).toBe(180);
+  });
+});
+
+describe("everything ends before a second", () => {
+  it("a late turn comes sooner, and one that is in time is left alone", () => {
+    expect(inTime(900, 520)).toBe(460);
+    expect(inTime(100, 520)).toBe(100);
+    expect(inTime(5, 2000)).toBe(0);
   });
 });
 
