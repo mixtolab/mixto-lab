@@ -1,8 +1,8 @@
 /**
- * El gráfico declarativo en el visor, en escritorio (tarea 16 de F2, ADR 0210): una especificación
- * válida se dibuja y una que no se puede dibujar dice en su celda qué campo falla y por qué, en
- * español y en inglés, en claro y en oscuro. Lo que nunca se puede dibujar no se publica. Los datos
- * llegan por la ruta de datos de verdad.
+ * The declarative chart in the viewer, on desktop (task 16 of F2, ADR 0210): a valid specification
+ * is drawn and one that cannot be drawn says in its cell which field fails and why, in Spanish and
+ * in English, in light and in dark. What can never be drawn is not published. The data arrives
+ * through the real data route.
  */
 import { LOCALE_COOKIE } from "../src/i18n/locales";
 import { cookieName } from "../src/lib/cookie-names";

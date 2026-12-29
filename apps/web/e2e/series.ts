@@ -1,8 +1,8 @@
 /**
- * Lo común de los recorridos de los widgets de series (tarea 14 de F2, ADR 0192): un dataset de
- * ventas por día inventado, una página publicada con la línea, las barras y el combinado en sus
- * tamaños recomendados, y lo que se mira en cada uno. Los datos llegan por la ruta de datos de
- * verdad (tarea 8, ADR 0183): el motor de forma agrupa y suma en la fuente. Todo es inventado.
+ * What is common to the series widget walkthroughs (task 14 of F2, ADR 0192): a made-up
+ * sales-by-day dataset, a published page with the line, the bars and the combo at their recommended
+ * sizes, and what is looked at in each. The data arrives through the real data route (task 8, ADR
+ * 0183): the shape engine groups and adds at the source. Everything is made up.
  */
 import { plainColumn } from "@mixto/core";
 import { expect, type Page } from "./fixtures";
@@ -22,15 +22,15 @@ const COLUMNAS = [
 ] as const;
 
 /**
- * Doce días desde el 1 de marzo de 2026, uno por región en rueda (Norte, Sur, Centro). La venta
- * real llega hasta el día 9 (10.000 + 1.200 por día); la proyección, desde el 9 (10.000 + 1.500 por día).
+ * Twelve days from 1 March 2026, one region per day in rotation (Norte, Sur, Centro). Real sales reach
+ * day 9 (10.000 + 1.200 per day); the projection, from the 9th (10.000 + 1.500 per day).
  */
 const VENTAS =
   "select date '2026-03-01' + n as dia, (array['Norte', 'Sur', 'Centro'])[1 + n % 3] as region, " +
   "case when n <= 8 then 10000 + 1200 * n end as venta, case when n >= 8 then 10000 + 1500 * n end as proyeccion, " +
   "6000 + 500 * n as costo, 20 + n as margen from generate_series(0, 11) as n";
 
-/** La instalación y un dataset publicado de ventas por día y región. */
+/** The installation and a published dataset of sales by day and region. */
 export async function prepararSeries(page: Page): Promise<string> {
   await completarPrimerArranque(page);
   await crearFuente(FUENTE, { ventas: VENTAS });
@@ -85,9 +85,8 @@ const widget = (
 const POR_DIA = { groupBy: ["dia"], sort: [{ field: "dia", direction: "asc" }] };
 
 /**
- * La página de series, con los tamaños recomendados (seis columnas de doce en escritorio, a lo
- * ancho en teléfono): la línea con su proyección y sus marcas, las barras por región y el
- * combinado de dos ejes.
+ * The series page, with the recommended sizes (six columns of twelve on desktop, full width on a
+ * phone): the line with its projection and its marks, the bars by region and the two-axis combo.
  */
 export const WIDGETS_SERIES = [
   widget(
@@ -137,7 +136,7 @@ export const WIDGETS_SERIES = [
   ),
 ];
 
-/** Los textos de la app en cada idioma, leídos de las claves: aquí no se copia ninguno. */
+/** The app texts in each language, read from the keys: none is copied here. */
 async function textos(idioma: "es" | "en") {
   const { default: m } = await import(`../messages/${idioma}.json`, { with: { type: "json" } });
   return m;
@@ -146,13 +145,13 @@ async function textos(idioma: "es" | "en") {
 export const celda = (page: Page, titulo: string) =>
   page.getByRole("region", { name: titulo, exact: true });
 
-/** El resumen que la capa le da al dibujo para un lector de pantalla, con los espacios simples. */
+/** The summary the layer gives the drawing for a screen reader, with plain spaces. */
 export const resumen = async (page: Page, titulo: string) =>
   (
     (await celda(page, titulo).locator("[data-chart]").first().getAttribute("aria-label")) ?? ""
   ).replace(/\s+/g, " ");
 
-/** Cuántos colores distintos tiene el lienzo: un gráfico dibujado tiene muchos, uno vacío, uno. */
+/** How many distinct colors the canvas has: a drawn chart has many, an empty one, one. */
 export const coloresDelLienzo = (page: Page, titulo: string) =>
   celda(page, titulo)
     .locator("[data-chart] canvas")
@@ -170,8 +169,8 @@ export const coloresDelLienzo = (page: Page, titulo: string) =>
     });
 
 /**
- * Los tres gráficos se dibujan con su nombre en el idioma de la pantalla y sus números escritos
- * con el idioma del espacio (`es`): el resumen del dibujo los lleva ya escritos (ADR 0194).
+ * The three charts are drawn with their name in the screen language and their numbers written with
+ * the workspace language (`es`): the drawing summary carries them already written (ADR 0194).
  */
 export async function comprobarSeries(page: Page, idioma: "es" | "en"): Promise<void> {
   const { widgets: w } = await textos(idioma);
@@ -189,24 +188,25 @@ export async function comprobarSeries(page: Page, idioma: "es" | "en"): Promise<
     await expect.poll(() => coloresDelLienzo(page, titulo)).toBeGreaterThan(3);
   }
 
-  // La línea: la proyección se dice con texto, y la venta del día 9 (19.600) va escrita en `es`.
+  // The line: the projection is said with text, and the sale of day 9 (19.600) goes written in
+  // `es`.
   const linea = celda(page, "Venta por día");
   await expect(linea.getByText(w.lineChart.projected, { exact: true })).toBeVisible();
   await expect.poll(() => resumen(page, "Venta por día")).toContain("19.600");
 
-  // Las barras: dos series con su leyenda, y la suma por región (Centro: 48.000; costo: 37.000).
+  // The bars: two series with their legend, and the sum by region (Centro: 48.000; cost: 37.000).
   const barras = celda(page, "Venta y costo por región");
   await expect(barras.getByRole("listitem")).toHaveText(["Venta", "Costo"]);
   await expect.poll(() => resumen(page, "Venta y costo por región")).toContain("48.000");
   expect(await resumen(page, "Venta y costo por región")).toContain("37.000");
 
-  // El combinado: las barras y la línea en la leyenda, sin proyección.
+  // The combo: the bars and the line in the legend, without a projection.
   const combinado = celda(page, "Venta y margen por día");
   await expect(combinado.getByRole("listitem")).toHaveText(["Venta", "Margen"]);
   await expect(combinado.getByText(w.comboChart.projected, { exact: true })).toHaveCount(0);
 }
 
-/** Guarda una captura en la carpeta que diga `CAPTURAS_DE_SERIES`, si la hay. */
+/** Saves a capture in the folder `CAPTURAS_DE_SERIES` says, if there is one. */
 export async function capturar(page: Page, nombre: string): Promise<void> {
   const carpeta = process.env.CAPTURAS_DE_SERIES;
   if (!carpeta) return;

@@ -2,8 +2,8 @@ import type { Locator } from "@playwright/test";
 import { expect } from "./fixtures";
 
 /**
- * La lupa de un buscador cae dentro de su campo y a media altura, esté el buscador en una fila o
- * en una columna. Se mide en pantalla: las clases solas no dicen dónde queda.
+ * The magnifier of a search box falls inside its field and at mid height, whether the search box is
+ * in a row or in a column. It is measured on screen: the classes alone do not say where it ends up.
  */
 export async function lupaDentroDelCampo(campo: Locator): Promise<void> {
   const [caja, lupa] = await Promise.all([

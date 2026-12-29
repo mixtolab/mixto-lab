@@ -7,10 +7,10 @@ import { completarPrimerArranque, ESPACIO } from "./helpers";
 import { exigirS3 } from "./servicios";
 
 /**
- * "Servir y refrescar" en modo serverless (tarea 31 de F1, ADR 0111): nada corre después de
- * responder, así que el refresco queda en la cola y lo toma la llamada del programador. Lo vencido
- * se entrega igual, marcado; el refresco espera su turno y, cuando llega, el siguiente lector
- * recibe lo nuevo. Se salta sin el servicio S3 de las pruebas (`TEST_S3_*`).
+ * "Serve and refresh" in serverless mode (task 31 of F1, ADR 0111): nothing runs after responding,
+ * so the refresh stays in the queue and the scheduler call takes it. What is expired is delivered
+ * all the same, marked; the refresh waits its turn and, when it arrives, the next reader receives
+ * the new. It is skipped without the test S3 service (`TEST_S3_*`).
  */
 const FUENTE = {
   nombre: "recorrido_servir_serverless",
@@ -87,16 +87,16 @@ test("en serverless el refresco espera a la llamada de tareas, y lo vencido se e
   await cambiarFuente(FUENTE, "insert into ventas values (4, 40)");
   await page.waitForTimeout(1300);
 
-  // Lo vencido llega ya; el refresco queda en la cola y nadie lo corre solo.
+  // What is expired arrives at once; the refresh stays in the queue and nobody runs it on its own.
   const vencida = await correr();
   expect(vencida).toMatchObject({ origin: "cache", stale: true, refresh: "started" });
   expect(vencida.rows).toHaveLength(3);
   expect(await trabajos()).toEqual(["queued"]);
-  // Otro lector no encola otro.
+  // Another reader does not enqueue another.
   expect(await correr()).toMatchObject({ stale: true, refresh: "pending" });
   expect(await trabajos()).toEqual(["queued"]);
 
-  // La llamada del programador toma el refresco y lo termina.
+  // The scheduler call takes the refresh and finishes it.
   const tick = await page.request.post("/api/internal/tick", {
     headers: { authorization: `Bearer ${FLOWS_TICK_SECRET}` },
     timeout: 60_000,

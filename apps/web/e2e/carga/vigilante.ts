@@ -1,38 +1,40 @@
 /**
- * El vigilante de P4 (ADR 0114, con el cambio del ADR 0118, segunda ronda). Juzga, después de la
- * corrida, cada toma de la cola de consultas largas y cada lugar entregado, con el historial que dejan
- * los disparadores de `world.ts`. La referencia sale del texto de P4, no del código que vigila:
+ * The watcher of P4 (ADR 0114, with the change of ADR 0118, second round). It judges, after the run, each
+ * take from the long query queue and each slot delivered, with the history the triggers of `world.ts` leave.
+ * The reference comes from the text of P4, not from the code it watches:
  *
- * - (a) "en la cola de una conexión, el siguiente que recibe lugar es el que lleva menos lugares de
- *   su persona en esa conexión, y si empatan, el que llegó primero";
- * - "la cola de consultas largas se toma por turnos entre personas, no por llegada", salvo la
- *   excepción del 0118: la activa de la señal va primero, y quien llega después espera a lo más una
- *   llamada. No se exime nada más.
+ * - (a) "in a connection's queue, the next to receive a slot is the one whose person holds fewer
+ *   slots in that connection, and if they tie, the one that arrived first";
+ * - "the long query queue is taken by turns between people, not by arrival", except the
+ *   exception of 0118: the active one of the signal goes first, and whoever arrives afterwards waits
+ *   at most one call. Nothing else is exempted.
  *
- * Lo difícil es saber qué veía la transacción juzgada cuando decidió: lee en varias sentencias, y el
- * disparador anota en otra, más tarde. El vigilante solo marca lo que puede demostrar:
+ * The hard part is knowing what the judged transaction saw when it decided: it reads in several statements,
+ * and the trigger notes in another, later. The watcher only marks what it can prove:
  *
- * - G, la foto de la última fila del historial anotada antes de que empezara la transacción juzgada
- *   (reloj menor que su `now()`), es anterior a todo lo que esa transacción leyó. Lo que escribió una
- *   transacción visible en G, lo vio.
- * - Lo que escribió una transacción que no es visible en G y que recibió su número antes que la
- *   juzgada pudo verse o no, o tener el candado de su fila cuando la juzgada la saltó: lo que toca queda
- *   fuera del juicio (`concurrent`). Eso cubre otra toma a la vez, el adelanto de `run_after` de la
- *   prueba y un lugar que se soltó a la vez. El orden es el de los números, no un reloj: Postgres los
- *   asigna de a uno, en la primera escritura o el primer candado de cada transacción.
+ * - G, the snapshot of the last history row noted before the judged transaction started
+ *   (clock earlier than its `now()`), is earlier than everything that transaction read. What a
+ *   transaction visible in G wrote, it saw.
+ * - What was written by a transaction that is not visible in G and that received its number before
+ *   the judged one may have been seen or not, or have held the lock of its row when the judged one
+ *   skipped it: what it touches is left out of the judgement (`concurrent`). That covers another take
+ *   at the same time, the test bringing `run_after` forward and a slot released at the same time.
+ *   The order is that of the numbers, not of a clock: Postgres assigns them one at a time, on the
+ *   first write or the first lock of each transaction.
  *
- * Supuestos (los dice el PR): el reloj del servidor no retrocede durante la corrida (de él sale cuál es
- * G, y nada más; si retrocede, se nota sin reloj y la prueba falla con eso: `clockWentBack`), quien escribe la consulta de otra persona recibe su número al tomar su candado (la
- * cola toma de a una, y la prueba adelanta `run_after` de a una), y lo que no deja versión no cambió nada
- * que importe. El vigilante no ve una
- * transacción que se deshace ni un candado sobre una fila que no se llega a escribir (`skip locked`
- * salta esa fila, y aquí no queda por qué). Si fallan, el vigilante puede dar un rojo falso; nunca se
- * pierden ni se corrompen datos. Por eso un salto trae su historial (`explainTurnSkip`).
+ * Assumptions (the PR says them): the server clock does not go back during the run (which G it is comes from
+ * it, and nothing else; if it goes back, it is noticed without a clock and the test fails with that:
+ * `clockWentBack`), whoever writes another person's query receives their number on taking its lock (the queue
+ * takes one at a time, and the test brings `run_after` forward one at a time), and what leaves no version did
+ * not change anything that matters. The watcher does not see a transaction that is undone or a lock on a row
+ * that does not get written (`skip locked` skips that row, and here no reason why is left). If they fail, the
+ * watcher may give a false red; data is never lost or corrupted. That is why a skip brings its history
+ * (`explainTurnSkip`).
  */
 import type { Database } from "@mixto/db";
 import { sql } from "drizzle-orm";
 
-// ── Fotos de transacciones ─────────────────────────────────────────────────────────────
+// ── Transaction snapshots ──────────────────────────────────────────────────────────────
 
 export interface Snap {
   xmin: bigint;
@@ -40,7 +42,7 @@ export interface Snap {
   xip: ReadonlySet<bigint>;
 }
 
-/** `xmin:xmax:xip,xip,...`, el texto de un `pg_snapshot`. */
+/** `xmin:xmax:xip,xip,...`, the text of a `pg_snapshot`. */
 export function parseSnap(text: string): Snap {
   const [xmin = "0", xmax = "0", xip = ""] = text.split(":");
   return {
@@ -55,7 +57,7 @@ export function parseSnap(text: string): Snap {
   };
 }
 
-/** Si la foto ve lo que escribió `xid` (ya confirmada cuando se sacó la foto). */
+/** Whether the snapshot sees what `xid` wrote (already committed when the snapshot was taken). */
 export function sees(snap: Snap, xid: bigint): boolean {
   return xid < snap.xmin || (xid < snap.xmax && !snap.xip.has(xid));
 }
@@ -64,9 +66,9 @@ interface Stamp {
   seq: number;
   xid: bigint;
   snap: Snap;
-  /** `now()` de la transacción que escribió, en microsegundos. */
+  /** `now()` of the transaction that wrote, in microseconds. */
   txNow: bigint;
-  /** `clock_timestamp()` al anotar, en microsegundos. */
+  /** `clock_timestamp()` on noting, in microseconds. */
   clock: bigint;
 }
 
@@ -93,8 +95,8 @@ export interface SlotVersion extends Stamp {
   maxConcurrent: number;
   maxPerPerson: number;
   /**
-   * La versión de la señal que leyó la transacción que escribió el lugar (`whole:<n>,async:<n>`, o
-   * `none` sin filas); `null` si no la leyó.
+   * The signal version read by the transaction that wrote the slot (`whole:<n>,async:<n>`, or
+   * `none` without rows); `null` if it did not read it.
    */
   seen: string | null;
 }
@@ -111,9 +113,9 @@ export interface WatchHistory {
   signals: SignalVersion[];
 }
 
-/** La foto G de una transacción que empezó en `txNow`: la última anotada antes. */
+/** The snapshot G of a transaction that started at `txNow`: the last one noted before. */
 function photoBefore(stamps: readonly Stamp[], txNow: bigint): Stamp | undefined {
-  // `stamps` va ordenado por reloj.
+  // `stamps` goes ordered by clock.
   let lo = 0;
   let hi = stamps.length;
   while (lo < hi) {
@@ -125,16 +127,19 @@ function photoBefore(stamps: readonly Stamp[], txNow: bigint): Stamp | undefined
 }
 
 /**
- * Si lo que escribió `xid` estaba confirmado cuando se anotó `g`. La foto de una transacción no lista
- * a la propia entre las que siguen en curso: lo que escribió `g` mismo no estaba confirmado todavía.
+ * Whether what `xid` wrote was committed when `g` was noted. A transaction's snapshot does not list
+ * its own among those still in progress: what `g` itself wrote was not committed yet.
  */
 function seenBy(g: Stamp, xid: bigint): boolean {
   return xid !== g.xid && sees(g.snap, xid);
 }
 
-/** Lo que se anota de una versión cuando el reloj retrocedió: dónde mirar en el historial. */
+/** What is noted of a version when the clock went back: where to look in the history. */
 export interface ClockBack {
-  /** La versión juzgada y su foto G, con su número, su foto, su `now()` y su reloj. */
+  /**
+   * The judged version and its snapshot G, with its number, its snapshot, its `now()` and its
+   * clock.
+   */
   judged: string;
   g: string;
 }
@@ -144,40 +149,42 @@ const describeStamp = (stamp: Stamp): string =>
   `${[...stamp.snap.xip].join(",")}, now() ${stamp.txNow}, reloj ${stamp.clock}`;
 
 /**
- * Si el reloj del servidor retrocedió entre G y la juzgada, sin mirar el reloj. G se elige por el reloj
- * (anotada antes de que la juzgada empezara). Con el reloj bien, todo lo que G ve terminó antes de que la
- * juzgada empezara, así que tiene número menor que el de la juzgada, que lo recibe después de empezar; y
- * el número de G también es menor. Si G tiene número mayor, o ve terminada una transacción con número
- * mayor o igual (el `xmax` de su foto es la última terminada más uno), G es posterior a la juzgada aunque
- * su reloj diga lo contrario: el reloj retrocedió. Con el reloj bien nunca da verdadero.
+ * Whether the server clock went back between G and the judged one, without looking at the clock. G is
+ * chosen by the clock (noted before the judged one started). With the clock right, everything G sees
+ * finished before the judged one started, so it has a number lower than the judged one's, which receives
+ * it after starting; and G's number is also lower. If G has a higher number, or sees finished a
+ * transaction with a higher or equal number (the `xmax` of its snapshot is the last finished plus one), G
+ * is later than the judged one even though its clock says otherwise: the clock went back. With the clock
+ * right it never gives true.
  */
 function clockWentBack(g: Stamp, judged: Stamp): boolean {
   return g.xid > judged.xid || g.snap.xmax > judged.xid;
 }
 
 /**
- * Si lo escribió una transacción a la vez que la juzgada: G no lo ve, y esa transacción recibió su número
- * antes que la juzgada. Pudo verla la juzgada o no, y pudo tener el candado de la fila cuando la juzgada
- * pasó por ella.
+ * Whether it was written by a transaction concurrent with the judged one: G does not see it, and that
+ * transaction received its number before the judged one. The judged one may have seen it or not, and it
+ * may have held the lock of the row when the judged one went through it.
  *
- * El orden sale de los números, no de un reloj: Postgres los asigna de a uno, cuando la transacción
- * escribe o toma un candado por primera vez. La toma de la cola toma de a una fila, así que recibe su
- * número al tomar la suya, después de haber pasado por las que iban antes. Una transacción con número
- * mayor tomó su primer candado después, y el de la fila de otra persona no antes: no lo tenía cuando la
- * toma pasó por ella. El número no se compara con el `xmax` de la foto: ese es la última terminada más
- * uno, y una transacción que ya corría puede tener un número mayor (lo que pasó en la carga).
+ * The order comes from the numbers, not from a clock: Postgres assigns them one at a time, when the
+ * transaction writes or takes a lock for the first time. The queue take takes one row at a time, so it
+ * receives its number on taking its own, after having gone through those ahead. A transaction with a
+ * higher number took its first lock afterwards, and that of another person's row no earlier: it did not
+ * hold it when the take went through it. The number is not compared with the `xmax` of the snapshot: that
+ * is the last finished plus one, and a transaction already running can have a higher number (what
+ * happened in the load test).
  *
- * Hacia dónde falla: si quien escribió la fila de otra persona había escrito antes otra cosa, su número
- * es más chico de lo que dice su candado, y el vigilante no juzga a esa persona aunque pudiera (no
- * marca un salto que sí hubo). Por eso la prueba adelanta `run_after` de a una consulta. Si la toma
- * juzgada tomara varias filas, recibe su número en la primera, y el vigilante puede juzgar a alguien
- * cuya fila estaba tomada cuando pasó: un rojo falso, con su historial.
+ * Which way it fails: if whoever wrote another person's row had written something else before, their
+ * number is smaller than what their lock says, and the watcher does not judge that person even though it
+ * could (it does not mark a skip that did happen). That is why the test brings `run_after` forward one
+ * query at a time. If the judged take took several rows, it receives its number at the first, and the
+ * watcher may judge someone whose row was taken when it went through: a false red, with its history.
  */
 function concurrent(version: Stamp, judged: Stamp, g: Stamp): boolean {
   return !seenBy(g, version.xid) && version.xid < judged.xid;
 }
 
-/** La última versión que ve una foto (con lo propio de la transacción `own`, que se ve a sí misma). */
+/** The last version a snapshot sees (with the own of the transaction `own`, which sees itself). */
 function latestSeen<T extends Stamp>(
   versions: readonly T[],
   snap: Snap,
@@ -190,7 +197,7 @@ function latestSeen<T extends Stamp>(
   return found;
 }
 
-/** La última versión confirmada cuando se anotó `g`. */
+/** The last committed version when `g` was noted. */
 function latestBefore<T extends Stamp>(versions: readonly T[], g: Stamp): T | undefined {
   let found: T | undefined;
   for (const version of versions) {
@@ -199,7 +206,7 @@ function latestBefore<T extends Stamp>(versions: readonly T[], g: Stamp): T | un
   return found;
 }
 
-/** Todas las versiones del historial, por reloj: donde se busca la foto G. */
+/** All the versions of the history, by clock: where the snapshot G is looked for. */
 function byClock(history: WatchHistory): Stamp[] {
   return [...history.jobs, ...history.slots, ...history.signals].sort((a, b) =>
     a.clock < b.clock ? -1 : a.clock > b.clock ? 1 : 0,
@@ -217,41 +224,43 @@ function groupBy<T, K>(items: readonly T[], key: (item: T) => K): Map<K, T[]> {
   return out;
 }
 
-// ── Los turnos de la cola de consultas largas ──────────────────────────────────────────
+// ── The turns of the long query queue ──────────────────────────────────────────────────
 
 export interface TurnSkip {
-  /** La versión de la toma en el historial (`seq`). */
+  /** The version of the take in the history (`seq`). */
   seq: number;
-  /** La consulta tomada y su persona. */
+  /** The taken query and its person. */
   jobId: string;
   userId: string;
-  /** Las personas que esperaban y llevaban más sin que se les tomara una. */
+  /** The people who were waiting and had gone longer without one of theirs being taken. */
   ahead: string[];
 }
 
 export interface TurnVerdict {
-  /** Tomas de primer plano (las de refrescos no se juzgan aquí: su orden es del ADR 0111). */
+  /** Foreground takes (refresh ones are not judged here: their order belongs to ADR 0111). */
   claims: number;
-  /** Tomas sin foto anterior (las primeras de la corrida): no se juzgan. */
+  /** Takes without an earlier snapshot (the first of the run): not judged. */
   unjudged: number;
-  /** Tomas juzgadas en que otra persona esperaba con una consulta tomable. */
+  /** Judged takes in which another person was waiting with a takeable query. */
   withWaiting: number;
-  /** Tomas de la activa de la señal que pasaron delante de alguien: la excepción, contadas aparte. */
+  /**
+   * Takes of the active one of the signal that went ahead of someone: the exception, counted apart.
+   */
   active: number;
-  /** Personas que no se juzgaron en una toma porque algo suyo cambió a la vez. */
+  /** People who were not judged in a take because something of theirs changed at the same time. */
   ambiguous: number;
-  /** Tomas cuya foto G resultó posterior a ellas: el reloj retrocedió (`clockWentBack`). */
+  /** Takes whose snapshot G turned out later than them: the clock went back (`clockWentBack`). */
   clockBack: ClockBack[];
   skips: TurnSkip[];
 }
 
 /**
- * Cada toma de una consulta de primer plano, contra el texto: se toma por turnos entre personas, y
- * el turno es de la persona a la que hace más que no se le toma una (quien nunca tuvo una, primero).
- * Una persona R está antes que la tomada P si esperaba (una consulta suya de primer plano, tomable a
- * la hora de la toma, que la toma vio) y su última toma es anterior a la de P. Los empates no se
- * marcan. La toma de una consulta que fue la activa de una versión de la señal, escrita después de su
- * toma anterior y antes de esta, es la excepción.
+ * Each take of a foreground query, against the text: it is taken by turns between people, and the
+ * turn belongs to the person who has gone longest without one of theirs being taken (whoever never
+ * had one, first). A person R is ahead of the taken one P if they were waiting (a foreground query of
+ * theirs, takeable at the time of the take, which the take saw) and their last take is earlier than
+ * P's. Ties are not marked. The take of a query that was the active one of a signal version, written
+ * after their previous take and before this one, is the exception.
  */
 export function judgeTurns(history: WatchHistory): TurnVerdict {
   const verdict: TurnVerdict = {
@@ -306,10 +315,10 @@ export function judgeTurns(history: WatchHistory): TurnVerdict {
     for (const [userId, jobIds] of jobsOf) {
       if (userId === undefined || userId === claim.userId) continue;
       const versions = jobIds.flatMap((jobId) => byJob.get(jobId) ?? []);
-      // Tuvo su turno en esta misma toma.
+      // Had their turn in this very take.
       if (versions.some((version) => version.xid === own)) continue;
-      // Algo suyo lo escribió una transacción a la vez: pudo verse o no, o tener el candado de su fila
-      // cuando la toma la saltó (`skip locked`).
+      // Something of theirs was written by a concurrent transaction: it may have been seen or not, or
+      // have held the lock of its row when the take skipped it (`skip locked`).
       if (versions.some((version) => concurrent(version, claim, g))) {
         verdict.ambiguous += 1;
         continue;
@@ -343,15 +352,15 @@ export function judgeTurns(history: WatchHistory): TurnVerdict {
   return verdict;
 }
 
-/** Lo que se muestra de cada persona en un salto: las versiones de cada consulta, como mucho. */
+/** What is shown of each person in a skip: the versions of each query, at most. */
 const EXPLAIN_VERSIONS = 30;
 
 /**
- * Lo que vio el vigilante en un salto de turnos, para el mensaje de la aserción: así un rojo trae su
- * historial. La toma y su foto G; de quien tomó y de quienes esperaban, cada consulta desde la última
- * versión que ve G hasta poco después de la toma; las tomas de otras transacciones a la vez; y la señal
- * de alrededor. Las horas, en milisegundos
- * desde el `now()` de la toma. `G` y `T` dicen si G y la foto de la toma veían la versión.
+ * What the watcher saw in a turn skip, for the assertion message: that way a red brings its history.
+ * The take and its snapshot G; of who took and of those waiting, each query from the last version G
+ * sees until shortly after the take; the takes of other transactions at the same time; and the
+ * surrounding signal. The times, in milliseconds since the take's `now()`. `G` and `T` say whether G
+ * and the take's snapshot saw the version.
  */
 export function explainTurnSkip(history: WatchHistory, skip: TurnSkip): string {
   const claim = history.jobs.find((version) => version.seq === skip.seq);
@@ -391,8 +400,8 @@ export function explainTurnSkip(history: WatchHistory, skip: TurnSkip): string {
       }
     }
   }
-  // Las tomas de otras transacciones a la vez (`concurrent`): una con candado sobre la consulta de quien
-  // esperaba hace que la toma la salte.
+  // The takes of other transactions at the same time (`concurrent`): one with a lock on the query of
+  // whoever was waiting makes the take skip it.
   const takes = claimsIn(history.jobs);
   const others = history.jobs
     .filter(
@@ -422,10 +431,10 @@ export function explainTurnSkip(history: WatchHistory, skip: TurnSkip): string {
 }
 
 /**
- * Las tomas: las versiones en curso que cambiaron `claimed_at`. Solo la toma lo escribe, siempre mayor
- * que el anterior de la misma consulta: casi siempre es el `now()` de su transacción, y 1 µs después del
- * anterior si dos tomas empezaron en el mismo microsegundo. Lo demás que escribe una consulta en curso
- * (la renovación de la toma, el lugar, el trabajo) lo deja igual.
+ * The takes: the in-progress versions that changed `claimed_at`. Only the take writes it, always greater
+ * than the previous one of the same query: almost always it is the `now()` of its transaction, and 1 µs
+ * after the previous one if two takes started in the same microsecond. Everything else that writes a
+ * query in progress (the renewal of the take, the slot, the job) leaves it the same.
  */
 function claimsIn(jobs: readonly JobVersion[]): Set<JobVersion> {
   const takes = new Set<JobVersion>();
@@ -445,60 +454,64 @@ function claimsIn(jobs: readonly JobVersion[]): Set<JobVersion> {
   return takes;
 }
 
-// ── El orden de la cola de una conexión ────────────────────────────────────────────────
+// ── The order of a connection's queue ──────────────────────────────────────────────────
 
-/** Microsegundos a milisegundos enteros: la precisión con que el reparto lee la llegada. */
+/** Microseconds to whole milliseconds: the precision with which the distribution reads arrival. */
 const millis = (micros: bigint): bigint => micros / 1000n;
 
 export interface SeatSkip {
   slotId: string;
   connectionId: string;
   userId: string;
-  /** Cuántos iban seguro delante, y cuántos lugares había como mucho. */
+  /** How many were certainly ahead, and how many slots there were at most. */
   ahead: number;
   free: number;
 }
 
 export interface SeatVerdict {
-  /** Lugares de primer plano entregados: los que se juzgan. */
+  /** Foreground slots delivered: those that are judged. */
   given: number;
   /**
-   * Lugares entregados, de primer plano o de segundo, por una transacción que no leyó la señal: el
-   * paso siempre la lee antes de repartir, así que no debería haber ninguno.
+   * Slots delivered, foreground or background, by a transaction that did not read the signal: the
+   * step always reads it before distributing, so there should be none.
    */
   unversioned: number;
   unjudged: number;
-  /** Entregas juzgadas con alguien esperando en la cola directa de la conexión. */
+  /** Deliveries judged with someone waiting in the connection's direct queue. */
   withWaiting: number;
   /**
-   * Entregas juzgadas a quien tenía seguro menos lugares ahí que alguien que esperaba desde antes: el
-   * reparto fue por menos lugares de la persona y no por llegada. La prueba lo pide mayor que cero
-   * donde arma ese caso, para saber que el camino se recorrió.
+   * Deliveries judged to whoever certainly had fewer slots there than someone who had been waiting
+   * longer: the distribution went by the person's fewer slots and not by arrival. The test asks for
+   * it greater than zero where it builds that case, to know the path was walked.
    */
   byFewer: number;
-  /** Entregas cuya foto G resultó posterior a ellas: el reloj retrocedió (`clockWentBack`). */
+  /**
+   * Deliveries whose snapshot G turned out later than them: the clock went back (`clockWentBack`).
+   */
   clockBack: ClockBack[];
   skips: SeatSkip[];
 }
 
 /**
- * Cada lugar entregado, contra P4(a): con `free` lugares libres, los reciben los primeros `free` en
- * orden de menos lugares de su persona en la conexión y, si empatan, de llegada; cada lugar que recibe
- * una persona le suma uno a ella, y nadie pasa sus topes (la persona en todas sus conexiones, la
- * persona en la conexión, P2 y P4(b)). Se marca una entrega si al menos `free` de los que esperaban
- * iban seguro delante de quien la recibió y seguro podían tomarla. "Seguro" cuenta con lo que pudo
- * cambiar a la vez: un lugar que se soltó a la vez cuenta como ocupado para los topes de los demás y
- * como libre para `free`; quien llegó a la cola a la vez no cuenta. El asiento de la activa de la
- * señal no se cuenta: solo puede dejar menos lugares para los demás.
+ * Each slot delivered, against P4(a): with `free` free slots, they are received by the first `free` in
+ * order of fewer slots of their person in the connection and, if they tie, of arrival; each slot a
+ * person receives adds one to them, and nobody passes their caps (the person across all their
+ * connections, the person in the connection, P2 and P4(b)). A delivery is marked if at least `free` of
+ * those waiting were certainly ahead of whoever received it and could certainly take it. "Certainly"
+ * counts with what may have changed at the same time: a slot released at the same time counts as taken
+ * for the others' caps and as free for `free`; whoever arrived at the queue at the same time does not
+ * count. The seat of the active one of the signal is not counted: it can only leave fewer slots for the
+ * others.
  *
- * Quien llega y entra sin haber esperado (sin fila en la cola) llega después de todos los que esperan.
- * Una consulta larga llega cuando se pidió. La llegada se compara en milisegundos, la precisión con que
- * la lee el reparto (una fecha de JavaScript): dos llegadas del mismo milisegundo son a la vez y no se
- * juzgan entre sí. El segundo plano no se juzga aquí (sus topes los vigila el
- * pico de la conexión).
+ * Whoever arrives and gets in without having waited (without a row in the queue) arrives after all
+ * those waiting. A long query arrives when it was asked. Arrival is compared in milliseconds, the
+ * precision with which the distribution reads it (a JavaScript date): two arrivals of the same
+ * millisecond are simultaneous and are not judged against each other. Background is not judged here
+ * (its caps are watched by the connection's peak).
  *
- * Además cuenta los lugares entregados, de cualquier plano, por quien no leyó la señal en la misma
- * transacción (`unversioned`): sin leerla, el reparto no pudo contar el asiento de la activa.
+ * It also counts the slots delivered, of any ground, by whoever did not read the signal in the same
+ * transaction (`unversioned`): without reading it, the distribution could not count the seat of the
+ * active one.
  */
 export function judgeSeats(history: WatchHistory): SeatVerdict {
   const verdict: SeatVerdict = {
@@ -544,8 +557,8 @@ export function judgeSeats(history: WatchHistory): SeatVerdict {
     const cap = given.maxConcurrent;
     const share = cap >= 3 ? cap - 1 : cap;
     const perPerson = given.maxPerPerson;
-    // Lo que pudo ver quien entregó: lo que ve la foto del disparador, y lo que veía G si algo cambió
-    // a la vez.
+    // What whoever delivered could have seen: what the trigger's snapshot sees, and what G saw if
+    // something changed at the same time.
     const runningNow = (version: SlotVersion | undefined) =>
       version !== undefined &&
       version.op !== "D" &&
@@ -570,8 +583,9 @@ export function judgeSeats(history: WatchHistory): SeatVerdict {
       if (runningNow(late) && runningNow(early)) lower.push(late);
       if (runningNow(late)) upper.push(late);
       else if (early !== undefined && runningNow(early)) upper.push(early);
-      // Quien espera renueva su fila cada vez que mira: lo que importa (que espera, desde cuándo) no
-      // cambia. Si ya esperaba sin vencer en G, esperaba también cuando se repartió.
+      // Whoever waits renews their row each time they look: what matters (that they wait, since
+      // when) does not change. If they were already waiting without expiring in G, they were also
+      // waiting when it was distributed.
       if (waitingNow(late) && waitingNow(early)) waiters.push(late);
     }
     if (waiters.length === 0) continue;
@@ -585,16 +599,16 @@ export function judgeSeats(history: WatchHistory): SeatVerdict {
       list.filter((slot) => slot.userId === userId && !slot.background).length;
     const free = cap - lower.filter((slot) => slot.connectionId === given.connectionId).length;
     const mineHere = here(lower, given.userId);
-    // Quien entra sin haber esperado llega detrás de todos; quien esperaba, cuando llegó a la cola;
-    // una consulta larga, cuando se pidió.
+    // Whoever gets in without having waited arrives behind all; whoever was waiting, when they
+    // arrived at the queue; a long query, when it was asked.
     const arrived =
       before?.state === "waiting" && before.op !== "D"
         ? given.createdAt
         : jobIds.has(given.slotId)
           ? given.createdAt
           : null;
-    // Por menos lugares y no por llegada: alguien de otra persona esperaba desde antes, con seguro más
-    // lugares ahí que los que, como mucho, tenía quien recibió.
+    // By fewer slots and not by arrival: someone of another person had been waiting longer, with
+    // certainly more slots there than whoever received had at most.
     const mineUpper = here(upper, given.userId);
     if (
       arrived !== null &&
@@ -645,7 +659,7 @@ export function judgeSeats(history: WatchHistory): SeatVerdict {
   return verdict;
 }
 
-// ── Leer el historial ──────────────────────────────────────────────────────────────────
+// ── Reading the history ────────────────────────────────────────────────────────────────
 
 const micros = (column: string) => `(extract(epoch from ${column}) * 1000000)::bigint::text`;
 

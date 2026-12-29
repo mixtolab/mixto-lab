@@ -1,4 +1,4 @@
-/** La galería vive aparte del producto: nadie la declara ni la importa. */
+/** The gallery lives apart from the product: nobody declares or imports it. */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";

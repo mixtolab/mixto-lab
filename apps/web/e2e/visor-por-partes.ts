@@ -1,9 +1,9 @@
 /**
- * Lo común del recorrido «por partes», en escritorio y en teléfono: la ruta de datos en lote de
- * verdad (tarea 8 de F2, ADR 0183). Un lector abre una página con dos datasets, uno de ellos
- * retenido en la fuente por un candado que tiene la prueba. Los widgets del rápido se dibujan
- * mientras el lento sigue cargando, todo en una sola petición, y el lento se dibuja apenas la fuente
- * lo suelta. No hay esperas por tiempo: la barrera es el candado. Todo es inventado.
+ * What is common to the «por partes» walkthrough, on desktop and on a phone: the real batch data
+ * route (task 8 of F2, ADR 0183). A viewer opens a page with two datasets, one of them held at the
+ * source by a lock the test holds. The widgets of the fast one are drawn while the slow one is still
+ * loading, all in a single request, and the slow one is drawn as soon as the source releases it.
+ * There are no waits by time: the barrier is the lock. Everything is made up.
  */
 import { plainColumn } from "@mixto/core";
 import { closeDatabase, createDatabase } from "@mixto/db";
@@ -19,7 +19,10 @@ const API = `/api/w/${ESPACIO.direccion}`;
 const FUENTE: Fuente = { nombre: "visor_partes", clave: "clave-inventada-por-partes-1" };
 const COLUMNAS = [plainColumn("tienda", "text"), plainColumn("venta", "integer")];
 
-/** Crea y publica por la API un dataset con la tienda y la venta de esa tabla de la fuente. */
+/**
+ * Creates and publishes through the API a dataset with the store and the sales of that source
+ * table.
+ */
 export async function publicarDataset(
   page: Page,
   conexion: string,
@@ -46,7 +49,7 @@ export async function publicarDataset(
   return id;
 }
 
-/** Un widget de prueba de valor: la venta por tienda del dataset que nombra. */
+/** A test value widget: the sales by store of the dataset it names. */
 function porTienda(id: string, title: string, dataset: string, fila: number) {
   const caja = { x: (fila % 2) * 6, y: 0, w: 6, h: 3 };
   return {
@@ -69,7 +72,7 @@ function porTienda(id: string, title: string, dataset: string, fila: number) {
   };
 }
 
-/** Toma la tabla lenta de la fuente hasta que se llame a lo que devuelve. */
+/** Takes the slow table of the source until what it returns is called. */
 async function retenerTabla(tabla: string): Promise<() => Promise<void>> {
   const db = createDatabase(ADMIN_DATABASE_URL, { poolMax: 1 });
   let soltar = () => {};
@@ -87,7 +90,7 @@ async function retenerTabla(tabla: string): Promise<() => Promise<void>> {
     tomada();
     await suelta;
   });
-  // Si la transacción falla antes de tomar el candado, la prueba no espera para siempre.
+  // If the transaction fails before taking the lock, the test does not wait forever.
   await Promise.race([yaTomada, transaccion]);
   return async () => {
     soltar();
@@ -96,7 +99,7 @@ async function retenerTabla(tabla: string): Promise<() => Promise<void>> {
   };
 }
 
-/** El recorrido entero, con la ventana dada para el lector. */
+/** The whole walkthrough, with the window given for the viewer. */
 export async function recorrerPorPartes(
   page: Page,
   browser: Browser,
@@ -139,7 +142,7 @@ export async function recorrerPorPartes(
   );
   expect(publicada.status(), await publicada.text()).toBe(200);
 
-  // El lector solo tiene `page.view`: sus datos salen por la página (ADR 0183).
+  // The viewer only has `page.view`: their data goes out through the page (ADR 0183).
   const contexto = await browser.newContext({ locale: "es-ES", viewport });
   const lector = await entrarComoLector(page, () => contexto.newPage());
   const pedidos: string[] = [];
@@ -155,7 +158,7 @@ export async function recorrerPorPartes(
     await expect(rapido.getByRole("cell", { name: "Norte", exact: true })).toBeVisible();
     await expect(rapido.getByRole("cell", { name: "15", exact: true })).toBeVisible();
     await expect(rapido.getByRole("cell", { name: "20", exact: true })).toBeVisible();
-    // El lento sigue esperando a la fuente, en la misma respuesta.
+    // The slow one keeps waiting for the source, in the same response.
     const lento = celda(lector, "Ventas lentas");
     await lento.scrollIntoViewIfNeeded();
     await expect(lento.getByRole("status")).toContainText(textos.loading);

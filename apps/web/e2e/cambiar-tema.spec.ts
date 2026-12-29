@@ -12,14 +12,14 @@ const FONDO_CLARO = "#fef3c7";
 const FONDO_OSCURO = "#1e293b";
 
 /**
- * Cambia un color del tema guardado, como lo hará el editor de tema (F3): solo la base. El cambio va
- * en `custom`, con el tema de fábrica sobre el que se hizo.
+ * Changes a color of the saved theme, as the theme editor (F3) will: only the database. The change
+ * goes in `custom`, with the factory theme it was made over.
  */
 async function pintarTema(variante: "light" | "dark", color: string, valor: string): Promise<void> {
   await withDatabase(async (db) => {
     await db.$client.query(
-      // Lo guardado son solo diferencias: ni los cambios ni la mitad (claro u oscuro) tienen que
-      // estar todavía.
+      // What is saved is only differences: neither the changes nor the half (light or dark) have to
+      // be there yet.
       `update theme set tokens = tokens || jsonb_build_object('custom',
          jsonb_build_object('base', $4::int) || coalesce(tokens -> 'custom', '{}'::jsonb)
          || jsonb_build_object($1::text,
@@ -43,9 +43,9 @@ function fondoDelCuerpo(page: Page): Promise<string> {
 }
 
 /**
- * Espera a que el modo elegido quede guardado. El menú lo aplica en la pantalla al instante y lo
- * guarda después, con una petición al servidor: recargar antes de que esa petición termine la
- * corta, y la página vuelve con el modo anterior.
+ * Waits for the chosen mode to be saved. The menu applies it on the screen instantly and saves it
+ * afterwards, with a request to the server: reloading before that request finishes cuts it, and the
+ * page comes back with the previous mode.
  */
 async function modoGuardado(page: Page, modo: "light" | "dark"): Promise<void> {
   await expect
@@ -63,17 +63,17 @@ test("cambiar el tema: un color nuevo en la base se ve en la petición siguiente
   expect(await variable(page, "--mx-background")).toBe(factoryTheme.light.background);
   expect(await fondoDelCuerpo(page)).toBe(rgb(factoryTheme.light.background));
 
-  // Se cambia el fondo claro en la base y se recarga: la interfaz cambia sola.
+  // The light background is changed in the database and reloaded: the interface changes on its own.
   await pintarTema("light", "background", FONDO_CLARO);
   await page.reload();
   expect(await variable(page, "--mx-background")).toBe(FONDO_CLARO);
   expect(await fondoDelCuerpo(page)).toBe("rgb(254, 243, 199)");
 
-  // La pantalla de apariencia muestra el valor guardado.
+  // The appearance screen shows the saved value.
   await page.goto(`/w/${ESPACIO.direccion}/settings/appearance`);
   await expect(page.getByText(FONDO_CLARO)).toBeVisible();
 
-  // Pasar a oscuro usa la otra mitad del tema, que también viene de la base.
+  // Going to dark uses the other half of the theme, which also comes from the database.
   await pintarTema("dark", "background", FONDO_OSCURO);
   await page.getByRole("button", { name: "Menú de la cuenta" }).click();
   await page.getByRole("menuitemradio", { name: "Oscuro" }).click();
@@ -84,7 +84,7 @@ test("cambiar el tema: un color nuevo en la base se ve en la petición siguiente
   expect(await variable(page, "--mx-background")).toBe(FONDO_OSCURO);
   expect(await fondoDelCuerpo(page)).toBe("rgb(30, 41, 59)");
 
-  // El modo queda guardado: al volver a claro se ve el fondo claro de la base.
+  // The mode is saved: on going back to light the light background of the database is seen.
   await page.getByRole("button", { name: "Menú de la cuenta" }).click();
   await page.getByRole("menuitemradio", { name: "Claro" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-mode", "light");

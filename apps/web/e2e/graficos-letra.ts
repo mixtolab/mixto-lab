@@ -1,8 +1,9 @@
 /**
- * Un gráfico con una letra de archivo queda medido con la letra que se ve, llegue a tiempo, tarde,
- * muy tarde o nunca. La librería guarda las medidas por letra: si midiera antes de que llegue, la
- * leyenda quedaría repartida con las de la letra de reemplazo. Se compara lo dibujado con el mismo
- * gráfico hecho con la letra ya cargada (o, si no llega, con la de reemplazo sola).
+ * A chart with a file font is left measured with the font that is seen, whether it arrives on time,
+ * late, very late or never. The library saves the measures per font: if it measured before it
+ * arrives, the legend would be left laid out with those of the fallback font. What is drawn is
+ * compared with the same chart made with the font already loaded (or, if it does not arrive, with
+ * the fallback alone).
  */
 import { factoryTheme } from "@mixto/core";
 import { expect, type Page, test } from "./fixtures";
@@ -19,7 +20,7 @@ const CON_LETRA = `${FAMILIA}, monospace`;
 const apariencia = `/w/${ESPACIO.direccion}/settings/appearance`;
 const muestra = `${apariencia}/charts`;
 
-/** Quien atiende cada pedido del archivo: la prueba decide qué hacer con él, y cuándo. */
+/** Who attends each request of the file: the test decides what to do with it, and when. */
 async function atender(page: Page, que: (route: Route) => Promise<void> | void): Promise<void> {
   await page.route(`**${ARCHIVO}`, que);
 }
@@ -28,10 +29,10 @@ const entregar = (route: Route) =>
   route.fulfill({ contentType: "font/ttf", body: letraDePrueba() });
 
 async function preparar(page: Page): Promise<void> {
-  // Sin animación: lo que se compara es el dibujo terminado.
+  // Without animation: what is compared is the finished drawing.
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   await completarPrimerArranque(page);
-  // La cara se declara en cada documento; su archivo solo se pide cuando alguien la usa.
+  // The face is declared in each document; its file is only asked for when someone uses it.
   await page.addInitScript(
     ([familia, archivo]) => {
       document.fonts.add(new FontFace(familia ?? "", `url(${archivo})`));
@@ -40,7 +41,7 @@ async function preparar(page: Page): Promise<void> {
   );
 }
 
-/** Lo dibujado en el gráfico de barras: de dónde a dónde llega su leyenda, y la imagen entera. */
+/** What is drawn in the bar chart: from where to where its legend reaches, and the whole image. */
 async function dibujo(page: Page) {
   const chart = page.getByRole("figure", { name: "Dos series por período" });
   return chart.locator("[data-chart]").evaluate((box) => {
@@ -61,7 +62,7 @@ async function dibujo(page: Page) {
   });
 }
 
-/** El dibujo cuando ya hay algo en el gráfico. */
+/** The drawing when there is already something in the chart. */
 async function dibujado(page: Page) {
   await expect.poll(() => dibujo(page)).not.toBeNull();
   const hecho = await dibujo(page);
@@ -70,8 +71,8 @@ async function dibujado(page: Page) {
 }
 
 /**
- * El gráfico con un tema dado, hecho con la letra ya cargada: se carga en otra pantalla y se
- * llega a la de gráficos por su enlace, sin cambiar de documento.
+ * The chart with a given theme, made with the font already loaded: it is loaded on another screen
+ * and the charts one is reached by its link, without changing document.
  */
 async function referencia(page: Page, chartFont: string) {
   await guardarTema(ESPACIO.direccion, { chartFont });
@@ -99,7 +100,7 @@ async function referencia(page: Page, chartFont: string) {
   return hecho;
 }
 
-/** Las dos referencias, que tienen que distinguirse: si no, la prueba no mide nada. */
+/** The two references, which have to be told apart: if not, the test measures nothing. */
 async function referencias(page: Page) {
   const conLetra = await referencia(page, CON_LETRA);
   const sinLetra = await referencia(page, "monospace");
@@ -108,7 +109,7 @@ async function referencias(page: Page) {
   return { conLetra, sinLetra };
 }
 
-/** Si la letra terminó de cargar y si un lienzo de este documento mide con ella. */
+/** Whether the font finished loading and whether a canvas of this document measures with it. */
 function estadoDeLaLetra(page: Page, familia: string) {
   return page.evaluate((nombre) => {
     let cargada = false;
@@ -125,27 +126,27 @@ function estadoDeLaLetra(page: Page, familia: string) {
   }, familia);
 }
 
-/** Los archivos de letra que sirve la app. */
+/** The font files the app serves. */
 const LETRAS_DE_LA_APP = "**/_next/static/media/*.woff2";
 
 export function recorridosDeLaLetraDeLosGraficos(): void {
   test("gráficos con la letra de la app retenida: no quedan sin dibujar, y quedan medidos con la letra que el documento usa", async ({
     page,
   }) => {
-    // La letra es la del tema de fábrica (ADR 0222): la primera familia es la de archivo; el
-    // resto, reemplazo.
+    // The font is that of the factory theme (ADR 0222): the first family is the file one; the rest,
+    // fallback.
     const conArchivo = factoryTheme.fontSans;
     const familia = conArchivo.slice(0, conArchivo.indexOf(",")).trim();
     const reemplazo = conArchivo.slice(conArchivo.indexOf(",") + 1).trim();
     await preparar(page);
     const sinLetra = await referencia(page, reemplazo);
-    // Se vuelve al tema de fábrica, que la nombra para todo el texto: el documento la pide al
-    // pintar y, si llega tarde, no la usa. Si solo la nombrara el gráfico, el primer uso sería el
-    // del lienzo, ya con la letra cargada.
+    // It goes back to the factory theme, which names it for all the text: the document asks for it
+    // on painting and, if it arrives late, does not use it. If only the chart named it, the first
+    // use would be that of the canvas, already with the font loaded.
     await guardarTema(ESPACIO.direccion, {});
 
-    // La app la precarga, así que el pedido sale antes de que exista el gráfico: se retiene todo
-    // hasta ver el gráfico dibujado.
+    // The app preloads it, so the request goes out before the chart exists: everything is held
+    // until the chart is seen drawn.
     let soltar: () => void = () => {};
     const suelta = new Promise<void>((resolve) => {
       soltar = resolve;
@@ -161,9 +162,9 @@ export function recorridosDeLaLetraDeLosGraficos(): void {
     expect(retenidos).toBeGreaterThan(0);
 
     soltar();
-    // La app la declara `optional` (ADR 0144): si llega tarde, el navegador la da por cargada pero
-    // no la usa en este documento, tampoco en un lienzo. El gráfico sigue siendo el de reemplazo,
-    // con sus medidas.
+    // The app declares it `optional` (ADR 0144): if it arrives late, the browser counts it as
+    // loaded but does not use it in this document, nor on a canvas. The chart is still the fallback
+    // one, with its measures.
     await expect
       .poll(() => estadoDeLaLetra(page, familia))
       .toEqual({
@@ -179,8 +180,8 @@ export function recorridosDeLaLetraDeLosGraficos(): void {
     await preparar(page);
     const { conLetra } = await referencias(page);
 
-    // El archivo se retiene hasta que la página ya lo pidió, que es cuando un gráfico que no
-    // espera ya se midió y se dibujó.
+    // The file is held until the page has already asked for it, which is when a chart that does not
+    // wait has already measured and drawn itself.
     let pedido: (route: Route) => void = () => {};
     const retenido = new Promise<Route>((resolve) => {
       pedido = resolve;
@@ -217,7 +218,7 @@ export function recorridosDeLaLetraDeLosGraficos(): void {
     await page.goto(muestra, { waitUntil: "domcontentloaded" });
     const route = await retenido;
 
-    // Sin respuesta: la capa deja de esperar y dibuja.
+    // Without a response: the layer stops waiting and draws.
     await expect.poll(async () => (await dibujo(page))?.imagen).toBe(sinLetra.imagen);
 
     await entregar(route);

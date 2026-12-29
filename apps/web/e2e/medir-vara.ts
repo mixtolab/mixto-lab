@@ -1,12 +1,13 @@
 /**
- * Medición de la vara para F0 (tarea 16). No es una prueba: levanta la app como los recorridos,
- * mide lo que F0 ya puede medir y escribe una tabla en Markdown para el registro interno.
+ * Measurement of the bar for F0 (task 16). It is not a test: it brings up the app like the
+ * walkthroughs, measures what F0 can already measure and writes a Markdown table for the internal
+ * record.
  *
  *   pnpm --filter @mixto/web build && pnpm --filter @mixto/web medir
  *
- * Mide: arranque, tiempo de las pantallas con una persona y con muchas a la vez (las cifras de
- * personas salen de las metas de tamaño), peso de la pantalla de inicio, la tarea de latido y el
- * contraste del tema de fábrica.
+ * It measures: startup, time of the screens with one person and with many at once (the people
+ * figures come from the size goals), weight of the home screen, the heartbeat task and the contrast
+ * of the factory theme.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { factoryTheme, SIZE_TARGETS } from "@mixto/core";
@@ -32,7 +33,7 @@ async function esperar(url: string, limiteMs: number): Promise<void> {
       const r = await fetch(url, { redirect: "manual" });
       if (r.status < 500) return;
     } catch {
-      // Todavía no escucha.
+      // Not listening yet.
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
@@ -73,8 +74,8 @@ const PARES = [
 
 async function main(): Promise<void> {
   const inicioArranque = performance.now();
-  // Sin procesos en medio, para que el aviso de cierre le llegue a `serve.ts` y borre lo suyo; y
-  // con la entrada en un tubo, para que también salga si esta medición se corta.
+  // Without processes in between, so the close notice reaches `serve.ts` and it deletes what is its
+  // own; and with the input on a pipe, so it also exits if this measurement is cut.
   const servidor: ChildProcess = spawn(process.execPath, ["--import", "tsx", "e2e/serve.ts"], {
     stdio: ["pipe", "ignore", "ignore"],
     env: { ...process.env, PORT: String(FLOWS_PORT) },
@@ -92,7 +93,7 @@ async function main(): Promise<void> {
     const cookies = (await contexto.cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
     const cabeceras = { cookie: cookies };
 
-    // Peso de la pantalla de inicio, sin comprimir, por tipo de recurso.
+    // Weight of the home screen, uncompressed, by resource type.
     const pesos = new Map<string, number>();
     const medida = await contexto.newPage();
     medida.on("response", async (r) => {
@@ -100,7 +101,7 @@ async function main(): Promise<void> {
         const tipo = r.request().resourceType();
         pesos.set(tipo, (pesos.get(tipo) ?? 0) + (await r.body()).length);
       } catch {
-        // Una respuesta que se cortó al navegar no cuenta.
+        // A response that was cut on navigating does not count.
       }
     });
     await medida.goto(`/w/${ESPACIO.direccion}`, { waitUntil: "networkidle" });

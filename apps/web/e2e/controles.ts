@@ -1,10 +1,10 @@
 /**
- * Lo común del recorrido de resumen a detalle (tarea 17 de F2, ADR 0195), en escritorio y en
- * teléfono. Un lector abre el resumen, elige una región en el control segmentado, toca un
- * indicador de la fila para cambiar la métrica, y toca la tarjeta para abrir el detalle con esa
- * región y esa métrica. Allá quita el filtro con los filtros activos, y con el botón de atrás del
- * navegador vuelve al detalle filtrado y al resumen como lo dejó. Los datos salen de la fuente por
- * la ruta de datos de verdad (ADR 0183). Todo es inventado.
+ * What is common to the summary-to-detail walkthrough (task 17 of F2, ADR 0195), on desktop and on
+ * a phone. A viewer opens the summary, chooses a region in the segmented control, touches a KPI of
+ * the row to change the metric, and touches the card to open the detail with that region and that
+ * metric. There they remove the filter with the active filters, and with the browser's back button
+ * return to the filtered detail and to the summary as they left it. The data comes from the source
+ * through the real data route (ADR 0183). Everything is made up.
  */
 import { plainColumn } from "@mixto/core";
 import type { Browser, BrowserContext } from "@playwright/test";
@@ -25,7 +25,7 @@ const FUENTE: Fuente = { nombre: "controles_prueba", clave: "clave-inventada-de-
 const RESUMEN = "resumen-de-ventas";
 const DETALLE = "detalle-de-ventas";
 
-/** Cuatro tiendas inventadas en dos regiones: la venta y los tickets de cada una. */
+/** Four made-up stores in two regions: the sales and tickets of each. */
 const TIENDAS = [
   ["Centro", "Norte", 120, 12],
   ["Puerto", "Norte", 80, 9],
@@ -41,7 +41,7 @@ const TITULOS = {
   detalle: "Detalle por tienda",
 } as const;
 
-/** El nombre de cada indicador de la fila, el que lee el botón. */
+/** The name of each KPI of the row, the one the button reads. */
 const NOMBRES = { venta: "Venta", tickets: "Tickets" } as const;
 
 type Idioma = "es" | "en";
@@ -83,7 +83,7 @@ async function publicarVentas(page: Page): Promise<string> {
   return id;
 }
 
-/** Las dos variables, iguales en las dos páginas: la región y la métrica. */
+/** The two variables, the same on both pages: the region and the metric. */
 const VARIABLES = {
   region: { type: "choice", label: "Región", default: null },
   metrica: {
@@ -129,7 +129,7 @@ async function crearYPublicar(page: Page, slug: string, documento: object): Prom
   return cuerpo.page.id;
 }
 
-/** El detalle (la venta o los tickets de cada tienda) y el resumen que lo abre. */
+/** The detail (the sales or tickets of each store) and the summary that opens it. */
 async function publicarPaginas(page: Page, dataset: string): Promise<void> {
   const detalle = await crearYPublicar(page, DETALLE, {
     schemaVersion: 1,
@@ -199,7 +199,7 @@ async function publicarPaginas(page: Page, dataset: string): Promise<void> {
           shape: { filters: [POR_REGION], measures: MEDIDAS },
           slots: { values: ["venta", "tickets"] },
         },
-        // La selección cruzada: tocar un indicador cambia la métrica de la tarjeta.
+        // Cross selection: touching a KPI changes the card's metric.
         interactions: [{ on: "select", action: "set_variable", variable: "metrica" }],
       },
       {
@@ -215,7 +215,7 @@ async function publicarPaginas(page: Page, dataset: string): Promise<void> {
           shape: { filters: [POR_REGION], measures: MEDIDAS },
           slots: { value: [{ kind: "variable", name: "metrica" }] },
         },
-        // La navegación con contexto: la tarjeta abre el detalle con la región y la métrica.
+        // Navigation with context: the card opens the detail with the region and the metric.
         interactions: [
           {
             on: "select",
@@ -234,18 +234,18 @@ async function publicarPaginas(page: Page, dataset: string): Promise<void> {
 
 const consulta = (page: Page) => new URL(page.url()).search;
 
-/** La opción del control segmentado (un botón de opción con su texto). */
+/** The option of the segmented control (a radio button with its text). */
 export const opcion = (page: Page, nombre: string) =>
   celda(page, TITULOS.region).getByRole("radio", { name: nombre, exact: true });
 
-/** El indicador de la fila: un botón con su nombre. */
+/** The KPI of the row: a button with its name. */
 const indicador = (page: Page, nombre: string) =>
   celda(page, TITULOS.fila).getByRole("button", { name: nombre, exact: true });
 
-/** La cifra de la tarjeta: un botón que empieza por la cifra que se ve. */
+/** The card's figure: a button that starts with the figure that is seen. */
 export const tarjeta = (page: Page) => celda(page, TITULOS.tarjeta).getByRole("button");
 
-/** Las filas del detalle: cada tienda con su cifra. */
+/** The rows of the detail: each store with its figure. */
 async function detalleMuestra(page: Page, filas: readonly (readonly [string, string])[]) {
   const lugarDetalle = celda(page, TITULOS.detalle);
   await lugarDetalle.scrollIntoViewIfNeeded();
@@ -256,7 +256,7 @@ async function detalleMuestra(page: Page, filas: readonly (readonly [string, str
   await expect(lugarDetalle.getByRole("cell")).toHaveCount(filas.length * 2);
 }
 
-/** El resumen como debe verse: la región elegida, la métrica marcada y la cifra de la tarjeta. */
+/** The summary as it should be seen: the chosen region, the marked metric and the card's figure. */
 async function resumenMuestra(
   page: Page,
   idioma: Idioma,
@@ -288,12 +288,16 @@ async function preferencias(contexto: BrowserContext, url: string, idioma: Idiom
 
 type Aparato = "escritorio" | "telefono";
 
-/** Las capturas de `docs/brand/widgets/controles/`, si se pide la carpeta (`CAPTURAS_DEL_VISOR`). */
+/**
+ * The captures of `docs/brand/widgets/controles/`, if the folder is asked for
+ * (`CAPTURAS_DEL_VISOR`).
+ */
 async function capturar(page: Page, aparato: Aparato, nombre: string): Promise<void> {
   if (!process.env.CAPTURAS_DEL_VISOR) return;
   const alto = page.viewportSize()?.height ?? 720;
-  // Con la ventana del alto de la página, las barras fijas del armazón no tapan el contenido. Los
-  // anchos van escritos, los de cada `.spec.ts`: así los lee `scripts/check-page-walks.mjs`.
+  // With the window as tall as the page, the frame's fixed bars do not cover the content. The
+  // widths are written, those of each `.spec.ts`: that way `scripts/check-page-walks.mjs` reads
+  // them.
   const total = await page.evaluate(() => document.documentElement.scrollHeight);
   if (aparato === "telefono") {
     await page.setViewportSize({ width: 390, height: total });
@@ -308,15 +312,15 @@ async function capturar(page: Page, aparato: Aparato, nombre: string): Promise<v
   }
 }
 
-/** Lo que deja listo `prepararResumen`: el lector en el resumen, en español y en claro. */
+/** What `prepararResumen` leaves ready: the viewer on the summary, in Spanish and in light. */
 export interface Preparado {
   readonly beto: Page;
   readonly contexto: BrowserContext;
-  /** Las respuestas de la ruta de datos que no fueron 200. */
+  /** The responses of the data route that were not 200. */
   readonly errores: string[];
 }
 
-/** La instalación, el dataset y las dos páginas publicadas, y el lector en el resumen. */
+/** The installation, the dataset and the two published pages, and the viewer on the summary. */
 export async function prepararResumen(
   page: Page,
   browser: Browser,
@@ -326,7 +330,7 @@ export async function prepararResumen(
   const dataset = await publicarVentas(page);
   await publicarPaginas(page, dataset);
 
-  // Beto solo tiene `page.view`: entra por la página, como cualquier lector (ADR 0183).
+  // Beto only has `page.view`: enters through the page, like any viewer (ADR 0183).
   const contexto = await browser.newContext({ locale: "es-ES", viewport });
   const beto = await entrarComoLector(page, () => contexto.newPage());
   const errores: string[] = [];
@@ -349,23 +353,23 @@ export async function recorrerResumenADetalle(
 ): Promise<void> {
   const { beto, contexto, errores } = await prepararResumen(page, browser, viewport);
 
-  // 1. Con los valores de la página: todas las regiones, la venta en la tarjeta.
+  // 1. With the page's values: all the regions, the sales in the card.
   await resumenMuestra(beto, "es", null, "venta", { venta: "450", tickets: "42" });
   await capturar(beto, aparato, `resumen-${aparato}-light-es`);
 
-  // 2. El control segmentado elige el sur: la fila y la tarjeta se recalculan con él.
+  // 2. The segmented control chooses the south: the row and the card are recalculated with it.
   await opcion(beto, "Sur").click();
   await expect.poll(() => consulta(beto)).toContain("v.region=Sur");
   await resumenMuestra(beto, "es", "Sur", "venta", { venta: "250", tickets: "21" });
 
-  // 3. La selección cruzada: tocar los tickets en la fila cambia la métrica de la tarjeta.
+  // 3. Cross selection: touching the tickets in the row changes the card's metric.
   await indicador(beto, NOMBRES.tickets).click();
   await expect.poll(() => consulta(beto)).toContain("v.metrica=tickets");
   await resumenMuestra(beto, "es", "Sur", "tickets", { venta: "250", tickets: "21" });
   await sinDesbordeHorizontal(beto, "el resumen con el sur y los tickets");
   const resumenFiltrado = beto.url();
 
-  // 4. La navegación con contexto: la tarjeta abre el detalle con la región y la métrica.
+  // 4. Navigation with context: the card opens the detail with the region and the metric.
   await tarjeta(beto).click();
   await expect.poll(() => new URL(beto.url()).pathname).toBe(rutaDe(DETALLE));
   const detalleFiltrado = beto.url();
@@ -382,7 +386,7 @@ export async function recorrerResumenADetalle(
   await sinDesbordeHorizontal(beto, "el detalle del sur");
   await capturar(beto, aparato, `detalle-${aparato}-light-es`);
 
-  // 5. Los filtros activos quitan la región: el detalle muestra todas las tiendas.
+  // 5. The active filters remove the region: the detail shows all the stores.
   await filtros
     .getByRole("button", { name: es.widgets.controls.active.remove.replace("{name}", "Región") })
     .click();
@@ -395,7 +399,8 @@ export async function recorrerResumenADetalle(
     ["Puerto", "9"],
   ]);
 
-  // 6. El botón de atrás vuelve al detalle filtrado, y otra vez atrás, al resumen como se dejó.
+  // 6. The back button returns to the filtered detail, and back again, to the summary as it was
+  //    left.
   await beto.goBack();
   await expect.poll(() => beto.url()).toBe(detalleFiltrado);
   await detalleMuestra(beto, [
@@ -406,7 +411,8 @@ export async function recorrerResumenADetalle(
   await expect.poll(() => beto.url()).toBe(resumenFiltrado);
   await resumenMuestra(beto, "es", "Sur", "tickets", { venta: "250", tickets: "21" });
 
-  // 7. En inglés y en oscuro: los mismos controles, con sus textos; los números, los del espacio.
+  // 7. In English and in dark: the same controls, with their texts; the numbers, those of the
+  //    workspace.
   await preferencias(contexto, beto.url(), "en", "dark");
   await beto.reload();
   await resumenMuestra(beto, "en", "Sur", "tickets", { venta: "250", tickets: "21" });
@@ -419,7 +425,7 @@ export async function recorrerResumenADetalle(
   ).toContainText("Sur");
   await capturar(beto, aparato, `detalle-${aparato}-dark-en`);
 
-  // Las otras dos combinaciones, solo para las capturas: oscuro en español y claro en inglés.
+  // The other two combinations, only for the captures: dark in Spanish and light in English.
   if (process.env.CAPTURAS_DEL_VISOR) {
     for (const [idioma, modo] of [
       ["es", "dark"],
@@ -439,16 +445,16 @@ export async function recorrerResumenADetalle(
     }
   }
 
-  // Ninguna petición de datos salió con error.
+  // No data request came out with an error.
   expect(errores).toEqual([]);
   await contexto.close();
 }
 
 /**
- * Dos controles seguidos, sin esperar al servidor entre uno y otro (revisión del ADR 0195): el
- * segundo cambio se arma sobre el primero, no sobre la página que todavía se ve. Las respuestas de
- * navegación quedan retenidas hasta después del segundo toque: así el caso no depende de cuánto
- * tarde el servidor.
+ * Two controls in a row, without waiting for the server between one and the other (review of ADR
+ * 0195): the second change is built on the first, not on the page still seen. The navigation
+ * responses are held until after the second touch: that way the case does not depend on how long
+ * the server takes.
  */
 export async function dosCambiosSeguidos(
   page: Page,

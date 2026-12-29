@@ -8,8 +8,8 @@ import { resetInstallation } from "./db";
 import { test } from "./fixtures";
 
 /**
- * La pantalla de cuenta en teléfono (390×844): el mismo recorrido que en escritorio, y en cada
- * pantalla se mide que nada la ensanche (ADR 0060).
+ * The account screen on a phone (390×844): the same walkthrough as on desktop, and on each screen
+ * it is measured that nothing widens it (ADR 0060).
  */
 test.use({ viewport: { width: 390, height: 844 } });
 

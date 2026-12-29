@@ -1,8 +1,8 @@
 /**
- * Los filtros de una página publicada como fichas (ADR 0292), en lo que se usa con el teclado, con
- * el dedo y cuando fallan los datos: la lista de una opción se recorre sin elegir en cada flecha, el
- * error de un filtro se lee y se reintenta, y en un teléfono «Aplicar» del rango siempre se
- * alcanza. Las tiendas y las ventas son inventadas.
+ * The filters of a published page as tabs (ADR 0292), in what is used with the keyboard, with the
+ * finger and when the data fails: the single-choice list is moved through without choosing on each
+ * arrow, the error of a filter is read and retried, and on a phone the range's «Aplicar» is always
+ * reachable. The stores and sales are made up.
  */
 import { plainColumn } from "@mixto/core";
 import es from "../messages/es.json" with { type: "json" };
@@ -144,7 +144,7 @@ test("con teclado, las flechas recorren la lista de una tienda sin elegir; Enter
   await expect(cuadro).toBeVisible();
   const todas = cuadro.getByRole("button", { name: es.widgets.controls.all, exact: true });
   await todas.focus();
-  // De «Todas» a «Cerro» son tres pasos: el cuadro sigue abierto y no se pidió nada.
+  // From «Todas» to «Cerro» there are three steps: the box is still open and nothing was asked.
   for (let paso = 0; paso < 3; paso++) await page.keyboard.press("ArrowDown");
   await expect(cuadro.getByRole("button", { name: "Cerro", exact: true })).toBeFocused();
   await expect(cuadro).toBeVisible();
@@ -153,11 +153,11 @@ test("con teclado, las flechas recorren la lista de una tienda sin elegir; Enter
   await expect(cuadro).toBeHidden();
   await expect(ficha).toHaveAccessibleName("Tienda: Cerro");
   await expect.poll(() => pedidos.length).toBeGreaterThan(0);
-  // Al volver a abrir, el foco llega a la elegida, y la lista es una sola parada de Tab.
+  // On opening again, the focus reaches the chosen one, and the list is a single Tab stop.
   await ficha.focus();
   await page.keyboard.press("Enter");
   await expect(cuadro.getByRole("button", { name: "Cerro", exact: true })).toBeFocused();
-  // Tab no pasa a la opción siguiente: la lista es una sola parada.
+  // Tab does not pass to the next option: the list is a single stop.
   await page.keyboard.press("Tab");
   await expect(cuadro.getByRole("button", { name: "Delta", exact: true })).not.toBeFocused();
 });
@@ -196,9 +196,10 @@ test("si fallan los datos, el filtro dice cuál es y su «Intentar de nuevo» se
   const celda = page.locator('[data-mx-cell="tienda"]');
   const reintentar = celda.getByRole("button", { name: es.viewer.retry });
   await expect(reintentar).toBeVisible();
-  // El nombre del filtro se ve junto a su error.
+  // The filter's name is seen next to its error.
   await expect(celda.getByText("Tienda", { exact: true }).last()).toBeVisible();
-  // `trial` comprueba que el botón recibe el clic: que nada lo tapa y que no queda cortado.
+  // `trial` checks that the button receives the click: that nothing covers it and that it is not
+  // cut off.
   await reintentar.click({ trial: true });
   await page.unroute(DATOS);
   await reintentar.click();

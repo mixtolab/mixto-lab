@@ -1,9 +1,9 @@
 /**
- * Al cambiar el tema de fábrica, un espacio que había cambiado el suyo se ve igual hasta que alguien
- * acepta el nuevo, y antes de aceptar ve qué textos dejarían de leerse (ADR 0276).
+ * On changing the factory theme, a workspace that had changed its own looks the same until someone
+ * accepts the new one, and before accepting sees which texts would stop being readable (ADR 0276).
  *
- * El tema de fábrica ya cambió de verdad: aquí se guarda un tema como lo dejaba una app anterior y se
- * abre con la de hoy.
+ * The factory theme has really changed already: here a theme is saved as an earlier app left it and
+ * opened with today's.
  */
 import { factoryTheme, factoryThemeV3 } from "@mixto/core";
 import { resetInstallation, withDatabase } from "./db";
@@ -17,10 +17,10 @@ test.beforeEach(async () => {
 
 const APARIENCIA = `/w/${ESPACIO.direccion}/settings/appearance`;
 const TITULO = "Hay un tema de fábrica nuevo";
-/** Un gris para el texto del botón principal, elegido cuando ese botón era casi negro. */
+/** A gray for the primary button text, chosen when that button was almost black. */
 const PROPIO = "#a8a29a";
 
-/** Deja el tema del espacio como lo guardaba una app anterior. */
+/** Leaves the workspace theme as an earlier app saved it. */
 async function guardadoAntes(documento: Record<string, unknown>): Promise<void> {
   await withDatabase(async (db) => {
     const done = await db.$client.query("update theme set tokens = $1::jsonb where is_default", [
@@ -47,7 +47,8 @@ test("un tema con cambios se queda como estaba hasta que alguien acepta el de f�
   expect(await fondo(page)).toBe(rgb(factoryThemeV3.light.background));
   expect(await variable(page, "--mx-primary-foreground")).toBe(PROPIO);
 
-  // El aviso dice qué dejaría de leerse, con el contraste de hoy y el que tendría.
+  // The notice says what would stop being readable, with today's contrast and the one it would
+  // have.
   const aviso = page.getByRole("region", { name: TITULO });
   await expect(aviso.getByText("no se lee bien")).toBeVisible();
   await expect(aviso.getByText("Hoy se leen bien todas.")).toBeVisible();
@@ -56,7 +57,7 @@ test("un tema con cambios se queda como estaba hasta que alguien acepta el de f�
     "Texto sobre principal / Principal",
   );
 
-  // Mirar no cambia nada: al volver a cargar, sigue igual.
+  // Looking changes nothing: on loading again, it stays the same.
   await page.reload();
   expect(await fondo(page)).toBe(rgb(factoryThemeV3.light.background));
 
@@ -64,7 +65,7 @@ test("un tema con cambios se queda como estaba hasta que alguien acepta el de f�
   await expect(page.getByText("El espacio ya usa el tema de fábrica nuevo")).toBeVisible();
   await expect(aviso).toHaveCount(0);
   await expect.poll(() => fondo(page)).toBe(rgb(factoryTheme.light.background));
-  // Lo suyo se conserva.
+  // What is theirs is kept.
   expect(await variable(page, "--mx-primary-foreground")).toBe(PROPIO);
 
   await page.reload();

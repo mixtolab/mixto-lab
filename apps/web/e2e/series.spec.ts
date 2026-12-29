@@ -1,7 +1,7 @@
 /**
- * Los widgets de series en el visor, en escritorio (tarea 14 de F2, ADR 0192): la línea con su
- * proyección y sus marcas, las barras y el combinado de dos ejes se dibujan con sus números, en
- * español y en inglés, en claro y en oscuro. Los datos llegan por la ruta de datos de verdad.
+ * The series widgets in the viewer, on desktop (task 14 of F2, ADR 0192): the line with its
+ * projection and its marks, the bars and the two-axis combo are drawn with their numbers, in
+ * Spanish and in English, in light and in dark. The data arrives through the real data route.
  */
 import { LOCALE_COOKIE } from "../src/i18n/locales";
 import { cookieName } from "../src/lib/cookie-names";

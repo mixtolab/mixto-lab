@@ -1,4 +1,4 @@
-/** Lo que comparten los recorridos de «Modelos», en escritorio y en teléfono. */
+/** What the «Modelos» walkthroughs share, on desktop and on a phone. */
 
 import { plainColumn } from "@mixto/core";
 import { expect, type Page } from "./fixtures";
@@ -9,12 +9,12 @@ const API = `/api/w/${ESPACIO.direccion}`;
 
 export const MODELO = "Comercial";
 
-/** Una descripción larga: la tabla de métricas tiene que bajarla de línea, no ensancharse. */
+/** A long description: the metrics table has to wrap it, not widen. */
 export const DESCRIPCION =
   "Lo vendido en el periodo, sumando cada boleta con su descuento ya aplicado y sin contar las " +
   "devoluciones, que se informan aparte para que nadie las reste dos veces al comparar tiendas.";
 
-/** Publica por la API un dataset de ventas inventadas, que es de lo que parte un modelo. */
+/** Publishes through the API a dataset of made-up sales, which is what a model starts from. */
 export async function publicarVentas(page: Page, fuente: Fuente): Promise<void> {
   await crearFuente(fuente, {
     ventas: "select * from (values (1, 'Centro', 120), (2, 'Bahía', 330)) as v(id, tienda, monto)",
@@ -48,7 +48,9 @@ export async function publicarVentas(page: Page, fuente: Fuente): Promise<void> 
   expect(version.status()).toBe(201);
 }
 
-/** Arma un modelo con una métrica y lo publica, por la pantalla. Parte en la lista de modelos. */
+/**
+ * Builds a model with one metric and publishes it, through the screen. Starts on the models list.
+ */
 export async function armarModelo(page: Page): Promise<void> {
   await page.goto(`/w/${ESPACIO.direccion}/models`);
   await page.getByRole("button", { name: "Nuevo modelo", exact: true }).click();

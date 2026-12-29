@@ -1,9 +1,9 @@
 /**
- * Lo común de los recorridos de los widgets de composición y de relación (tarea 15 de F2, ADR
- * 0193 y 0204): un dataset de ventas por zona, canal y tienda, una página con la dona, el árbol de
- * rectángulos, las barras al 100 %, la dispersión y el mapa de calor, y la ruta de datos
- * reemplazada en el navegador como en `tablas.ts`: los números los pone esa respuesta y son todos
- * inventados. El recorrido es el mismo en escritorio y en teléfono; cada uno dice qué más mide.
+ * What is common to the walkthroughs of the composition and relation widgets (task 15 of F2, ADR
+ * 0193 and 0204): a sales dataset by zone, channel and store, a page with the donut, the treemap,
+ * the 100 % bars, the scatter and the heatmap, and the data route replaced in the browser as in
+ * `tablas.ts`: that response sets the numbers and they are all made up. The walkthrough is the same
+ * on desktop and on a phone; each says what else it measures.
  */
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -40,7 +40,7 @@ const COLUMNAS = [
   ["venta", "integer"],
 ] as const;
 
-/** La instalación y un dataset publicado de ventas por zona, canal y tienda. */
+/** The installation and a published sales dataset by zone, channel and store. */
 async function prepararComposicion(page: Page): Promise<string> {
   await completarPrimerArranque(page);
   await crearFuente(FUENTE, {
@@ -97,23 +97,23 @@ const widget = (
 
 const VENTA = [suma("venta", "venta")];
 
-/** Los títulos de las celdas y el nombre de cada gráfico para quien no lo ve (es). */
+/** The titles of the cells and the name of each chart for whoever does not see it (es). */
 export const COMPOSICION = {
   dona: { titulo: "Venta por canal", figura: "Las partes de un total" },
   arbol: { titulo: "Venta por zona y canal", figura: "Las partes de un total, en rectángulos" },
   barras: { titulo: "Mezcla de canales", figura: "La parte de cada serie en cada barra" },
   puntos: { titulo: "Visitas y venta por tienda", figura: "Dos medidas, un punto por fila" },
   calor: { titulo: "Cruce de zona y canal", figura: "Una medida en el cruce de dos dimensiones" },
-  // Una línea puesta a mano fuera de los puntos: el eje se estira hasta ella.
+  // A line set by hand outside the points: the axis stretches to it.
   linea: { titulo: "Visitas con meta de 55", figura: "Dos medidas, un punto por fila" },
-  // Rótulos largos y montos: la escala no los pisa y dice sus puntas con el formato.
+  // Long labels and amounts: the scale does not step on them and says its ends with the format.
   largo: {
     titulo: "Cruce con nombres largos",
     figura: "Una medida en el cruce de dos dimensiones",
   },
 } as const;
 
-/** Las cinco, con sus tamaños recomendados: de a dos en escritorio, a lo ancho en teléfono. */
+/** The five, with their recommended sizes: two by two on desktop, full width on a phone. */
 const WIDGETS_COMPOSICION = [
   widget(
     "dona",
@@ -207,7 +207,7 @@ const WIDGETS_COMPOSICION = [
   ),
 ];
 
-/** Las variables que la página escribe desde un clic en un punto (ADR 0195 y 0205). */
+/** The variables the page writes from a click on a point (ADR 0195 and 0205). */
 const VARIABLES_CLIC = {
   canal: { type: "choice", label: "Canal", default: null },
   zona: { type: "choice", label: "Zona", default: null },
@@ -218,7 +218,7 @@ const desdeElPunto = (variable: keyof typeof VARIABLES_CLIC) => [
   { on: "select", action: "set_variable", variable, from: { kind: "point", field: variable } },
 ];
 
-/** Cuatro de los cinco, iguales a los de arriba, con la selección cruzada desde su dibujo. */
+/** Four of the five, the same as those above, with cross selection from their drawing. */
 const WIDGETS_CLIC = WIDGETS_COMPOSICION.filter((uno) =>
   ["dona", "calor", "puntos", "barras"].includes(uno.id),
 ).map((uno) => ({
@@ -226,7 +226,7 @@ const WIDGETS_CLIC = WIDGETS_COMPOSICION.filter((uno) =>
   interactions: desdeElPunto(uno.id === "dona" ? "canal" : uno.id === "puntos" ? "tienda" : "zona"),
 }));
 
-/** Reemplaza `fetch` solo para la ruta de datos y responde lo que entregará el motor de forma. */
+/** Replaces `fetch` only for the data route and responds what the shape engine will deliver. */
 async function fuenteDeComposicion(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const original = window.fetch.bind(window);
@@ -244,7 +244,7 @@ async function fuenteDeComposicion(page: Page): Promise<void> {
         rowsBeforeLimit: rows.length,
         truncated: false,
       });
-      // Zona, canal y venta: Norte suma 900 y Sur 300, 1200 en total.
+      // Zone, channel and sale: Norte adds up to 900 and Sur 300, 1200 in total.
       const cruce = [
         ["Norte", "Tienda", 600],
         ["Norte", "Web", 300],
@@ -267,7 +267,7 @@ async function fuenteDeComposicion(page: Page): Promise<void> {
           series: ["canal"],
           values: ["venta"],
         }),
-        // Promedios: 25 visitas y 250 de venta. Dos tiendas arriba a la derecha.
+        // Averages: 25 visits and 250 of sales. Two stores top right.
         puntos: forma(
           [dimension("tienda"), dimension("zona"), medida("visitas"), medida("venta")],
           [
@@ -289,7 +289,7 @@ async function fuenteDeComposicion(page: Page): Promise<void> {
           ],
           { x: ["visitas"], y: ["venta"], label: ["tienda"], group: ["zona"] },
         ),
-        // Las puntas de la escala: 9800 y 310.000.
+        // The ends of the scale: 9800 and 310.000.
         largo: forma(
           zonaCanal,
           [
@@ -321,13 +321,13 @@ async function fuenteDeComposicion(page: Page): Promise<void> {
   });
 }
 
-/** Lo pintado en un gráfico, cuando ya pintó algo. */
+/** What is painted in a chart, once it has painted something. */
 async function pintado(page: Page, figura: string): Promise<string[]> {
   await expect.poll(async () => (await textos(page, figura)).length).toBeGreaterThan(0);
   return textos(page, figura);
 }
 
-/** Lo pintado en una celda, cuando ya tiene lo que se espera de ella. */
+/** What is painted in a cell, once it has what is expected of it. */
 async function dibujado(
   page: Page,
   titulo: string,
@@ -353,12 +353,12 @@ const contiene = (fuera: Tinta, dentro: Tinta) =>
   fuera.abajo >= dentro.abajo;
 
 /**
- * La escala de un mapa de calor, medida en lo pintado: una barra, con una punta escrita a cada
- * lado en su misma franja, y nada encima: ni un rótulo, ni una cifra, ni una celda.
+ * The scale of a heatmap, measured in what is painted: a bar, with an end written on each side in
+ * its same band, and nothing on top: neither a label, nor a figure, nor a cell.
  */
 async function escalaLegible(page: Page, titulo: string, puntas: [RegExp, RegExp]) {
   const dibujo = await dibujado(page, titulo, (d) => d.rellenos.some((r) => r.degradado));
-  // La librería pinta la barra en dos capas (lo que está en el rango y su marco): una sola caja.
+  // The library paints the bar in two layers (what is in the range and its frame): a single box.
   const barras = [
     ...new Set(dibujo.rellenos.filter((r) => r.degradado).map((r) => JSON.stringify(r.caja))),
   ];
@@ -379,7 +379,7 @@ async function escalaLegible(page: Page, titulo: string, puntas: [RegExp, RegExp
   expect(textosQueSePisan(dibujo), "textos que se pisan").toEqual([]);
 }
 
-/** Los puntos de una dispersión: los rellenos chicos y redondos (la leyenda va en el documento). */
+/** The points of a scatter: the small round fills (the legend goes in the document). */
 const puntosDe = (dibujo: Dibujo) =>
   dibujo.rellenos.filter((r) => {
     const ancho = r.caja.derecha - r.caja.izquierda;
@@ -387,7 +387,7 @@ const puntosDe = (dibujo: Dibujo) =>
     return ancho > 0 && ancho < 30 && Math.abs(ancho - alto) < 1;
   });
 
-/** Ningún punto de la dispersión queda sobre un texto pintado: ni las cifras de los ejes. */
+/** No point of the scatter lies on a painted text: not even the axis figures. */
 async function puntosConAire(page: Page, titulo: string): Promise<Dibujo> {
   const dibujo = await dibujado(page, titulo, (d) => puntosDe(d).length >= 4);
   const pisados = dibujo.textos
@@ -398,7 +398,9 @@ async function puntosConAire(page: Page, titulo: string): Promise<Dibujo> {
   return dibujo;
 }
 
-/** Qué widgets van a cada carpeta de `docs/brand/widgets/`, con la clave de su nombre accesible. */
+/**
+ * Which widgets go to each folder of `docs/brand/widgets/`, with the key of their accessible name.
+ */
 const CARPETAS = {
   composicion: [
     ["dona", COMPOSICION.dona.titulo, "donut"],
@@ -414,9 +416,10 @@ const CARPETAS = {
 } as const;
 
 /**
- * Las capturas de `docs/brand/widgets/composicion/` y `relacion/`, si se pide la carpeta de marca
- * (`CAPTURAS_DEL_VISOR`, la de `docs/brand/widgets`): cada celda, en español e inglés, claro y
- * oscuro. Con la ventana del alto de la página, las barras fijas del armazón no tapan las celdas.
+ * The captures of `docs/brand/widgets/composicion/` and `relacion/`, if the brand folder is asked
+ * for (`CAPTURAS_DEL_VISOR`, that of `docs/brand/widgets`): each cell, in Spanish and English,
+ * light and dark. With the window as tall as the page, the frame's fixed bars do not cover the
+ * cells.
  */
 async function capturar(page: Page): Promise<void> {
   const raiz = process.env.CAPTURAS_DEL_VISOR;
@@ -424,7 +427,7 @@ async function capturar(page: Page): Promise<void> {
   const ventana = page.viewportSize() ?? { width: 1280, height: 720 };
   const aparato = ventana.width < 768 ? "telefono" : "escritorio";
   const url = page.url();
-  // Sin movimiento: la captura es el dibujo terminado, no un cuadro de la animación de entrada.
+  // Without motion: the capture is the finished drawing, not a frame of the entry animation.
   await page.emulateMedia({ reducedMotion: "reduce" });
   for (const idioma of ["es", "en"] as const) {
     for (const modo of ["light", "dark"] as const) {
@@ -436,15 +439,16 @@ async function capturar(page: Page): Promise<void> {
       const mensajes = idioma === "es" ? es : en;
       for (const lista of Object.values(CARPETAS)) {
         for (const [, titulo, clave] of lista) {
-          // Como en el recorrido: una celda se dibuja cuando se ve.
+          // As in the walkthrough: a cell is drawn when it is seen.
           await celda(page, titulo).scrollIntoViewIfNeeded();
-          // La dona no escribe en el lienzo: su total y su lista son del documento.
+          // The donut does not write on the canvas: its total and its list belong to the document.
           if (clave === "donut") await expect(celda(page, titulo)).toContainText("1200");
           else await pintado(page, mensajes.widgets[clave].label);
         }
       }
       const total = await page.evaluate(() => document.documentElement.scrollHeight);
-      // Los anchos van escritos, los de cada `.spec.ts`: así los lee `scripts/check-page-walks.mjs`.
+      // The widths are written, those of each `.spec.ts`: that way `scripts/check-page-walks.mjs`
+      // reads them.
       if (aparato === "telefono") await page.setViewportSize({ width: 390, height: total });
       else await page.setViewportSize({ width: 1280, height: total });
       for (const [carpeta, lista] of Object.entries(CARPETAS)) {
@@ -461,11 +465,11 @@ async function capturar(page: Page): Promise<void> {
   }
 }
 
-/** El valor de una variable en la dirección de la página. */
+/** The value of a variable in the page address. */
 const variableEn = (page: Page, nombre: string) =>
   new URL(page.url()).searchParams.get(`v.${nombre}`);
 
-/** Lo pintado en el lienzo de una celda, medido desde su esquina, cuando ya tiene lo esperado. */
+/** What is painted on a cell's canvas, measured from its corner, once it has what is expected. */
 async function enElLienzo(
   page: Page,
   titulo: string,
@@ -489,9 +493,9 @@ const centroDe = (caja: Tinta) => ({
 });
 
 /**
- * Un clic en un lugar del lienzo de una celda, medido desde su esquina. Con el ratón de la página
- * y no con `locator.click`: la librería apila más de un lienzo (el de la escala de un mapa de
- * calor va encima), y la persona hace clic en lo que está arriba, como aquí.
+ * A click at a place of a cell's canvas, measured from its corner. With the page's mouse and not
+ * with `locator.click`: the library stacks more than one canvas (that of a heatmap's scale goes on
+ * top), and the person clicks on what is on top, as here.
  */
 async function clicEn(page: Page, titulo: string, lugar: { x: number; y: number }) {
   const lienzo = celda(page, titulo).locator("canvas").first();
@@ -502,8 +506,8 @@ async function clicEn(page: Page, titulo: string, lugar: { x: number; y: number 
 }
 
 export function recorridoDeComposicion(donde: string, medir: (page: Page) => Promise<void>): void {
-  // La fuente no queda en el Postgres compartido: un recorrido que mira toda la base (el de
-  // conexiones) no tiene por qué encontrarse con ella.
+  // The source is not left in the shared Postgres: a walkthrough that looks at the whole database
+  // (the connections one) has no reason to run into it.
   test.afterAll(async () => {
     await borrarFuente(FUENTE);
   });
@@ -516,8 +520,8 @@ export function recorridoDeComposicion(donde: string, medir: (page: Page) => Pro
     await fuenteDeComposicion(page);
     await page.goto(`/w/${ESPACIO.direccion}/p/composicion-clic`);
 
-    // La dona: Tienda es 800 de 1200 y empieza arriba, a la derecha; el lado derecho del anillo
-    // es suyo. El clic escribe el canal de su fila.
+    // The donut: Tienda is 800 of 1200 and starts at the top, to the right; the right side of the
+    // ring is theirs. The click writes the channel of its row.
     const dona = await enElLienzo(page, COMPOSICION.dona.titulo, (d) => d.rellenos.length > 0);
     expect(dona.rellenos.length).toBeGreaterThan(0);
     const lienzo = await celda(page, COMPOSICION.dona.titulo)
@@ -532,8 +536,8 @@ export function recorridoDeComposicion(donde: string, medir: (page: Page) => Pro
     });
     await expect.poll(() => variableEn(page, "canal")).toBe("Tienda");
 
-    // El mapa de calor: la celda en el cruce del rótulo «Web» y el rótulo «Sur» es la fila
-    // Sur·Web, y el clic escribe su zona.
+    // The heatmap: the cell at the crossing of the «Web» label and the «Sur» label is the Sur·Web
+    // row, and the click writes its zone.
     const calor = await enElLienzo(page, COMPOSICION.calor.titulo, (d) =>
       ["Web", "Sur"].every((texto) => d.textos.some((t) => t.texto === texto)),
     );
@@ -547,18 +551,18 @@ export function recorridoDeComposicion(donde: string, medir: (page: Page) => Pro
       y: rotulo(calor, "Sur").y,
     });
     await expect.poll(() => variableEn(page, "zona")).toBe("Sur");
-    // Lo elegido antes sigue: cada widget escribe solo su variable.
+    // What was chosen before stays: each widget writes only its variable.
     expect(variableEn(page, "canal")).toBe("Tienda");
 
-    // Las barras al 100 % (acostadas, de fábrica): el primer tramo de la barra Norte es
-    // Norte·Tienda (una sola fila). El clic escribe Norte en la zona, en lugar de Sur. La sombra
-    // del aviso, si ya se pintó, empieza en el mismo borde pero cubre la barra entera: va el más
-    // angosto de los que empiezan más a la izquierda (medido en la app).
+    // The 100 % bars (lying down, from the factory): the first segment of the Norte bar is
+    // Norte·Tienda (a single row). The click writes Norte in the zone, instead of Sur. The shadow
+    // of the tooltip, if already painted, starts at the same edge but covers the whole bar: the
+    // narrowest of those that start furthest left is taken (measured in the app).
     const barras = await enElLienzo(page, COMPOSICION.barras.titulo, (d) =>
       d.textos.some((t) => t.texto === "Norte"),
     );
     const norte = rotulo(barras, "Norte").y;
-    // Lo que empieza a la derecha del rótulo: el fondo del lienzo, que también es un relleno, no.
+    // What starts to the right of the label: the canvas background, which is also a fill, does not.
     const borde = barras.textos.find((t) => t.texto === "Norte")?.caja.derecha ?? 0;
     const ancho = (caja: Tinta) => caja.derecha - caja.izquierda;
     const tramos = barras.rellenos
@@ -570,8 +574,7 @@ export function recorridoDeComposicion(donde: string, medir: (page: Page) => Pro
     await clicEn(page, COMPOSICION.barras.titulo, centroDe(abajo.caja));
     await expect.poll(() => variableEn(page, "zona")).toBe("Norte");
 
-    // La dispersión: el punto de más a la derecha es Centro (40 visitas), y el clic escribe su
-    // tienda.
+    // The scatter: the rightmost point is Centro (40 visits), and the click writes its store.
     const puntos = await enElLienzo(
       page,
       COMPOSICION.puntos.titulo,
@@ -595,14 +598,14 @@ export function recorridoDeComposicion(donde: string, medir: (page: Page) => Pro
     await fuenteDeComposicion(page);
     await page.goto(`/w/${ESPACIO.direccion}/p/composicion`);
 
-    // La dona: el total en el hueco y cada parte con su valor y su parte del total.
+    // The donut: the total in the hole and each part with its value and its share of the total.
     const dona = celda(page, COMPOSICION.dona.titulo);
     await expect(dona.getByRole("figure", { name: COMPOSICION.dona.figura })).toBeVisible();
     await expect(dona).toContainText("1200");
     await expect(dona).toContainText("Total");
     await expect(dona).toContainText("66,7 %");
 
-    // El árbol dice la parte del total en cada rectángulo, no el valor (ADR 0204).
+    // The tree says the share of the total in each rectangle, not the value (ADR 0204).
     const arbol = celda(page, COMPOSICION.arbol.titulo);
     await arbol.scrollIntoViewIfNeeded();
     await expect(arbol.getByRole("figure", { name: COMPOSICION.arbol.figura })).toBeVisible();
@@ -616,7 +619,7 @@ export function recorridoDeComposicion(donde: string, medir: (page: Page) => Pro
     await expect(barras.getByRole("figure", { name: COMPOSICION.barras.figura })).toBeVisible();
     expect((await pintado(page, COMPOSICION.barras.figura)).join("|")).toContain("Norte");
 
-    // La dispersión: los cuadrantes, el que tiene nombre con el suyo, y su cuenta debajo.
+    // The scatter: the quadrants, the one that has a name with its own, and its count underneath.
     const puntos = celda(page, COMPOSICION.puntos.titulo);
     await puntos.scrollIntoViewIfNeeded();
     await expect(puntos.getByRole("figure", { name: COMPOSICION.puntos.figura })).toBeVisible();
@@ -628,20 +631,20 @@ export function recorridoDeComposicion(donde: string, medir: (page: Page) => Pro
     await calor.scrollIntoViewIfNeeded();
     await expect(calor.getByRole("figure", { name: COMPOSICION.calor.figura })).toBeVisible();
     expect((await pintado(page, COMPOSICION.calor.figura)).join("|")).toContain("Tienda");
-    // La escala dice sus puntas (100 y 600) y no pisa los rótulos de las columnas.
+    // The scale says its ends (100 and 600) and does not step on the column labels.
     await escalaLegible(page, COMPOSICION.calor.titulo, [/^100$/, /^600$/]);
 
-    // Con rótulos largos tampoco, y sus puntas llevan el formato de la columna (montos).
+    // Not with long labels either, and its ends carry the column format (amounts).
     await escalaLegible(page, COMPOSICION.largo.titulo, [/^9\.?800 \D+$/, /^310\.000 \D+$/]);
 
-    // Ningún punto sobre las cifras de los ejes: el eje deja aire alrededor de los datos.
+    // No point on the axis figures: the axis leaves air around the data.
     await puntosConAire(page, COMPOSICION.puntos.titulo);
 
-    // Una línea puesta a mano fuera de los puntos (55, con los puntos de 10 a 40): el eje se
-    // estira hasta ella, se pinta su cifra entre las marcas 50 y 60, y la cuenta habla de ella.
+    // A line set by hand outside the points (55, with the points from 10 to 40): the axis stretches
+    // to it, its figure is painted between the 50 and 60 marks, and the count speaks of it.
     const conLinea = await puntosConAire(page, COMPOSICION.linea.titulo);
-    // Las cifras del eje de abajo: las que van en la franja del 60 (el eje vertical también
-    // tiene un 50).
+    // The figures of the bottom axis: those that go in the band of 60 (the vertical axis also has a
+    // 50).
     const franja = conLinea.textos.find((t) => t.texto === "60")?.caja.abajo ?? Number.NaN;
     const xDe = (texto: string) => {
       const caja = conLinea.textos.find(

@@ -4,21 +4,21 @@ import { expect, type Page, test } from "./fixtures";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
 
 /**
- * Un secreto de varias líneas (una llave, el archivo de una cuenta de servicio) en el formulario
- * de una conexión: no se ve mientras se escribe ni después, y no vuelve en ninguna respuesta, al
- * crear ni al editar.
+ * A multi-line secret (a key, the file of a service account) in a connection form: it is not seen
+ * while it is typed or afterwards, and it does not come back in any response, on creating or on
+ * editing.
  *
- * Corre contra la instalación cuyo único conector es la fuente de prueba de
- * `@mixto/connectors/testing` (`conectores-de-prueba.ts`): el conector de Postgres no tiene un
- * secreto de varias líneas. Esa fuente repite sus secretos en todo lo que devuelve, así que la
- * prueba de conexión también intenta sacarlos.
+ * It runs against the installation whose only connector is the test source of
+ * `@mixto/connectors/testing` (`conectores-de-prueba.ts`): the Postgres connector has no multi-line
+ * secret. That source repeats its secrets in everything it returns, so the connection test also
+ * tries to get them out.
  */
 test.use({ baseURL: FLOWS_WITH_TEST_CONNECTORS.url });
 
 const API = `/api/w/${ESPACIO.direccion}`;
 const LISTA = `/w/${ESPACIO.direccion}/connections`;
 
-// Todo inventado: no abre nada.
+// All made up: it opens nothing.
 const CLAVE = "clave-de-una-linea-inventada-5307";
 const LLAVE_DE_API = "llave-de-api-inventada-8812";
 const LLAVE_UNO = [
@@ -35,11 +35,11 @@ const LLAVE_DOS = [
   "-----END OTRA LLAVE DE PRUEBA-----",
 ];
 const SECRETOS = [CLAVE, LLAVE_DE_API, ...LLAVE_UNO, ...LLAVE_DOS];
-/** Lo que queda de la segunda línea cuando un mensaje se corta en medio de la llave. */
+/** What is left of the second line when a message is cut in the middle of the key. */
 const MEDIA_LINEA = (LLAVE_UNO[1] ?? "").slice(0, 24);
-/** El largo que acepta el servidor para un secreto cuando el conector no declara otro. */
+/** The length the server accepts for a secret when the connector declares no other. */
 const TOPE_DEL_SECRETO = 10_000;
-/** Con este usuario, la fuente de prueba rechaza la credencial y repite los secretos al fallar. */
+/** With this user, the test source rejects the credential and repeats the secrets on failing. */
 const USUARIO_RECHAZADO = "rechazada";
 const SERVIDOR_NUEVO = "otra.ejemplo.test";
 
@@ -54,9 +54,9 @@ interface Respuesta {
 }
 
 /**
- * Guarda cada respuesta que la página recibió entera (documentos, datos y API), con su método y
- * su ruta. Se leen al terminar de llegar: una que quedó a medias (la cortó una navegación) no
- * tiene un cuerpo que leer, y esperarla podría no terminar nunca.
+ * Saves each response the page received whole (documents, data and API), with its method and its
+ * route. They are read once they finish arriving: one that was left halfway (a navigation cut it)
+ * has no body to read, and waiting for it might never finish.
  */
 function escucharRespuestas(page: Page): () => Promise<Respuesta[]> {
   const respuestas: Promise<Respuesta | null>[] = [];
@@ -65,8 +65,8 @@ function escucharRespuestas(page: Page): () => Promise<Respuesta[]> {
       (async () => {
         const respuesta = await pedido.response();
         if (!respuesta) return null;
-        // Una redirección no trae cuerpo. Las respuestas que importan se buscan al final por su
-        // ruta y tienen que traerlo.
+        // A redirect brings no body. The responses that matter are looked for at the end by their
+        // route and have to bring it.
         const cuerpo = await respuesta.text().catch(() => "");
         return { metodo: pedido.method(), ruta: new URL(pedido.url()).pathname, cuerpo };
       })(),
@@ -76,8 +76,8 @@ function escucharRespuestas(page: Page): () => Promise<Respuesta[]> {
 }
 
 /**
- * Todo lo que hay en la pantalla: el texto, el HTML de la página y el valor de cada control
- * (salvo el de una contraseña, que se dibuja tapado, y el de un archivo, que solo dice su nombre).
+ * Everything there is on the screen: the text, the page HTML and the value of each control (except
+ * that of a password, which is drawn masked, and that of a file, which only says its name).
  */
 async function pantalla(page: Page): Promise<string> {
   return page.evaluate(() => {
@@ -95,8 +95,8 @@ async function pantalla(page: Page): Promise<string> {
 }
 
 /**
- * Lo que una persona puede leer: el texto de la página y el valor de cada control que no es una
- * contraseña ni un archivo. Sirve para un secreto de una línea, que sí está en su control tapado.
+ * What a person can read: the page text and the value of each control that is not a password or a
+ * file. It serves for a one-line secret, which is indeed in its masked control.
  */
 async function loQueSeLee(page: Page): Promise<string> {
   return page.evaluate(() => {
@@ -113,7 +113,7 @@ async function loQueSeLee(page: Page): Promise<string> {
   });
 }
 
-/** Cada dirección que pidió la página, entera: un secreto tampoco viaja en una dirección. */
+/** Each address the page asked for, whole: a secret does not travel in an address either. */
 function escucharDirecciones(page: Page): string[] {
   const direcciones: string[] = [];
   page.on("request", (pedido) => direcciones.push(pedido.url()));
@@ -121,13 +121,13 @@ function escucharDirecciones(page: Page): string[] {
   return direcciones;
 }
 
-/** Ninguna línea del secreto está en la pantalla. */
+/** No line of the secret is on the screen. */
 async function noEstaALaVista(page: Page, lineas: readonly string[]): Promise<void> {
   const todo = await pantalla(page);
   for (const linea of lineas) expect(todo).not.toContain(linea);
 }
 
-/** Carga la llave como lo hace una persona: con el botón y el selector de archivos. */
+/** Loads the key as a person does: with the button and the file picker. */
 async function cargarLlave(page: Page, lineas: readonly string[]): Promise<void> {
   const selector = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Cargar desde un archivo" }).click();
@@ -138,7 +138,7 @@ async function cargarLlave(page: Page, lineas: readonly string[]): Promise<void>
   });
 }
 
-/** Lo que dicen la lista y el detalle de la conexión, que tampoco traen el secreto. */
+/** What the list and the detail of the connection say, which do not bring the secret either. */
 async function leerDeLaApi(page: Page, id: string): Promise<string[]> {
   const lista = await page.request.get(`${API}/connections`);
   const detalle = await page.request.get(`${API}/connections/${id}`);
@@ -160,7 +160,7 @@ test("un secreto de varias líneas no se ve al escribirlo ni vuelve de la API, a
   const direcciones = escucharDirecciones(page);
   await completarPrimerArranque(page);
 
-  // El único conector de esta instalación es la fuente de prueba: el formulario sale directo.
+  // The only connector of this installation is the test source: the form comes out directly.
   await page.goto(`${LISTA}/new`);
   await expect(page.getByRole("heading", { name: "Nueva conexión" })).toBeVisible();
   await page.getByLabel("Nombre de la conexión").fill("Fuente con llave");
@@ -168,10 +168,10 @@ test("un secreto de varias líneas no se ve al escribirlo ni vuelve de la API, a
   await page.getByLabel("Usuario", { exact: true }).fill("ana-prueba");
   await page.getByLabel("Contraseña", { exact: true }).fill(CLAVE);
 
-  // La llave se carga desde un archivo y no se muestra: el campo dice solo cuántas líneas tiene.
+  // The key is loaded from a file and is not shown: the field says only how many lines it has.
   const llave = page.getByLabel("Llave privada", { exact: true });
   await expect(llave).toHaveText("Nada escrito.");
-  // Un archivo más largo de lo que acepta el campo no se carga: el campo lo dice y sigue vacío.
+  // A file longer than what the field accepts is not loaded: the field says so and stays empty.
   const muyLargo = page.getByText("El archivo es más largo de lo que acepta este campo.");
   await cargarLlave(page, [LLAVE_UNO[0] ?? "", "x".repeat(TOPE_DEL_SECRETO)]);
   await expect(muyLargo).toBeVisible();
@@ -180,35 +180,36 @@ test("un secreto de varias líneas no se ve al escribirlo ni vuelve de la API, a
   await expect(llave).toHaveText("Escrito y oculto (4 líneas).");
   await expect(muyLargo).toHaveCount(0);
   await noEstaALaVista(page, LLAVE_UNO);
-  // Leído el archivo, la página no se queda con él.
+  // Once the file is read, the page does not keep it.
   const archivos = await page
     .locator('input[type="file"]')
     .evaluate((control) => (control instanceof HTMLInputElement ? control.files?.length : -1));
   expect(archivos).toBe(0);
 
-  // Se ve solo a pedido, y se vuelve a ocultar. Abierto, la revisión de la pantalla sí la
-  // encuentra: así se sabe que, cuando dice que no está, es porque no está. Se abre con el
-  // teclado: el botón abre el cuadro y deja el cursor adentro.
+  // It is seen only on request, and is hidden again. Open, the screen check does find it: that way
+  // it is known that, when it says it is not there, it is because it is not. It is opened with the
+  // keyboard: the button opens the box and leaves the cursor inside.
   await page.getByRole("button", { name: "Mostrar y escribir" }).focus();
   await page.keyboard.press("Enter");
   const cuadro = page.getByRole("textbox", { name: "Llave privada" });
   await expect(cuadro).toBeFocused();
   await expect(cuadro).toHaveValue(`${LLAVE_UNO.join("\n")}\n`);
   expect(await pantalla(page)).toContain(LLAVE_UNO[1]);
-  // Lo escrito a mano no se corta en silencio: el largo lo revisa el servidor.
+  // What is typed by hand is not cut silently: the server checks the length.
   expect(await cuadro.getAttribute("maxlength")).toBeNull();
-  // Abierto tampoco lleva nombre, y el navegador no lo recuerda ni lo manda a su corrector.
+  // Open, it does not carry a name either, and the browser does not remember it or send it to its
+  // spell checker.
   expect(await cuadro.getAttribute("name")).toBeNull();
   await expect(cuadro).toHaveAttribute("autocomplete", "off");
   await expect(cuadro).toHaveAttribute("spellcheck", "false");
-  // El mismo botón lo cierra, también con el teclado, y el cursor se queda en el botón.
+  // The same button closes it, also with the keyboard, and the cursor stays on the button.
   await page.getByRole("button", { name: "Ocultar" }).focus();
   await page.keyboard.press("Enter");
   await expect(cuadro).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Mostrar y escribir" })).toBeFocused();
   await noEstaALaVista(page, LLAVE_UNO);
 
-  // Un archivo cargado con el cuadro abierto tampoco queda a la vista: el cuadro se cierra.
+  // A file loaded with the box open is not left in view either: the box closes.
   await page.getByRole("button", { name: "Mostrar y escribir" }).click();
   await expect(cuadro).toBeVisible();
   await cargarLlave(page, LLAVE_DOS);
@@ -218,14 +219,14 @@ test("un secreto de varias líneas no se ve al escribirlo ni vuelve de la API, a
   await cargarLlave(page, LLAVE_UNO);
   await expect(llave).toHaveText("Escrito y oculto (4 líneas).");
 
-  // La prueba de conexión: la fuente de prueba repite sus secretos en el informe y no llegan.
+  // The connection test: the test source repeats its secrets in the report and they do not arrive.
   const informe = page.getByTestId("test-result");
   await page.getByRole("button", { name: "Probar con estos datos" }).click();
   await expect(informe).toHaveAttribute("data-ok", "true");
   await noEstaALaVista(page, LLAVE_UNO);
 
-  // Una prueba que la fuente rechaza: el informe muestra el mensaje de la fuente, que repite los
-  // secretos enteros y cortados por la mitad. En la pantalla quedan tapados.
+  // A test the source rejects: the report shows the source message, which repeats the secrets whole
+  // and cut in half. On screen they stay masked.
   await page.getByLabel("Usuario", { exact: true }).fill(USUARIO_RECHAZADO);
   await page.getByRole("button", { name: "Probar con estos datos" }).click();
   await expect(informe).toHaveAttribute("data-ok", "false");
@@ -234,7 +235,7 @@ test("un secreto de varias líneas no se ve al escribirlo ni vuelve de la API, a
   expect(await loQueSeLee(page)).not.toContain(CLAVE);
   await page.getByLabel("Usuario", { exact: true }).fill("ana-prueba");
 
-  // Probar con el cuadro abierto lo cierra, y sigue cerrado cuando llega el informe.
+  // Testing with the box open closes it, and it stays closed when the report arrives.
   await page.getByRole("button", { name: "Mostrar y escribir" }).click();
   await expect(cuadro).toBeVisible();
   await page.getByRole("button", { name: "Probar con estos datos" }).click();
@@ -243,7 +244,8 @@ test("un secreto de varias líneas no se ve al escribirlo ni vuelve de la API, a
   await expect(llave).toHaveText("Escrito y oculto (4 líneas).");
   await noEstaALaVista(page, LLAVE_UNO);
 
-  // Crear lleva a la conexión. La llave guardada no vuelve: el campo dice que hay una.
+  // Creating leads to the connection. The saved key does not come back: the field says there is
+  // one.
   await page.getByRole("button", { name: "Crear conexión" }).click();
   await page.waitForURL(/\/connections\/[0-9a-f-]+$/);
   const id = page.url().split("/").pop() ?? "";
@@ -255,7 +257,7 @@ test("un secreto de varias líneas no se ve al escribirlo ni vuelve de la API, a
   await noEstaALaVista(page, LLAVE_UNO);
   expect(await leerDeLaApi(page, id)).toEqual(["password", "privateKey"]);
 
-  // Volver atrás a la pantalla de crear no trae de vuelta lo que se había escrito.
+  // Going back to the create screen does not bring back what had been typed.
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Nueva conexión" })).toBeVisible();
   await expect(page.getByLabel("Contraseña", { exact: true })).toHaveValue("");
@@ -265,21 +267,21 @@ test("un secreto de varias líneas no se ve al escribirlo ni vuelve de la API, a
   await expect(page.getByRole("heading", { name: "Fuente con llave" })).toBeVisible();
   await expect(llave).toHaveText("Nada escrito.");
 
-  // Cambiar solo el nombre conserva la llave guardada sin escribirla.
+  // Changing only the name keeps the saved key without typing it.
   await page.getByLabel("Nombre de la conexión").fill("Fuente con llave dos");
   await page.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(page.getByText("Cambios guardados")).toBeVisible();
   expect(await leerDeLaApi(page, id)).toEqual(["password", "privateKey"]);
 
-  // Cambiar un dato de la conexión pide escribir de nuevo los secretos. Esta vez la llave se
-  // escribe a mano, con el cuadro abierto a pedido, y se oculta antes de guardar.
+  // Changing a value of the connection asks to type the secrets again. This time the key is typed
+  // by hand, with the box open on request, and is hidden before saving.
   await page.getByLabel("Servidor", { exact: true }).fill(SERVIDOR_NUEVO);
   await expect(page.locator("#field-privateKey-hint")).toHaveText(
     "Escríbelo otra vez: cambiaste datos de la conexión y el valor guardado no se reutiliza.",
   );
   await page.getByLabel("Contraseña", { exact: true }).fill(CLAVE);
-  // Una llave más larga de lo que acepta el servidor: la rechaza, el campo lo dice y la respuesta
-  // no la repite. Lo escrito sigue oculto y se puede borrar sin verlo.
+  // A key longer than what the server accepts: it rejects it, the field says so and the response
+  // does not repeat it. What was typed stays hidden and can be deleted without seeing it.
   await page.getByRole("button", { name: "Mostrar y escribir" }).click();
   await cuadro.fill([...LLAVE_DOS, "x".repeat(TOPE_DEL_SECRETO)].join("\n"));
   await page.getByRole("button", { name: "Ocultar" }).click();
@@ -295,7 +297,7 @@ test("un secreto de varias líneas no se ve al escribirlo ni vuelve de la API, a
   await page.getByRole("button", { name: "Ocultar" }).click();
   await expect(llave).toHaveText("Escrito y oculto (5 líneas).");
   await noEstaALaVista(page, LLAVE_DOS);
-  // Guardar con el cuadro abierto lo cierra, y lo escrito no queda en la pantalla.
+  // Saving with the box open closes it, and what was typed is not left on the screen.
   await page.getByRole("button", { name: "Mostrar y escribir" }).click();
   await expect(cuadro).toHaveValue(LLAVE_DOS.join("\n"));
   await page.getByRole("button", { name: "Guardar cambios" }).click();
@@ -305,14 +307,14 @@ test("un secreto de varias líneas no se ve al escribirlo ni vuelve de la API, a
   await noEstaALaVista(page, [...LLAVE_UNO, ...LLAVE_DOS]);
   expect(await leerDeLaApi(page, id)).toEqual(["password", "privateKey"]);
 
-  // Con la pantalla recién abierta tampoco vuelve.
+  // With the screen just opened it does not come back either.
   await page.reload();
   await expect(page.getByLabel("Servidor", { exact: true })).toHaveValue(SERVIDOR_NUEVO);
   await expect(llave).toHaveText("Nada escrito.");
   await noEstaALaVista(page, [...LLAVE_UNO, ...LLAVE_DOS]);
 
-  // La llave es optativa: se puede quitar la guardada. Pedirlo con el cuadro abierto lo cierra y
-  // borra lo que se había escrito.
+  // The key is optional: the saved one can be removed. Asking for it with the box open closes it
+  // and deletes what had been typed.
   await page.getByRole("button", { name: "Mostrar y escribir" }).click();
   await cuadro.fill(LLAVE_UNO.join("\n"));
   await page.getByLabel("Quitar el valor guardado").check();
@@ -323,31 +325,31 @@ test("un secreto de varias líneas no se ve al escribirlo ni vuelve de la API, a
   await expect(page.getByText("Cambios guardados")).toBeVisible();
   expect(await leerDeLaApi(page, id)).toEqual(["password"]);
 
-  // Ninguna respuesta que recibió la página trajo un secreto: ni la de la prueba, ni la de crear,
-  // ni las de guardar, ni los documentos y datos de cada pantalla.
+  // No response the page received brought a secret: neither the test one, nor the create one, nor
+  // the save ones, nor the documents and data of each screen.
   const todas = await respuestas();
   for (const { cuerpo } of todas) {
     for (const secreto of SECRETOS) expect(cuerpo).not.toContain(secreto);
   }
-  // Y entre ellas están, con cuerpo, las que llevaban la llave de ida.
+  // And among them are, with a body, those that carried the key on the way out.
   const de = (metodo: string, ruta: string) =>
     todas.filter((r) => r.metodo === metodo && r.ruta === ruta).map((r) => r.cuerpo);
   const pruebas = de("POST", `${API}/connections/test`);
   const creadas = de("POST", `${API}/connections`);
   const guardadas = de("PATCH", `${API}/connections/${id}`);
-  // Tres pruebas (una rechazada por la fuente), una creación y cuatro guardados (uno rechazado
-  // por largo).
+  // Three tests (one rejected by the source), one creation and four saves (one rejected for
+  // length).
   expect(pruebas).toHaveLength(3);
   expect(creadas).toHaveLength(1);
   expect(guardadas).toHaveLength(4);
   for (const cuerpo of [...pruebas, ...creadas, ...guardadas]) expect(cuerpo).not.toBe("");
-  // La fuente de prueba sí intentó repetir sus secretos en cada informe: llegaron tapados.
+  // The test source did try to repeat its secrets in each report: they arrived masked.
   for (const cuerpo of pruebas) expect(cuerpo).toContain("[redacted]");
-  // También llegó entera la pantalla de la conexión con sus datos del servidor (al recargar). Las
-  // que pide la app al navegar sin recargar suelen cortarse y no cuentan.
+  // The connection screen with its server data also arrived whole (on reloading). Those the app
+  // asks for on navigating without reloading are usually cut and do not count.
   const detalles = de("GET", `${LISTA}/${id}`).filter((cuerpo) => cuerpo.includes(SERVIDOR_NUEVO));
   expect(detalles.length).toBeGreaterThan(0);
-  // Y ningún secreto viajó en una dirección, tal cual ni escrito para ella.
+  // And no secret travelled in an address, neither as is nor written for it.
   expect(direcciones.some((direccion) => direccion.includes(`${API}/connections`))).toBe(true);
   for (const direccion of direcciones) {
     for (const secreto of SECRETOS) {
@@ -362,8 +364,8 @@ test("antes de que cargue el código de la página, enviar el formulario no pone
   browser,
 }) => {
   await completarPrimerArranque(page);
-  // La misma sesión, con los archivos de código de la app bloqueados: el HTML llega y se ve, pero
-  // nada lo maneja todavía, como en una conexión lenta.
+  // The same session, with the app's code files blocked: the HTML arrives and is seen, but nothing
+  // handles it yet, as on a slow connection.
   const sinCodigo = await browser.newContext({
     baseURL: FLOWS_WITH_TEST_CONNECTORS.url,
     locale: "es-ES",
@@ -377,7 +379,7 @@ test("antes de que cargue el código de la página, enviar el formulario no pone
     await pagina.getByLabel("Servidor", { exact: true }).fill("fuente.ejemplo.test");
     await pagina.getByLabel("Contraseña", { exact: true }).fill(CLAVE);
     await pagina.getByLabel("Llave de API", { exact: true }).fill(LLAVE_DE_API);
-    // Enter en un campo envía el formulario: el navegador lo manda él mismo, en la dirección.
+    // Enter in a field submits the form: the browser sends it itself, in the address.
     await pagina.getByLabel("Servidor", { exact: true }).press("Enter");
     await pagina.waitForURL(/host=fuente\.ejemplo\.test/);
     expect(pagina.url()).not.toContain(CLAVE);

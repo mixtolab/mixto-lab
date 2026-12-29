@@ -1,7 +1,7 @@
 /**
- * La celda de un widget mide lo mismo en sus cuatro estados, en teléfono (ADR 0182): el
- * panel de estado ocupa la celda que la grilla le da y no su propio alto, así la página no salta
- * cuando llegan los datos.
+ * A widget's cell measures the same in its four states, on a phone (ADR 0182): the state panel
+ * takes the cell the grid gives it and not its own height, so the page does not jump when the data
+ * arrives.
  */
 import { resetInstallation } from "./db";
 import { test } from "./fixtures";

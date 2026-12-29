@@ -5,8 +5,8 @@ import { borrarFuente, crearFuente } from "./fuente";
 import { completarPrimerArranque } from "./helpers";
 
 /**
- * La pestaña "Guardado" del editor en teléfono (390×844): se usa entera sin que la página se
- * ensanche, también con un límite mal escrito y con una copia hecha. Las ventas son inventadas.
+ * The editor's "Guardado" tab on a phone (390×844): it is used whole without the page widening,
+ * also with a badly written limit and with a copy made. The sales are made up.
  */
 const FUENTE = { nombre: "recorrido_guardado_tel", clave: "clave-inventada-guardado-7714" };
 
@@ -45,8 +45,8 @@ test("se elige, se refresca y se lee sin que la página se ensanche", async ({ p
   await expect(page.getByText("Copia al día.")).toBeVisible();
   await cabe();
 
-  // Quien ve solo una parte de los datos lo encuentra explicado y no puede cambiarlo. Aquí se cambia
-  // lo que responde el servidor; quién está en ese caso lo prueba `saved-datasets.test.ts`.
+  // Whoever sees only part of the data finds it explained and cannot change it. Here what the server
+  // responds is changed; who is in that case is tested by `saved-datasets.test.ts`.
   await page.route("**/saved", async (route) => {
     const response = await route.fetch();
     const saved = await response.json();

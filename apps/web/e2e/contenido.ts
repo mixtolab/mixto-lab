@@ -1,10 +1,10 @@
 /**
- * Lo común del recorrido de contenido y estructura (tarea 18 de F2, ADR 0208), en escritorio y en
- * teléfono. Un lector abre una página con un texto que trae intentos de meter código, una sección
- * con un texto adentro y unas pestañas que anotan la abierta en una variable. Comprueba que el
- * texto se ve como letras y nada corre (ni un diálogo, ni una violación de la política de
- * contenido), que las pestañas se manejan con el teclado y que un enlace abre en la pestaña
- * anotada. Los datos salen de la fuente por la ruta de datos de verdad. Todo es inventado.
+ * What is common to the content and structure walkthrough (task 18 of F2, ADR 0208), on desktop and
+ * on a phone. A viewer opens a page with a text that brings attempts to slip in code, a section
+ * with a text inside and some tabs that note the open one in a variable. It checks that the text is
+ * seen as letters and nothing runs (neither a dialog nor a violation of the content policy), that
+ * the tabs are handled with the keyboard and that a link opens on the noted tab. The data comes
+ * from the source through the real data route. Everything is made up.
  */
 import { plainColumn } from "@mixto/core";
 import type { Browser } from "@playwright/test";
@@ -22,7 +22,7 @@ const PAGINA = "contenido-y-estructura";
 
 const TITULOS = { texto: "Nota", seccion: "Tiendas", pestanas: "Vistas" } as const;
 
-/** Lo que alguien con permiso de editar podría escribir para que corra en quien mira. */
+/** What someone with permission to edit could write so it runs on whoever looks. */
 export const ATAQUES = [
   "<script>window.__corrio = 1</script>",
   '<img src="x" onerror="window.__corrio = 2">',
@@ -190,7 +190,7 @@ export async function recorrerContenido(
 
   const contexto = await browser.newContext({ locale: "es-ES", viewport });
   const beto = await entrarComoLector(page, () => contexto.newPage());
-  // Lo que delataría código corriendo: un diálogo, una violación de la política, una marca.
+  // What would give away code running: a dialog, a violation of the policy, a mark.
   const dialogos: string[] = [];
   beto.on("dialog", async (dialogo) => {
     dialogos.push(dialogo.message());
@@ -205,8 +205,8 @@ export async function recorrerContenido(
   });
   await beto.goto(rutaDe(PAGINA));
 
-  // 1. El texto: el título, el valor de los datos con el formato del espacio y los ataques, como
-  // letras. Adentro de la celda no hay ninguna etiqueta que pueda correr o cargar algo.
+  // 1. The text: the title, the data value with the workspace format and the attacks, as letters.
+  //    Inside the cell there is no tag that can run or load anything.
   const nota = celda(beto, TITULOS.texto);
   await expect(nota.getByRole("heading", { name: "Resumen del mes" })).toBeVisible();
   await expect(nota).toContainText("La venta suma 450 en total.");
@@ -215,11 +215,11 @@ export async function recorrerContenido(
     0,
   );
 
-  // 2. La sección dibuja su hijo en su área.
+  // 2. The section draws its child in its area.
   await expect(celda(beto, TITULOS.seccion)).toContainText("Dentro de la sección");
 
-  // 3. Las pestañas: abre la que dice la variable; las flechas, Inicio y Fin las cambian, y la
-  // abierta queda en la dirección.
+  // 3. The tabs: the one the variable says opens; the arrows, Home and End change them, and the
+  //    open one stays in the address.
   const vistas = celda(beto, TITULOS.pestanas);
   await vistas.scrollIntoViewIfNeeded();
   await expect(vistas.getByRole("tablist", { name: es.widgets.tabs.label })).toBeVisible();
@@ -232,19 +232,19 @@ export async function recorrerContenido(
   await beto.keyboard.press("End");
   await expect.poll(() => new URL(beto.url()).searchParams.get("v.vista")).toBe("notas");
   await abierta(beto, "Notas", "notas");
-  // La flecha da la vuelta. Elegida a mano, la de la página también queda en la dirección.
+  // The arrow wraps around. Chosen by hand, the page's one also stays in the address.
   await beto.keyboard.press("ArrowRight");
   await expect.poll(() => new URL(beto.url()).searchParams.get("v.vista")).toBe("resumen");
   await abierta(beto, "Resumen", "resumen");
-  // Con Tab se sale de la barra al panel abierto: una sola pestaña está en el orden del Tab.
+  // With Tab one goes out of the bar to the open panel: only one tab is in the Tab order.
   await beto.keyboard.press("Tab");
   await expect(vistas.getByRole("tabpanel")).toBeFocused();
-  // Con el ratón (o el dedo) también.
+  // With the mouse (or the finger) too.
   await pestana(beto, "Detalle").click();
   await abierta(beto, "Detalle", "detalle");
   const enlace = beto.url();
 
-  // 4. Un enlace abre en la pestaña anotada, y el botón de atrás vuelve a la anterior.
+  // 4. A link opens on the noted tab, and the back button returns to the previous one.
   const otra = await contexto.newPage();
   await otra.goto(enlace);
   await abierta(otra, "Detalle", "detalle");
@@ -253,7 +253,7 @@ export async function recorrerContenido(
   await abierta(beto, "Resumen", "resumen");
 
   await sinDesbordeHorizontal(beto, "la página de contenido");
-  // Las capturas para comparar con la base del rediseño (ADR 0198), si se pide la carpeta.
+  // The captures to compare with the base of the redesign (ADR 0198), if the folder is asked for.
   await capturadorEn(beto, "contenido")(viewport.width < 768 ? "telefono" : "escritorio");
   expect(dialogos).toEqual([]);
   expect(await beto.evaluate(() => Reflect.get(window, "__corrio") ?? null)).toBeNull();

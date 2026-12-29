@@ -20,14 +20,14 @@ test("modelos: crear desde un dataset, definir una métrica, publicar y volver a
   await completarPrimerArranque(page);
   await publicarVentas(page, FUENTE);
 
-  // La sección está en la navegación y empieza vacía.
+  // The section is in the navigation and starts empty.
   await page.getByRole("link", { name: "Modelos", exact: true }).first().click();
   await page.waitForURL(`**/w/${ESPACIO.direccion}/models`);
   await expect(page.getByText("Todavía no hay modelos.")).toBeVisible();
 
   await armarModelo(page);
 
-  // Lo publicado queda: la lista lo dice y el editor lo vuelve a abrir con su métrica.
+  // What was published stays: the list says so and the editor opens it again with its metric.
   await page.goto(`/w/${ESPACIO.direccion}/models`);
   const fila = page.getByRole("row").filter({ hasText: MODELO });
   await expect(fila).toContainText("Versión 1");

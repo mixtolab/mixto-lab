@@ -1,7 +1,7 @@
 /**
- * Cambiar de tema no produce parpadeo ni recarga (tarea 24 de F2). No se mide con esperas: un
- * muestreador puesto antes que la página anota los colores en cada cuadro, así que un cuadro con
- * los colores de otro tema queda escrito.
+ * Changing theme produces no flicker or reload (task 24 of F2). It is not measured with waits: a
+ * sampler put in before the page notes the colors in each frame, so a frame with the colors of
+ * another theme is left written.
  */
 import { withDatabase } from "./db";
 import { expect, type Page, type Request, test } from "./fixtures";
@@ -18,10 +18,10 @@ const tema = (claro: typeof UNO) => ({
   dark: { background: OSCURO.fondo, primary: OSCURO.principal },
 });
 
-/** El par que identifica un tema en pantalla: el fondo pintado y el color principal. */
+/** The pair that identifies a theme on screen: the painted background and the primary color. */
 const par = (t: typeof UNO) => `${rgb(t.fondo)} ${t.principal}`;
 
-/** Anota en cada cuadro el par que se está pintando, desde antes de que haya documento. */
+/** Notes in each frame the pair being painted, from before there is a document. */
 async function muestrearCuadros(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const frames: string[] = [];
@@ -40,7 +40,7 @@ async function muestrearCuadros(page: Page): Promise<void> {
   });
 }
 
-/** Espera unos cuadros más y devuelve los pares distintos vistos, en orden de aparición. */
+/** Waits a few more frames and returns the distinct pairs seen, in order of appearance. */
 async function cuadrosVistos(page: Page): Promise<string[]> {
   return page.evaluate(async () => {
     for (let i = 0; i < 5; i += 1) await new Promise((done) => requestAnimationFrame(done));
@@ -50,13 +50,13 @@ async function cuadrosVistos(page: Page): Promise<string[]> {
   });
 }
 
-/** Carga una pantalla desde cero y anota qué pidió el navegador. */
+/** Loads a screen from scratch and notes what the browser asked for. */
 async function cargar(page: Page, ruta: string) {
   const pedidos: { tipo: string; ruta: string }[] = [];
   const anotar = (request: Request) => {
     const cabeceras = request.headers();
-    // Next adelanta las pantallas enlazadas cuando le parece: no es parte de pintar esta. Se
-    // reconocen por su cabecera; cualquier otro pedido, también un `fetch`, se compara.
+    // Next preloads the linked screens when it sees fit: it is not part of painting this one. They
+    // are recognized by their header; any other request, a `fetch` too, is compared.
     if (cabeceras["next-router-prefetch"] || cabeceras["next-router-segment-prefetch"]) return;
     const url = new URL(request.url());
     pedidos.push({ tipo: request.resourceType(), ruta: url.pathname });
@@ -68,14 +68,14 @@ async function cargar(page: Page, ruta: string) {
   return { pedidos, cuadros };
 }
 
-/** Las hojas de estilo y los pedidos que no son archivos de la construcción. */
+/** The style sheets and the requests that are not build files. */
 const propios = (pedidos: { tipo: string; ruta: string }[]) =>
   pedidos
     .filter((p) => p.tipo === "stylesheet" || !p.ruta.startsWith("/_next/static/"))
     .map((p) => `${p.tipo} ${p.ruta}`)
     .sort();
 
-/** El HTML tal como sale del servidor trae el bloque del tema antes de lo que se dibuja. */
+/** The HTML as it leaves the server brings the theme block before what is drawn. */
 async function primeraRespuesta(page: Page, ruta: string, color: string, contenido: string) {
   const response = await page.request.get(ruta);
   expect(response.status()).toBe(200);
@@ -105,7 +105,7 @@ export function recorridosSinParpadeo(donde: string, despues: (page: Page) => Pr
     await primeraRespuesta(page, inicio, UNO.fondo, "<main");
     const uno = await cargar(page, inicio);
     expect(uno.cuadros).toEqual([par(UNO)]);
-    // Con otro tema se pide exactamente lo mismo: los colores no llegan en un pedido aparte.
+    // With another theme exactly the same is asked: the colors do not arrive in a separate request.
     expect(propios(uno.pedidos)).toEqual(propios(deFabrica.pedidos));
     expect(uno.pedidos.filter((p) => p.tipo === "document")).toHaveLength(1);
     expect(
@@ -113,11 +113,11 @@ export function recorridosSinParpadeo(donde: string, despues: (page: Page) => Pr
     ).toEqual([]);
     await despues(page);
 
-    // Publicar otra versión se ve en la carga siguiente, y nunca aparece la anterior.
+    // Publishing another version is seen on the next load, and the previous one never appears.
     await guardarTema(ESPACIO.direccion, tema(DOS));
     expect((await cargar(page, inicio)).cuadros).toEqual([par(DOS)]);
 
-    // Sin JavaScript, así que lo que se ve es solo lo que trajo la respuesta.
+    // Without JavaScript, so what is seen is only what the response brought.
     const quieto = await browser.newContext({
       javaScriptEnabled: false,
       storageState: await page.context().storageState(),
@@ -129,7 +129,7 @@ export function recorridosSinParpadeo(donde: string, despues: (page: Page) => Pr
     );
     await quieto.close();
 
-    // Fuera de un espacio también viaja con la respuesta.
+    // Outside a workspace it also travels with the response.
     await page.context().clearCookies();
     await primeraRespuesta(page, "/login", DOS.fondo, "<main");
     expect((await cargar(page, "/login")).cuadros).toEqual([par(DOS)]);
@@ -201,7 +201,8 @@ export function recorridosSinParpadeo(donde: string, despues: (page: Page) => Pr
     await expect
       .poll(async () => (await cuadrosVistos(page)).at(-1), { message: "queda el tema nuevo" })
       .toBe(par(DOS));
-    // Un solo cambio, de un tema al otro: ni el de fábrica ni uno a medias en el camino.
+    // A single change, from one theme to the other: neither the factory one nor a half-done one
+    // along the way.
     expect(await cuadrosVistos(page)).toEqual([par(UNO), par(DOS)]);
     expect(await page.evaluate(() => Reflect.get(window, "__sinRecarga"))).toBe(true);
   });

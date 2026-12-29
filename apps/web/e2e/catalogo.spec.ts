@@ -11,10 +11,10 @@ import {
 import { completarPrimerArranque, ESPACIO } from "./helpers";
 
 /**
- * El catálogo de una conexión de punta a punta (tarea 7 de F1), contra el Postgres de los
- * recorridos y con el conector de verdad. La fuente tiene mil tablas inventadas, repartidas en
- * diez esquemas, y la pantalla tiene que explorarlas y buscar sin trabarse. Cada petición de la
- * pantalla va por la API del catálogo, igual que las del agente: se comprueba mirando la red.
+ * A connection's catalog end to end (task 7 of F1), against the walkthroughs' Postgres and with the
+ * real connector. The source has a thousand made-up tables, spread over ten schemas, and the screen
+ * has to browse them and search without stalling. Each request of the screen goes through the
+ * catalog API, the same as the agent's: it is checked by watching the network.
  */
 const FUENTE = { nombre: "recorrido_catalogo", clave: "clave-inventada-de-catalogo-8246" };
 const ESQUEMAS = 10;
@@ -35,13 +35,13 @@ test.beforeEach(async () => {
   await resetInstallation();
 });
 
-/** El texto "Mostrando A de B", exacto. Los miles pueden llevar punto según el idioma. */
+/** The text "Mostrando A de B", exact. Thousands may carry a period depending on the language. */
 const mostrando = (a: number, b: number) => {
   const numero = (n: number) => String(n).replace(/(\d)(\d{3})$/, "$1\\.?$2");
   return new RegExp(`^Mostrando ${numero(a)} de ${numero(b)}$`);
 };
 
-/** Las peticiones que la pantalla hace a la API, para comprobar que no usa otro camino. */
+/** The requests the screen makes to the API, to check it uses no other path. */
 function vigilarLaRed(page: Page): string[] {
   const vistas: string[] = [];
   page.on("request", (request) => {
@@ -52,8 +52,8 @@ function vigilarLaRed(page: Page): string[] {
 }
 
 /**
- * Cuánto pesa cada lista que la pantalla recibe (sin comprimir). Una página de la lista no trae
- * columnas: si alguien la cambia para mandar la foto entera, el tope de abajo lo nota.
+ * How much each list the screen receives weighs (uncompressed). A page of the list brings no
+ * columns: if someone changes it to send the whole snapshot, the cap below notices.
  */
 function pesarListas(page: Page): number[] {
   const pesos: number[] = [];
@@ -63,16 +63,19 @@ function pesarListas(page: Page): number[] {
     try {
       pesos.push((await response.body()).length);
     } catch {
-      // Una respuesta cancelada por una búsqueda nueva no tiene cuerpo.
+      // A response cancelled by a new search has no body.
     }
   });
   return pesos;
 }
 
-/** Una página de 50 recursos, sin columnas, pesa unos 7 KB; mil tablas con columnas, megas. */
+/**
+ * A page of 50 resources, without columns, weighs some 7 KB; a thousand tables with columns,
+ * megabytes.
+ */
 const TOPE_LISTA_BYTES = 16 * 1024;
 
-/** Un teléfono de gama baja: el procesador cuatro veces más lento y una red móvil lenta. */
+/** A low-end phone: the processor four times slower and a slow mobile network. */
 async function comoTelefonoLento(page: Page) {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
@@ -93,11 +96,11 @@ test("una fuente con mil tablas se lee una vez y se explora y busca con fluidez"
   const conexion = await conectarFuente(page.request, FUENTE, "Fuente de mil tablas");
   const catalogo = `${API}/connections/${conexion}/catalog`;
 
-  // Sin sesión no se entra a nada del catálogo.
+  // Without a session nothing of the catalog can be entered.
   expect((await request.get(catalogo)).status()).toBe(401);
   expect((await request.post(`${catalogo}/refresh`)).status()).toBe(401);
 
-  // Antes de leerlo no hay foto, y pedirla no la crea.
+  // Before reading it there is no snapshot, and asking for it does not create it.
   const vacia = await page.request.get(catalogo);
   expect(vacia.status()).toBe(200);
   expect(await vacia.json()).toEqual({ catalog: null });
@@ -108,13 +111,13 @@ test("una fuente con mil tablas se lee una vez y se explora y busca con fluidez"
   await expect(page.getByRole("heading", { name: "Catálogo de la fuente" })).toBeVisible();
   await expect(page.getByText("Todavía no se leyó el catálogo de esta fuente.")).toBeVisible();
 
-  // Leer el catálogo: una sola vez va a la fuente.
+  // Reading the catalog: it goes to the source only once.
   await page.getByRole("button", { name: "Leer catálogo" }).click();
   await expect(page.getByText(mostrando(50, TOTAL))).toBeVisible();
   await expect(page.getByTestId("catalog-item")).toHaveCount(50);
   await expect(page.getByText(/Leído el /)).toBeVisible();
 
-  // Buscar por el nombre de una tabla.
+  // Search by a table's name.
   const buscar = page.getByLabel("Buscar en el catálogo");
   const antes = Date.now();
   await buscar.fill("tabla_0420");
@@ -122,17 +125,17 @@ test("una fuente con mil tablas se lee una vez y se explora y busca con fluidez"
   const demora = Date.now() - antes;
   await expect(page.getByTestId("catalog-item")).toHaveCount(1);
   await expect(page.getByTestId("catalog-item")).toContainText(`${FUENTE.nombre}_04.tabla_0420`);
-  // Con la espera de tecleo y la ida y vuelta, una búsqueda entre mil tablas responde en un
-  // instante para quien la usa.
+  // With the typing wait and the round trip, a search among a thousand tables responds in an
+  // instant for whoever uses it.
   expect(demora).toBeLessThan(3000);
 
-  // Abrir la tabla muestra sus columnas, que se piden aparte.
+  // Opening the table shows its columns, which are asked for separately.
   await page.getByTestId("catalog-item").getByRole("button").click();
   await expect(page.getByText("monto", { exact: true })).toBeVisible();
   await expect(page.getByText("region", { exact: true })).toBeVisible();
   await expect(page.getByText(/numeric/)).toBeVisible();
 
-  // Buscar por varias palabras y por una columna.
+  // Search by several words and by a column.
   await buscar.fill("tabla_042 catalogo_04");
   await expect(page.getByText(mostrando(10, 10))).toBeVisible();
   await buscar.fill("region");
@@ -142,7 +145,7 @@ test("una fuente con mil tablas se lee una vez y se explora y busca con fluidez"
   await expect(page.getByText("Nada calza con la búsqueda.")).toBeVisible();
   await expect(page.getByTestId("catalog-item")).toHaveCount(0);
 
-  // Por grupo y por páginas, hasta el final.
+  // By group and by pages, to the end.
   await buscar.fill("");
   await expect(page.getByText(mostrando(50, TOTAL))).toBeVisible();
   await page.getByLabel("Grupo").selectOption({ label: `${FUENTE.nombre}_03 (${POR_ESQUEMA})` });
@@ -152,7 +155,7 @@ test("una fuente con mil tablas se lee una vez y se explora y busca con fluidez"
   await expect(page.getByTestId("catalog-item")).toHaveCount(POR_ESQUEMA);
   await expect(page.getByRole("button", { name: "Mostrar más" })).toHaveCount(0);
 
-  // Todo lo anterior pasó por la API del catálogo y por nada más.
+  // All of the above went through the catalog API and nothing else.
   const delCatalogo = red.filter((linea) => linea.includes("/catalog"));
   expect(delCatalogo.length).toBeGreaterThan(5);
   for (const linea of red) {
@@ -161,11 +164,11 @@ test("una fuente con mil tablas se lee una vez y se explora y busca con fluidez"
     );
   }
   expect(red.filter((linea) => linea.startsWith("POST")).length).toBe(1);
-  // Ninguna lista que recibió la pantalla trae la foto entera: se mide para que no vuelva.
+  // No list the screen received brings the whole snapshot: it is measured so it does not come back.
   expect(pesos.length).toBeGreaterThan(5);
   expect(Math.max(...pesos)).toBeLessThan(TOPE_LISTA_BYTES);
 
-  // La misma lista por la API, como la pediría el agente.
+  // The same list through the API, as the agent would ask for it.
   const porApi = await page.request.get(`${catalogo}?q=tabla_0420`);
   const cuerpo = (await porApi.json()) as {
     catalog: { total: number; resourceCount: number; resources: { path: string[] }[] };
@@ -192,7 +195,7 @@ test("actualizar el catálogo trae lo que cambió en la fuente", async ({ page }
 
   await agregarTabla(FUENTE, `${FUENTE.nombre}_00`, "tabla_nueva_de_hoy");
   try {
-    // La foto no cambia sola: explorar no consulta la fuente.
+    // The snapshot does not change on its own: browsing does not query the source.
     await page.getByLabel("Buscar en el catálogo").fill("tabla_nueva_de_hoy");
     await expect(page.getByText("Nada calza con la búsqueda.")).toBeVisible();
 
@@ -200,7 +203,7 @@ test("actualizar el catálogo trae lo que cambió en la fuente", async ({ page }
     await expect(page.getByText(mostrando(1, 1))).toBeVisible();
     await expect(page.getByTestId("catalog-item")).toContainText("tabla_nueva_de_hoy");
   } finally {
-    // La fuente se arma una vez por archivo: la tabla de más se quita para no afectar a otros.
+    // The source is built once per file: the extra table is removed so as not to affect others.
     await borrarTabla(`${FUENTE.nombre}_00`, "tabla_nueva_de_hoy");
   }
 });
@@ -215,8 +218,8 @@ test.describe("en un teléfono", () => {
       true,
     );
 
-    // En un teléfono lento, abrir la pantalla y buscar entre mil tablas sigue siendo cosa de un
-    // momento. Los topes tienen holgura para una máquina cargada; hoy toma menos de un segundo.
+    // On a slow phone, opening the screen and searching among a thousand tables is still a matter
+    // of a moment. The caps have slack for a loaded machine; today it takes less than a second.
     await comoTelefonoLento(page);
     let desde = Date.now();
     await page.goto(`/w/${ESPACIO.direccion}/connections/${conexion}`);
@@ -230,7 +233,7 @@ test.describe("en un teléfono", () => {
     await page.getByTestId("catalog-item").getByRole("button").click();
     await expect(page.getByText("monto", { exact: true })).toBeVisible();
 
-    // Ni la página ni la lista se salen del ancho de la pantalla.
+    // Neither the page nor the list goes past the width of the screen.
     const medidas = await page.evaluate(() => ({
       pagina: document.documentElement.scrollWidth,
       ventana: document.documentElement.clientWidth,
@@ -248,8 +251,8 @@ test("si el conector no usa la cuenta, al leer el catálogo se ve por qué y qu�
 }) => {
   await completarPrimerArranque(page);
   const conexion = await conectarFuente(page.request, FUENTE, "Fuente que no acepta la cuenta");
-  // La respuesta es la de `refreshCatalog` cuando el conector trae ayuda (`catalog.test.ts`): aquí se
-  // mira lo que hace la pantalla con ella.
+  // The response is that of `refreshCatalog` when the connector brings help (`catalog.test.ts`): here
+  // what is looked at is what the screen does with it.
   await page.route("**/catalog/refresh", (route) =>
     route.fulfill({
       status: 424,

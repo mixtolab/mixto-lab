@@ -17,24 +17,24 @@ import { expect, type Page, test } from "./fixtures";
 import { completarPrimerArranque, ESPACIO, PROPIETARIO, salir } from "./helpers";
 
 /**
- * Entrar con el proveedor de identidad, con la política de contenido puesta (revisión,
- * ADR 0058). El proveedor es el de mentira, y su pantalla de entrada está en otro origen que su
- * emisor, como permite el estándar. La persona llega a esa pantalla y vuelve igual en los tres
- * casos: con la página ya lista, haciendo clic antes de que sus scripts carguen y sin JavaScript.
+ * Signing in with the identity provider, with the content policy in place (review, ADR 0058). The
+ * provider is the fake one, and its sign-in screen is on another origin than its issuer, as the
+ * standard allows. The person reaches that screen and comes back the same in all three cases: with
+ * the page already ready, clicking before its scripts load and without JavaScript.
  *
- * Antes de la revisión, el inicio era un formulario que terminaba en una redirección al
- * proveedor. `form-action` rige también esas redirecciones: en los dos últimos casos el navegador
- * la bloqueaba y el clic no hacía nada.
+ * Before the review, the start was a form that ended in a redirect to the provider. `form-action`
+ * governs those redirects too: in the last two cases the browser blocked it and the click did
+ * nothing.
  */
 
-// Este recorrido corre contra la instalación que tiene un proveedor de identidad configurado.
+// This walkthrough runs against the installation that has an identity provider configured.
 test.use({ baseURL: FLOWS_WITH_OIDC.url });
-// En orden y hasta la primera falla: tras una falla el proveedor de mentira vuelve a partir con
-// llaves nuevas, y las pruebas que siguen fallarían por eso y no por lo que prueban.
+// In order and up to the first failure: after a failure the fake provider starts again with new
+// keys, and the tests that follow would fail because of that and not because of what they test.
 test.describe.configure({ mode: "serial" });
 
 const BOTON = "Entrar con la cuenta de tu organización";
-/** La pantalla de entrada del proveedor, en otro origen que su emisor (`127.0.0.1`). */
+/** The provider's sign-in screen, on another origin than its issuer (`127.0.0.1`). */
 const PANTALLA_DEL_PROVEEDOR = `http://${FLOWS_OIDC_AUTHORIZATION_HOST}:${FLOWS_OIDC_PORT}/authorize`;
 
 let proveedor: FakeProvider;
@@ -53,19 +53,20 @@ test.afterAll(async () => {
 test.beforeEach(async ({ page }) => {
   await resetInstallation(FLOWS_WITH_OIDC);
   proveedor.reset();
-  // En el proveedor ya hay alguien dentro: al llegar a su pantalla, devuelve a la app.
+  // Someone is already signed in at the provider: on reaching its screen, it sends back to the app.
   proveedor.signInAs({
     sub: "ana-en-el-proveedor",
     email: PROPIETARIO.correo,
     emailVerified: true,
     name: PROPIETARIO.nombre,
   });
-  // La cuenta existe en la app (entrar con el proveedor no crea cuentas) y nadie está dentro.
+  // The account exists in the app (signing in with the provider does not create accounts) and
+  // nobody is signed in.
   await completarPrimerArranque(page);
   await salir(page);
 });
 
-/** La vuelta del proveedor: la primera vez pide la contraseña de la cuenta para enlazarla. */
+/** The return from the provider: the first time it asks for the account password to link it. */
 async function esperarLaVuelta(page: Page): Promise<void> {
   await expect(page.getByRole("heading", { name: "Enlaza tu cuenta" })).toBeVisible();
   await expect(page).toHaveURL(/\/login\/link$/);
@@ -74,10 +75,11 @@ async function esperarLaVuelta(page: Page): Promise<void> {
 test("entrar con el proveedor: se va a su pantalla en otro origen, se enlaza la cuenta y después se entra directo", async ({
   page,
 }) => {
-  // La política de esta instalación no abre los formularios a ningún origen de afuera.
+  // This installation's policy does not open forms to any outside origin.
   const entrada = await page.request.get("/login");
   expect(entrada.headers()["content-security-policy"]).toContain("; form-action 'self'; ");
-  // La página de paso trae un enlace al proveedor, por si el navegador no sigue la cabecera.
+  // The interstitial page brings a link to the provider, in case the browser does not follow the
+  // header.
   const paso = await page.request.post("/api/auth/oidc/start", { form: { next: "/" } });
   expect(paso.status()).toBe(200);
   expect(await paso.text()).toMatch(
@@ -90,7 +92,8 @@ test("entrar con el proveedor: se va a su pantalla en otro origen, se enlaza la 
   const inicio = page.waitForResponse((r) => r.url().endsWith("/api/auth/oidc/start"));
   const llegada = page.waitForRequest((r) => r.url().startsWith(PANTALLA_DEL_PROVEEDOR));
   await page.getByRole("button", { name: BOTON }).click();
-  // El inicio no redirige: responde una página de la app que manda a la persona al proveedor.
+  // The start does not redirect: it responds with an app page that sends the person to the
+  // provider.
   const respuesta = await inicio;
   expect(respuesta.status()).toBe(200);
   expect(await respuesta.headerValue("refresh")).toMatch(
@@ -104,12 +107,12 @@ test("entrar con el proveedor: se va a su pantalla en otro origen, se enlaza la 
   await page.getByRole("button", { name: "Enlazar y entrar" }).click();
   await page.waitForURL(`**/w/${ESPACIO.direccion}`);
 
-  // Ya enlazada, la vez siguiente entra directo.
+  // Once linked, the next time signs in directly.
   await salir(page);
   await page.getByRole("button", { name: BOTON }).click();
   await page.waitForURL(`**/w/${ESPACIO.direccion}`);
-  // Atrás vuelve a la pantalla de entrada, que con sesión lleva al espacio: la página de paso no
-  // queda en el historial y el formulario no se manda de nuevo.
+  // Back returns to the sign-in screen, which with a session leads to the workspace: the
+  // interstitial page is not left in the history and the form is not sent again.
   const reenvios: string[] = [];
   page.on("request", (request) => {
     if (request.method() === "POST") reenvios.push(request.url());
@@ -123,8 +126,8 @@ test("entrar con el proveedor haciendo clic antes de que carguen los scripts de 
   page,
   context,
 }) => {
-  // Los scripts de la página quedan retenidos hasta que la persona ya volvió del proveedor: el
-  // clic llega sí o sí antes de que la página esté lista.
+  // The page scripts are held until the person has already come back from the provider: the click
+  // arrives no matter what before the page is ready.
   let soltar: () => void = () => {};
   const retenidos = new Promise<void>((resolve) => {
     soltar = resolve;
@@ -159,12 +162,13 @@ test("entrar con el proveedor sin JavaScript", async ({ browser }) => {
 });
 
 /**
- * La cuenta de quien entra solo con el proveedor (revisión, ADR 0060; otro cambio, ADR 0117). No
- * tiene contraseña que escribir: para ver y cerrar sus sesiones confirma que es ella con el
- * proveedor, que tiene que demostrar una identificación nueva. Si el proveedor entrega una vieja,
- * vuelve a la cuenta con el aviso y sin ver nada. Si la demuestra, vuelve a la cuenta con la misma
- * sesión, que estrena token, y entonces cierra las demás. Entrar con el proveedor no cuenta. Va en
- * este archivo porque el proveedor de mentira es uno solo para toda la corrida.
+ * The account of whoever signs in only with the provider (review, ADR 0060; another change, ADR
+ * 0117). They have no password to type: to see and close their sessions they confirm it is them
+ * with the provider, which has to prove a new authentication. If the provider delivers an old one,
+ * it goes back to the account with the warning and without seeing anything. If it proves it, it
+ * goes back to the account with the same session, which gets a new token, and then closes the
+ * others. Signing in with the provider does not count. It goes in this file because the fake
+ * provider is only one for the whole run.
  */
 const sesiones = (page: Page) =>
   page
@@ -178,22 +182,22 @@ test("cuenta sin contraseña: confirma con el proveedor, que tiene que identific
   page,
   browser,
 }) => {
-  // La primera entrada con el proveedor enlaza la cuenta, y pide su contraseña para eso.
+  // The first sign-in with the provider links the account, and asks for its password for that.
   await page.goto("/login");
   await page.getByRole("button", { name: BOTON }).click();
   await esperarLaVuelta(page);
   await page.getByLabel("Contraseña de tu cuenta").fill(PROPIETARIO.clave);
   await page.getByRole("button", { name: "Enlazar y entrar" }).click();
   await page.waitForURL(`**/w/${ESPACIO.direccion}`);
-  // Otra sesión de la misma persona, en otro navegador, también con el proveedor.
+  // Another session of the same person, in another browser, also with the provider.
   const otro = await browser.newContext({ locale: "es-ES", baseURL: FLOWS_WITH_OIDC.url });
   const otraPagina = await otro.newPage();
   await otraPagina.goto("/login");
   await otraPagina.getByRole("button", { name: BOTON }).click();
   await otraPagina.waitForURL(`**/w/${ESPACIO.direccion}`);
 
-  // Desde aquí la cuenta entra solo con el proveedor (la fila de contraseña se quita a mano: la
-  // pantalla no tiene cómo).
+  // From here on the account signs in only with the provider (the password row is removed by hand:
+  // the screen has no way).
   await withDatabase(async (db) => {
     const owner = db.select({ id: user.id }).from(user).where(eq(user.email, PROPIETARIO.correo));
     await db
@@ -201,8 +205,8 @@ test("cuenta sin contraseña: confirma con el proveedor, que tiene que identific
       .where(and(inArray(account.userId, owner), eq(account.providerId, "credential")));
   }, FLOWS_WITH_OIDC);
 
-  // Acaba de entrar con el proveedor, y aun así no ve sus sesiones: entrar no cuenta. La pantalla
-  // deja el botón para confirmar con el proveedor, y ningún campo de contraseña.
+  // Just signed in with the provider, and even so does not see their sessions: signing in does not
+  // count. The screen leaves the button to confirm with the provider, and no password field.
   await page.goto("/account");
   await expect(page.getByText(HAY_QUE_CONFIRMAR)).toBeVisible();
   await expect(sesiones(page)).toHaveCount(0);
@@ -210,8 +214,8 @@ test("cuenta sin contraseña: confirma con el proveedor, que tiene que identific
   await expect(page.getByRole("button", { name: "Cerrar las demás sesiones" })).toHaveCount(0);
   await sinDesbordeHorizontal(page, "cuenta con el botón de confirmar con el proveedor");
 
-  // Un proveedor que no pide identificarse de nuevo y entrega la entrada de hace once minutos:
-  // vuelve a la cuenta con el aviso, sin ver nada.
+  // A provider that does not ask to authenticate again and delivers the sign-in of eleven minutes
+  // ago: it goes back to the account with the warning, without seeing anything.
   proveedor.tamper.ignoreReauth = true;
   proveedor.signInAs({
     sub: "ana-en-el-proveedor",
@@ -227,8 +231,9 @@ test("cuenta sin contraseña: confirma con el proveedor, que tiene que identific
   await sinDesbordeHorizontal(page, "cuenta con el aviso del proveedor");
   delete proveedor.tamper.ignoreReauth;
 
-  // Con un proveedor que sí identifica de nuevo, vuelve a la cuenta con la misma sesión, que estrena
-  // token: su cookie, copiada antes, ya no entra, y no se abrió ninguna sesión nueva.
+  // With a provider that does authenticate again, it goes back to the account with the same session,
+  // which gets a new token: its cookie, copied before, no longer gets in, and no new session was
+  // opened.
   const antes = (await page.context().cookies()).filter((c) => c.name.endsWith("session_token"));
   expect(antes).toHaveLength(1);
   await page.getByRole("button", { name: CONFIRMAR_CON_EL_PROVEEDOR }).click();
@@ -251,7 +256,7 @@ test("cuenta sin contraseña: confirma con el proveedor, que tiene que identific
   expect(marcadas).toHaveLength(2);
   expect(marcadas.filter((s) => s.identifiedAt !== null)).toHaveLength(1);
 
-  // Y cierra las demás, sin escribir nada.
+  // And closes the others, without typing anything.
   await page.getByRole("button", { name: "Cerrar las demás sesiones" }).click();
   await expect(page.getByText("Se cerró 1 sesión.")).toBeVisible();
   await expect(sesiones(page)).toHaveCount(1);

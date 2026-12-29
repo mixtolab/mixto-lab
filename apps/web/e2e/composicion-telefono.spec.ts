@@ -1,6 +1,6 @@
 /**
- * El mismo recorrido de los widgets de composición y de relación en teléfono (390×844): además,
- * nada ensancha la pantalla.
+ * The same walkthrough of the composition and relation widgets on a phone (390×844): besides,
+ * nothing widens the screen.
  */
 import { recorridoDeComposicion } from "./composicion";
 import { sinDesbordeHorizontal } from "./cuenta";

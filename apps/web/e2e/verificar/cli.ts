@@ -1,12 +1,12 @@
 /**
- * Las órdenes de la habilidad `verify-mixto` (ADR 0148): levantar una instancia propia de
- * Mixto Lab desde una base vacía, manejarla como una persona y dejarlo todo como estaba. Se llaman
- * con `.claude/skills/verify-mixto/verify <orden>`; la habilidad dice cómo se usan.
+ * The commands of the `verify-mixto` skill (ADR 0148): bringing up an instance of Mixto Lab of its
+ * own from an empty database, handling it as a person and leaving everything as it was. They are
+ * called with `.claude/skills/verify-mixto/verify <command>`; the skill says how they are used.
  *
- * La instancia no es ninguna de las de los recorridos: tiene un puerto que da el sistema y una
- * base con el nombre de la copia, así que convive con una corrida de recorridos y con las
- * instancias de otras copias. Reusa de los recorridos las variables de la app, el borrado de lo
- * que la app crea fuera de sus tablas y la fuente inventada.
+ * The instance is none of the walkthroughs' ones: it has a port the system gives and a database
+ * with the name of the copy, so it lives alongside a run of walkthroughs and the instances of other
+ * copies. It reuses from the walkthroughs the app variables, the deletion of what the app creates
+ * outside its tables and the made-up source.
  */
 import { spawnSync } from "node:child_process";
 import {
@@ -69,14 +69,14 @@ const SELLO = join(RAIZ, "apps/web/.next/mixto-verificar.json");
 const BUILD_ID = join(RAIZ, "apps/web/.next/BUILD_ID");
 const SERVIDOR = join(RAIZ, "apps/web/.next/standalone/apps/web/server.js");
 const PREFIJO_TEMPORAL = "mixto-verificar-";
-/** La clave de la fuente: inventada, y solo abre un esquema con datos inventados. */
+/** The source password: made up, and it only opens a schema with made-up data. */
 const CLAVE_DE_LA_FUENTE = "clave-inventada-de-verificacion";
 const PLAZO_DE_ARRANQUE = 90_000;
 const PLAZO_DE_LIMPIEZA = 120_000;
 
 const decir = (texto: string) => process.stdout.write(`${texto}\n`);
 
-/** El Postgres tiene que ser el de la copia: sin las dos variables, el de fábrica es compartido. */
+/** The Postgres has to be the copy's: without the two variables, the factory one is shared. */
 function puertoDePostgres(): string {
   const pedido = process.env.MIXTO_PG_PORT;
   const direccion = process.env.FLOWS_ADMIN_DATABASE_URL;
@@ -86,7 +86,7 @@ function puertoDePostgres(): string {
     );
   }
   const url = new URL(direccion);
-  // El puerto va escrito en la dirección: sin él no se sabe a qué Postgres va.
+  // The port is written in the address: without it there is no knowing which Postgres it goes to.
   if (!["localhost", "127.0.0.1"].includes(url.hostname) || url.port !== pedido) {
     throw new Error(
       `FLOWS_ADMIN_DATABASE_URL apunta a ${url.hostname}:${url.port}, no al ${pedido} de este equipo`,
@@ -102,23 +102,23 @@ function instancia(puerto: number): FlowsInstance {
     url,
     appUrl: url,
     databaseName: nombreDeBase(RAIZ),
-    // No se usa: `arrancar` rechaza la caché en Redis.
+    // Not used: `arrancar` rejects the cache in Redis.
     redisDatabase: 0,
     mail: false,
     oidc: false,
     testConnectors: false,
     serverless: false,
-    // La fuente inventada vive en el mismo Postgres que la base de la instancia (ADR 0121).
+    // The made-up source lives in the same Postgres as the instance database (ADR 0121).
     reachDatabase: true,
-    // Con `ENABLE_TEST_WIDGETS=1` en la terminal, para verificar el visor (ADR 0166). Si no, como
-    // de fábrica.
+    // With `ENABLE_TEST_WIDGETS=1` in the terminal, to verify the viewer (ADR 0166). If not, as
+    // from the factory.
     testWidgets: process.env.ENABLE_TEST_WIDGETS === "1",
-    // La red de imágenes de producción: la de prueba solo es de los recorridos (ADR 0212).
+    // The production image network: the test one belongs only to the walkthroughs (ADR 0212).
     testImageOrigin: false,
   };
 }
 
-/** Antes de tocar Postgres se mira que sea el de la copia, no el compartido de fábrica. */
+/** Before touching Postgres it is checked that it is the copy's, not the factory shared one. */
 const enMiTurno = <T>(trabajo: () => Promise<T>) => {
   puertoDePostgres();
   return conTurno(ADMIN_DATABASE_URL, `verificar-mixto:${nombreDeCopia(RAIZ)}`, trabajo);
@@ -222,7 +222,8 @@ async function arrancar(): Promise<void> {
   }
   const base = nombreDeBase(RAIZ);
   if (await existeEnElServidor("base", base)) {
-    // Sin estado anotado no se sabe de quién es ni si alguien la usa: no se borra.
+    // Without noted state there is no knowing whose it is or whether someone uses it: it is not
+    // deleted.
     throw new Error(`la base ${base} ya existe y no hay estado que diga de quién es: no la toco`);
   }
 
@@ -245,7 +246,7 @@ async function arrancar(): Promise<void> {
     servidor: null,
     lista: false,
   };
-  // Se anota antes de crear nada: un arranque cortado aquí lo deshace `limpiar`.
+  // It is noted before creating anything: a start cut here is undone by `limpiar`.
   anotarEstado(RAIZ, estado);
   try {
     await levantar(estado);
@@ -264,7 +265,8 @@ async function levantar(estado: Estado): Promise<void> {
   );
   await conBase(flowsDatabaseUrl(cual), runMigrations);
   const web = join(RAIZ, "apps/web");
-  // La salida standalone no trae los archivos estáticos: se copian a su lado, como al desplegar.
+  // The standalone output does not bring the static files: they are copied beside it, as on
+  // deploying.
   await cp(join(web, ".next/static"), join(web, ".next/standalone/apps/web/.next/static"), {
     recursive: true,
   });
@@ -287,7 +289,7 @@ async function levantar(estado: Estado): Promise<void> {
   const hasta = performance.now() + PLAZO_DE_ARRANQUE;
   while (performance.now() < hasta) {
     if (!sigueSiendo(estado.servidor)) throw new Error("el servidor se cerró al arrancar");
-    // Que alguien responda no basta: el que escucha tiene que ser el proceso que se arrancó.
+    // Someone responding is not enough: the one listening has to be the process that was started.
     if (quienEscucha(estado.puerto).includes(estado.servidor.pid)) {
       const salud = await pedir(`${cual.url}/api/health`);
       const entrada = await pedir(`${cual.url}/login`);
@@ -309,9 +311,9 @@ async function levantar(estado: Estado): Promise<void> {
 }
 
 /**
- * Cuántas sesiones tiene abiertas Postgres en la base de la instancia. Se pregunta desde la base de
- * administración, justo después de que la app respondió: la propia pregunta no cuenta. Leer el entorno
- * del proceso no sirve: en el servidor real, `ps` no muestra su `DATABASE_URL`.
+ * How many sessions Postgres has open on the instance database. It is asked from the administration
+ * database, right after the app responded: the question itself does not count. Reading the process
+ * environment does not work: in the real server, `ps` does not show its `DATABASE_URL`.
  */
 async function sesionesEn(base: string): Promise<number> {
   return conBase(ADMIN_DATABASE_URL, async (admin) => {
@@ -383,7 +385,7 @@ async function crearLaFuente(): Promise<void> {
     if (await existeEnElServidor("rol", nombre)) {
       throw new Error(`la cuenta ${nombre} ya existe y no está anotada aquí: no la toco`);
     }
-    // Anotada antes de crearla: lo que quede a medias lo borra `limpiar`.
+    // Noted before creating it: what is left halfway is deleted by `limpiar`.
     estado.fuente = nombre;
     anotarEstado(RAIZ, estado);
     await crearFuente(
@@ -410,7 +412,8 @@ async function consultar(consulta: string): Promise<void> {
     const cliente = await db.$client.connect();
     try {
       await cliente.query("begin transaction read only");
-      // Por el protocolo extendido va una sola orden: no se puede cerrar la transacción y seguir.
+      // Through the extended protocol goes a single statement: one cannot close the transaction and
+      // go on.
       const orden: { text: string; queryMode: string } = { text: consulta, queryMode: "extended" };
       const resultado = await cliente.query(orden);
       await cliente.query("rollback");
@@ -424,7 +427,7 @@ async function consultar(consulta: string): Promise<void> {
   decir(texto);
 }
 
-/** Deshace lo que el estado anota. Se puede repetir; la evidencia no se toca. */
+/** Undoes what the state notes. It can be repeated; the evidence is not touched. */
 async function deshacer(estado: Estado): Promise<void> {
   await detenerLoArrancado(estado, decir);
   const registro = registroDelServidor(estado);
@@ -434,13 +437,14 @@ async function deshacer(estado: Estado): Promise<void> {
     throw new Error(`el estado anota la base ${estado.base}, que no es la de esta copia: no sigo`);
   }
   if (await existeEnElServidor("base", cual.databaseName)) {
-    // Esa limpieza espera el candado de las limpiezas de los recorridos, que no tiene plazo.
+    // That cleanup waits for the lock of the walkthroughs' cleanups, which has no deadline.
     await conPlazo(
       dropReaderStoresIn(flowsDatabaseUrl(cual), appEnvironment("", cual).AUTH_SECRET ?? ""),
       PLAZO_DE_LIMPIEZA,
       "el borrado de lo que la app creó fuera de sus tablas no terminó: vuelve a `limpiar`",
     );
-    // Sin `force`: si alguien más está conectado, falla y se dice, no se le corta la sesión.
+    // Without `force`: if someone else is connected, it fails and says so, their session is not
+    // cut.
     await conBase(ADMIN_DATABASE_URL, (admin) =>
       admin.execute(sql`drop database ${sql.identifier(cual.databaseName)}`),
     );

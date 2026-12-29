@@ -1,14 +1,14 @@
-/** Un gráfico va en lienzo: para leerlo se anota cada texto que se pinta en él, y dónde. */
+/** A chart goes on canvas: to read it each text painted on it is noted, and where. */
 import type { Locator } from "@playwright/test";
 import type { Page } from "./fixtures";
 
-/** Un punto del lienzo, en píxeles de la página, desde su esquina de arriba a la izquierda. */
+/** A point of the canvas, in page pixels, from its top left corner. */
 export interface Lugar {
   x: number;
   y: number;
 }
 
-/** Anota los textos pintados en cada gráfico, sin repetirlos, y el último lugar de cada uno. */
+/** Notes the texts painted in each chart, without repeating them, and the last place of each. */
 export async function anotarTextos(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const pintados = new Map<string, Set<string>>();
@@ -23,8 +23,8 @@ export async function anotarTextos(page: Page): Promise<void> {
         const textos = pintados.get(figura) ?? new Set<string>();
         textos.add(texto);
         pintados.set(figura, textos);
-        // El punto pasa por la transformación del lienzo (la escala de la pantalla incluida) y
-        // luego de píxeles del lienzo a píxeles de la página.
+        // The point goes through the canvas transform (screen scale included) and then from canvas
+        // pixels to page pixels.
         const punto = this.getTransform().transformPoint(new DOMPoint(args[1], args[2]));
         const caja = this.canvas.getBoundingClientRect();
         const enFigura = lugares.get(figura) ?? new Map<string, { x: number; y: number }>();
@@ -39,7 +39,7 @@ export async function anotarTextos(page: Page): Promise<void> {
   });
 }
 
-/** Los textos pintados en un gráfico, con los espacios que no se cortan como espacios. */
+/** The texts painted in a chart, with non-breaking spaces as spaces. */
 export function textos(page: Page, figura: string): Promise<string[]> {
   return page.evaluate((nombre) => {
     const pintados = Reflect.get(window, "__pintados") as Map<string, Set<string>>;
@@ -47,7 +47,7 @@ export function textos(page: Page, figura: string): Promise<string[]> {
   }, figura);
 }
 
-/** Dónde se pintó por última vez un texto de un gráfico, desde la esquina de su lienzo. */
+/** Where a text of a chart was last painted, from the corner of its canvas. */
 export function lugarDe(page: Page, figura: string, texto: string): Promise<Lugar | null> {
   return page.evaluate(
     ([nombre, buscado]) => {
@@ -58,7 +58,7 @@ export function lugarDe(page: Page, figura: string, texto: string): Promise<Luga
   );
 }
 
-/** Una caja de la página, en píxeles, desde su esquina de arriba a la izquierda. */
+/** A box of the page, in pixels, from its top left corner. */
 export interface Caja {
   izquierda: number;
   arriba: number;
@@ -67,9 +67,9 @@ export interface Caja {
 }
 
 /**
- * Lo pintado en el último cuadro de un lienzo: cada texto con la caja de su tinta, y cada relleno
- * (un rectángulo, un punto, la barra de una escala) con la de su figura. `degradado` dice si el
- * relleno es un degradado: así se pinta la barra de la escala de un mapa de calor.
+ * What is painted in the last frame of a canvas: each text with the box of its ink, and each fill
+ * (a rectangle, a point, the bar of a scale) with that of its figure. `degradado` says whether the
+ * fill is a gradient: that is how the bar of a heatmap's scale is painted.
  */
 export interface Dibujo {
   textos: { texto: string; caja: Caja }[];
@@ -77,9 +77,9 @@ export interface Dibujo {
 }
 
 /**
- * Anota lo que se pinta en cada lienzo, cuadro por cuadro: un lienzo que se borra entero empieza
- * un cuadro nuevo. Las cajas salen de la transformación del lienzo y de lo que el propio lienzo
- * mide de cada texto, en píxeles de la página: es lo que se ve, no lo que se calculó en Node.
+ * Notes what is painted on each canvas, frame by frame: a canvas that is wiped whole starts a new
+ * frame. The boxes come from the canvas transform and from what the canvas itself measures of each
+ * text, in page pixels: it is what is seen, not what was calculated in Node.
  */
 export async function anotarDibujo(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -88,7 +88,9 @@ export async function anotarDibujo(page: Page): Promise<void> {
       textos: { texto: string; caja: Caja }[];
       rellenos: { degradado: boolean; caja: Caja }[];
       camino: Caja | null;
-      /** Dónde estaba el lienzo en la pantalla al empezar el cuadro: las cajas se miden desde ahí. */
+      /**
+       * Where the canvas was on the screen when the frame started: the boxes are measured from there.
+       */
       origen: { x: number; y: number };
     };
     const cuadros = new WeakMap<HTMLCanvasElement, Cuadro>();
@@ -198,7 +200,7 @@ export async function anotarDibujo(page: Page): Promise<void> {
   });
 }
 
-/** Lo pintado en el último cuadro de los lienzos de un elemento (una celda de la página). */
+/** What is painted in the last frame of the canvases of an element (a cell of the page). */
 export function dibujoDe(lugar: Locator): Promise<Dibujo> {
   return lugar.evaluate((elemento) => {
     const cuadros = Reflect.get(window, "__cuadros") as WeakMap<HTMLCanvasElement, Dibujo>;
@@ -214,9 +216,9 @@ export function dibujoDe(lugar: Locator): Promise<Dibujo> {
 }
 
 /**
- * Lo pintado en el último cuadro del primer lienzo de un elemento, con las cajas medidas desde la
- * esquina del lienzo: sirve para hacer clic en lo pintado aunque la página se haya movido después
- * de pintarlo (`locator.click({ position })` sobre el lienzo).
+ * What is painted in the last frame of the first canvas of an element, with the boxes measured from
+ * the corner of the canvas: it serves to click on what is painted even if the page moved after
+ * painting it (`locator.click({ position })` on the canvas).
  */
 export function dibujoEnLienzo(lugar: Locator): Promise<Dibujo> {
   return lugar.evaluate((elemento) => {
@@ -239,14 +241,14 @@ export function dibujoEnLienzo(lugar: Locator): Promise<Dibujo> {
   });
 }
 
-/** Si dos cajas se tocan: comparten más que un borde. */
+/** Whether two boxes touch: they share more than an edge. */
 export function seTocan(a: Caja, b: Caja): boolean {
   return (
     a.izquierda < b.derecha && b.izquierda < a.derecha && a.arriba < b.abajo && b.arriba < a.abajo
   );
 }
 
-/** Los pares de textos pintados que se pisan, para decirlos en el error. */
+/** The pairs of painted texts that step on each other, to say them in the error. */
 export function textosQueSePisan(dibujo: Dibujo): string[] {
   const pares: string[] = [];
   dibujo.textos.forEach((uno, i) => {

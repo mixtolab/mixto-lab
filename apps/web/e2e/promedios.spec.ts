@@ -1,7 +1,7 @@
 /**
- * Un promedio y una razón sin decimales elegidos se escriben cortos en la fila, la tarjeta y la
- * tabla, y una cifra larga, tal como la trae la fuente, no se sale de su celda (ADR 0261). Los
- * datos son inventados y los calcula el servidor: nada de la ruta de datos se reemplaza.
+ * An average and a ratio without chosen decimals are written short in the row, the card and the
+ * table, and a long figure, as the source brings it, does not go out of its cell (ADR 0261). The
+ * data is made up and calculated by the server: nothing of the data route is replaced.
  */
 import { plainColumn } from "@mixto/core";
 import { resetInstallation } from "./db";
@@ -11,7 +11,10 @@ import { completarPrimerArranque, ESPACIO } from "./helpers";
 import { crearPagina, rutaDe } from "./visor";
 
 const API = `/api/w/${ESPACIO.direccion}`;
-/** Cómo llega de la fuente un número con muchas cifras que no sale de ninguna cuenta del motor. */
+/**
+ * How a number with many digits that comes from no calculation of the engine arrives from the
+ * source.
+ */
 const LARGO = "123456789012.123456789012345678";
 
 test.beforeEach(async () => {
@@ -80,7 +83,7 @@ function widget(
 }
 
 const WIDGETS = [
-  // Sin abreviar: la suma larga se ve entera.
+  // Without abbreviating: the long sum is seen whole.
   widget(
     "fila",
     "kpi-row",
@@ -112,7 +115,7 @@ const WIDGETS = [
   }),
 ];
 
-/** Los textos cuyo borde derecho pasa el de su indicador o, fuera de la fila, el de su celda. */
+/** The texts whose right edge passes that of their KPI or, outside the row, that of their cell. */
 const salidos = (page: Page, title: string) =>
   page.getByRole("region", { name: title, exact: true }).evaluate((cell) => {
     const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
@@ -122,7 +125,7 @@ const salidos = (page: Page, title: string) =>
       const edge = column.getBoundingClientRect().right + 0.5;
       const range = document.createRange();
       range.selectNodeContents(node);
-      // Lo que es solo para el lector de pantalla mide un punto y no se ve.
+      // What is only for the screen reader measures one dot and is not seen.
       if (node.parentElement?.closest(".sr-only")) continue;
       if ([...range.getClientRects()].some((rect) => rect.right > edge)) {
         out.push(node.textContent ?? "");
@@ -131,13 +134,13 @@ const salidos = (page: Page, title: string) =>
     return out;
   });
 
-/** Lo mismo en los dos anchos. */
+/** The same at both widths. */
 async function comprobar(page: Page): Promise<void> {
   await page.goto(rutaDe("promedios"));
   for (const title of ["fila", "tarjeta", "razon", "tabla"]) {
     const cell = page.getByRole("region", { name: title, exact: true });
     await cell.scrollIntoViewIfNeeded();
-    // Coma y a lo más dos cifras detrás.
+    // Comma and at most two digits behind.
     await expect(
       cell
         .getByText(/\d,\d{1,2}(?!\d)/)
@@ -149,7 +152,7 @@ async function comprobar(page: Page): Promise<void> {
     const text = await page.getByRole("region", { name: title, exact: true }).innerText();
     expect(text, title).not.toMatch(/,\d{3}/);
   }
-  // La suma de una columna de la fuente no es una cuenta de dividir: va entera, y partida.
+  // The sum of a source column is not a division: it goes whole, and broken into lines.
   await expect(page.getByRole("region", { name: "fila", exact: true })).toContainText(/\d,\d{9}/);
   expect(await salidos(page, "fila")).toEqual([]);
   expect(await salidos(page, "tarjeta")).toEqual([]);

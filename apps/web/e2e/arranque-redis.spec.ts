@@ -19,21 +19,23 @@ import { lanzarApp } from "./lanzar";
 import { exigirS3EnElRecorrido } from "./servicios";
 
 /**
- * La app construida arranca con la caché en Redis, en modo servidor y en modo serverless (tarea
- * 29 de F1, ADR 0097). Se arranca la salida `standalone` de verdad, la que se despliega, contra
- * una base propia y el Redis de las pruebas (`TEST_REDIS_URL`): atiende, y una llamada de tareas
- * (que usa la caché, y arma la conexión con Redis la primera vez) funciona y deja una conexión de
- * la app en Redis. Con una dirección de Redis mal escrita no arranca y no repite la clave. El
- * modo serverless se salta sin el servicio S3 de las pruebas, como los demás recorridos de ese
- * modo.
+ * The built app starts with the cache in Redis, in server mode and in serverless mode (task 29 of
+ * F1, ADR 0097). The real `standalone` output, the one that is deployed, is started against a
+ * database of its own and the test Redis (`TEST_REDIS_URL`): it serves, and a tasks call (which
+ * uses the cache, and builds the Redis connection the first time) works and leaves a connection of
+ * the app in Redis. With a badly written Redis address it does not start and does not repeat the
+ * password. Serverless mode is skipped without the test S3 service, like the other walkthroughs of
+ * that mode.
  */
 const REDIS_URL = process.env.TEST_REDIS_URL;
-// Sin `TEST_REDIS_URL` el recorrido se salta, salvo que la corrida exija Redis
-// (`MIXTO_TEST_REQUIRE_SERVICES=redis`): entonces falla diciendo qué falta (ADR 0107). Es la misma
-// regla de las suites de vitest; `services-env` no depende de vitest ni de Playwright.
+// Without `TEST_REDIS_URL` the walkthrough is skipped, unless the run requires Redis
+// (`MIXTO_TEST_REQUIRE_SERVICES=redis`): then it fails saying what is missing (ADR 0107). It is the
+// same rule as the vitest suites; `services-env` does not depend on vitest or on Playwright.
 const redis = checkService("redis", ["TEST_REDIS_URL"]);
 
-/** La base de Redis que usa solo este recorrido: así se ve qué conexión es de la app. */
+/**
+ * The Redis database only this walkthrough uses: that way it is seen which connection is the app's.
+ */
 const REDIS_DATABASE = 11;
 
 function redisAddress(): string {
@@ -79,7 +81,10 @@ async function listening(): Promise<boolean> {
   }
 }
 
-/** Espera a que atienda o a que muera, sin plazo propio: el del recorrido corta si no pasa. */
+/**
+ * Waits for it to serve or to die, without a deadline of its own: the walkthrough's cuts if it does
+ * not happen.
+ */
 async function untilServing(run: Run): Promise<number> {
   let alive = true;
   void run.exited.then(() => {
@@ -108,8 +113,8 @@ if (redis.outcome === "fail") {
 
     let filesDir = "";
 
-    // Una base nueva en cada recorrido: la limpieza de la caché corre una vez por hora y la guarda en la
-    // base, así que una llamada de tareas en una base que ya la corrió no usaría la caché.
+    // A new database in each walkthrough: the cache cleanup runs once an hour and saves it in the
+    // database, so a tasks call on a database that already ran it would not use the cache.
     test.beforeEach(async () => {
       filesDir = await mkdtemp(join(tmpdir(), "mixto-arranque-redis-"));
       const admin = createDatabase(ADMIN_DATABASE_URL, { poolMax: 1 });
@@ -140,7 +145,7 @@ if (redis.outcome === "fail") {
       }
     });
 
-    /** Las conexiones a Redis que están en la base de este recorrido. */
+    /** The Redis connections that are on this walkthrough's database. */
     async function connectionsToMyDatabase(): Promise<number> {
       const raw = new Redis(REDIS_URL ?? "");
       try {
@@ -163,19 +168,20 @@ if (redis.outcome === "fail") {
           const run = start(filesDir, mode, {});
           try {
             expect(await untilServing(run), run.output()).toBe(200);
-            // Armar la caché no conecta: antes de la primera llamada que la usa, ninguna conexión.
+            // Building the cache does not connect: before the first call that uses it, no
+            // connection.
             expect(await connectionsToMyDatabase()).toBe(0);
             const tick = await fetch(`${FLOWS_BOOT.url}/api/internal/tick`, {
               method: "POST",
               headers: { authorization: `Bearer ${FLOWS_TICK_SECRET}` },
             });
             expect(tick.status).toBe(200);
-            // La limpieza de la caché pasó por Redis: la app tiene una conexión en su base.
+            // The cache cleanup went through Redis: the app has a connection on its database.
             expect(await connectionsToMyDatabase()).toBeGreaterThanOrEqual(1);
           } finally {
             run.stop();
             await run.exited;
-            // Redis tarda un instante en notar que la conexión se cerró: el siguiente arranque parte de cero.
+            // Redis takes an instant to notice the connection closed: the next start begins from zero.
             await expect.poll(connectionsToMyDatabase).toBe(0);
           }
         });

@@ -1,14 +1,14 @@
 /**
- * Lo que se le pide a la orden `manejar` de la habilidad `verify-mixto` (ADR 0148): una lista
- * de pasos separados por `+`, cada uno con su acción y sus datos `clave=valor`. Aquí se leen y se
- * resuelven los textos; no toca el navegador.
+ * What is asked of the `manejar` command of the `verify-mixto` skill (ADR 0148): a list of steps
+ * separated by `+`, each with its action and its `key=value` data. Here they are read and the texts
+ * resolved; it does not touch the browser.
  *
- * Un texto que empieza con `@` es una clave de idioma de la app (`@auth.login.submit`) y se lee
- * de `messages/es.json`: así una receta no se pudre cuando cambia el texto. `{{nombre}}` es un
- * valor que un paso `guardar` anotó antes.
+ * A text that starts with `@` is a language key of the app (`@auth.login.submit`) and is read from
+ * `messages/es.json`: that way a recipe does not rot when the text changes. `{{name}}` is a value a
+ * `guardar` step noted earlier.
  */
 
-/** Qué datos pide cada acción. `uno` exige que venga exactamente una de esas maneras. */
+/** What data each action asks for. `uno` demands that exactly one of those ways comes. */
 const ACCIONES = {
   abrir: { pide: ["ruta"], puede: [] },
   recargar: { pide: [], puede: [] },
@@ -27,7 +27,7 @@ const ACCIONES = {
 
 export type Accion = keyof typeof ACCIONES;
 
-/** Las maneras de señalar algo en la pantalla: por rol y nombre, por etiqueta o por texto. */
+/** The ways to point at something on the screen: by role and name, by label or by text. */
 const OBJETIVO = ["rol", "nombre", "etiqueta", "texto"] as const;
 const ALCANCE = ["dentro-rol", "dentro-nombre", "dentro-texto"] as const;
 
@@ -117,10 +117,10 @@ function mensajeDe(mensajes: Mensajes, clave: string): string {
 const escapar = (texto: string) => texto.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * El texto que se busca en la pantalla. `@clave` se lee de los mensajes; sus parámetros se dan
- * como `@clave{nombre=valor;otro=valor}` y el que no se dé vale como cualquier texto (devuelve
- * una expresión regular). Un mensaje con plural, selección o marcas no se arma aquí: se señala
- * por rol o por un trozo escrito.
+ * The text looked for on the screen. `@key` is read from the messages; its parameters are given as
+ * `@key{name=value;other=value}` and the one not given counts as any text (it returns a regular
+ * expression). A message with plural, select or markup is not built here: it is pointed at by role
+ * or by a written piece.
  */
 export function textoBuscado(pedido: string, mensajes: Mensajes, parcial = false): string | RegExp {
   if (!pedido.startsWith("@")) return pedido;
@@ -144,7 +144,7 @@ export function textoBuscado(pedido: string, mensajes: Mensajes, parcial = false
   return new RegExp(parcial ? cuerpo : `^${cuerpo}$`);
 }
 
-/** Cambia cada `{{nombre}}` por el valor guardado. Uno que no se guardó es un error. */
+/** Changes each `{{name}}` for the saved value. One that was not saved is an error. */
 export function conGuardados(texto: string, guardados: Readonly<Record<string, string>>): string {
   return texto.replace(/\{\{([\w-]+)\}\}/g, (_, nombre: string) => {
     const valor = Object.hasOwn(guardados, nombre) ? guardados[nombre] : undefined;
@@ -156,8 +156,8 @@ export function conGuardados(texto: string, guardados: Readonly<Record<string, s
 }
 
 /**
- * La dirección que abre `abrir`: una ruta de la instancia o una dirección completa suya (el
- * enlace de una invitación). Cualquier otro origen se rechaza.
+ * The address `abrir` opens: a route of the instance or a full address of its own (the link of an
+ * invitation). Any other origin is rejected.
  */
 export function direccionDeLaInstancia(ruta: string, base: string): string {
   const destino = new URL(ruta, base);
@@ -171,8 +171,8 @@ const OPCIONES_A_LA_VISTA = 4;
 const LINEAS_A_LA_VISTA = 160;
 
 /**
- * La pantalla para leerla en la terminal: una lista larga de opciones (las monedas) se resume y el
- * total se recorta. El archivo de la evidencia la guarda entera.
+ * The screen to read in the terminal: a long list of options (the currencies) is summarized and the
+ * total is trimmed. The evidence file keeps it whole.
  */
 export function resumirPantalla(arbol: string): string {
   const salida: string[] = [];
@@ -203,5 +203,5 @@ export function resumirPantalla(arbol: string): string {
   return [...salida.slice(0, LINEAS_A_LA_VISTA), `… ${resto} líneas más en el archivo`].join("\n");
 }
 
-/** Los pasos que hay: la prueba compara esta lista con la tabla de la habilidad. */
+/** The steps there are: the test compares this list with the table of the skill. */
 export const ACCIONES_CONOCIDAS: readonly string[] = Object.keys(ACCIONES);

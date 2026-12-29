@@ -1,9 +1,10 @@
 /**
- * Lo común del recorrido de las variables por la ruta de datos de verdad (tareas 8 y 10 de F2, ADR
- * 0183, 0178 y 0185), en escritorio y en teléfono. Un lector abre una página con una variable de
- * región; cambiarla por la dirección o volver a la de la página cambia los datos del widget, que
- * salen de la fuente por la ruta en lote con esa variable. Un valor que no calza en la dirección
- * vuelve al de la página, lo dice, y la página sigue entera. Todo es inventado.
+ * What is common to the walkthrough of variables through the real data route (tasks 8 and 10 of F2,
+ * ADR 0183, 0178 and 0185), on desktop and on a phone. A viewer opens a page with a region
+ * variable; changing it through the address or going back to the page one changes the widget data,
+ * which comes from the source through the batch route with that variable. A value that does not
+ * match in the address goes back to the page one, it says so, and the page stays whole. Everything
+ * is made up.
  */
 import type { Browser, Request } from "@playwright/test";
 import es from "../messages/es.json" with { type: "json" };
@@ -19,7 +20,7 @@ const FUENTE: Fuente = { nombre: "visor_variables_ruta", clave: "clave-inventada
 const SLUG = "ventas-por-region";
 const TITULO = "Ventas de la región";
 
-/** Lo que el visor le pidió a la ruta: las variables de cada petición, en orden. */
+/** What the viewer asked the route: the variables of each request, in order. */
 function pedidosDeDatos(page: Page): Readonly<Record<string, unknown>>[] {
   const vistos: Readonly<Record<string, unknown>>[] = [];
   page.on("request", (pedido: Request) => {
@@ -30,13 +31,13 @@ function pedidosDeDatos(page: Page): Readonly<Record<string, unknown>>[] {
   return vistos;
 }
 
-/** Lo que dice el widget: la tienda y su total, con él en pantalla. */
+/** What the widget says: the store and its total, with it on screen. */
 async function muestra(page: Page, tienda: string, total: string): Promise<void> {
   const lugar = celda(page, TITULO);
   await lugar.scrollIntoViewIfNeeded();
   await expect(lugar.getByRole("cell", { name: tienda, exact: true })).toBeVisible();
   await expect(lugar.getByRole("cell", { name: total, exact: true })).toBeVisible();
-  // Solo la región elegida: el filtro lo aplica el servidor con la variable.
+  // Only the chosen region: the filter is applied by the server with the variable.
   await expect(lugar.getByRole("cell")).toHaveCount(2);
 }
 
@@ -105,7 +106,7 @@ export async function recorrerVariablesPorLaRuta(
   );
   expect(publicada.status(), await publicada.text()).toBe(200);
 
-  // Beto solo tiene `page.view`: sus datos salen por la página (ADR 0183).
+  // Beto only has `page.view`: their data goes out through the page (ADR 0183).
   const contexto = await browser.newContext({ locale: "es-ES", viewport });
   const beto = await entrarComoLector(page, () => contexto.newPage());
   const pedidos = pedidosDeDatos(beto);
@@ -117,19 +118,19 @@ export async function recorrerVariablesPorLaRuta(
   });
   const ruta = rutaDe(SLUG);
 
-  // Con el valor de la página: el norte, 10 + 5.
+  // With the page value: the north, 10 + 5.
   await beto.goto(ruta);
   await expect.poll(() => consulta(beto)).toBe("?v.region=Norte");
   await muestra(beto, "Norte", "15");
   expect(pedidos).toEqual([{ region: "Norte" }]);
 
-  // Por la dirección: el sur. La ruta se pidió con la variable nueva.
+  // Through the address: the south. The route was asked with the new variable.
   await beto.goto(`${ruta}?v.region=Sur`);
   await muestra(beto, "Sur", "20");
   await expect.poll(() => pedidos.at(-1)).toEqual({ region: "Sur" });
   await sinDesbordeHorizontal(beto, "la vista del sur");
 
-  // Por el control de la página: volver a sus valores pide de nuevo, sin recargar.
+  // Through the page control: going back to its values asks again, without reloading.
   await beto.evaluate(() => Reflect.set(window, "__sinRecargar", true));
   const antes = pedidos.length;
   await volver(beto).click();
@@ -139,7 +140,8 @@ export async function recorrerVariablesPorLaRuta(
   expect(pedidos.at(-1)).toEqual({ region: "Norte" });
   expect(await beto.evaluate(() => Reflect.get(window, "__sinRecargar"))).toBe(true);
 
-  // Un valor que no calza: vuelve al de la página, lo dice, y la página sigue entera.
+  // A value that does not match: it goes back to the page one, it says so, and the page stays
+  // whole.
   await beto.goto(`${ruta}?v.region=`);
   await expect(avisos(beto)).toContainText(
     es.viewer.variables.rejected.replace("{names}", "Región"),
@@ -149,7 +151,7 @@ export async function recorrerVariablesPorLaRuta(
   expect(pedidos.at(-1)).toEqual({ region: "Norte" });
   await sinDesbordeHorizontal(beto, "el aviso de un valor que no calza");
 
-  // Ninguna petición de datos salió con error.
+  // No data request came out with an error.
   expect(errores).toEqual([]);
   await contexto.close();
 }

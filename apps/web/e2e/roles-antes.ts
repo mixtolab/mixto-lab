@@ -1,10 +1,10 @@
 /**
- * Antes del primer recorrido: anota qué roles de lectura (`mixto_reader_*`) hay en el servidor. Al
- * terminar la corrida, `roles-despues.ts` compara.
+ * Before the first walkthrough: notes which read roles (`mixto_reader_*`) there are on the server.
+ * When the run ends, `roles-despues.ts` compares.
  */
 import { readerRoles } from "./limpieza";
 
-/** Dónde se deja la foto: la preparación y el cierre corren en el mismo proceso de Playwright. */
+/** Where the snapshot is left: setup and closing run in the same Playwright process. */
 export const BEFORE_KEY = "FLOWS_READER_ROLES_BEFORE";
 
 export default async function anotarRoles(): Promise<void> {

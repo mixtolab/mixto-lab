@@ -1,9 +1,9 @@
 /**
- * Lo común de los recorridos del visor (ADR 0166): una página publicada con widgets de prueba y la
- * implementación de prueba de la fuente de datos: el navegador reemplaza la ruta de datos en lote
- * por una que responde por partes y deja una respuesta abierta a propósito, para mostrar cada estado
- * sin depender de la fuente. La ruta de verdad (tarea 8, ADR 0183) la recorre
- * `visor-por-partes.ts`. Todo es inventado.
+ * What is common to the viewer walkthroughs (ADR 0166): a published page with test widgets and the
+ * test implementation of the data source: the browser replaces the batch data route with one that
+ * responds in parts and leaves a response open on purpose, to show each state without depending on
+ * the source. The real route (task 8, ADR 0183) is walked by `visor-por-partes.ts`. Everything is
+ * made up.
  */
 import { gzipSync } from "node:zlib";
 import { plainColumn } from "@mixto/core";
@@ -18,7 +18,7 @@ const FUENTE: Fuente = { nombre: "visor_prueba", clave: "clave-inventada-del-vis
 type Caja = { x: number; y: number; w: number; h: number };
 const caja = (x: number, y: number, w: number, h = 3): Caja => ({ x, y, w, h });
 
-/** Un widget del documento: en teléfono, a lo ancho y en el orden dado. */
+/** A widget of the document: on a phone, full width and in the given order. */
 function widget(id: string, type: string, title: string, desktop: Caja, phoneRow: number) {
   return {
     id,
@@ -47,7 +47,7 @@ function widget(id: string, type: string, title: string, desktop: Caja, phoneRow
 const VALOR = "x-mixto-prueba-valor";
 const ROTA = "x-mixto-prueba-rota";
 
-/** Los widgets de la página de prueba, con el estado que cada uno tiene que mostrar. */
+/** The widgets of the test page, with the state each has to show. */
 export const WIDGETS = [
   widget("listo", VALOR, "Tiendas listas", caja(0, 0, 4), 0),
   widget("roto", ROTA, "Widget roto", caja(4, 0, 4), 1),
@@ -64,7 +64,7 @@ export interface Preparado {
   readonly slug: string;
 }
 
-/** La instalación, un dataset publicado y la base para publicar páginas. */
+/** The installation, a published dataset and the base to publish pages. */
 export async function prepararDataset(page: Page): Promise<string> {
   await completarPrimerArranque(page);
   await crearFuente(FUENTE, {
@@ -96,7 +96,7 @@ export async function prepararDataset(page: Page): Promise<string> {
   return id;
 }
 
-/** Crea una página con estos widgets y, si se pide, la publica. */
+/** Creates a page with these widgets and, if asked, publishes it. */
 export async function crearPagina(
   page: Page,
   datasetId: string,
@@ -138,9 +138,9 @@ export async function crearPagina(
 export const rutaDe = (slug: string) => `/w/${ESPACIO.direccion}/p/${slug}`;
 
 /**
- * La implementación de prueba de la fuente de datos: reemplaza `fetch` solo para la ruta de datos.
- * Responde por partes en una respuesta que no se cierra: «colgado» nunca recibe la suya. Anota
- * cada petición en `window.__pedidosDeDatos`.
+ * The test implementation of the data source: replaces `fetch` only for the data route. Responds in
+ * parts in a response that does not close: «colgado» never receives its own. Notes each request in
+ * `window.__pedidosDeDatos`.
  */
 export async function fuenteDeDatosDePrueba(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -198,7 +198,7 @@ export async function fuenteDeDatosDePrueba(page: Page): Promise<void> {
             const parte = partes[id];
             if (parte) controller.enqueue(encoder.encode(`${JSON.stringify(parte)}\n`));
           }
-          // Sin cerrar: «colgado» sigue en carga. La corta el visor a los 120 s de silencio.
+          // Not closed: «colgado» stays loading. The viewer cuts it at 120 s of silence.
           init?.signal?.addEventListener("abort", () => controller.error(new Error("abortada")));
         },
       });
@@ -214,9 +214,9 @@ export const celda = (page: Page, titulo: string) =>
   page.getByRole("region", { name: titulo, exact: true });
 
 /**
- * Cada widget de la página de prueba muestra su estado, en el idioma que diga `textos`. Cada celda
- * se mira con ella en pantalla, como la miraría una persona: lo que está lejos no se dibuja hasta
- * acercarse (ADR 0166), así que no se supone en qué parte de la página se está.
+ * Each widget of the test page shows its state, in the language `textos` says. Each cell is looked
+ * at with it on screen, as a person would look at it: what is far is not drawn until approached
+ * (ADR 0166), so it is not assumed which part of the page one is on.
  */
 export async function comprobarEstados(page: Page, textos: Textos): Promise<void> {
   const enPantalla = async (titulo: string) => {
@@ -226,7 +226,8 @@ export async function comprobarEstados(page: Page, textos: Textos): Promise<void
   };
   const listo = await enPantalla("Tiendas listas");
   await expect(listo.getByRole("cell", { name: "Norte" })).toBeVisible();
-  // El número se escribe con el idioma del espacio, con la pantalla en `es` y en `en` (ADR 0164).
+  // The number is written with the workspace language, with the screen in `es` and in `en` (ADR
+  // 0164).
   await expect(listo.getByRole("cell", { name: "1.234.567,5", exact: true })).toBeVisible();
   const roto = await enPantalla("Widget roto");
   await expect(roto.getByRole("alert")).toContainText(textos.crashed);
@@ -256,7 +257,7 @@ export interface Textos {
   readonly forbidden: string;
 }
 
-/** Los textos, leídos de las claves de idioma de la app: aquí no se copia ninguno. */
+/** The texts, read from the app's language keys: none is copied here. */
 export async function textosDe(idioma: "es" | "en"): Promise<Textos> {
   const { default: m } = await import(`../messages/${idioma}.json`, { with: { type: "json" } });
   return {
@@ -271,20 +272,20 @@ export async function textosDe(idioma: "es" | "en"): Promise<Textos> {
   };
 }
 
-// ── Qué código se descarga ─────────────────────────────────────────────────────────────
+// ── What code is downloaded ────────────────────────────────────────────────────────────
 
 export const MARCA_VALOR = "mx-marca-prueba-valor";
 export const MARCA_ROTA = "mx-marca-prueba-rota";
-/** El presupuesto de F2: la carga inicial del visor, comprimida, bajo 200 kB. */
-/** Un atributo que solo escribe el menú de Radix: dice qué guion lo trae. */
+/** The F2 budget: the viewer's initial load, compressed, under 200 kB. */
+/** An attribute only the Radix menu writes: it says which script brings it. */
 export const MARCA_MENU = "data-radix-menu-content";
 export const PRESUPUESTO_BYTES = 200_000;
 
-/** Los bytes comprimidos (gzip) de estos guiones. */
+/** The compressed (gzip) bytes of these scripts. */
 export const comprimidos = (guiones: readonly Guion[]) =>
   guiones.reduce((total, g) => total + gzipSync(g.texto).byteLength, 0);
 
-/** Beto entra como lector. Devuelve su página, en una sesión aparte. */
+/** Beto signs in as viewer. Returns their page, in a separate session. */
 export async function entrarComoLector(page: Page, nuevo: () => Promise<Page>): Promise<Page> {
   const enlace = await invitar(page, INVITADO.correo, "Lector");
   const delLector = await nuevo();

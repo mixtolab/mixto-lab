@@ -1,4 +1,6 @@
-/** Acceso a la base de los recorridos: para dejarla vacía y para cambiar cosas que la pantalla aún no deja. */
+/**
+ * Access to the walkthroughs' database: to leave it empty and to change things the screen does not yet allow.
+ */
 import { closeDatabase, createDatabase, type Database } from "@mixto/db";
 import { sql } from "drizzle-orm";
 import { FLOWS, type FlowsInstance, flowsDatabaseUrl } from "./env";
@@ -16,11 +18,14 @@ export async function withDatabase<T>(
   }
 }
 
-/** Deja la instalación como recién migrada: sin usuarios, sin espacios, sin intentos de entrada y sin los esquemas ni los roles de lectura de sus conexiones. */
+/**
+ * Leaves the installation as freshly migrated: without users, without workspaces, without sign-in attempts
+ * and without the schemas or the read roles of its connections.
+ */
 export async function resetInstallation(which: FlowsInstance = FLOWS): Promise<void> {
-  // Antes de vaciar las tablas: los esquemas y los roles de lectura de las conexiones se borran por
-  // la vía de la app, y para eso hacen falta sus filas. También lo que dejó un recorrido que falló
-  // a la mitad.
+  // Before emptying the tables: the schemas and read roles of the connections are dropped through
+  // the app's way, and their rows are needed for that. Also what a walkthrough that failed halfway
+  // left.
   await dropReaderStores(which);
   await withDatabase(async (db) => {
     const result = await db.execute<{ name: string }>(
@@ -28,16 +33,16 @@ export async function resetInstallation(which: FlowsInstance = FLOWS): Promise<v
     );
     const names = result.rows.map((row) => row.name);
     if (names.length > 0) {
-      // El registro de auditoría y las versiones de datasets no dejan vaciarse (es su razón de
-      // ser). Solo en esta base de pruebas, y solo dentro de esta transacción, se apagan los
-      // disparadores propios de cada tabla. Pide ser dueño de las tablas, no superusuario, y si
-      // algo falla la transacción vuelve atrás y los disparadores quedan como estaban.
+      // The audit log and the dataset versions do not let themselves be emptied (that is their
+      // reason for being). Only in this test database, and only inside this transaction, each
+      // table's own triggers are turned off. It asks to be owner of the tables, not superuser, and
+      // if something fails the transaction rolls back and the triggers stay as they were.
       await db.transaction(async (tx) => {
-        // Antes que nada, el candado que pide `truncate`, sobre todas las tablas y en una sola
-        // orden. Apagar un disparador toma un candado más débil, que deja leer a la app: una
-        // transacción suya que ya leyó la tabla y después la escribe quedaba esperando al
-        // vaciado, el vaciado a ella, y Postgres cortaba a la app. Con el
-        // candado fuerte pedido de entrada, esa transacción pasa primero y el vaciado la espera.
+        // Before anything, the lock `truncate` asks for, on all tables and in a single statement.
+        // Turning off a trigger takes a weaker lock, which lets the app read: a transaction of the
+        // app that had already read the table and then writes to it was left waiting for the
+        // emptying, the emptying for it, and Postgres cut the app. With the strong lock asked from
+        // the start, that transaction goes first and the emptying waits for it.
         await tx.execute(sql.raw(`lock table ${names.join(", ")} in access exclusive mode`));
         for (const name of names) {
           await tx.execute(sql.raw(`alter table ${name} disable trigger user`));

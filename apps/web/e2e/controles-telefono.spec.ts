@@ -1,7 +1,7 @@
 /**
- * El recorrido de resumen a detalle en teléfono (tarea 17 de F2, ADR 0195): los controles, la selección
- * cruzada desde la fila de indicadores y la navegación con contexto, con el botón de atrás. Lo que
- * hace está en `controles.ts`.
+ * The summary-to-detail walkthrough on a phone (task 17 of F2, ADR 0195): the controls, cross selection
+ * from the KPI row and navigation with context, with the back button. What it does is in
+ * `controles.ts`.
  */
 
 import { recorrerResumenADetalle } from "./controles";

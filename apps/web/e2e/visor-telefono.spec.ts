@@ -1,5 +1,6 @@
 /**
- * El visor en teléfono (390×844): la misma página, a lo ancho y sin desplazarse de lado (ADR 0166).
+ * The viewer on a phone (390×844): the same page, full width and without scrolling sideways (ADR
+ * 0166).
  */
 import { LOCALE_COOKIE } from "../src/i18n/locales";
 import { cookieName } from "../src/lib/cookie-names";
@@ -50,8 +51,8 @@ test("teléfono (390 px): la página de varios widgets se dibuja apilada, cada u
   await context.addCookies([
     { name: cookieName(LOCALE_COOKIE, false), value: "en", url: page.url() },
   ]);
-  // Una navegación nueva y no `reload()`: al recargar, el navegador vuelve adonde estaba la página,
-  // aquí el final, a veces antes de que el visor mire qué celdas están cerca (ADR 0172).
+  // A new navigation and not `reload()`: on reloading, the browser goes back to where the page was,
+  // here the end, sometimes before the viewer looks at which cells are near (ADR 0172).
   await page.goto(page.url());
   await comprobarEstados(page, await textosDe("en"));
   await sinDesbordeHorizontal(page, "visor en inglés");

@@ -1,13 +1,13 @@
 /**
- * Las imágenes de otro origen pasan por la app (ADR 0212). Una página publicada con el widget
- * de prueba de imágenes: la foto de cada tienda sale de una columna de los datos y la marca la
- * escribió el autor, las dos en un origen ajeno. El recorrido mira que se vean y que el navegador
- * nunca llame a ese origen: solo a la ruta de imágenes del propio.
+ * Images from another origin go through the app (ADR 0212). A published page with the images test
+ * widget: the photo of each store comes from a data column and the brand one was written by the
+ * author, both on a foreign origin. The walkthrough checks that they are seen and that the browser
+ * never calls that origin: only the image route of its own.
  *
- * El origen ajeno es un servidor que el recorrido levanta en este equipo
- * (`FLOWS_IMAGE_ORIGIN_PORT`) con un nombre de `.test`. La puerta de producción no llega a esta
- * máquina: la instalación de los recorridos arranca con `origen-de-imagenes.ts`, que solo lleva a
- * este servidor. Todo es inventado.
+ * The foreign origin is a server the walkthrough brings up on this machine
+ * (`FLOWS_IMAGE_ORIGIN_PORT`) with a `.test` name. The production gateway does not reach this
+ * machine: the walkthroughs installation starts with `origen-de-imagenes.ts`, which only leads to
+ * this server. Everything is made up.
  */
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { crc32, deflateSync } from "node:zlib";
@@ -24,7 +24,7 @@ const FUENTE: Fuente = { nombre: "imagenes_prueba", clave: "clave-inventada-de-i
 const ORIGEN = `https://${FLOWS_IMAGE_ORIGIN_HOST}`;
 const TITULO = "Fotos de las tiendas";
 
-/** Un PNG de verdad, de 3×2 píxeles de un color, para que el navegador lo dibuje. */
+/** A real PNG, of 3×2 pixels of one color, for the browser to draw. */
 function png(r: number, g: number, b: number): Buffer {
   const chunk = (type: string, data: Buffer) => {
     const head = Buffer.alloc(4);
@@ -53,7 +53,7 @@ const IMAGENES: Readonly<Record<string, Buffer>> = {
   "/marca.png": png(40, 160, 40),
 };
 
-/** Lo que recibió el origen ajeno: de quién viene cada pedido lo dicen sus cabeceras. */
+/** What the foreign origin received: who each request comes from is told by its headers. */
 interface Pedido {
   readonly path: string;
   readonly headers: IncomingHttpHeaders;
@@ -128,14 +128,15 @@ test("la imagen de otro origen se ve, y el navegador solo llama al propio", asyn
     },
   ]);
 
-  // Cada pedido del navegador, con o sin respuesta (uno a un nombre que no existe falla, pero se ve).
+  // Each request of the browser, with or without a response (one to a name that does not exist fails,
+  // but is seen).
   const pedidos: URL[] = [];
   page.on("request", (request) => pedidos.push(new URL(request.url())));
   await page.goto(rutaDe("fotos"));
 
   const imagenes = celda(page, TITULO).locator("img[data-mx-image]");
   await expect(imagenes).toHaveCount(3);
-  // Se ven: cada una cargó y tiene el ancho del PNG que sirvió el origen ajeno.
+  // They are seen: each loaded and has the width of the PNG the foreign origin served.
   await expect
     .poll(() =>
       imagenes.evaluateAll((all) =>
@@ -148,7 +149,7 @@ test("la imagen de otro origen se ve, y el navegador solo llama al propio", asyn
   );
   expect(fuentes.every((p) => p?.endsWith("/images"))).toBe(true);
 
-  // El navegador nunca llamó al origen ajeno, ni por su nombre ni por su puerto.
+  // The browser never called the foreign origin, either by its name or by its port.
   const ajenos = pedidos.filter(
     (u) => u.hostname === FLOWS_IMAGE_ORIGIN_HOST || u.port === String(FLOWS_IMAGE_ORIGIN_PORT),
   );
@@ -157,7 +158,7 @@ test("la imagen de otro origen se ve, y el navegador solo llama al propio", asyn
   expect([...propios]).toEqual([new URL(page.url()).origin]);
   expect(pedidos.filter((u) => u.pathname.endsWith("/images"))).toHaveLength(3);
 
-  // Lo trajo la app, una vez cada una, sin nada de quien mira.
+  // The app fetched it, once each, without anything of whoever looks.
   expect(recibidos.map((r) => r.path).sort()).toEqual([
     "/marca.png",
     "/tiendas/norte.png",
@@ -170,7 +171,7 @@ test("la imagen de otro origen se ve, y el navegador solo llama al propio", asyn
     expect(headers["user-agent"]).toBe("MixtoLab-imagenes/1");
   }
 
-  // La respuesta del propio origen: el tipo reconocido, sin adivinar.
+  // The response of the own origin: the recognized type, without guessing.
   const [primera] = await imagenes.evaluateAll((all) =>
     all.map((img) => (img instanceof HTMLImageElement ? img.src : "")),
   );
@@ -178,13 +179,13 @@ test("la imagen de otro origen se ve, y el navegador solo llama al propio", asyn
   expect(respuesta.status()).toBe(200);
   expect(respuesta.headers()["content-type"]).toBe("image/png");
   expect(respuesta.headers()["x-content-type-options"]).toBe("nosniff");
-  // `proxy.ts` pone `no-store` en cada respuesta y Next no deja que la ruta la cambie (ADR 0212):
-  // la dirección nombra la fila por su número, así que el navegador no guarda nada.
+  // `proxy.ts` puts `no-store` on each response and Next does not let the route change it (ADR
+  // 0212): the address names the row by its number, so the browser saves nothing.
   expect(respuesta.headers()["cache-control"]).toBe("no-store");
-  // La política es la de toda la app (la pone `proxy.ts`, ADR 0058): sin código de afuera.
+  // The policy is that of the whole app (`proxy.ts` sets it, ADR 0058): no outside code.
   const politica = respuesta.headers()["content-security-policy"] ?? "";
   expect(politica).toContain("default-src 'self'");
   expect(politica).toContain("img-src 'self' data:");
-  // Ya estaba copiada: el origen ajeno no recibió otro pedido.
+  // It was already copied: the foreign origin did not receive another request.
   expect(recibidos).toHaveLength(3);
 });

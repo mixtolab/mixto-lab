@@ -1,9 +1,9 @@
 /**
- * La mano de la habilidad `verify-mixto` (ADR 0148): una tanda de pasos sobre una página del
- * navegador de Playwright, por rol y nombre accesible, nunca por coordenadas. La sesión (galletas
- * y la última dirección) queda guardada y la tanda siguiente la retoma; lo que está a medio
- * escribir en un formulario no. Después de cada paso que hace algo, deja en la evidencia la
- * pantalla como la lee un lector de pantalla y una captura.
+ * The hand of the `verify-mixto` skill (ADR 0148): a batch of steps over a page of the Playwright
+ * browser, by role and accessible name, never by coordinates. The session (cookies and the last
+ * address) is saved and the next batch resumes it; what is half typed in a form is not. After each
+ * step that does something, it leaves in the evidence the screen as a screen reader reads it and a
+ * capture.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -20,10 +20,10 @@ import {
 } from "./pasos";
 
 const PLAZO_POR_PASO = 15_000;
-/** Cuánto sin ningún pedido en camino es una pantalla asentada. */
+/** How long without any request on its way is a settled screen. */
 const CALMA = 500;
 const PLAZO_DE_LECTURAS = 4_000;
-/** El techo de `plazo=`, en segundos: ningún paso espera sin fin. */
+/** The ceiling of `plazo=`, in seconds: no step waits endlessly. */
 const PLAZO_MAXIMO = 120;
 const TELEFONO = { width: 390, height: 844 };
 
@@ -31,7 +31,7 @@ export interface Pedido {
   estado: Estado;
   pasos: readonly Paso[];
   mensajes: Mensajes;
-  /** El nombre de la sesión: cada persona tiene la suya. */
+  /** The session name: each person has theirs. */
   como: string;
   telefono: boolean;
 }
@@ -79,8 +79,8 @@ function objetivo(
 }
 
 /**
- * De lo que calza, lo que está a la vista. Mirar solo la primera coincidencia mentiría en los dos
- * sentidos: una oculta delante (la opción de una lista) taparía a la que se ve.
+ * Of what matches, what is in view. Looking only at the first match would lie both ways: a hidden
+ * one ahead (the option of a list) would cover the one that is seen.
  */
 const aLaVista = (todo: Locator) => todo.filter({ visible: true }).first();
 
@@ -112,7 +112,7 @@ export async function manejar(pedido: Pedido): Promise<void> {
     });
     context.setDefaultTimeout(PLAZO_POR_PASO);
     const page = await context.newPage();
-    // Lo que una persona no ve pero hace que la prueba no valga.
+    // What a person does not see but makes the test not valid.
     page.on("pageerror", (error) => anotar(`  AVISO error en la página: ${error.message}`));
     page.on("console", (mensaje) => {
       if (mensaje.type() === "error") anotar(`  AVISO consola: ${mensaje.text()}`);
@@ -123,8 +123,8 @@ export async function manejar(pedido: Pedido): Promise<void> {
       }
     });
 
-    // Los pedidos en camino, contados aquí: `networkidle` de Playwright es del documento y, ya
-    // alcanzado, vuelve al instante aunque un clic acabe de mandar algo.
+    // The requests on their way, counted here: Playwright's `networkidle` belongs to the document
+    // and, once reached, returns at once even if a click has just sent something.
     const enCamino = new Set<Request>();
     let ultimoMovimiento = performance.now();
     const movimiento = (pedidoHecho: Request, empieza: boolean) => {
@@ -133,8 +133,8 @@ export async function manejar(pedido: Pedido): Promise<void> {
       ultimoMovimiento = performance.now();
     };
     page.on("request", (r) => {
-      // Al empezar un documento nuevo, las lecturas del anterior se cortan, y el navegador no
-      // siempre lo avisa (las precargas de la app). Lo que escribe se sigue contando.
+      // On starting a new document, the reads of the previous one are cut, and the browser does not
+      // always report it (the app preloads). What writes keeps being counted.
       if (r.isNavigationRequest() && r.frame() === page.mainFrame()) {
         for (const anterior of enCamino) {
           if (anterior.method() === "GET") enCamino.delete(anterior);
@@ -146,13 +146,13 @@ export async function manejar(pedido: Pedido): Promise<void> {
     page.on("requestfailed", (r) => movimiento(r, false));
     const escrituras = () => [...enCamino].filter((r) => r.method() !== "GET");
     /**
-     * Espera a que la pantalla se asiente: nada que escriba en camino y un rato sin movimiento. A
-     * las lecturas se les da un plazo corto (una precarga cortada puede no avisar nunca, y cortarla
-     * no pierde nada). Dice si no quedó nada que escriba; la prueba la da un paso `ver`.
+     * Waits for the screen to settle: nothing that writes on its way and a while without movement.
+     * Reads are given a short deadline (a cut preload may never report, and cutting it loses
+     * nothing). Says whether nothing that writes was left; the proof is given by a `ver` step.
      */
     const asentar = async (): Promise<boolean> => {
       const desde = performance.now();
-      // La calma se cuenta desde ahora: lo que un paso manda puede tardar un instante en salir.
+      // The calm is counted from now: what a step sends may take an instant to go out.
       ultimoMovimiento = desde;
       while (performance.now() - desde < PLAZO_POR_PASO) {
         const sinLecturas = enCamino.size === 0 || performance.now() - desde >= PLAZO_DE_LECTURAS;
@@ -168,7 +168,7 @@ export async function manejar(pedido: Pedido): Promise<void> {
       );
       return false;
     };
-    // El número sigue de una tanda a otra: nunca se pisa una evidencia.
+    // The number continues from one batch to the next: evidence is never overwritten.
     const contador = join(estado.temporal, "numero");
     const siguiente = () => {
       const numero = existsSync(contador) ? Number(readFileSync(contador, "utf8")) + 1 : 1;
@@ -179,8 +179,8 @@ export async function manejar(pedido: Pedido): Promise<void> {
       const nombre = `${siguiente()}-${etiqueta}`;
       const arbol = await page.locator("body").ariaSnapshot();
       writeFileSync(join(estado.evidencia, `${nombre}.aria.txt`), `${page.url()}\n\n${arbol}\n`);
-      // La captura es de la página entera: con la página corrida, lo que va fijo a la ventana (la
-      // barra lateral) saldría a media altura. Se sube antes de tomarla.
+      // The capture is of the whole page: with the page scrolled, what is fixed to the window (the
+      // sidebar) would come out at mid height. It is scrolled up before taking it.
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.screenshot({ path: join(estado.evidencia, `${nombre}.png`), fullPage: true });
       anotar(`  evidencia: ${nombre}.aria.txt y ${nombre}.png`);
@@ -209,7 +209,7 @@ export async function manejar(pedido: Pedido): Promise<void> {
           if (typeof resuelto !== "string") throw new Error(`\`${p}\` pide un parámetro`);
           return resuelto;
         };
-        // Lo escrito, sin los valores guardados: un enlace de un solo uso no va al registro.
+        // What is typed, without the saved values: a single-use link does not go to the log.
         anotar(
           `- ${paso.accion} ${Object.entries(paso.datos)
             .map(([k, v]) => `${k}=${v}`)
@@ -259,7 +259,7 @@ export async function manejar(pedido: Pedido): Promise<void> {
               anotar("  se ve");
               break;
             case "no-ver":
-              // Sobre una pantalla asentada: algo que todavía no llegó tampoco se ve.
+              // About a settled screen: something that has not yet arrived is not seen either.
               await asentar();
               await aLaVista(objetivo(page, datos, texto)).waitFor({ state: "hidden", ...espera });
               anotar("  no se ve");
@@ -287,7 +287,7 @@ export async function manejar(pedido: Pedido): Promise<void> {
         } catch (error) {
           const motivo = error instanceof Error ? error.message : String(error);
           anotar(`  FALLÓ: ${motivo.split("\n").slice(0, 12).join("\n  ")}`);
-          // Se muestra la pantalla: ahí están los nombres que sí existen.
+          // The screen is shown: the names that do exist are there.
           process.stdout.write(`${resumirPantalla(await guardarPantalla("fallo"))}\n`);
           throw new Error(`el paso \`${paso.accion}\` no se pudo hacer`);
         }
@@ -299,8 +299,8 @@ export async function manejar(pedido: Pedido): Promise<void> {
     } catch (error) {
       fallo = error;
     }
-    // Cerrar el navegador con un pedido en camino lo cortaría. La sesión se guarda también si un
-    // paso falló: la tanda siguiente retoma donde quedó esta.
+    // Closing the browser with a request on its way would cut it. The session is saved also if a
+    // step failed: the next batch resumes where this one was left.
     const calmada = await asentar();
     if (page.url().startsWith(base)) {
       await context.storageState({ path: galletas });

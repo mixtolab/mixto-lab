@@ -4,17 +4,18 @@ import { borrarFuente, cambiarFuente, conectarFuente, crearFuente } from "./fuen
 import { completarPrimerArranque, ESPACIO } from "./helpers";
 
 /**
- * El umbral de aviso de lectura de una conexión (tarea 30, ADR 0090), contra un Postgres de
- * verdad. Una tabla grande (el plan de la fuente calcula varios megabytes) y una chica. El umbral
- * lo hace cumplir el motor: con el umbral puesto, lo que lo alcanza no se ejecuta hasta que se
- * confirma, se pida desde la pantalla o llamando directo a la ruta; sin umbral, o bajo el umbral,
- * ejecuta directo; cancelar no ejecuta nada; y un editor abierto antes de que se pusiera el
- * umbral también se detiene.
+ * The read warning threshold of a connection (task 30, ADR 0090), against a real Postgres. A big
+ * table (the source's plan calculates several megabytes) and a small one. The threshold is enforced
+ * by the engine: with the threshold set, what reaches it is not executed until confirmed, whether
+ * asked from the screen or by calling the route directly; without a threshold, or under the
+ * threshold, it executes directly; canceling executes nothing; and an editor opened before the
+ * threshold was set also stops.
  */
 const FUENTE = { nombre: "recorrido_umbral", clave: "clave-inventada-de-umbral-5521" };
 const CONEXION = "Fuente con umbral";
-// Sin filtro: lo que el plan calcula no depende de que la tabla tenga estadísticas. Los recorridos
-// cortan el resultado en 20 filas, y eso no cambia lo que la fuente estima leer.
+// Without a filter: what the plan calculates does not depend on the table having statistics. The
+// walkthroughs cut the result at 20 rows, and that does not change what the source estimates to
+// read.
 const GRANDE = "select n, texto from grande";
 const CHICA = "select n from chica";
 
@@ -23,7 +24,7 @@ test.beforeAll(async () => {
     grande: "select g as n, repeat('x', 60) as texto from generate_series(1, 60000) as g",
     chica: "select 1 as n",
   });
-  // Con las estadísticas puestas: el recorrido no depende de que el autovacuum no haya pasado.
+  // With the statistics in place: the walkthrough does not depend on autovacuum not having run.
   await cambiarFuente(FUENTE, "analyze grande");
 });
 
@@ -51,7 +52,7 @@ test("el umbral de la conexión: confirmar lo que lo alcanza, ejecutar directo l
   await completarPrimerArranque(page);
   const conexionId = await conectarFuente(page.request, FUENTE, CONEXION);
 
-  // Se pone el umbral (1 MB) como lo haría quien administra la conexión.
+  // The threshold is set (1 MB) as whoever administers the connection would.
   const puesto = await page.request.patch(`/api/w/${ESPACIO.direccion}/connections/${conexionId}`, {
     data: { queryLimits: { confirmReadMb: 1 } },
   });
@@ -63,7 +64,7 @@ test("el umbral de la conexión: confirmar lo que lo alcanza, ejecutar directo l
   await page.waitForURL(/\/datasets\/[0-9a-f-]+$/);
   const ejecutar = page.getByRole("button", { name: "Ejecutar", exact: true });
 
-  // Lo que llega al umbral se detiene y se muestra con su costo: nada se ejecutó todavía.
+  // What reaches the threshold stops and is shown with its cost: nothing was executed yet.
   await reemplazarConsulta(page, GRANDE);
   await ejecutar.click();
   await expect(confirmacion(page)).toBeVisible();
@@ -71,12 +72,13 @@ test("el umbral de la conexión: confirmar lo que lo alcanza, ejecutar directo l
   await expect(page.getByText(/^La conexión pide confirmar desde/)).toBeVisible();
   await expect(page.getByText("Ejecuta la consulta para ver sus filas aquí.")).toBeVisible();
 
-  // Cancelar no ejecuta nada.
+  // Canceling executes nothing.
   await page.getByRole("button", { name: "Cancelar", exact: true }).click();
   await expect(confirmacion(page)).toHaveCount(0);
 
-  // Llamar directo a la ruta, sin pasar por la pantalla, tampoco ejecuta: el motor responde con
-  // lo que estima la fuente y el umbral, y espera lo aceptado.
+  // Calling the route directly, without going through the screen, does not execute either: the
+  // engine responds with what the source estimates and the threshold, and waits for the accepted
+  // amount.
   const datasetId = new URL(page.url()).pathname.split("/").pop() ?? "";
   const pedido = { datasetId, source: "draft", params: {} };
   const directa = await page.request.post(`/api/w/${ESPACIO.direccion}/queries/run`, {
@@ -92,12 +94,12 @@ test("el umbral de la conexión: confirmar lo que lo alcanza, ejecutar directo l
     withheld: false,
   });
   expect(rechazo.error.details.estimatedBytesRead).toBeGreaterThanOrEqual(1024 * 1024);
-  // Aceptar menos de lo que lee no alcanza.
+  // Accepting less than what it reads is not enough.
   const corta = await page.request.post(`/api/w/${ESPACIO.direccion}/queries/run`, {
     data: { ...pedido, confirmRead: { bytesRead: 1024 * 1024 } },
   });
   expect(corta.status()).toBe(409);
-  // Por la cola pasa lo mismo: la consulta larga termina rechazada, sin ejecutarse.
+  // The same happens through the queue: the long query ends rejected, without executing.
   const larga = await page.request.post(`/api/w/${ESPACIO.direccion}/queries/jobs`, {
     data: pedido,
   });
@@ -114,27 +116,27 @@ test("el umbral de la conexión: confirmar lo que lo alcanza, ejecutar directo l
     })
     .toBe("failed:read_confirmation_required");
 
-  // Nada de eso se ejecutó: el historial sigue vacío.
+  // None of that was executed: the history is still empty.
   await page.getByRole("tab", { name: "Ejecuciones" }).click();
   await expect(
     page.getByText("Este dataset todavía no tiene ejecuciones con estos filtros."),
   ).toBeVisible();
   await page.getByRole("tab", { name: "Resultados" }).click();
 
-  // Confirmar ejecuta lo pedido.
+  // Confirming executes what was asked.
   await ejecutar.click();
   await expect(confirmacion(page)).toBeVisible();
   await page.getByRole("button", { name: "Ejecutar", exact: true }).last().click();
   await expect(page.getByText(/^20 filas/)).toBeVisible();
   await expect(confirmacion(page)).toHaveCount(0);
 
-  // Bajo el umbral ejecuta directo, sin pedir nada.
+  // Under the threshold it executes directly, without asking anything.
   await reemplazarConsulta(page, CHICA);
   await ejecutar.click();
   await expect(page.getByText("1 fila", { exact: true })).toBeVisible();
   await expect(confirmacion(page)).toHaveCount(0);
 
-  // Sin umbral, lo grande también ejecuta directo.
+  // Without a threshold, the big one also executes directly.
   const quitado = await page.request.patch(
     `/api/w/${ESPACIO.direccion}/connections/${conexionId}`,
     {
@@ -148,8 +150,9 @@ test("el umbral de la conexión: confirmar lo que lo alcanza, ejecutar directo l
   await expect(page.getByText(/^20 filas/)).toBeVisible();
   await expect(confirmacion(page)).toHaveCount(0);
 
-  // El editor quedó abierto sin umbral. Quien administra la conexión lo pone ahora: sin recargar
-  // nada, la ejecución siguiente también se detiene, porque el umbral que vale es el del motor.
+  // The editor was left open without a threshold. Whoever administers the connection sets it now:
+  // without reloading anything, the next run also stops, because the threshold that counts is the
+  // engine's.
   const repuesto = await page.request.patch(
     `/api/w/${ESPACIO.direccion}/connections/${conexionId}`,
     {

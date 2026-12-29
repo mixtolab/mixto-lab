@@ -1,9 +1,9 @@
 /**
- * Lo común de los recorridos del gráfico declarativo (tarea 16 de F2, ADR 0210): sobre el dataset
- * de ventas por día de los widgets de series, una página con dos especificaciones válidas (una línea
- * con un área y sus marcas; barras apiladas) y dos que no se pueden dibujar con lo que llega (una
- * capa de más; una pila que mezcla clases). Las válidas se dibujan; las otras dicen en su celda qué
- * campo falla y por qué, en el idioma de la pantalla. Todo es inventado.
+ * What is common to the declarative chart walkthroughs (task 16 of F2, ADR 0210): over the
+ * sales-by-day dataset of the series widgets, a page with two valid specifications (a line with an
+ * area and its marks; stacked bars) and two that cannot be drawn with what arrives (one layer too
+ * many; a stack that mixes classes). The valid ones are drawn; the others say in their cell which
+ * field fails and why, in the screen's language. Everything is made up.
  */
 import { createTranslator } from "next-intl";
 import { expect, type Page } from "./fixtures";
@@ -50,8 +50,8 @@ export const TITULOS = {
 } as const;
 
 /**
- * La página: arriba las dos válidas, abajo las dos que no se dibujan. En escritorio, seis columnas
- * de doce cada una; en teléfono, a lo ancho y una debajo de otra.
+ * The page: on top the two valid ones, below the two that are not drawn. On desktop, six columns of
+ * twelve each; on a phone, full width and one below another.
  */
 export const WIDGETS_DECLARATIVOS = [
   declarativo(
@@ -111,9 +111,8 @@ export const WIDGETS_DECLARATIVOS = [
 ];
 
 /**
- * Textos que se llaman como claves de `Object.prototype` en los nombres, la pila y las marcas. El
- * esquema los acepta como cualquier texto; la capa de gráficos los dibuja sin tocar la página
- * (ADR 0218).
+ * Texts named like keys of `Object.prototype` in the names, the stack and the marks. The schema
+ * accepts them like any text; the chart layer draws them without touching the page (ADR 0218).
  */
 export const NOMBRES_RAROS = ["__proto__", "hasOwnProperty"] as const;
 export const TITULO_RAROS = "Nombres que chocan con el lenguaje";
@@ -132,7 +131,7 @@ export const WIDGETS_CON_NOMBRES_RAROS = [
   ),
 ];
 
-/** El gráfico se dibuja, el aviso se abre y ningún objeto de la pestaña queda cambiado. */
+/** The chart is drawn, the tooltip opens and no object of the browser tab is left changed. */
 export async function comprobarNombresRaros(page: Page): Promise<void> {
   const caja = celda(page, TITULO_RAROS);
   await expect(caja.getByRole("listitem")).toHaveText([...NOMBRES_RAROS]);
@@ -147,7 +146,7 @@ export async function comprobarNombresRaros(page: Page): Promise<void> {
   expect(heredado).toEqual({ keys: [], object: [] });
 }
 
-/** Los textos de la app en cada idioma, leídos de las claves: aquí no se copia ninguno. */
+/** The app texts in each language, read from the keys: none is copied here. */
 async function traductor(idioma: "es" | "en") {
   const { default: messages } = await import(`../messages/${idioma}.json`, {
     with: { type: "json" },
@@ -156,8 +155,9 @@ async function traductor(idioma: "es" | "en") {
 }
 
 /**
- * Las dos válidas se dibujan con su leyenda y sus números escritos con el idioma del espacio (`es`);
- * las dos inválidas muestran el estado de error del catálogo con el campo y el porqué, y no dibujan.
+ * The two valid ones are drawn with their legend and their numbers written with the workspace
+ * language (`es`); the two invalid ones show the catalog's error state with the field and the why,
+ * and do not draw.
  */
 export async function comprobarDeclarativos(page: Page, idioma: "es" | "en"): Promise<void> {
   const t = await traductor(idioma);
@@ -172,7 +172,7 @@ export async function comprobarDeclarativos(page: Page, idioma: "es" | "en"): Pr
     await expect.poll(() => coloresDelLienzo(page, titulo)).toBeGreaterThan(3);
     await expect(caja.getByRole("alert")).toHaveCount(0);
   }
-  // La venta del día 9 (19.600) y la pila del Centro (venta 48.000, costo 37.000), escritas en `es`.
+  // The sale of day 9 (19.600) and the Centro stack (sales 48.000, cost 37.000), written in `es`.
   await expect.poll(() => resumen(page, TITULOS.linea)).toContain("19.600");
   await expect.poll(() => resumen(page, TITULOS.pila)).toContain("48.000");
   expect(await resumen(page, TITULOS.pila)).toContain("37.000");
@@ -192,10 +192,10 @@ export async function comprobarDeclarativos(page: Page, idioma: "es" | "en"): Pr
 }
 
 /**
- * Lo que no se puede dibujar nunca no llega al visor: una especificación con un formateador (una
- * función de la librería escrita como texto) se guarda como borrador con su problema, la ruta y la
- * razón del documento de página, y publicarla se niega con el mismo problema (ADR 0157 y 0159: un
- * borrador con problemas se guarda; publicar exige la página entera).
+ * What can never be drawn does not reach the viewer: a specification with a formatter (a library
+ * function written as text) is saved as a draft with its problem, the path and the reason of the
+ * page document, and publishing it is refused with the same problem (ADR 0157 and 0159: a draft
+ * with problems is saved; publishing demands the whole page).
  */
 export async function comprobarRechazoAlPublicar(page: Page, datasetId: string): Promise<void> {
   const [primero] = WIDGETS_DECLARATIVOS;
@@ -241,7 +241,7 @@ export async function comprobarRechazoAlPublicar(page: Page, datasetId: string):
   expect(negada.error.details.problems).toContainEqual(problema);
 }
 
-/** Guarda una captura en la carpeta que diga `CAPTURAS_DEL_DECLARATIVO`, si la hay. */
+/** Saves a capture in the folder `CAPTURAS_DEL_DECLARATIVO` says, if there is one. */
 export async function capturar(page: Page, nombre: string): Promise<void> {
   const carpeta = process.env.CAPTURAS_DEL_DECLARATIVO;
   if (!carpeta) return;

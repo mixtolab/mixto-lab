@@ -1,25 +1,25 @@
 /**
- * Criterio de velocidad de F1, segunda parte: "el costo propio del motor sin caché, descontando la
- * fuente, es menor a 50 ms" (tarea 21, ADR 0124). No es una prueba: dice cuánto tarda y lo juzga
- * contra el umbral en su salida, pero no falla la suite ni depende de ella.
+ * F1 speed criterion, second part: "the engine's own cost without cache, discounting the source, is under
+ * 50 ms" (task 21, ADR 0124). It is not a test: it says how long it takes and judges it against the
+ * threshold in its output, but does not fail the suite or depend on it.
  *
- *   pnpm --filter @mixto/web medir:motor        (dentro del turno: `lockf -k ~/.mixto/ci-local.turno ...`)
+ *   pnpm --filter @mixto/web medir:motor        (inside the turn: `lockf -k ~/.mixto/ci-local.turno ...`)
  *
- * Es una medición en proceso, con lo de verdad menos la fuente: la base de la app (Postgres, con
- * sus migraciones), los lugares de la cola, el historial, los permisos y la política "sin caché".
- * Lo único inventado es la fuente (una fuente en memoria con datos inventados), y se mide el tiempo
- * que pasa dentro de ella: abrir la sesión, ejecutar, leer cada tanda de filas y cerrar. El costo del
- * motor es lo que queda: el tiempo de `runQuery` entero menos ese.
+ * It is an in-process measurement, with the real thing minus the source: the app database (Postgres, with
+ * its migrations), the queue slots, the history, the permissions and the "no cache" policy. The only
+ * made-up thing is the source (an in-memory source with made-up data), and the time spent inside it is
+ * measured: opening the session, executing, reading each batch of rows and closing. The engine cost is
+ * what is left: the time of the whole `runQuery` minus that.
  *
- * La misma consulta se repite 100 veces tras 10 de calentamiento, en tres tamaños de resultado
- * (10, 1.000 y 10.000 filas). El criterio se juzga en 1.000 filas, por el dataset publicado.
+ * The same query is repeated 100 times after 10 of warm-up, at three result sizes (10, 1,000 and 10,000
+ * rows). The criterion is judged at 1,000 rows, through the published dataset.
  *
- * Además se mide con 10 personas a la vez (decisión del equipo, 23-nov-2026: el criterio se lee "hasta
- * 1.000 filas y hasta 10 personas a la vez"): rondas de 10 consultas lanzadas juntas en el mismo
- * proceso, con la política de fábrica (4 a la vez y el resto en la cola). A cada consulta se le
- * descuenta solo su propio tiempo en la fuente (el contador va por consulta, con `AsyncLocalStorage`).
- * Lo que queda incluye la espera en la cola y el reparto del procesador entre las 10, así que es una
- * cota alta del costo propio del motor, no su costo aislado.
+ * It is also measured with 10 people at once (team decision, 23-Nov-2026: the criterion reads "up to 1,000
+ * rows and up to 10 people at once"): rounds of 10 queries launched together in the same process, with the
+ * factory policy (4 at once and the rest in the queue). Each query is discounted only its own time in the
+ * source (the counter goes per query, with `AsyncLocalStorage`). What is left includes the queue wait and
+ * the processor being shared among the 10, so it is an upper bound of the engine's own cost, not its
+ * isolated cost.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
@@ -92,10 +92,10 @@ function tabla(filas: number) {
   };
 }
 
-/** Lo que gasta la fuente, sumado: el tiempo de cada llamada al conector y a sus cursores. */
+/** What the source spends, added up: the time of each call to the connector and its cursors. */
 class Reloj {
   total = 0;
-  /** El contador de la consulta en curso, para descontar a cada una solo su fuente. */
+  /** The counter of the query in progress, to discount from each only its source. */
   readonly porConsulta = new AsyncLocalStorage<{ total: number }>();
   async medir<T>(trabajo: () => Promise<T>): Promise<T> {
     const inicio = performance.now();
@@ -113,8 +113,9 @@ class Reloj {
 type Conector = ReturnType<typeof createMemorySqlConnector>;
 
 /**
- * El conector con cada llamada medida. Se envuelve todo lo que pasa por la sesión y por el cursor
- * de resultados: así lo que la fuente tarda, sea mucho o poco, no cuenta como costo del motor.
+ * The connector with each call measured. Everything that goes through the session and through the
+ * result cursor is wrapped: that way what the source takes, much or little, does not count as
+ * engine cost.
  */
 function medido(interno: Conector, reloj: Reloj): Conector {
   return {
@@ -123,7 +124,7 @@ function medido(interno: Conector, reloj: Reloj): Conector {
       reloj.medir(async () => {
         const sesion = await interno.open(config, contexto);
         const envuelta = { ...sesion };
-        // Solo los métodos de la sesión; `close` y `execute` son los que usa una consulta.
+        // Only the session methods; `close` and `execute` are those a query uses.
         const original = sesion as unknown as Record<string, unknown>;
         const destino = envuelta as unknown as Record<string, unknown>;
         for (const nombre of Object.keys(original)) {
@@ -179,8 +180,8 @@ async function repetir(
 }
 
 /**
- * Rondas de `personas` consultas lanzadas a la vez. Devuelve una muestra por consulta, y cuántas
- * consultas pasaron por la fuente (si una no la tocó, el contador por consulta no funciona y se avisa).
+ * Rounds of `personas` queries launched at once. Returns one sample per query, and how many queries
+ * went through the source (if one did not touch it, the per-query counter does not work and it warns).
  */
 async function repetirJuntas(
   correr: () => Promise<unknown>,
@@ -235,10 +236,10 @@ async function main(): Promise<void> {
         maxResultBytes: 50 * 1024 * 1024,
         maxBytesRead: 10 ** 9,
       },
-      // La política de fábrica de la instalación (`QUERY_MAX_CONCURRENT` y las demás).
+      // The installation's factory policy (`QUERY_MAX_CONCURRENT` and the others).
       concurrency: { maxConcurrent: 4, maxWaiting: 16, maxWaitMs: 30_000 },
       fingerprintKey: fingerprintKey("secreto-de-la-medicion-del-motor-123456"),
-      // Sin `queryCache`: todo sale de la fuente, la política "sin caché".
+      // Without `queryCache`: everything comes from the source, the "no cache" policy.
     };
 
     const espacio = await insertWorkspace(db, `medicion-${uuidv7().slice(-8)}`, "XTS");
@@ -321,7 +322,7 @@ async function main(): Promise<void> {
       }
     }
 
-    // Con 10 personas a la vez: dataset publicado, tamaño del criterio.
+    // With 10 people at once: published dataset, criterion size.
     const PERSONAS = 10;
     const juntas = () => runQuery(deps, ana, espacio, pedido(TAMANO_DEL_CRITERIO, false));
     await repetirJuntas(juntas, reloj, CALENTAMIENTO, PERSONAS);

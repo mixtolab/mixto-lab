@@ -1,7 +1,7 @@
 /**
- * El aviso abierto sigue ahí cuando la pantalla se pide de nuevo con los mismos datos. Elegir un
- * modo cambia los colores al instante y recién después vuelve a pedir la pantalla: aquí ese pedido
- * se retiene hasta que el aviso está a la vista.
+ * The open tooltip stays there when the screen is asked for again with the same data. Choosing a
+ * mode changes the colors instantly and only then asks for the screen again: here that request is
+ * held until the tooltip is in view.
  */
 import { withDatabase } from "./db";
 import { expect, type Page, test } from "./fixtures";
@@ -10,7 +10,7 @@ import { guardarTema } from "./temas";
 
 const RENOMBRADO = "Espacio renombrado";
 
-/** Un color que solo usa el fondo del aviso. */
+/** A color only the tooltip background uses. */
 const AVISO = "#3b0764";
 
 function pixelesDelAviso(page: Page): Promise<number> {
@@ -62,8 +62,8 @@ export function recorridoDelAvisoAlRefrescar(donde: string): void {
     await barras.locator("[data-chart]").hover();
     await expect.poll(() => pixelesDelAviso(page)).toBeGreaterThan(500);
 
-    // Un nombre nuevo del espacio solo llega con la pantalla pedida de nuevo: verlo dice que ya
-    // se aplicó.
+    // A new workspace name only arrives with the screen asked for again: seeing it says it has been
+    // applied.
     await withDatabase(async (db) => {
       await db.$client.query("update workspace set name = $1 where slug = $2", [
         RENOMBRADO,
@@ -71,9 +71,9 @@ export function recorridoDelAvisoAlRefrescar(donde: string): void {
       ]);
     });
     soltar();
-    // El nombre está en la barra de escritorio y en la de teléfono: vale la que está a la vista.
+    // The name is in the desktop bar and in the phone one: the one in view counts.
     await expect(page.getByText(RENOMBRADO).filter({ visible: true }).first()).toBeVisible();
-    // Los efectos que reciben la pantalla nueva corren en los cuadros que siguen: se miran varios.
+    // The effects that receive the new screen run in the frames that follow: several are looked at.
     await page.evaluate(
       () =>
         new Promise<void>((resolve) => {

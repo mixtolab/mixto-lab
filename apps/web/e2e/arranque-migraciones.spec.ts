@@ -12,18 +12,18 @@ import { lanzarApp } from "./lanzar";
 import { exigirS3 } from "./servicios";
 
 /**
- * La app serverless compara la base con sus migraciones al arrancar (ADR 0065). Se arranca la
- * salida `standalone` de verdad, la que se despliega, contra una base propia que a veces no es la
- * de sus archivos: con una migración que no conoce, con una pendiente y con una aplicada y editada
- * tiene que morir al arrancar, decir por qué y no abrir el puerto; con la base al día atiende.
- * Se salta sin el servicio S3 de las pruebas (`TEST_S3_*`).
+ * The serverless app compares the database with its migrations on starting (ADR 0065). The real
+ * `standalone` output, the one that is deployed, is started against a database of its own that
+ * sometimes is not that of its files: with a migration it does not know, with a pending one and
+ * with an applied and edited one it has to die on starting, say why and not open the port; with the
+ * database up to date it serves. It is skipped without the test S3 service (`TEST_S3_*`).
  */
 exigirS3(test);
 
 const JOURNAL = sql.raw('"drizzle"."__drizzle_migrations"');
 
 interface Run {
-  /** El código con que terminó, o `null` si lo mataron; se resuelve cuando termina. */
+  /** The code it ended with, or `null` if it was killed; it resolves when it ends. */
   exited: Promise<number | null>;
   output(): string;
   stop(): void;
@@ -89,14 +89,14 @@ test.afterAll(async () => {
   }
 });
 
-/** Arranca con la base como está, espera a que muera y comprueba que nunca abrió el puerto. */
+/** Starts with the database as it is, waits for it to die and checks it never opened the port. */
 async function mustNotStart(): Promise<string> {
   const run = start(filesDir);
   const code = await run.exited;
   expect(code).toBe(1);
   expect(await listening()).toBe(false);
   const output = run.output();
-  // Ni la dirección de la base ni su clave.
+  // Neither the database address nor its password.
   expect(output).not.toContain(flowsDatabaseUrl(FLOWS_BOOT));
   expect(output).not.toContain(new URL(ADMIN_DATABASE_URL).password);
   return output;
@@ -172,9 +172,9 @@ test.describe("la app serverless al arrancar compara la base con sus migraciones
   });
 
   test("mientras compara no atiende ninguna petición, y al fallar tampoco después", async () => {
-    // Una base más nueva, con el diario bloqueado por otra conexión: la comparación se queda
-    // esperando y el puerto puede estar abierto. Una petición que llegue en ese momento no puede
-    // recibir respuesta de la app.
+    // A newer database, with the journal locked by another connection: the comparison is left
+    // waiting and the port may be open. A request that arrives at that moment cannot receive a
+    // response from the app.
     await withDatabase(
       (db) =>
         db.execute(
@@ -191,16 +191,17 @@ test.describe("la app serverless al arrancar compara la base con sus migraciones
         `lock table ${"drizzle.__drizzle_migrations"} in access exclusive mode`,
       );
       run = start(filesDir);
-      // La comparación ya está esperando en la base.
+      // The comparison is already waiting in the database.
       for (;;) {
-        // Por otra conexión: dentro de una transacción, `pg_stat_activity` se queda con lo que vio.
+        // Through another connection: inside a transaction, `pg_stat_activity` stays with what it
+        // saw.
         const waiting = await holder.$client.query(
           "select 1 from pg_stat_activity where wait_event_type = 'Lock' and query like '%__drizzle_migrations%order by created_at%'",
         );
         if (waiting.rowCount !== 0) break;
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
-      // El puerto abre antes de que `register` termine: la petición se manda cuando lo permite.
+      // The port opens before `register` finishes: the request is sent when it allows it.
       let settled = false;
       const request = fetch(`${FLOWS_BOOT.url}/login`).then(
         (response) => {
@@ -212,7 +213,7 @@ test.describe("la app serverless al arrancar compara la base con sus migraciones
           return 0;
         },
       );
-      // Solo mira en una dirección: si la app respondiera algo mientras compara, falla aquí.
+      // Only looks one way: if the app responded something while it compares, it fails here.
       await new Promise((resolve) => setTimeout(resolve, 1500));
       expect(settled, "la app respondió mientras comparaba").toBe(false);
       await connection.query("rollback");
@@ -232,9 +233,9 @@ test.describe("la app serverless al arrancar compara la base con sus migraciones
   });
 
   test("con una base que acepta la conexión y no contesta, no se queda colgada", async () => {
-    // Un servidor que recibe la conexión y se queda callado, en un puerto que da el sistema: lo
-    // que ve la app con un intermediario de conexiones trabado. Sin plazo quedaba viva para
-    // siempre, con el puerto abierto, sin atender y sin escribir nada.
+    // A server that receives the connection and stays silent, on a port the system gives: what the
+    // app sees with a stuck connection broker. Without a deadline it stayed alive forever, with the
+    // port open, without serving and without writing anything.
     const sockets: Socket[] = [];
     const mute = createServer((socket) => {
       sockets.push(socket);
@@ -247,7 +248,7 @@ test.describe("la app serverless al arrancar compara la base con sus migraciones
       DATABASE_URL: `postgres://usuario_mudo:clave-muda-5512@127.0.0.1:${address.port}/base_muda`,
     });
     try {
-      // Sin plazo propio: si la app se queda colgada, corta el del recorrido.
+      // Without a deadline of its own: if the app hangs, the walkthrough's cuts it.
       expect(await run.exited).toBe(1);
       expect(sockets.length).toBeGreaterThan(0);
       expect(await listening()).toBe(false);
@@ -266,7 +267,8 @@ test.describe("la app serverless al arrancar compara la base con sus migraciones
   test("con la base al día arranca y atiende", async () => {
     const run = start(filesDir);
     try {
-      // Espera a que atienda o a que muera, sin plazo propio: el del recorrido corta si no pasa.
+      // Waits for it to serve or to die, without a deadline of its own: the walkthrough's cuts if
+      // it does not happen.
       let status = 0;
       let alive = true;
       void run.exited.then(() => {

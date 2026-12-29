@@ -1,7 +1,7 @@
 /**
- * Después del último recorrido, también si alguno falló: borra lo que los recorridos dejaron en el
- * servidor y comprueba que los roles de lectura (`mixto_reader_*`) no crecieron respecto de la
- * foto de `roles-antes.ts`. Si crecieron, la corrida falla y dice cuáles.
+ * After the last walkthrough, also if any failed: deletes what the walkthroughs left on the server
+ * and checks that the read roles (`mixto_reader_*`) did not grow with respect to the snapshot of
+ * `roles-antes.ts`. If they grew, the run fails and says which.
  */
 import { dropAllReaderStores, grownBy, type ReaderRole, readerRoles } from "./limpieza";
 import { BEFORE_KEY } from "./roles-antes";

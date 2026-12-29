@@ -5,14 +5,13 @@ import { borrarFuente, cambiarFuente, crearFuente } from "./fuente";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
 
 /**
- * Un dataset que lee de otro, de punta a punta (F4 tarea 4, ADR 0275), con la app construida, el
- * conector de Postgres y el almacén de verdad: se elige el origen en pantalla, se escribe la
- * consulta sobre su copia, se publica, se guarda y se refresca la cadena. Las ventas son
- * inventadas.
+ * A dataset that reads from another, end to end (F4 task 4, ADR 0275), with the built app, the
+ * Postgres connector and the real store: the origin is chosen on screen, the query is written over
+ * its copy, it is published, saved and the chain refreshed. The sales are made up.
  */
 const FUENTE = { nombre: "recorrido_encadenado", clave: "clave-inventada-encadenado-4418" };
 
-/** Ejecuta el borrador del editor abierto, guarda una versión y la publica. */
+/** Runs the open editor's draft, saves a version and publishes it. */
 async function publicarEnElEditor(page: Page, numero: number): Promise<void> {
   await page.getByRole("button", { name: "Ejecutar", exact: true }).click();
   await expect(page.getByRole("table")).toBeVisible();
@@ -41,7 +40,8 @@ test("se elige el origen, se escribe sobre su copia y se refresca la cadena", as
     "Ventas base",
     `select id, total from ${FUENTE.nombre}.ventas order by id`,
   );
-  // Se ejecuta y se publica en el editor: así la versión publicada lleva sus columnas medidas.
+  // It is run and published in the editor: that way the published version carries its measured
+  // columns.
   await page.goto(`/w/${ESPACIO.direccion}/datasets/${base}`);
   await publicarEnElEditor(page, 2);
   await abrirGuardado(page, base);
@@ -59,7 +59,7 @@ test("se elige el origen, se escribe sobre su copia y se refresca la cadena", as
   const hijo = page.url().split("/").at(-1) ?? "";
   await expect(page.getByText("Lee datos guardados de otros datasets")).toBeVisible();
 
-  // Abre en «Orígenes», porque todavía no lee de nada.
+  // Opens on «Orígenes», because it does not read from anything yet.
   await expect(page.getByRole("tab", { name: "Orígenes" })).toHaveAttribute(
     "aria-selected",
     "true",
@@ -80,7 +80,7 @@ test("se elige el origen, se escribe sobre su copia y se refresca la cadena", as
   await page.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(page.getByText("Cambios guardados.")).toBeVisible();
 
-  // Cambia la fuente; la cadena se refresca entera, el origen primero.
+  // The source changes; the chain is refreshed whole, the origin first.
   await cambiarFuente(FUENTE, "insert into ventas values (4, 40)");
   await expect(page.getByLabel("Qué refrescar")).toHaveValue("all");
   await page.getByRole("button", { name: "Refrescar 2 datasets" }).click();

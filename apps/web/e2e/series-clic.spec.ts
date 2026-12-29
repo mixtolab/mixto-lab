@@ -1,7 +1,7 @@
 /**
- * El clic en un gráfico de series, en escritorio (ADR 0205): con el ratón, un punto y una
- * categoría de las barras, de la línea y del combinado cambian las variables de la página como
- * dice el ADR 0195. Es la primera prueba del paso por React (`WidgetChart` → `ChartCanvas`).
+ * The click on a series chart, on desktop (ADR 0205): with the mouse, a point and a category of the
+ * bars, the line and the combo change the page variables as ADR 0195 says. It is the first test of
+ * the step through React (`WidgetChart` → `ChartCanvas`).
  */
 import { resetInstallation } from "./db";
 import { test } from "./fixtures";

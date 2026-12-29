@@ -1,6 +1,6 @@
 /**
- * Las variables del visor en escritorio (tarea 10 de F2, ADR 0178): la dirección reproduce la
- * vista para dos personas, cambiar una variable pide solo lo que la usa y lo inválido se dice.
+ * The viewer variables on desktop (task 10 of F2, ADR 0178): the address reproduces the view for
+ * two people, changing a variable asks only for what uses it and what is invalid is said.
  */
 import { resetInstallation } from "./db";
 import { test } from "./fixtures";

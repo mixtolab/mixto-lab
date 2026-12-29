@@ -6,26 +6,27 @@ import { expect, type Page, test } from "./fixtures";
 import { aceptarInvitacion, completarPrimerArranque, ESPACIO, INVITADO, invitar } from "./helpers";
 
 /**
- * El destino de la conexión de prueba es el Postgres que usan estos recorridos. Nada de esto es
- * del producto: el formulario sale solo del manifiesto del conector.
+ * The target of the test connection is the Postgres these walkthroughs use. None of this belongs to
+ * the product: the form comes only from the connector manifest.
  *
- * La base es una propia de este archivo, creada vacía antes y borrada después: la prueba de la
- * conexión mira todas las tablas de la base (¿puede leer alguna?), y en la base compartida quedan
- * las fuentes que otros recorridos crearon y esta cuenta no puede leer. Con su base, lo que ve la
- * prueba depende solo de este archivo, no del orden de los recorridos (ronda 12 de la tarea 15 de F2).
+ * The database is one of this file's own, created empty before and dropped after: the connection test
+ * looks at all the tables of the database (can it read any?), and in the shared database remain the
+ * sources other walkthroughs created and this account cannot read. With its own database, what the
+ * test sees depends only on this file, not on the order of the walkthroughs (round 12 of task 15 of
+ * F2).
  */
 const SERVIDOR = new URL(ADMIN_DATABASE_URL);
 const FUENTE = {
   servidor: SERVIDOR.hostname,
   puerto: SERVIDOR.port || "5432",
   base: "recorrido_conexiones",
-  // Una cuenta que solo lee, con una clave que no se parece a ningún otro dato de la prueba.
+  // An account that only reads, with a password that looks like no other data of the test.
   usuario: "recorrido_lectora",
   clave: "clave-inventada-de-lectura-7391",
 };
-// Una cuenta que además puede escribir en la base de la prueba.
+// An account that can also write to the test database.
 const EDITORA = { usuario: "recorrido_editora", clave: "clave-inventada-de-escritura-5124" };
-// Una que llega a los archivos del servidor: con una así no se consulta (ADR 0234).
+// One that reaches the server files: with one like that there is no querying (ADR 0234).
 const ADMINISTRADORA = { usuario: "recorrido_admin", clave: "clave-inventada-de-servidor-8812" };
 
 async function enElServidor(run: (db: ReturnType<typeof createDatabase>) => Promise<void>) {
@@ -39,7 +40,7 @@ async function enElServidor(run: (db: ReturnType<typeof createDatabase>) => Prom
 
 async function borrarFuente() {
   await enElServidor(async (db) => {
-    // Con `force`: las conexiones que la app dejó abiertas hacia esta base no la traban.
+    // With `force`: the connections the app left open to this database do not block it.
     await db.execute(sql`drop database if exists ${sql.identifier(FUENTE.base)} with (force)`);
     await db.execute(sql`drop role if exists ${sql.identifier(FUENTE.usuario)}`);
     await db.execute(sql`drop role if exists ${sql.identifier(EDITORA.usuario)}`);
@@ -51,7 +52,7 @@ test.beforeAll(async () => {
   await borrarFuente();
   await enElServidor(async (db) => {
     await db.execute(sql`create database ${sql.identifier(FUENTE.base)}`);
-    // Una orden de definición no admite parámetros: la clave es una constante de esta prueba.
+    // A definition statement does not admit parameters: the password is a constant of this test.
     const clave = sql.raw(`'${FUENTE.clave}'`);
     await db.execute(sql`create role ${sql.identifier(FUENTE.usuario)} login password ${clave}`);
     const otra = sql.raw(`'${EDITORA.clave}'`);
@@ -61,7 +62,7 @@ test.beforeAll(async () => {
     await db.execute(sql`create role ${admin} login password ${suya}`);
     await db.execute(sql`grant pg_read_server_files to ${admin}`);
   });
-  // El permiso de crear va en la base de la fuente, no en la del servidor.
+  // The permission to create goes on the source database, not on the server's.
   const enLaBase = new URL(ADMIN_DATABASE_URL);
   enLaBase.pathname = `/${FUENTE.base}`;
   const db = createDatabase(enLaBase.toString(), { poolMax: 1 });
@@ -78,8 +79,8 @@ test.afterAll(async () => {
 
 const API = `/api/w/${ESPACIO.direccion}`;
 const LISTA = `/w/${ESPACIO.direccion}/connections`;
-// Con más de un conector instalado, `new` muestra la galería: el formulario de Postgres se pide
-// por su conector.
+// With more than one connector installed, `new` shows the gallery: the Postgres form is asked by
+// its connector.
 const NUEVA_POSTGRES = `${LISTA}/new?connector=postgres`;
 
 test.beforeEach(async () => {
@@ -96,7 +97,7 @@ async function llenarFormulario(
   await page.getByLabel("Base de datos", { exact: true }).fill(FUENTE.base);
   await page.getByLabel("Usuario", { exact: true }).fill(over.usuario ?? FUENTE.usuario);
   await page.getByLabel("Contraseña", { exact: true }).fill(over.clave ?? FUENTE.clave);
-  // El cifrado va plegado entre las opciones avanzadas. El servidor de prueba no cifra.
+  // Encryption goes folded among the advanced options. The test server does not encrypt.
   await page.getByText("Opciones avanzadas").click();
   await page.getByLabel("Cifrado de la conexión").selectOption({ label: "No cifrar" });
 }
@@ -106,12 +107,13 @@ test("crear, probar, editar y eliminar una conexión sin que ningún secreto vue
 }) => {
   await completarPrimerArranque(page);
 
-  // La sección aparece en la navegación y empieza vacía.
+  // The section appears in the navigation and starts empty.
   await expect(page.getByRole("link", { name: "Conexiones" }).first()).toBeVisible();
   await page.goto(LISTA);
   await expect(page.getByText("Todavía no hay conexiones.")).toBeVisible();
 
-  // Con más de un conector instalado, primero se elige a qué conectarse. Cada uno trae sus campos.
+  // With more than one connector installed, what to connect to is chosen first. Each brings its
+  // fields.
   await page.getByRole("link", { name: "Nueva conexión" }).click();
   await expect(page.getByRole("heading", { name: "Elige a qué te conectas" })).toBeVisible();
   await expect(page.getByRole("link", { name: /Servicio web con JSON/ })).toBeVisible();
@@ -119,13 +121,13 @@ test("crear, probar, editar y eliminar una conexión sin que ningún secreto vue
   await page.getByRole("link", { name: /Base de datos PostgreSQL/ }).click();
   await expect(page.getByRole("heading", { name: "Nueva conexión" })).toBeVisible();
 
-  // Lo obligatorio se marca antes de salir al servidor.
+  // What is required is marked before going out to the server.
   await page.getByRole("button", { name: "Probar con estos datos" }).click();
   await expect(page.getByText("Este campo es obligatorio.").first()).toBeVisible();
 
   await llenarFormulario(page);
 
-  // La prueba por pasos, con los datos que hay escritos y sin guardar nada.
+  // The test by steps, with the data that is written and without saving anything.
   await page.getByRole("button", { name: "Probar con estos datos" }).click();
   const prueba = page.getByTestId("test-result");
   await expect(prueba).toBeVisible();
@@ -134,22 +136,22 @@ test("crear, probar, editar y eliminar una conexión sin que ningún secreto vue
     await expect(prueba.locator(`[data-step=${paso}]`)).toHaveAttribute("data-status", "passed");
   }
   await expect(page.getByText("Versión de la fuente: PostgreSQL")).toBeVisible();
-  // Esta cuenta solo lee.
+  // This account only reads.
   await expect(page.getByTestId("write-access")).toHaveAttribute("data-write", "not_detected");
 
-  // Crear lleva a la conexión.
+  // Creating leads to the connection.
   await page.getByRole("button", { name: "Crear conexión" }).click();
   await page.waitForURL(/\/connections\/[0-9a-f-]+$/);
   const id = page.url().split("/").pop() ?? "";
   await expect(page.getByRole("heading", { name: "Ventas de prueba" })).toBeVisible();
   await expect(page.getByLabel("Servidor", { exact: true })).toHaveValue(FUENTE.servidor);
-  // El secreto no vuelve: el campo está vacío y dice que hay uno guardado.
+  // The secret does not come back: the field is empty and says there is one saved.
   await expect(page.getByLabel("Contraseña", { exact: true })).toHaveValue("");
   await expect(
     page.getByText("Hay un valor guardado. Déjalo vacío para conservarlo."),
   ).toBeVisible();
 
-  // Ninguna ruta devuelve el secreto, ni la lista ni el detalle.
+  // No route returns the secret, neither the list nor the detail.
   for (const ruta of [`${API}/connections`, `${API}/connections/${id}`]) {
     const respuesta = await page.request.get(ruta);
     expect(respuesta.status()).toBe(200);
@@ -158,12 +160,12 @@ test("crear, probar, editar y eliminar una conexión sin que ningún secreto vue
     expect(cuerpo).toContain('"storedSecrets":["password"]');
   }
 
-  // Probar la guardada anota cuándo y cómo salió.
+  // Testing the saved one notes when and how it came out.
   await page.getByRole("button", { name: "Probar la conexión guardada" }).click();
   await expect(page.getByTestId("test-result")).toHaveAttribute("data-ok", "true");
   await expect(page.getByText("Funcionó").first()).toBeVisible();
 
-  // Cambiar un dato legible obliga a escribir de nuevo el secreto guardado (ADR 0024).
+  // Changing a readable value forces writing the saved secret again (ADR 0024).
   await page.getByLabel("Base de datos", { exact: true }).fill("template1");
   await expect(
     page.getByText(
@@ -177,8 +179,8 @@ test("crear, probar, editar y eliminar una conexión sin que ningún secreto vue
   await expect(page.getByText("Cambios guardados")).toBeVisible();
   await expect(page.getByLabel("Contraseña", { exact: true })).toHaveValue("");
 
-  // Lo recién guardado es el nuevo punto de partida: otro guardado que no toca los datos de la
-  // conexión (aquí, solo el nombre) no vuelve a pedir el secreto.
+  // What was just saved is the new starting point: another save that does not touch the connection
+  // data (here, only the name) does not ask for the secret again.
   await expect(
     page.getByText("Hay un valor guardado. Déjalo vacío para conservarlo."),
   ).toBeVisible();
@@ -187,13 +189,13 @@ test("crear, probar, editar y eliminar una conexión sin que ningún secreto vue
   await expect(page.getByRole("heading", { name: "Ventas de prueba dos" })).toBeVisible();
   await expect(page.getByText("Este campo es obligatorio.")).toHaveCount(0);
 
-  // Y lo guardado sigue probándose.
+  // And what is saved can still be tested.
   await page.reload();
   await expect(page.getByLabel("Base de datos", { exact: true })).toHaveValue("template1");
   await page.getByRole("button", { name: "Probar la conexión guardada" }).click();
   await expect(page.getByTestId("test-result")).toHaveAttribute("data-ok", "true");
 
-  // Eliminar pide una segunda confirmación y vuelve a la lista vacía.
+  // Deleting asks for a second confirmation and goes back to the empty list.
   await page.getByRole("button", { name: "Eliminar conexión" }).click();
   await page.getByRole("button", { name: "Sí, eliminar" }).click();
   await page.waitForURL(LISTA);
@@ -236,8 +238,8 @@ test("si con esa cuenta no se va a consultar, la prueba lo dice de frente aunque
   await completarPrimerArranque(page);
   await page.goto(NUEVA_POSTGRES);
   await llenarFormulario(page, EDITORA);
-  // El informe es el del servidor para un conector que pide una cuenta que no escriba
-  // (`connections.test.ts`): aquí se mira lo que hace la pantalla con él.
+  // The report is that of the server for a connector that asks for an account that does not write
+  // (`connections.test.ts`): here what is looked at is what the screen does with it.
   await page.route("**/connections/test", (route) =>
     route.fulfill({
       json: {
@@ -281,7 +283,7 @@ test("una cuenta que administra el servidor se rechaza, al probar y ya guardada,
   await page.getByRole("button", { name: "Probar con estos datos" }).click();
   await esperar();
 
-  // Una conexión guardada antes con esa cuenta dice lo mismo.
+  // A connection saved earlier with that account says the same.
   await page.getByRole("button", { name: "Crear conexión" }).click();
   await page.waitForURL(/\/connections\/[0-9a-f-]+$/);
   await page.getByRole("button", { name: "Probar la conexión guardada" }).click();
@@ -291,17 +293,17 @@ test("una cuenta que administra el servidor se rechaza, al probar y ya guardada,
 test("una prueba que falla dice en qué paso y por qué", async ({ page }) => {
   await completarPrimerArranque(page);
   await page.goto(NUEVA_POSTGRES);
-  // Un puerto donde no escucha nadie.
+  // A port where nobody listens.
   await llenarFormulario(page, { puerto: "1" });
   await page.getByRole("button", { name: "Probar con estos datos" }).click();
   const prueba = page.getByTestId("test-result");
   await expect(prueba).toHaveAttribute("data-ok", "false");
   await expect(prueba.locator("[data-status=failed]")).toHaveCount(1);
   await expect(prueba.getByText("No se pudo llegar a la fuente.")).toBeVisible();
-  // El mensaje original de la fuente está a un clic, para quien administra la conexión.
+  // The original source message is one click away, for whoever administers the connection.
   await prueba.getByText("Mensaje de la fuente").click();
   await expect(prueba.locator("pre")).toBeVisible();
-  // El secreto escrito no aparece en el diagnóstico.
+  // The written secret does not appear in the diagnosis.
   expect(await prueba.textContent()).not.toContain(FUENTE.clave);
 });
 
@@ -311,7 +313,7 @@ test("un destino que la instalación no permite falla en el primer paso, con su 
   await completarPrimerArranque(page);
   await page.goto(NUEVA_POSTGRES);
   await llenarFormulario(page);
-  // Una dirección de metadatos de nube: la puerta a la red nunca deja llegar ahí (ADR 0025).
+  // A cloud metadata address: the network gateway never lets one reach there (ADR 0025).
   await page.getByLabel("Servidor", { exact: true }).fill("169.254.169.254");
   await page.getByRole("button", { name: "Probar con estos datos" }).click();
   const prueba = page.getByTestId("test-result");
@@ -320,9 +322,9 @@ test("un destino que la instalación no permite falla en el primer paso, con su 
   await expect(prueba.getByText("Los datos de la conexión no sirven")).toBeVisible();
   expect(await prueba.textContent()).not.toContain(FUENTE.clave);
 
-  // Con una pantalla ya cargada, la API sigue respondiendo cada error con su código: las
-  // pantallas y las rutas comparten el registro de conectores, y un error que cruza de unas a
-  // otras no puede salir como una falla interna.
+  // With a screen already loaded, the API keeps responding each error with its code: screens and
+  // routes share the connector registry, and an error that crosses from one to another cannot come
+  // out as an internal failure.
   const desconocido = await page.request.post(`${API}/connections`, {
     data: { name: "x", connectorId: "no-instalado", config: {} },
   });
@@ -336,8 +338,8 @@ test("pasado el límite de pruebas, la API responde 429 con cuánto esperar y la
   await completarPrimerArranque(page);
   await page.goto(NUEVA_POSTGRES);
   await llenarFormulario(page);
-  // A una dirección que la puerta a la red rechaza siempre: cada prueba falla en el primer paso,
-  // sin salir a la red, y aun así cuenta. Treinta borradores por hora de fábrica.
+  // To an address the network gateway always rejects: each test fails at the first step, without
+  // going out to the network, and even so counts. Thirty drafts per hour from the factory.
   const origin = new URL(page.url()).origin;
   const borrador = {
     data: {
@@ -366,11 +368,11 @@ test("pasado el límite de pruebas, la API responde 429 con cuánto esperar y la
   };
   expect(cuerpo.error.code).toBe("rate_limited");
   expect(cuerpo.error.details.reason).toBe("connection_test_limit");
-  // Ni la clave ni el destino escrito salen en la respuesta.
+  // Neither the password nor the written target come out in the response.
   expect(JSON.stringify(cuerpo)).not.toContain(FUENTE.clave);
   expect(JSON.stringify(cuerpo)).not.toContain("169.254.169.254");
 
-  // La pantalla lo dice con su texto, en minutos, y no muestra un diagnóstico.
+  // The screen says it with its text, in minutes, and does not show a diagnosis.
   await page.getByRole("button", { name: "Probar con estos datos" }).click();
   await expect(
     page.getByText(/Se hicieron demasiadas pruebas de conexión\. Espera \d+ minutos?/),
@@ -395,7 +397,7 @@ test("quien solo lee no ve las conexiones ni puede usar su API", async ({ page, 
     paginaLectora.getByRole("heading", { name: "No tienes permiso para ver esto" }),
   ).toBeVisible();
 
-  // La API responde lo mismo que la pantalla, no otra cosa.
+  // The API responds the same as the screen, nothing else.
   expect((await paginaLectora.request.get(`${API}/connections`)).status()).toBe(403);
   expect((await paginaLectora.request.get(`${API}/connectors`)).status()).toBe(403);
   const crear = await paginaLectora.request.post(`${API}/connections`, {
@@ -405,13 +407,13 @@ test("quien solo lee no ve las conexiones ni puede usar su API", async ({ page, 
   expect(crear.status()).toBe(403);
   await lectora.close();
 
-  // Sin sesión, ni se sabe que el espacio existe.
+  // Without a session, it is not even known that the workspace exists.
   const anonima = await browser.newContext({ locale: "es-ES" });
   const respuesta = await anonima.request.get(`${new URL(page.url()).origin}${API}/connections`);
   expect(respuesta.status()).toBe(401);
   await anonima.close();
 
-  // Quien administra sí ve el catálogo de conectores, con el manifiesto y sin dato alguno.
+  // Whoever administers does see the connector catalog, with the manifest and without any data.
   const catalogo = await page.request.get(`${API}/connectors`);
   expect(catalogo.status()).toBe(200);
   const { connectors } = (await catalogo.json()) as { connectors: { id: string }[] };
@@ -440,7 +442,7 @@ test("la API rechaza cambiar datos sin reescribir el secreto guardado, y una con
   const { connection } = (await creada.json()) as { connection: { id: string } };
   const detalle = `${API}/connections/${connection.id}`;
 
-  // Cambiar un dato legible sin escribir el secreto: el servidor dice cuál falta.
+  // Changing a readable value without writing the secret: the server says which is missing.
   const sinSecreto = await page.request.patch(detalle, {
     data: {
       config: {
@@ -459,7 +461,7 @@ test("la API rechaza cambiar datos sin reescribir el secreto guardado, y una con
   expect(rechazo.error.details.reason).toBe("secrets_required");
   expect(rechazo.error.details.problems.map((p) => p.field)).toEqual(["password"]);
 
-  // La escribió una versión más nueva del conector: la pantalla solo deja cambiar el nombre.
+  // A newer version of the connector wrote it: the screen only lets the name be changed.
   await withDatabase(async (db) => {
     await db.execute(sql`update connection set settings_version = 99`);
   });
@@ -498,7 +500,7 @@ test("una conexión que usan datasets no se elimina y la pantalla dice por qué"
   });
   expect(dataset.status()).toBe(201);
 
-  // Por la API: 409 con el motivo y cuántos la usan.
+  // Through the API: 409 with the reason and how many use it.
   const rechazo = await page.request.delete(`${API}/connections/${connection.id}`);
   expect(rechazo.status()).toBe(409);
   const cuerpo = (await rechazo.json()) as {
@@ -507,7 +509,7 @@ test("una conexión que usan datasets no se elimina y la pantalla dice por qué"
   expect(cuerpo.error.code).toBe("conflict");
   expect(cuerpo.error.details).toMatchObject({ reason: "in_use", datasets: 1 });
 
-  // Por la pantalla: el mismo motivo, en llano, y la conexión sigue ahí.
+  // Through the screen: the same reason, in plain words, and the connection is still there.
   await page.goto(`${LISTA}/${connection.id}`);
   await page.getByRole("button", { name: "Eliminar conexión" }).click();
   await page.getByRole("button", { name: "Sí, eliminar" }).click();

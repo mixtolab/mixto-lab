@@ -1,6 +1,6 @@
 /**
- * Las variables del visor en teléfono (390×844): el mismo camino de dos personas con un enlace, sin
- * desplazarse de lado (ADR 0178).
+ * The viewer variables on a phone (390×844): the same path of two people with one link, without
+ * scrolling sideways (ADR 0178).
  */
 import { resetInstallation } from "./db";
 import { test } from "./fixtures";

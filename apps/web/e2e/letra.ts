@@ -1,9 +1,9 @@
 /**
- * Las letras que sirve la app (ADR 0144 y 0222) en el navegador. La de fábrica es Geist; Outfit
- * queda para el tema que la nombra, como los que vienen de la versión 2 (ADR 0213). Con las dos, el
- * texto y los títulos se dibujan con el archivo que sirve la app, la página no pide nada a otro
- * sitio y el texto no salta de una letra a otra. No se mide con esperas: la letra que llega tarde
- * se retiene hasta que el recorrido la suelta.
+ * The fonts the app serves (ADR 0144 and 0222) in the browser. The factory one is Geist; Outfit is
+ * left for the theme that names it, like those that come from version 2 (ADR 0213). With both, the
+ * text and the titles are drawn with the file the app serves, the page asks nothing of another site
+ * and the text does not jump from one font to another. It is not measured with waits: the font that
+ * arrives late is held until the walkthrough releases it.
  */
 import { FLOWS } from "./env";
 import { type BrowserContext, expect, type Page, test } from "./fixtures";
@@ -14,16 +14,16 @@ const ARCHIVO = /\/_next\/static\/media\/[^/]+\.woff2$/;
 const MODOS = ["light", "dark"] as const;
 const INICIO = `/w/${ESPACIO.direccion}`;
 
-/** Un tema que nombra la letra de Tinta, como la nombraba el de fábrica de la versión 2. */
+/** A theme that names the Tinta font, as the factory one of version 2 named it. */
 const CON_LA_LETRA_DE_TINTA = { fontSans: "Outfit, system-ui, sans-serif" };
 
-/** Las pantallas que se miran, con un título y un texto de cada una. */
+/** The screens looked at, with a title and a text of each. */
 const PANTALLAS = [
   { ruta: INICIO, titulo: "main h1", texto: "main p" },
   { ruta: "/login", titulo: "main h1", texto: "main label" },
 ];
 
-/** Anota todo lo que el navegador pide por la red. */
+/** Notes everything the browser asks over the network. */
 function anotarPedidos(context: BrowserContext): string[] {
   const pedidos: string[] = [];
   context.on("request", (request) => pedidos.push(request.url()));
@@ -35,7 +35,7 @@ const ajenos = (pedidos: string[]) =>
 
 type Familia = "Geist" | "Outfit";
 
-/** Las caras de una familia que declara la página, con su estado. */
+/** The faces of a family the page declares, with their state. */
 function caras(page: Page, familia: Familia): Promise<string[]> {
   return page.evaluate(
     (nombre) =>
@@ -51,9 +51,9 @@ async function letraCargada(page: Page, familia: Familia): Promise<void> {
 }
 
 /**
- * Las letras con que el navegador dibujó de verdad el texto de un elemento. Lo dice su motor de
- * dibujo: una letra de la página (`isCustomFont`) no se confunde con una instalada en el equipo
- * ni con el respaldo, aunque se llamen igual.
+ * The fonts the browser really drew an element's text with. Its drawing engine says so: a font of
+ * the page (`isCustomFont`) is not confused with one installed on the machine or with the fallback,
+ * even if they are called the same.
  */
 export async function letrasDibujadas(page: Page, selector: string): Promise<string[]> {
   await expect(page.locator(selector).first()).toBeVisible();
@@ -77,7 +77,7 @@ export async function letrasDibujadas(page: Page, selector: string): Promise<str
   }
 }
 
-/** El ancho del texto de un elemento (no el de su caja): cambia si cambia la letra. */
+/** The width of an element's text (not that of its box): it changes if the font changes. */
 function anchoDelTexto(page: Page, selector: string): Promise<number> {
   return page
     .locator(selector)
@@ -89,14 +89,14 @@ function anchoDelTexto(page: Page, selector: string): Promise<number> {
     });
 }
 
-/** Dos cuadros más: lo que fuera a repintarse ya se repintó. */
+/** Two more frames: whatever was going to be repainted has already been repainted. */
 const dosCuadros = (page: Page) =>
   page.evaluate(
     () =>
       new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
   );
 
-/** El ancho de una misma muestra con cada peso del tema, escrita solo con Geist. */
+/** The width of a same sample with each weight of the theme, written only with Geist. */
 function anchosPorPeso(page: Page): Promise<{ peso: string; ancho: number }[]> {
   return page.evaluate(async () => {
     const tema = getComputedStyle(document.documentElement);
@@ -104,7 +104,7 @@ function anchosPorPeso(page: Page): Promise<{ peso: string; ancho: number }[]> {
     for (const nombre of ["regular", "emphasis", "strong", "figure"]) {
       const peso = tema.getPropertyValue(`--mx-weight-${nombre}`).trim();
       const muestra = document.createElement("span");
-      // Cambiar el estilo desde un script no pasa por la política de contenido.
+      // Changing the style from a script does not go through the content policy.
       muestra.style.fontFamily = "Geist";
       muestra.style.fontWeight = peso;
       muestra.style.fontSize = "64px";
@@ -126,7 +126,7 @@ export function recorridosDeLaLetra(donde: string, despues: (page: Page) => Prom
   }) => {
     const pedidos = anotarPedidos(context);
     await completarPrimerArranque(page);
-    // Con el tema de fábrica, la letra es Geist.
+    // With the factory theme, the font is Geist.
     await page.goto(INICIO);
     await letraCargada(page, "Geist");
     await page.reload();
@@ -138,14 +138,14 @@ export function recorridosDeLaLetra(donde: string, despues: (page: Page) => Prom
     const fondos = new Map<string, Set<string>>();
 
     for (const { ruta, titulo, texto } of PANTALLAS) {
-      // La entrada se mira sin sesión: con ella, la app lleva al inicio.
+      // Sign-in is looked at without a session: with it, the app leads to the home.
       await context.clearCookies();
       if (ruta !== "/login") await context.addCookies(sesion);
       for (const modo of MODOS) {
         await context.addCookies([{ name: "mixto-mode", value: modo, url: FLOWS.url }]);
         await page.goto(ruta);
         await letraCargada(page, "Outfit");
-        // Con el archivo ya guardado en el navegador, la carga siguiente lo usa desde el comienzo.
+        // With the file already saved in the browser, the next load uses it from the start.
         await page.reload();
         await expect(page.locator("html")).toHaveAttribute("data-mode", modo);
         await letraCargada(page, "Outfit");
@@ -158,12 +158,12 @@ export function recorridosDeLaLetra(donde: string, despues: (page: Page) => Prom
         fondos.set(ruta, (fondos.get(ruta) ?? new Set()).add(fondo));
         await despues(page);
       }
-      // De verdad se miraron dos modos.
+      // Two modes were really looked at.
       expect(fondos.get(ruta)?.size, ruta).toBe(2);
     }
 
     const medidas = await anchosPorPeso(page);
-    // Las cifras pesan lo mismo que los títulos (ADR 0222): tres pesos distintos.
+    // The figures weigh the same as the titles (ADR 0222): three different weights.
     expect(medidas.map((m) => m.peso)).toEqual(["400", "500", "600", "600"]);
     const anchos = medidas.map((m) => m.ancho);
     expect(new Set(anchos).size, `anchos ${anchos.join(", ")}`).toBe(3);
@@ -177,7 +177,7 @@ export function recorridosDeLaLetra(donde: string, despues: (page: Page) => Prom
     page,
   }) => {
     await completarPrimerArranque(page);
-    // La precarga va en la cabecera `Link` de la primera respuesta: se pide antes de dibujar.
+    // The preload goes in the `Link` header of the first response: it is asked for before drawing.
     const cabecera = (await page.request.get(INICIO)).headers().link ?? "";
     const enlace = cabecera.split(", ").find((link) => link.includes('as="font"')) ?? "";
     expect(enlace, "la respuesta precarga la letra").toContain("rel=preload");
@@ -195,7 +195,7 @@ export function recorridosDeLaLetra(donde: string, despues: (page: Page) => Prom
     page,
     context,
   }) => {
-    // La de fábrica: es la que va precargada.
+    // The factory one: it is the one that goes preloaded.
     await completarPrimerArranque(page);
     const abierta = await context.browser()?.newContext({
       locale: "es-ES",
@@ -204,7 +204,7 @@ export function recorridosDeLaLetra(donde: string, despues: (page: Page) => Prom
     });
     if (!abierta) throw new Error("no browser");
     try {
-      // Un navegador sin nada guardado, y el archivo retenido hasta que el recorrido lo suelta.
+      // A browser with nothing saved, and the file held until the walkthrough releases it.
       let soltar = () => {};
       const barrera = new Promise<void>((done) => {
         soltar = done;
@@ -218,7 +218,7 @@ export function recorridosDeLaLetra(donde: string, despues: (page: Page) => Prom
       const lenta = await abierta.newPage();
       await lenta.goto(new URL(INICIO, FLOWS.url).toString(), { waitUntil: "commit" });
       await expect.poll(() => retenidos).toBe(1);
-      // Con texto ya pintado, cualquier cambio de letra es un salto que la persona ve.
+      // With text already painted, any font change is a jump the person sees.
       await lenta.waitForFunction(
         () => performance.getEntriesByName("first-contentful-paint").length > 0,
       );
@@ -233,7 +233,7 @@ export function recorridosDeLaLetra(donde: string, despues: (page: Page) => Prom
       expect(await anchoDelTexto(lenta, "main h1")).toBe(antes);
       expect(await letrasDibujadas(lenta, "main h1")).not.toContain("Geist de la app");
 
-      // La carga siguiente ya la tiene.
+      // The next load already has it.
       await abierta.unrouteAll({ behavior: "wait" });
       await lenta.reload();
       await letraCargada(lenta, "Geist");

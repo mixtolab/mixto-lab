@@ -13,13 +13,13 @@ import { completarPrimerArranque, ESPACIO } from "./helpers";
 import { exigirS3 } from "./servicios";
 
 /**
- * Consultas largas en modo serverless (tarea 11 de F1): la app corre con `RUN_MODE=serverless` y
- * los archivos en un servicio S3, así que nada corre después de responder. La consulta la toma y
- * la corre la llamada del programador a `/api/internal/tick`, que dura lo que dure la consulta;
- * se cancela desde otra petición. Se salta sin el servicio S3 de las pruebas (`TEST_S3_*`).
+ * Long queries in serverless mode (task 11 of F1): the app runs with `RUN_MODE=serverless` and the
+ * files in an S3 service, so nothing runs after responding. The query is taken and run by the
+ * scheduler call to `/api/internal/tick`, which lasts as long as the query lasts; it is canceled
+ * from another request. It is skipped without the test S3 service (`TEST_S3_*`).
  *
- * Con `FLOWS_LARGA_SEGUNDOS` se alarga la consulta (por defecto, unos segundos): la medición de
- * varios minutos de la condición de terminada se hace con 190.
+ * With `FLOWS_LARGA_SEGUNDOS` the query is lengthened (by default, a few seconds): the
+ * several-minute measurement of the done condition is made with 190.
  */
 const FUENTE = { nombre: "recorrido_serverless", clave: "clave-inventada-serverless-3309" };
 const API = `/api/w/${ESPACIO.direccion}`;
@@ -39,8 +39,8 @@ test.beforeEach(async () => {
   await resetInstallation(FLOWS_SERVERLESS);
 });
 
-// Los resultados quedan en un servicio S3 que otras pruebas comparten: se deja vencer lo que esta
-// dejó y la propia llamada de tareas lo borra, como lo haría en una instalación.
+// The results stay in an S3 service that other tests share: what this one left is allowed to expire
+// and the tasks call itself deletes it, as it would in an installation.
 test.afterEach(async ({ request }) => {
   await withDatabase(
     async (db) =>
@@ -89,7 +89,7 @@ async function estado(request: APIRequestContext, jobId: string): Promise<Trabaj
   return (await respuesta.json()) as Trabajo;
 }
 
-/** La llamada del programador: responde cuando terminan las consultas que tomó. */
+/** The scheduler call: responds when the queries it took finish. */
 function llamarTareas(request: APIRequestContext) {
   return request.post("/api/internal/tick", {
     headers: { authorization: `Bearer ${FLOWS_TICK_SECRET}` },
@@ -124,7 +124,7 @@ test("una consulta larga espera a la llamada de tareas y termina dentro de ella"
   const marca = "marca_serverless_larga";
   const texto = `select c.id, e.espera, '${marca}' as marca from ${FUENTE.nombre}.cifras c cross join (select pg_sleep(${SEGUNDOS})::text as espera) e order by c.id`;
 
-  // La misma consulta, esperando la respuesta, no cabe en el tiempo de una petición (revisión).
+  // The same query, waiting for the response, does not fit in the time of a request (review).
   expect(SEGUNDOS).toBeGreaterThan(FLOWS_SERVERLESS_REQUEST_SECONDS);
   const directa = await page.request.post(`${API}/queries/run`, {
     data: { connectionId: conexion, text: texto },
@@ -141,12 +141,12 @@ test("una consulta larga espera a la llamada de tareas y termina dentro de ella"
   expect(pedida.status()).toBe(202);
   const trabajo = (await pedida.json()) as Trabajo;
 
-  // Sin proceso que corra después de responder, nadie la toma hasta que llame el programador.
+  // Without a process running after responding, nobody takes it until the scheduler calls.
   await new Promise((resolve) => setTimeout(resolve, 2500));
   expect((await estado(page.request, trabajo.jobId)).status).toBe("queued");
   expect(await activas(marca)).toBe(0);
 
-  // La llamada del programador la toma, la corre y responde cuando termina.
+  // The scheduler call takes it, runs it and responds when it finishes.
   const inicio = Date.now();
   const tareas = await llamarTareas(page.request);
   expect(tareas.status()).toBe(200);
@@ -181,7 +181,7 @@ test("se cancela mientras la llamada de tareas la corre, desde otra petición", 
   expect(cancelando.status()).toBe(200);
   expect(((await cancelando.json()) as Trabajo).cancelRequested).toBe(true);
 
-  // La llamada de tareas ve la marca, corta la consulta en la fuente y responde.
+  // The tasks call sees the mark, cuts the query at the source and responds.
   const respuesta = await tareas;
   expect(((await respuesta.json()) as RespuestaTareas).queryJobs).toMatchObject({
     claimed: 1,

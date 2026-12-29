@@ -1,12 +1,12 @@
 /**
- * Qué pasa cuando la forma más pesada que el documento admite corre en su hilo con un tope de
- * memoria dado (ADR 0175). No es una prueba: dice el resultado y sale.
+ * What happens when the heaviest shape the document admits runs in its thread with a given memory
+ * cap (ADR 0175). It is not a test: it says the result and exits.
  *
- *   pnpm --filter @mixto/web exec tsx e2e/medir-forma-hilo.ts <MiB de memoria> <filas>
+ *   pnpm --filter @mixto/web exec tsx e2e/medir-forma-hilo.ts <MiB of memory> <rows>
  *
- * Imprime «ok», o el error de la forma si el hilo se pasó. Con un tope muy chico para las filas, V8
- * puede abortar el proceso entero (`FATAL ERROR: Reached heap limit`, salida 134): es lo que el ADR
- * anota como supuesto del tope de memoria, y se mide con este mismo comando.
+ * Prints «ok», or the shape error if the thread passed the cap. With a cap very small for the rows,
+ * V8 may abort the whole process (`FATAL ERROR: Reached heap limit`, exit 134): it is what the ADR
+ * notes as an assumption of the memory cap, and it is measured with this same command.
  */
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
@@ -46,12 +46,13 @@ const heavy = {
   },
   slots: { campos: ["tienda", "m0", "s0"] },
 };
-// Aquí el archivo del hilo es TypeScript: se corre con su cargador, como en las pruebas.
+// Here the thread file is TypeScript: it is run with its loader, as in the tests.
 const loader = pathToFileURL(createRequire(import.meta.url).resolve("tsx/esm")).href;
 const runner = new ShapeRunner({
   size: 1,
   memoryMb: Number(memoryText),
-  // Lo que se mide es el tope del hilo: el de las filas en curso no corta antes (es uno solo).
+  // What is measured is the thread cap: that of the rows in progress does not cut first (there is
+  // only one).
   rowsMb: 65_536,
   workerOptions: { execArgv: ["--import", loader] },
 });

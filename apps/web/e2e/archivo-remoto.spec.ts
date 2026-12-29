@@ -8,12 +8,11 @@ import { expect, test } from "./fixtures";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
 
 /**
- * Leer un archivo de una carpeta compartida por enlace, consultarlo con SQL y refrescarlo, de punta
- * a punta (tarea 22 de F1, ADR 0108). No hay una línea de la pantalla sobre este conector: el
- * formulario de la conexión y el del archivo salen de su manifiesto, y la carga, la consulta y el
- * refresco son los de la tarea 28. El servidor de archivos es de mentira (con datos inventados) y
- * escucha en un puerto que pide el sistema. El enlace es un secreto: no vuelve a la pantalla ni por
- * ninguna ruta.
+ * Reading a file of a folder shared by link, querying it with SQL and refreshing it, end to end
+ * (task 22 of F1, ADR 0108). There is not one line of the screen about this connector: the
+ * connection form and the file form come from its manifest, and the load, the query and the refresh
+ * are those of task 28. The file server is fake (with made-up data) and listens on a port it asks
+ * of the system. The link is a secret: it does not come back to the screen or through any route.
  */
 const API = `/api/w/${ESPACIO.direccion}`;
 const LISTA = `/w/${ESPACIO.direccion}/connections`;
@@ -37,7 +36,7 @@ test("un archivo de una carpeta compartida se lee, se consulta con SQL y se refr
 }) => {
   const servidor = await startSimulatedLinks();
   servidor.put("ventas.csv", csv(VENTAS));
-  // El comienzo de un libro comprimido, con nombre de CSV: no es texto.
+  // The beginning of a compressed workbook, named as a CSV: it is not text.
   servidor.put("binario.csv", {
     bytes: new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00, 0x08, 0x00, 0, 0]),
   });
@@ -48,16 +47,16 @@ test("un archivo de una carpeta compartida se lee, se consulta con SQL y se refr
     await page.getByRole("link", { name: /Archivo remoto/ }).click();
     await expect(page.getByRole("heading", { name: "Nueva conexión" })).toBeVisible();
 
-    // Los campos de cada proveedor aparecen solo cuando se lo elige.
+    // The fields of each provider appear only when it is chosen.
     const donde = page.getByLabel("Dónde están los archivos", { exact: true });
     await expect(page.getByLabel("Enlace", { exact: true })).toBeVisible();
     await expect(page.getByLabel("Llave de acceso", { exact: true })).toHaveCount(0);
-    // El almacén de objetos, por el valor que da el conector: la app no nombra proveedores.
+    // The object store, by the value the connector gives: the app names no providers.
     await donde.selectOption(STORE_PROVIDER);
     await expect(page.getByLabel("Llave de acceso", { exact: true })).toBeVisible();
     await expect(page.getByLabel("Contenedor (bucket)", { exact: true })).toBeVisible();
     await expect(page.getByLabel("Enlace", { exact: true })).toHaveCount(0);
-    // La carpeta en la nube: su ayuda pide compartir con la cuenta solo esa carpeta, como lectora.
+    // The cloud folder: its help asks to share only that folder with the account, as viewer.
     await donde.selectOption(CLOUD_FOLDER_PROVIDER);
     const llave = page.getByLabel("Archivo de llave de la cuenta de servicio", { exact: true });
     await expect(llave).toBeVisible();
@@ -71,7 +70,7 @@ test("un archivo de una carpeta compartida se lee, se consulta con SQL y se refr
     await page.getByLabel("Nombre de la conexión").fill("Carpeta de ventas");
     await page.getByLabel("Enlace", { exact: true }).fill(enlace);
     await page.getByLabel("Archivo con que probar", { exact: true }).fill("ventas.csv");
-    // El servidor de prueba habla http en esta máquina.
+    // The test server speaks http on this machine.
     await page.getByText("Opciones avanzadas").click();
     await page.getByLabel("Permitir direcciones sin cifrado", { exact: true }).check();
 
@@ -81,7 +80,7 @@ test("un archivo de una carpeta compartida se lee, se consulta con SQL y se refr
     for (const paso of ["resolve", "connect", "authenticate", "read"]) {
       await expect(prueba.locator(`[data-step=${paso}]`)).toHaveAttribute("data-status", "passed");
     }
-    // Con un enlace no se puede saber si se puede escribir: la pantalla no afirma nada.
+    // With a link it cannot be known whether it is writable: the screen asserts nothing.
     await expect(prueba.locator("[data-step=write_check]")).toHaveAttribute(
       "data-status",
       "skipped",
@@ -92,20 +91,21 @@ test("un archivo de una carpeta compartida se lee, se consulta con SQL y se refr
     await page.waitForURL(/\/connections\/[0-9a-f-]+$/);
     const conexion = page.url().split("/").pop() ?? "";
     await expect(page.getByRole("heading", { name: "Carpeta de ventas" })).toBeVisible();
-    // El enlace no vuelve: el campo está vacío y dice que hay uno guardado.
+    // The link does not come back: the field is empty and says there is one saved.
     await expect(page.getByLabel("Enlace", { exact: true })).toHaveValue("");
     await expect(
       page.getByText("Hay un valor guardado. Déjalo vacío para conservarlo."),
     ).toBeVisible();
 
-    // La pantalla de recursos sale del manifiesto: sin tablas, con su botón para cargar la primera.
+    // The resources screen comes from the manifest: without tables, with its button to load the
+    // first.
     await expect(page.getByTestId("resources-panel")).toBeVisible();
     await expect(page.getByTestId("files-panel")).toHaveCount(0);
     await page.getByTestId("open-form").click();
     const form = page.getByTestId("resource-form");
     await form.getByTestId("table-name").fill("ventas");
 
-    // Un archivo que no es texto se rechaza con la misma revisión que una subida.
+    // A file that is not text is rejected with the same check as an upload.
     await form.getByLabel("Archivo", { exact: true }).fill("binario.csv");
     await page.getByTestId("preview-button").click();
     await expect(page.getByTestId("resource-problem")).toHaveAttribute(
@@ -114,8 +114,8 @@ test("un archivo de una carpeta compartida se lee, se consulta con SQL y se refr
     );
     await expect(page.getByTestId("load-button")).toBeDisabled();
 
-    // Un nombre que sale de la carpeta no llega al servidor. Abrir la sesión pide el archivo de
-    // prueba; lo que se mira es que ninguna petición lleve el otro nombre.
+    // A name that leaves the folder does not reach the server. Opening the session asks for the
+    // test file; what is looked at is that no request carries the other name.
     await form.getByLabel("Archivo", { exact: true }).fill("../otra-carpeta/ventas.csv");
     await page.getByTestId("preview-button").click();
     await expect(page.getByTestId("resource-problem")).toBeVisible();
@@ -123,7 +123,7 @@ test("un archivo de una carpeta compartida se lee, se consulta con SQL y se refr
       false,
     );
 
-    // Con el archivo bien, los tipos se infieren como en un archivo subido.
+    // With the file right, the types are inferred as in an uploaded file.
     await form.getByLabel("Archivo", { exact: true }).fill("ventas.csv");
     await page.getByTestId("preview-button").click();
     const columnas = page.getByTestId("preview-columns");
@@ -143,7 +143,7 @@ test("un archivo de una carpeta compartida se lee, se consulta con SQL y se refr
     );
     await expect(page.getByTestId("table-ventas")).toHaveAttribute("data-status", "ready");
 
-    // Se consulta con SQL desde el editor de datasets, igual que cualquier otra fuente.
+    // It is queried with SQL from the dataset editor, like any other source.
     await page.goto(`/w/${ESPACIO.direccion}/datasets/new`);
     await page.getByLabel("Nombre").fill("Ventas por región");
     await expect(page.getByLabel("Conexión")).toContainText("Carpeta de ventas");
@@ -161,7 +161,7 @@ test("un archivo de una carpeta compartida se lee, se consulta con SQL y se refr
     await expect(resultados).toContainText("400.5");
     await page.keyboard.press("ControlOrMeta+s");
 
-    // Alguien cambia el archivo en la carpeta: refrescar trae lo nuevo.
+    // Someone changes the file in the folder: refreshing brings the new.
     servidor.put("ventas.csv", csv([...VENTAS, "6,centro,600,Fede Lara"]));
     await page.goto(`${LISTA}/${conexion}`);
     await page.getByTestId("refresh-ventas").click();
@@ -174,7 +174,7 @@ test("un archivo de una carpeta compartida se lee, se consulta con SQL y se refr
       "1000",
     );
 
-    // El enlace no vuelve por ninguna ruta ni por la pantalla.
+    // The link does not come back through any route or through the screen.
     for (const ruta of [
       `${API}/connections`,
       `${API}/connections/${conexion}`,
@@ -187,7 +187,7 @@ test("un archivo de una carpeta compartida se lee, se consulta con SQL y se refr
     await page.goto(`${LISTA}/${conexion}`);
     expect(await page.content()).not.toContain(servidor.key);
 
-    // Nada intentó escribir en el servidor de archivos.
+    // Nothing tried to write to the file server.
     expect(servidor.stats.writes).toBe(0);
   } finally {
     await servidor.close();

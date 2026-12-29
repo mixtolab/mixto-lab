@@ -1,6 +1,6 @@
 /**
- * Las variables por la ruta de datos de verdad, en teléfono (tareas 8 y 10 de F2, ADR 0185). Lo que
- * hace está en `visor-variables-ruta.ts`.
+ * Variables through the real data route, on a phone (tasks 8 and 10 of F2, ADR 0185). What it does
+ * is in `visor-variables-ruta.ts`.
  */
 import { resetInstallation } from "./db";
 import { test } from "./fixtures";

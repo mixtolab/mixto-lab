@@ -1,8 +1,8 @@
 /**
- * El editor de fórmulas (F3 tarea 27, ADR 0284), manejado con el teclado como lo hace una persona: una métrica
- * del modelo y un campo calculado de un widget. Sugiere, explica la función en que va el cursor, marca lo que no
- * sirve y lo escrito queda guardado. Escape con las sugerencias abiertas solo las cierra: no cierra la ventana
- * de la métrica con lo escrito. Todo es inventado.
+ * The formula editor (F3 task 27, ADR 0284), handled with the keyboard as a person does: a model metric and a
+ * calculated field of a widget. It suggests, explains the function the cursor is in, marks what is not valid
+ * and what is written is left saved. Escape with the suggestions open only closes them: it does not close the
+ * metric window with what was written. Everything is made up.
  */
 
 import type { Page } from "@playwright/test";
@@ -29,8 +29,8 @@ test.afterAll(async () => {
 });
 
 /**
- * Una página con una tabla de ventas por tienda, con esas medidas (todas suman el monto) y sin campos
- * calculados. Devuelve dónde se edita.
+ * A page with a table of sales by store, with those measures (all add up the amount) and without
+ * calculated fields. Returns where it is edited.
  */
 async function crearPagina(page: Page, medidas: readonly string[] = ["monto"]): Promise<string> {
   const lista = await page.request.get(`${API}/datasets`);
@@ -91,24 +91,25 @@ test("una métrica y un campo calculado se escriben con el editor de fórmulas",
     .getByRole("textbox", { name: es.models.measures.formulaLabel, exact: true })
     .click();
 
-  // Entre corchetes sugiere las métricas y columnas del modelo y pone la elegida. Se elige con un clic:
-  // el editor no acepta Enter en el primer instante de la lista, para no tomar una opción sin querer.
+  // Between brackets it suggests the metrics and columns of the model and puts the chosen one. It is
+  // chosen with a click: the editor does not accept Enter in the first instant of the list, so as not
+  // to take an option unintentionally.
   await page.keyboard.type("[Ven");
   await sugerencias.getByText("Venta", { exact: true }).click();
   await page.keyboard.type(" * SU");
   await expect(sugerencias).toBeVisible();
-  // Escape cierra las sugerencias y nada más: la ventana sigue con lo escrito.
+  // Escape closes the suggestions and nothing else: the window goes on with what was written.
   await page.keyboard.press("Escape");
   await expect(sugerencias).toHaveCount(0);
   await expect(dialogo).toBeVisible();
   await expect(dialogo.getByLabel(es.models.measures.label)).toHaveValue(METRICA);
 
-  // Dentro de una función, su ayuda dice qué parte se está escribiendo.
+  // Inside a function, its help says which part is being written.
   await page.keyboard.type("M(");
   await expect(dialogo.getByText(es.formulaEditor.fn.sum.use)).toBeVisible();
   await expect(dialogo.getByText(es.formulaEditor.now.replace("{part}", "número"))).toBeVisible();
 
-  // Lo que no se entiende apaga el botón de guardar.
+  // What is not understood disables the save button.
   const guardar = dialogo.getByRole("button", { name: es.models.measures.save });
   await page.keyboard.press("End");
   await page.keyboard.type(" +");
@@ -123,13 +124,13 @@ test("una métrica y un campo calculado se escriben con el editor de fórmulas",
   const publicada = es.models.editor.publishedNow.replace("{number}", "2");
   await expect(page.getByText(publicada)).toBeVisible();
 
-  // Otra vista: al volver a abrir el modelo, la métrica está con su fórmula.
+  // Another view: on opening the model again, the metric is there with its formula.
   await page.goto(modelo);
   await page.getByRole("tab", { name: es.models.editor.tabMeasures, exact: true }).click();
   await expect(page.getByText(METRICA, { exact: true })).toBeVisible();
   await expect(page.getByText("[venta] * SUM([ventas].[monto])", { exact: true })).toBeVisible();
 
-  // Un campo calculado de un widget, en la pestaña «Fórmulas» del editor de páginas.
+  // A calculated field of a widget, in the «Fórmulas» tab of the page editor.
   const editor = await crearPagina(page);
   await page.goto(editor);
   const formulas = page.getByRole("button", { name: es.pages.side.formulas, exact: true });
@@ -146,12 +147,12 @@ test("una métrica y un campo calculado se escriben con el editor de fórmulas",
   await page.getByRole("button", { name: es.pages.editor.save, exact: true }).click();
   await expect(page.getByText(es.pages.editor.saved)).toBeVisible();
 
-  // Otra vista: al recargar, el widget tiene el campo con su fórmula.
+  // Another view: on reloading, the widget has the field with its formula.
   await page.goto(editor);
   await formulas.click();
   const herramientas = page.getByRole("region", { name: es.pages.side.label });
   await expect(herramientas.getByText("[monto] / TOTAL([monto])", { exact: true })).toBeVisible();
-  // Un nombre que no existe se marca donde está.
+  // A name that does not exist is marked where it is.
   await page
     .getByRole("button", { name: es.pages.formulas.editOf.replace("{name}", "parte") })
     .click();
@@ -175,7 +176,7 @@ test("en la pestaña «Fórmulas», aplicar cambia solo su campo, aunque el cód
 }) => {
   await completarPrimerArranque(page);
   await publicarVentas(page, FUENTE);
-  // El documento de ahora es el último que el editor manda a revisar.
+  // The current document is the last one the editor sends to check.
   let ultimo: Documento | null = null;
   page.on("request", (request) => {
     if (request.method() === "POST" && request.url().endsWith("/validate")) {
@@ -184,7 +185,7 @@ test("en la pestaña «Fórmulas», aplicar cambia solo su campo, aunque el cód
   });
   await page.goto(await crearPagina(page));
   await page.getByRole("button", { name: es.pages.side.formulas, exact: true }).click();
-  // La lista de los campos del widget, sin el editor que está abierto.
+  // The list of the widget's fields, without the editor that is open.
   const campos = page.getByRole("region", { name: es.pages.side.label }).getByRole("list");
   const formula = page.getByRole("textbox", { name: es.pages.formulas.formula, exact: true });
   const aplicar = page.getByRole("button", { name: es.pages.formulas.apply });
@@ -212,7 +213,10 @@ test("en la pestaña «Fórmulas», aplicar cambia solo su campo, aunque el cód
     await page.keyboard.insertText(JSON.stringify(documento, null, 2));
     await expect.poll(() => nombres(ultimo)).toEqual(nombres(documento));
   };
-  /** Espera a que el editor mande a revisar un documento distinto de `antes`: el que dejó lo aplicado. */
+  /**
+   * Waits for the editor to send to check a document different from `antes`: the one that what was
+   * applied left.
+   */
   const otroQue = async (antes: Documento) => {
     await expect.poll(() => JSON.stringify(ultimo)).not.toBe(JSON.stringify(antes));
   };
@@ -224,7 +228,7 @@ test("en la pestaña «Fórmulas», aplicar cambia solo su campo, aunque el cód
   await expect.poll(() => nombres(ultimo)).toEqual(["doble", "triple"]);
   const base = structuredClone(ultimo as unknown as Documento);
 
-  // En el código, entre las dos, una razón a medio escribir: la pestaña no la sabe leer.
+  // In the code, between the two, a half-written reason: the tab cannot read it.
   const aMedias = { name: "por_dia", op: "ratio", numerator: "monto" };
   const conAMedias = structuredClone(base);
   calculados(conAMedias).splice(1, 0, aMedias);
@@ -238,7 +242,7 @@ test("en la pestaña «Fórmulas», aplicar cambia solo su campo, aunque el cód
   expect(calculados(ultimo)[1]).toEqual(aMedias);
   await expect(campos.getByText("[monto] * 2", { exact: true })).toBeVisible();
 
-  // Con «triple» abierto, en el código se agrega un campo antes: lo abierto se vuelve a encontrar.
+  // With «triple» open, in the code a field is added before: what was open is found again.
   const conOtro = structuredClone(ultimo as unknown as Documento);
   const primero = structuredClone(calculados(conOtro)[0]) as { name: string };
   primero.name = "cero";
@@ -251,20 +255,22 @@ test("en la pestaña «Fórmulas», aplicar cambia solo su campo, aunque el cód
   await expect.poll(() => nombres(ultimo)).toEqual(["cero", "doble", "por_dia", "triple"]);
   await expect(campos.getByText("[monto] * 2", { exact: true })).toHaveCount(2);
 
-  // Con «triple» abierto, en el código se borran todos: lo escrito ya no se aplica a ningún campo.
+  // With «triple» open, in the code all are deleted: what was written no longer applies to any
+  // field.
   const sinCampos = structuredClone(base);
   delete sinCampos.widgets[0]?.data.shape.calculated;
   await codigo(sinCampos);
   await expect(page.getByText(es.pages.formulas.lost)).toBeVisible();
   await expect(aplicar).toBeDisabled();
-  // Al volver al documento de antes, la lista muestra solo sus dos campos.
+  // On going back to the previous document, the list shows only its two fields.
   await codigo(base);
   await expect(editar("doble")).toHaveCount(1);
   await expect(editar("triple")).toHaveCount(1);
   await expect(page.getByText(es.pages.formulas.lost)).toHaveCount(0);
   await cerrar.click();
 
-  // Lo que dice el servidor de lo aplicado se ve mientras lo escrito sea lo aplicado.
+  // What the server says about what was applied is seen as long as what is written is what was
+  // applied.
   const servidor = page
     .getByRole("region", { name: "por_tienda", exact: true })
     .getByText(es.pages.problem.formula_wrong_type, { exact: false });
@@ -286,8 +292,8 @@ test("un nombre de una sola letra se escribe tecla por tecla sin que se corra lo
   await page.getByRole("button", { name: es.pages.formulas.add }).click();
   await page.getByLabel(es.pages.formulas.name, { exact: true }).fill("parte");
   const formula = page.getByRole("textbox", { name: es.pages.formulas.formula, exact: true });
-  // «[m]» se entiende apenas se escribe la «m», justo después del corchete que se cerró solo: el
-  // subrayado desaparece en esa tecla.
+  // «[m]» is understood as soon as the «m» is typed, right after the bracket that closed on its
+  // own: the underline disappears on that key.
   for (const texto of ["[m] / TOTAL([m])", "[monto] * 2 + [m]"]) {
     await formula.click();
     await page.keyboard.press("ControlOrMeta+a");

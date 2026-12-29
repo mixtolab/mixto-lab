@@ -1,7 +1,7 @@
 /**
- * Una fuente de verdad para los recorridos que ejecutan consultas: un esquema y una cuenta que
- * solo lee, en el Postgres de los recorridos, y la conexión que la usa, creada por la API como
- * lo haría la pantalla. Las cuentas, claves y datos son inventados.
+ * A real source for the walkthroughs that run queries: a schema and an account that only reads, in
+ * the walkthroughs' Postgres, and the connection that uses it, created through the API as the
+ * screen would do it. The accounts, passwords and data are made up.
  */
 import { closeDatabase, createDatabase } from "@mixto/db";
 import type { APIRequestContext } from "@playwright/test";
@@ -11,7 +11,7 @@ import { ADMIN_DATABASE_URL } from "./env";
 import { ESPACIO } from "./helpers";
 
 export interface Fuente {
-  /** El nombre de la cuenta y del esquema, que son el mismo. */
+  /** The name of the account and of the schema, which are the same. */
   readonly nombre: string;
   readonly clave: string;
 }
@@ -26,15 +26,15 @@ async function enLaFuente(run: (db: ReturnType<typeof createDatabase>) => Promis
 }
 
 /**
- * Crea el esquema y la cuenta, la cuenta con ese esquema como el de búsqueda, y las tablas que
- * se pidan (cada una como `create table <nombre> as <consulta>`). La cuenta solo puede leerlas.
+ * Creates the schema and the account, the account with that schema as its search one, and the
+ * tables asked for (each one as `create table <name> as <query>`). The account can only read them.
  */
 export async function crearFuente(fuente: Fuente, tablas: Record<string, string>): Promise<void> {
   await borrarFuente(fuente);
   await enLaFuente(async (db) => {
     const role = sql.identifier(fuente.nombre);
     const schema = sql.identifier(fuente.nombre);
-    // Una orden de definición no admite parámetros: la clave es una constante de la prueba.
+    // A definition statement does not admit parameters: the password is a constant of the test.
     await db.execute(sql`create role ${role} login password ${sql.raw(`'${fuente.clave}'`)}`);
     await db.execute(sql`create schema ${schema}`);
     await db.execute(sql`alter role ${role} set search_path = ${schema}`);
@@ -47,7 +47,7 @@ export async function crearFuente(fuente: Fuente, tablas: Record<string, string>
   });
 }
 
-/** Cambia la fuente como lo haría su dueño, con una orden de definición (para las pruebas). */
+/** Changes the source as its owner would, with a definition statement (for the tests). */
 export async function cambiarFuente(fuente: Fuente, orden: string): Promise<void> {
   await enLaFuente(async (db) => {
     await db.execute(sql`set search_path to ${sql.identifier(fuente.nombre)}`);
@@ -56,16 +56,16 @@ export async function cambiarFuente(fuente: Fuente, orden: string): Promise<void
 }
 
 /**
- * Suma a la fuente `esquemas` esquemas (`<nombre>_00`, `<nombre>_01`…) con `porEsquema` tablas
- * vacías cada uno (`tabla_0000`…, numeradas de corrido) y ocho columnas. La cuenta de la fuente
- * puede leerlas todas. Se arma con una sola orden: mil tablas no son mil idas y vueltas.
+ * Adds to the source `esquemas` schemas (`<name>_00`, `<name>_01`…) with `porEsquema` empty tables
+ * each (`tabla_0000`…, numbered consecutively) and eight columns. The source account can read them
+ * all. It is built with a single statement: a thousand tables are not a thousand round trips.
  */
 export async function crearTablasMasivas(
   fuente: Fuente,
   tamano: { esquemas: number; porEsquema: number },
 ): Promise<void> {
   await enLaFuente(async (db) => {
-    // El cuerpo de `do` es un texto: no admite parámetros. El nombre es una constante de la prueba.
+    // The body of `do` is a text: it admits no parameters. The name is a constant of the test.
     const nombre = sql.raw(`'${fuente.nombre}'`);
     await db.execute(sql`
       do $armar$
@@ -88,7 +88,7 @@ export async function crearTablasMasivas(
   });
 }
 
-/** Agrega una tabla vacía a uno de los esquemas de `crearTablasMasivas`. */
+/** Adds an empty table to one of the schemas of `crearTablasMasivas`. */
 export async function agregarTabla(fuente: Fuente, esquema: string, tabla: string): Promise<void> {
   await enLaFuente(async (db) => {
     const table = sql`${sql.identifier(esquema)}.${sql.identifier(tabla)}`;
@@ -116,7 +116,7 @@ export async function borrarFuente(fuente: Fuente): Promise<void> {
   });
 }
 
-/** Crea por la API una conexión de Postgres con la cuenta de la fuente. Devuelve su id. */
+/** Creates through the API a Postgres connection with the source account. Returns its id. */
 export async function conectarFuente(
   request: APIRequestContext,
   fuente: Fuente,

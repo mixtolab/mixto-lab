@@ -1,7 +1,6 @@
 /**
- * F2b tarea 5: la app armada trae sus herramientas de verdad. La instalación de siempre no carga
- * ninguna de prueba, así que lo que responde es lo que quedó en el armado. Los datos son
- * inventados.
+ * F2b task 5: the assembled app brings its real tools. The usual installation loads no test one, so
+ * what responds is what was left in the build. The data is made up.
  */
 
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";

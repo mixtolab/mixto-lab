@@ -1,7 +1,7 @@
 /**
- * Los widgets de indicadores en el visor, en escritorio (tarea 12 de F2, ADR 0173): la tarjeta, la
- * fila y el medidor se dibujan con sus números, en español y en inglés, y cada uno dice su estado
- * cuando no tiene datos. La ruta de datos (tarea 8) la reemplaza el navegador.
+ * The KPI widgets in the viewer, on desktop (task 12 of F2, ADR 0173): the card, the row and the
+ * gauge are drawn with their numbers, in Spanish and in English, and each says its state when it
+ * has no data. The data route (task 8) is replaced by the browser.
  */
 import { LOCALE_COOKIE } from "../src/i18n/locales";
 import { cookieName } from "../src/lib/cookie-names";
@@ -47,7 +47,7 @@ test("los indicadores se dibujan con sus números, en es y en en; las cuatro tar
   await page.goto(`/w/${ESPACIO.direccion}/p/indicadores`);
   await comprobarIndicadores(page, "es");
 
-  // Las cuatro tarjetas van lado a lado, del mismo alto, y la fila debajo, a todo el ancho.
+  // The four cards go side by side, of the same height, and the row below, full width.
   const tarjetas = await Promise.all(
     ["Venta neta", "Unidades", "Conversión", "Devoluciones"].map((titulo) => caja(page, titulo)),
   );
@@ -59,8 +59,9 @@ test("los indicadores se dibujan con sus números, en es y en en; las cuatro tar
   expect(fila.y).toBeGreaterThan(primera.y + primera.height);
   expect(fila.width).toBeGreaterThan(primera.width * 4);
 
-  // La celda mide lo que piden sus dos filas de grilla: el contenido no la estira ni la deja vacía.
-  // El minigráfico llega hasta abajo de la tarjeta, sin hueco entre él y el texto de arriba.
+  // The cell measures what its two grid rows ask: the content does not stretch it or leave it
+  // empty. The sparkline reaches the bottom of the card, without a gap between it and the text
+  // above.
   const venta = celda(page, "Venta neta");
   const dibujo = await venta.getByRole("img").boundingBox();
   const borde = await venta.evaluate((e) => {
@@ -71,8 +72,8 @@ test("los indicadores se dibujan con sus números, en es y en en; las cuatro tar
     };
   });
   expect(primera.height).toBeCloseTo(borde.minimo, 0);
-  // La fila pide una sola fila de grilla y crece a su contenido: debajo de la variación solo
-  // queda el relleno de la celda.
+  // The row asks for a single grid row and grows to its content: below the change only the cell
+  // padding is left.
   const celdaFila = celda(page, "Resumen de la semana");
   const ultimo = await celdaFila.locator("[data-direction]").last().boundingBox();
   const fondo = await celdaFila.evaluate(
@@ -81,7 +82,7 @@ test("los indicadores se dibujan con sus números, en es y en en; las cuatro tar
   expect(Math.abs((ultimo?.y ?? 0) + (ultimo?.height ?? 0) - fondo)).toBeLessThan(6);
   expect(Math.abs((dibujo?.y ?? 0) + (dibujo?.height ?? 0) - borde.abajo)).toBeLessThan(6);
 
-  // El arco del medidor entra entero en su celda y su cifra queda dentro del arco.
+  // The gauge arc fits whole in its cell and its figure stays inside the arc.
   const medidor = celda(page, "Meta de la semana");
   const arco = await medidor.locator("svg").boundingBox();
   const cifra = await cifraDelMedidor(page, "Meta de la semana");
@@ -91,7 +92,7 @@ test("los indicadores se dibujan con sus números, en es y en en; las cuatro tar
   expect(cifra.right).toBeLessThan((arco?.x ?? 0) + (arco?.width ?? 0));
   expect(cifra.bottom).toBeLessThanOrEqual((arco?.y ?? 0) + (arco?.height ?? 0) + 4);
 
-  // Las viñetas llenan el ancho de su celda sin estirarla (segunda tanda, ADR 0209).
+  // The bullets fill the width of their cell without stretching it (second batch, ADR 0209).
   await comprobarVineta(page, "Venta contra la meta");
   await comprobarVineta(page, "Devoluciones del mes");
 

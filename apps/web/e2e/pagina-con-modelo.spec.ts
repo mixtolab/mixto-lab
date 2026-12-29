@@ -1,6 +1,6 @@
 /**
- * Una página que usa las métricas de un modelo (tarea 6 de F5a, ADR 0246): se eligen en la galería
- * del editor, sin escribir código, y la página publicada muestra las cifras del modelo.
+ * A page that uses the metrics of a model (task 6 of F5a, ADR 0246): they are chosen in the
+ * editor's gallery, without writing code, and the published page shows the model's figures.
  */
 import es from "../messages/es.json" with { type: "json" };
 import { resetInstallation } from "./db";
@@ -23,7 +23,7 @@ test.beforeEach(async () => {
   await resetInstallation();
 });
 
-/** Suma el corte «Tienda» al modelo ya armado y lo publica de nuevo. */
+/** Adds the «Tienda» breakdown to the already built model and publishes it again. */
 async function agregarCorte(page: Page): Promise<void> {
   await page.getByRole("tab", { name: es.models.editor.tabCuts, exact: true }).click();
   await elegirOpcion(page.getByLabel(es.models.cuts.table, { exact: true }), "Ventas");
@@ -35,7 +35,7 @@ async function agregarCorte(page: Page): Promise<void> {
   await expect(page.getByText(publicada)).toBeVisible();
 }
 
-/** Agrega un widget de la galería con lo que ella propone del modelo. */
+/** Adds a gallery widget with what it proposes from the model. */
 async function agregarDelModelo(page: Page, tipo: string, titulo: string): Promise<void> {
   const agregar = es.pages.gallery.add.replace("{name}", tipo);
   await page.getByRole("button", { name: agregar, exact: true }).click();
@@ -64,11 +64,11 @@ test("se arma una página con las métricas de un modelo y se publica", async ({
 
   await page.getByRole("button", { name: es.pages.editor.publish, exact: true }).click();
   await page.getByRole("link", { name: es.pages.editor.open }).click();
-  // El editor dibuja las mismas regiones con las mismas cifras: sin esperar la dirección, lo que
-  // sigue se cumpliría en él sin haber abierto la página publicada.
+  // The editor draws the same regions with the same figures: without waiting for the address, what
+  // follows would be met in it without having opened the published page.
   await expect(page).toHaveURL(`${RAIZ}/p/cifras-por-tienda`);
 
-  // El total y cada tienda salen del modelo, con el nombre que se les puso.
+  // The total and each store come from the model, with the name they were given.
   const totales = page.getByRole("region", { name: "Totales" });
   await expect(totales).toContainText("Venta");
   await expect(totales).toContainText("450");
@@ -78,7 +78,7 @@ test("se arma una página con las métricas de un modelo y se publica", async ({
   await expect(detalle.getByRole("row", { name: "Bahía 330" })).toBeVisible();
   await expect(detalle.getByRole("row", { name: "Centro 120" })).toBeVisible();
 
-  // En un teléfono la página se lee sin correrse de lado, y cada fila pasa a ser una tarjeta.
+  // On a phone the page is read without sliding sideways, and each row becomes a card.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(totales).toContainText("450");
   // By its card, not by its text: until the page redraws, the table is still there, and its hidden row

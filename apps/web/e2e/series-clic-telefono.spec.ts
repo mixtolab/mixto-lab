@@ -1,7 +1,6 @@
 /**
- * El clic en un gráfico de series, en teléfono (390 px, con toques) (ADR 0205): un toque en un
- * punto y en una categoría de las barras, de la línea y del combinado cambian las variables de la
- * página como dice el ADR 0195.
+ * The click on a series chart, on a phone (390 px, with taps) (ADR 0205): a tap on a point and on a
+ * category of the bars, the line and the combo change the page variables as ADR 0195 says.
  */
 import { resetInstallation } from "./db";
 import { test } from "./fixtures";

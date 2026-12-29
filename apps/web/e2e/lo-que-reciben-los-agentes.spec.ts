@@ -8,9 +8,10 @@ import { completarPrimerArranque, ESPACIO } from "./helpers";
 import { crearLlaveDeAgente } from "./llave-de-agente";
 
 /**
- * F2b tarea 6 (ADR 0271), con la app armada y un Postgres de verdad: quien administra la conexión
- * elige en pantalla qué reciben los agentes, y un agente externo lo nota en su llamada siguiente. La
- * columna sensible no le llega ni con el nivel más abierto, aunque la persona la ve en la app.
+ * F2b task 6 (ADR 0271), with the app assembled and a real Postgres: whoever administers the
+ * connection chooses on screen what agents receive, and an external agent notices it on its next
+ * call. The sensitive column does not reach it even with the most open level, although the person
+ * sees it in the app.
  */
 const FUENTE = { nombre: "recorrido_agentes", clave: "clave-inventada-de-agentes-7730" };
 const API = `/api/w/${ESPACIO.direccion}`;
@@ -48,7 +49,7 @@ async function publicarDataset(page: Page, connectionId: string): Promise<string
     data: { publish: true },
   });
   expect(version.status()).toBe(201);
-  // La pantalla que marca una columna tiene su propio recorrido (F4 tarea 38).
+  // The screen that marks a column has its own walkthrough (F4 task 38).
   await withDatabase((db) =>
     db.execute(
       sql`insert into dataset_column_class (workspace_id, dataset_id, column_name, class)
@@ -94,7 +95,7 @@ test("quien administra la conexión elige qué recibe un agente, y rige desde su
   };
 
   try {
-    // Sin elegir, vale lo de la instalación: filas, con la columna sensible vacía.
+    // Without choosing, the installation's holds: rows, with the sensitive column empty.
     expect((await pedir("query_dataset")).data.rows).toEqual([
       ["vega", "7.00", null],
       ["vega", "9.00", null],
@@ -102,7 +103,7 @@ test("quien administra la conexión elige qué recibe un agente, y rige desde su
       ["loma", "20.25", null],
       ["cerro", "99.00", null],
     ]);
-    // La persona sí la ve en la app.
+    // The person does see it in the app.
     const enLaApp = await page.request.post(`${API}/queries/run`, {
       data: { datasetId: dataset, source: "published" },
     });
@@ -115,7 +116,7 @@ test("quien administra la conexión elige qué recibe un agente, y rige desde su
     expect(JSON.stringify(perfil)).toContain('"loma"');
     expect(JSON.stringify(perfil)).not.toContain("cerro");
 
-    // Loma y vega tienen dos filas cada una: con un mínimo de tres ya no se nombran.
+    // Loma and vega have two rows each: with a minimum of three they are no longer named.
     const minimo = page.getByLabel("Filas mínimas detrás de cada cifra");
     await expect(minimo).toHaveValue("2");
     await minimo.fill("0");

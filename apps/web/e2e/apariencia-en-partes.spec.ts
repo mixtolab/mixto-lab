@@ -1,9 +1,9 @@
 /**
- * En la app construida, lo que mandan en partes las pantallas de un espacio no trae ningún `<svg>`
- * escrito en el servidor: las muestras de color viajan como un componente de cliente, con sus datos
- * (ADR 0147). La prueba de `partes-tarde.test.tsx` muestra qué pasa cuando uno viaja y llega
- * tarde; esta, que el empaquetado de verdad no manda ninguno, tampoco por los íconos. Son las
- * pantallas que están bajo el límite de carga de `w/[slug]/loading.tsx`.
+ * In the built app, what the screens of a workspace send in parts brings no `<svg>` written on the
+ * server: the color samples travel as a client component, with their data (ADR 0147). The test in
+ * `partes-tarde.test.tsx` shows what happens when one travels and arrives late; this one, that the
+ * real bundling sends none, not for the icons either. They are the screens that are under the
+ * loading boundary of `w/[slug]/loading.tsx`.
  */
 import { resetInstallation } from "./db";
 import { expect, test } from "./fixtures";
@@ -33,7 +33,7 @@ test("las pantallas del espacio no mandan en partes ningún dibujo escrito en el
     expect(respuesta.status(), ruta).toBe(200);
     expect(respuesta.headers()["content-type"], ruta).toContain("text/x-component");
     const partes = await respuesta.text();
-    // Lo que se lee es lo que se cree leer: los elementos del servidor tienen esta forma.
+    // What is read is what one believes one reads: the server elements have this shape.
     expect(partes, ruta).toMatch(/\["\$","(div|section)"/);
     expect(partes.match(/\["\$","(svg|math)"/g), ruta).toBeNull();
     if (CON_MUESTRAS.includes(pantalla)) expect(partes, ruta).toContain('"ColorSwatch"');

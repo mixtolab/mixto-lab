@@ -1,21 +1,20 @@
 /**
- * Levanta la app para los recorridos: crea una base nueva, aplica las migraciones y arranca la
- * app ya construida (`pnpm build` antes). Se queda corriendo hasta que Playwright la detenga.
+ * Brings up the app for the walkthroughs: creates a new database, applies the migrations and starts the
+ * already built app (`pnpm build` first). It stays running until Playwright stops it.
  *
- * Arranca la salida `standalone` de Next, la misma que se despliega, y no `next start`, que con
- * esa salida no es el camino que corre en una instalación.
+ * It starts the Next `standalone` output, the same one that is deployed, and not `next start`, which with
+ * that output is not the path that runs in an installation.
  *
- * Con el argumento `correo` levanta la segunda instalación, la que tiene correo configurado. Con
- * `conectores`, la tercera: antes que la app carga `conectores-de-prueba.ts`, que deja el conector
- * de mentira como único conector del proceso, y `herramientas-de-prueba.ts`, que deja las
- * herramientas de agente inventadas. La de siempre carga antes `origen-de-imagenes.ts`,
- * que deja la red de imágenes con solo el origen ajeno de los recorridos (ADR 0212). Con `serverless`, la de modo serverless (necesita
- * el servicio S3 de las pruebas). Con `https`, la que se configura con una dirección https, y con
- * `serverless-https`, la de modo serverless configurada así. Con `proveedor`, la que tiene un
- * proveedor de identidad configurado.
+ * With the `correo` argument it brings up the second installation, the one with email configured. With
+ * `conectores`, the third: before the app it loads `conectores-de-prueba.ts`, which leaves the fake connector
+ * as the only connector of the process, and `herramientas-de-prueba.ts`, which leaves the made-up agent
+ * tools. The usual one loads first `origen-de-imagenes.ts`, which leaves the image network with only the
+ * walkthroughs' foreign origin (ADR 0212). With `serverless`, the serverless mode one (needs the tests' S3
+ * service). With `https`, the one configured with an https address, and with `serverless-https`, the
+ * serverless mode one configured that way. With `proveedor`, the one with an identity provider configured.
  *
- * Mientras corre tiene el turno de su base en el Postgres: otra corrida que lo comparta no la puede
- * borrar, falla y lo dice. Sale, con su app, cuando Playwright la detiene o si Playwright muere.
+ * While it runs it holds the turn of its database in Postgres: another run that shares it cannot drop it, it
+ * fails and says so. It exits, with its app, when Playwright stops it or if Playwright dies.
  */
 import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
@@ -55,8 +54,9 @@ const INSTANCES: Record<string, FlowsInstance> = {
 const which = INSTANCES[process.argv[2] ?? ""] ?? FLOWS;
 
 async function createFreshDatabase(): Promise<void> {
-  // Los roles de lectura son del servidor, no de la base: antes de borrarla se borran los que la
-  // corrida anterior dejó en ella (si se cortó sin cerrar), o quedarían sin dueño ni nombre.
+  // The read roles belong to the server, not to the database: before dropping it, those the earlier
+  // run left in it are deleted (if it was cut without closing), or they would be left without an
+  // owner or a name.
   await dropReaderStores(which);
   const admin = createDatabase(ADMIN_DATABASE_URL, { poolMax: 1 });
   try {
@@ -75,9 +75,9 @@ async function createFreshDatabase(): Promise<void> {
 }
 
 /**
- * Arma un arnés de `e2e/` (`conectores-de-prueba`, `origen-de-imagenes`) en un solo archivo de
- * JavaScript, con lo que usa adentro: Node no carga directo el TypeScript de los paquetes del
- * repo. Devuelve la opción que lo carga antes que la app.
+ * Builds a harness of `e2e/` (`conectores-de-prueba`, `origen-de-imagenes`) into a single
+ * JavaScript file, with what it uses inside: Node does not load the TypeScript of the repo packages
+ * directly. Returns the option that loads it before the app.
  */
 async function preloadOf(dir: string, name: string): Promise<string[]> {
   const outfile = join(dir, `${name}.mjs`);
@@ -89,7 +89,7 @@ async function preloadOf(dir: string, name: string): Promise<string[]> {
     format: "esm",
     target: "node24",
     logLevel: "warning",
-    // Algunas dependencias usan `require`, que un módulo ESM no trae.
+    // Some dependencies use `require`, which an ESM module does not bring.
     banner: {
       js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",
     },
@@ -106,7 +106,8 @@ async function stop(code: number): Promise<void> {
   stopping = true;
   if (app && app.exitCode === null && app.signalCode === null) {
     const salio = once(app, "exit");
-    // Es la app de prueba: no hay nada suyo que guardar, y así nunca queda escuchando.
+    // It is the test app: there is nothing of its own to keep, and that way it is never left
+    // listening.
     app.kill("SIGKILL");
     await salio;
   }
@@ -115,8 +116,9 @@ async function stop(code: number): Promise<void> {
 }
 process.on("SIGTERM", () => void stop(0));
 process.on("SIGINT", () => void stop(0));
-// Playwright deja abierta la entrada de cada servidor mientras vive: si lo matan sin aviso, se
-// cierra. Solo se mira si es un tubo; desde una terminal o sin entrada no dice nada.
+// Playwright leaves the input of each server open while it lives: if it is killed without warning,
+// it closes. It is only looked at if it is a pipe; from a terminal or without input it says
+// nothing.
 const entrada = fstatSync(0);
 if (entrada.isFIFO() || entrada.isSocket()) {
   process.stdin.on("end", () => void stop(0));
@@ -132,9 +134,10 @@ async function temporal(prefijo: string): Promise<string> {
 async function servir(): Promise<never> {
   await createFreshDatabase();
   const filesDir = await temporal("mixto-recorridos-");
-  // La salida standalone no trae los archivos estáticos: se copian a su lado, como al desplegar.
+  // The standalone output does not bring the static files: they are copied beside it, as on
+  // deploying.
   await cp(".next/static", ".next/standalone/apps/web/.next/static", { recursive: true });
-  // Los arneses van en su propia carpeta: la de archivos es de la app.
+  // The harnesses go in their own folder: the files one belongs to the app.
   const harnesses = [
     ...(which.testConnectors ? ["conectores-de-prueba", "herramientas-de-prueba"] : []),
     ...(which.testImageOrigin ? ["origen-de-imagenes"] : []),
@@ -153,7 +156,7 @@ async function servir(): Promise<never> {
     { salida: "inherit", preload },
   );
   app.on("exit", (code) => void stop(code ?? 1));
-  // El turno se suelta al salir el proceso: hasta entonces esto no termina.
+  // The turn is released when the process exits: until then this does not finish.
   return new Promise<never>(() => {});
 }
 

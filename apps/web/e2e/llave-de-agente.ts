@@ -6,9 +6,10 @@ import { withDatabase } from "./db";
 import type { FlowsInstance } from "./env";
 
 /**
- * Una llave de quien hizo el primer arranque. Todavía no hay pantalla para crearla (tarea 13).
- * La puerta nace apagada en cada espacio (ADR 0281): por defecto se enciende; con
- * `{ encender: false }` se deja como nació, para el recorrido que la enciende desde la pantalla.
+ * A key of whoever did the first start. There is no screen yet to create it (task 13). The door is
+ * born switched off in each workspace (ADR 0281): by default it is turned on; with
+ * `{ encender: false }` it is left as it was born, for the walkthrough that turns it on from the
+ * screen.
  */
 export const crearLlaveDeAgente = (
   instance: FlowsInstance,

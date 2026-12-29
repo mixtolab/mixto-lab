@@ -1,9 +1,9 @@
 /**
- * Lo común de los recorridos de los widgets de indicadores (tarea 12 de F2, ADR 0173): un dataset
- * de ventas inventado, dos páginas publicadas (los indicadores con sus datos, y los mismos en cada
- * estado) y una fuente de datos de prueba. La ruta de datos es de la tarea 8, que todavía no está
- * en main: el navegador la reemplaza y responde lo que el motor de forma entregará. Los números
- * los pone esa respuesta, no el dataset, y son todos inventados.
+ * What is common to the KPI widget walkthroughs (task 12 of F2, ADR 0173): a made-up sales dataset,
+ * two published pages (the KPIs with their data, and the same ones in each state) and a test data
+ * source. The data route belongs to task 8, which is not yet on main: the browser replaces it and
+ * responds what the shape engine will deliver. The numbers are set by that response, not by the
+ * dataset, and they are all made up.
  */
 import { plainColumn } from "@mixto/core";
 import { expect, type Page } from "./fixtures";
@@ -13,7 +13,7 @@ import { completarPrimerArranque, ESPACIO } from "./helpers";
 const API = `/api/w/${ESPACIO.direccion}`;
 const FUENTE: Fuente = { nombre: "indicadores_prueba", clave: "clave-inventada-de-indicadores-1" };
 
-/** Las columnas del dataset de ventas: lo que cada widget agrega. */
+/** The columns of the sales dataset: what each widget adds up. */
 const COLUMNAS = [
   ["dia", "date"],
   ["venta", "integer"],
@@ -23,7 +23,7 @@ const COLUMNAS = [
   ["meta", "integer"],
 ] as const;
 
-/** La instalación y un dataset publicado de ventas por día. */
+/** The installation and a published dataset of sales by day. */
 export async function prepararVentas(page: Page): Promise<string> {
   await completarPrimerArranque(page);
   await crearFuente(FUENTE, {
@@ -124,7 +124,7 @@ const DATOS_MEDIDOR = {
   slots: { value: ["avance"], goal: ["objetivo"] },
 };
 
-/** La viñeta con sus ranuras: el valor, la meta y tres límites de rangos (segunda tanda, ADR 0209). */
+/** The bullet with its slots: the value, the goal and three range limits (second batch, ADR 0209). */
 const DATOS_VINETA = {
   shape: {
     measures: [
@@ -143,15 +143,15 @@ const DATOS_DESTACADO = {
   slots: { value: ["clientes"] },
 };
 
-/** El texto del número destacado: lo escribe quien arma la página, con un salto de renglón. */
+/** The text of the highlighted number: whoever builds the page writes it, with a line break. */
 export const TEXTO_DESTACADO =
   "Clientes que compraron por primera vez esta semana.\nCasi la mitad llegó por la tienda en línea.";
 
 /**
- * La página de indicadores, con los tamaños recomendados de cada tipo: cuatro tarjetas, la fila,
- * dos medidores, dos números destacados y dos viñetas. En escritorio, cuatro por renglón (las
- * viñetas, de a tres); en teléfono, las tarjetas y los medidores de a dos, y la fila, los
- * destacados y las viñetas a lo ancho.
+ * The KPI page, with the recommended sizes of each type: four cards, the row, two gauges, two
+ * highlighted numbers and two bullets. On desktop, four per line (the bullets, three by three); on
+ * a phone, the cards and the gauges two by two, and the row, the highlighted ones and the bullets
+ * full width.
  */
 export const WIDGETS_INDICADORES = [
   widget("venta", "kpi-card", "Venta neta", {}, datosTarjeta(true), caja(0, 0, 3), caja(0, 0, 6)),
@@ -246,10 +246,10 @@ export const WIDGETS_INDICADORES = [
   ),
 ];
 
-/** Un nombre de indicador de 60 letras, el tope del esquema de la fila. */
+/** A KPI name of 60 letters, the cap of the row schema. */
 export const NOMBRE_LARGO = "Venta neta acumulada del trimestre en las tiendas del centro";
 
-/** La fila de la página de indicadores, con el primer nombre en su largo máximo. */
+/** The row of the KPI page, with the first name at its maximum length. */
 export const WIDGETS_NOMBRE_LARGO = [
   widget(
     "fila",
@@ -269,7 +269,7 @@ export const WIDGETS_NOMBRE_LARGO = [
   ),
 ];
 
-/** Los estados que el recorrido provoca, y cómo se llama su celda. */
+/** The states the walkthrough provokes, and what their cell is called. */
 export const ESTADOS = ["cargando", "vacio", "falla"] as const;
 const TIPOS = [
   ["kpi-card", "Tarjeta", datosTarjeta(true)],
@@ -279,15 +279,15 @@ const TIPOS = [
   ["highlight-number", "Destacado", DATOS_DESTACADO],
 ] as const;
 
-/** El nombre de la celda de cada tipo en la página de estados. */
+/** The name of each type's cell on the states page. */
 export const NOMBRES_DE_ESTADO = TIPOS.map(([, nombre]) => nombre);
 
-/** En escritorio, el renglón de cada tipo: la fila ocupa del 2 al 5 (va de a dos por renglón). */
+/** On desktop, each type's line: the row takes from 2 to 5 (it goes two per line). */
 const RENGLON_DE_ESTADO = [0, 2, 6, 8, 10];
 
 export const tituloDeEstado = (tipo: string, estado: string) => `${tipo}: ${estado}`;
 
-/** Los cinco tipos, cada uno cargando, sin datos y con error: quince celdas. */
+/** The five types, each loading, without data and with error: fifteen cells. */
 export const WIDGETS_ESTADOS = TIPOS.flatMap(([type, nombre, data], fila) =>
   ESTADOS.map((estado, columna) =>
     widget(
@@ -296,7 +296,7 @@ export const WIDGETS_ESTADOS = TIPOS.flatMap(([type, nombre, data], fila) =>
       tituloDeEstado(nombre, estado),
       {},
       data,
-      // La fila pide medio ancho: van de a dos por renglón; los demás, de a tres.
+      // The row asks for half width: they go two per line; the others, three.
       type === "kpi-row"
         ? caja((columna % 2) * 6, 2 + Math.floor(columna / 2) * 2, 6)
         : caja(columna * 4, RENGLON_DE_ESTADO[fila] ?? 0, 4),
@@ -306,8 +306,8 @@ export const WIDGETS_ESTADOS = TIPOS.flatMap(([type, nombre, data], fila) =>
 );
 
 /**
- * Reemplaza `fetch` solo para la ruta de datos y responde, por widget, lo que entregará el motor
- * de forma. Un widget «cargando» no recibe respuesta: la petición queda abierta a propósito.
+ * Replaces `fetch` only for the data route and responds, per widget, what the shape engine will
+ * deliver. A «loading» widget receives no response: the request is left open on purpose.
  */
 export async function fuenteDeIndicadores(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -336,7 +336,7 @@ export async function fuenteDeIndicadores(page: Page): Promise<void> {
         status: "ok",
         data: { main, extra },
       });
-      // Trece días, desordenados a propósito: el minigráfico los ordena por fecha.
+      // Thirteen days, out of order on purpose: the sparkline orders them by date.
       const tendencia = (valores: number[]) =>
         forma(
           [{ name: "dia", type: "date", role: "dimension" }, medida("total")],
@@ -427,7 +427,7 @@ export async function fuenteDeIndicadores(page: Page): Promise<void> {
           "destacado_centrado",
           forma([medida("a_tiempo")], [["0.932"]], { value: ["a_tiempo"] }),
         ),
-        // 35,6 M contra una meta de 47,5 M, con rangos hasta 20 M, 40 M y 50 M.
+        // 35,6 M against a goal of 47,5 M, with ranges up to 20 M, 40 M and 50 M.
         vineta: ok(
           "vineta",
           forma(
@@ -462,7 +462,7 @@ export async function fuenteDeIndicadores(page: Page): Promise<void> {
                 : partes[id];
             if (parte) controller.enqueue(encoder.encode(`${JSON.stringify(parte)}\n`));
           }
-          // Lo que no se respondió («cargando») queda esperando: la respuesta no se cierra.
+          // What was not responded («loading») is left waiting: the response does not close.
           const pendiente = pedido.widgets.some((id) => id.startsWith("cargando_"));
           if (!pendiente) controller.close();
           init?.signal?.addEventListener("abort", () => controller.error(new Error("abortada")));
