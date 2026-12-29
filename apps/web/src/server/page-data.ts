@@ -57,7 +57,10 @@ import {
   DATA_SHAPE_CAUSES,
   DATA_SOURCE_CLASSES,
   type WidgetDataPart,
+  type WithheldFromAgent,
 } from "@/lib/viewer/protocol";
+import { type AgentShapeOutcome, agentOutputOf, isSummary, runAgentShapes } from "./agent-data";
+import { older, runAsOf } from "./data-as-of";
 import { variableTypesOf } from "./formula-context";
 import { askDataModel } from "./model-query";
 import type { OpenPageData, PageDataProvider } from "./page-viewer";
@@ -139,6 +142,11 @@ export interface PageDataOptions {
   readonly runner?: ShapeRunner | undefined;
   /** El reloj de «hoy» para las fechas relativas. */
   readonly now?: (() => Date) | undefined;
+  /**
+   * The data go to an agent (ADR 0271): the analyst. Same person, same page and same variables;
+   * sensitive columns come empty and each connection's level for agents applies.
+   */
+  readonly reader?: "agent" | undefined;
 }
 
 type Binding = NonNullable<PageWidget["data"]>;
@@ -197,6 +205,37 @@ export function resolveVariables(
     param[name] = forParam;
   }
   return { shape, param };
+}
+
+/**
+ * The dates the page is showing: its date range variable, if it has exactly one and it holds a
+ * value, resolved like the data's (ADR 0297).
+ */
+export function pagePeriodDates(
+  variables: Variables,
+  values: PageVariableValues,
+  calendar: CalendarContext,
+): { from: string; to: string } | null {
+  const ranges = Object.entries(variables).filter(([, v]) => v.type === "date_range");
+  const [only] = ranges;
+  if (ranges.length !== 1 || only === undefined) return null;
+  const range = resolveVariables(variables, values, calendar).shape[only[0]];
+  if (!Array.isArray(range)) return null;
+  const [from, to] = range;
+  return typeof from === "string" && typeof to === "string" ? { from, to } : null;
+}
+
+/**
+ * An agent is told apart what it gets, summaries or rows: a connection may give one and not the
+ * other (ADR 0271).
+ */
+function askedByAnswer(shapes: ReadonlyMap<string, ShapeRequest>) {
+  const summaries = new Map([...shapes].filter(([, shape]) => isSummary(shape)));
+  const rows = new Map([...shapes].filter(([, shape]) => !isSummary(shape)));
+  return [
+    [summaries, "aggregates"],
+    [rows, "rows"],
+  ] as const;
 }
 
 /** Las variables de tipo `field` con sus candidatos, para las ranuras y el orden. */
@@ -650,11 +689,19 @@ function widgetComparison(outcome: ComparisonOutcome): NonNullable<WidgetResult[
   };
 }
 
+/** What an agent was not given of a result, or `null` if it has everything. */
+function withheldIn(outcome: ShapeOutcome | AgentShapeOutcome): WithheldFromAgent | null {
+  if (!outcome.ok || !("withheld" in outcome)) return null;
+  const { withheld: groups, withheldValues: values, restWithheld: rest } = outcome;
+  return groups > 0 || values > 0 || rest ? { groups, values, rest } : null;
+}
+
 function partsOf(
   group: Group,
   results: ReadonlyMap<string, ShapeOutcome>,
   settings: readonly ColumnSettings[],
   comparisons: ReadonlyMap<string, ComparisonOutcome>,
+  withheld: ReadonlyMap<string, WithheldFromAgent>,
 ): WidgetDataPart[] {
   const toWidgetResult = (key: string, result: ShapedResult): WidgetResult => {
     const request = group.shapes.get(key);
@@ -688,11 +735,21 @@ function partsOf(
       extra[name] = toWidgetResult(key, got.result);
       shaped.push({ request: group.shapes.get(key), result: got.result });
     }
+    const mainWithheld = withheld.get(ask.main);
+    const extraWithheld = Object.fromEntries(
+      [...ask.extra].flatMap(([name, key]) => {
+        const found = withheld.get(key);
+        return found === undefined ? [] : [[name, found] as const];
+      }),
+    );
     return {
       widget: ask.widget,
       status: "ok",
       data: { main: toWidgetResult(ask.main, main.result), extra },
       ...remarksOf(shaped),
+      ...(mainWithheld === undefined && Object.keys(extraWithheld).length === 0
+        ? {}
+        : { withheld: { main: mainWithheld, extra: extraWithheld } }),
     };
   });
 }
@@ -774,15 +831,27 @@ async function* serve(
   // versión publicada los declara.
   const via = { pageId: open.page.view.id };
 
+  const forAgent = options.reader === "agent";
+  const agentReadsRows = async (datasetId: string) =>
+    (await agentOutputOf(deps, { workspaceId, datasetId })).level === "rows";
+
   /** Las formas de una junta: las comparadas van aparte, con sus dos períodos. */
   const shapesOf = async (group: Group) => {
     const results = new Map<string, ShapeOutcome>();
     const comparisons = new Map<string, ComparisonOutcome>();
+    const withheld = new Map<string, WithheldFromAgent>();
     let columnSettings: readonly ColumnSettings[] = [];
     // La copia guardada pasó de la frescura que su dataset declaró: se muestra, y se dice.
     let late = false;
-    const plain = new Map([...group.shapes].filter(([key]) => !group.compares.has(key)));
-    if (group.compares.size > 0) {
+    let asOf: Date | null = null;
+    // Two periods are compared over rows. A connection that gives an agent only summaries, or
+    // nothing, is asked without comparing, through the rules for agents.
+    const compares =
+      forAgent && group.compares.size > 0 && !(await agentReadsRows(group.datasetId))
+        ? new Map<string, never>()
+        : group.compares;
+    const plain = new Map([...group.shapes].filter(([key]) => !compares.has(key)));
+    if (compares.size > 0) {
       const compared = await runComparedQuery(
         { ...deps, securityLog: { registerDenied: options.registerDenied } },
         actor,
@@ -791,7 +860,7 @@ async function* serve(
           datasetId: group.datasetId,
           params: group.params,
           results: new Map(
-            [...group.compares].map(([key, compare]) => [
+            [...compares].map(([key, compare]) => [
               key,
               { shape: group.shapes.get(key) ?? { slots: {} }, compare },
             ]),
@@ -803,12 +872,14 @@ async function* serve(
           signal: options.signal,
           runner: options.runner,
           page: via,
+          agent: forAgent,
           onColumnSettings: (found) => {
             columnSettings = found;
           },
         },
       );
       late = compared.late;
+      asOf = compared.asOf;
       for (const [key, outcome] of compared.results) {
         if (outcome.ok) {
           results.set(key, outcome);
@@ -822,11 +893,12 @@ async function* serve(
         comparisons.set(key, { ok: false, error: outcome.error });
       }
     }
-    if (plain.size > 0) {
-      const shaped = await runShapedQuery(deps, actor, workspaceId, {
+    for (const [shapes, ask] of forAgent ? askedByAnswer(plain) : [[plain, null] as const]) {
+      if (shapes.size === 0) continue;
+      const request = {
         datasetId: group.datasetId,
         params: group.params,
-        results: plain,
+        results: shapes,
         variables: values.shape,
         variableTypes,
         today,
@@ -834,20 +906,43 @@ async function* serve(
         signal: options.signal,
         runner: options.runner,
         page: via,
-      });
+      };
+      let shaped: Awaited<ReturnType<typeof runShapedQuery | typeof runAgentShapes>>;
+      try {
+        shaped =
+          ask === null
+            ? await runShapedQuery(deps, actor, workspaceId, request)
+            : await runAgentShapes(deps, actor, workspaceId, { ...request, answer: ask });
+      } catch (error) {
+        // A connection may give an agent summaries and not rows: what it refuses does not take
+        // the rest of the group with it.
+        if (ask === null || !isAppError(error) || error.code !== "forbidden") throw error;
+        options.registerDenied(error);
+        for (const key of shapes.keys()) results.set(key, { ok: false, error });
+        continue;
+      }
       columnSettings = shaped.columnSettings;
       late ||= shaped.run.saved?.late === true;
-      for (const [key, outcome] of shaped.results) results.set(key, outcome);
+      asOf = older(asOf, runAsOf(shaped.run, now));
+      for (const [key, outcome] of shaped.results) {
+        results.set(key, outcome);
+        const missing = withheldIn(outcome);
+        if (missing !== null) withheld.set(key, missing);
+      }
     }
-    return { results, comparisons, columnSettings, late };
+    return { results, comparisons, withheld, columnSettings, late, asOf };
   };
 
   const runGroup = async (group: Group): Promise<WidgetDataPart[]> => {
     try {
-      const { results, comparisons, columnSettings, late } = await shapesOf(group);
-      const parts = partsOf(group, results, columnSettings, comparisons);
-      if (!late) return parts;
-      return parts.map((part) => (part.status === "ok" ? { ...part, stale: true } : part));
+      const { results, comparisons, withheld, columnSettings, late, asOf } = await shapesOf(group);
+      const marks = {
+        ...(late ? { stale: true } : {}),
+        ...(asOf === null ? {} : { asOf: asOf.toISOString() }),
+      };
+      return partsOf(group, results, columnSettings, comparisons, withheld).map((part) =>
+        part.status === "ok" ? { ...part, ...marks } : part,
+      );
     } catch (error) {
       const failure = failureOf(error, { datasetId: group.datasetId });
       return group.asks.map((ask) => errorPart(ask.widget, failure));
@@ -856,10 +951,10 @@ async function* serve(
 
   const runModelGroup = async (group: ModelGroup): Promise<WidgetDataPart[]> => {
     try {
-      const { answer, model, saved } = await askDataModel(deps, actor, workspaceId, {
+      const { answer, model, saved, asOf } = await askDataModel(deps, actor, workspaceId, {
         modelId: group.modelId,
         question: group.question,
-        origin: "page",
+        origin: forAgent ? "agent" : "page",
         page: { pageId: open.page.view.id },
         ...(options.signal === undefined ? {} : { signal: options.signal }),
       });
@@ -873,6 +968,7 @@ async function* serve(
             status: "ok",
             data: { main: modelResult(model, answer, ask.slots), extra: {} },
             ...(saved?.late === true ? { stale: true } : {}),
+            ...(asOf === null ? {} : { asOf: asOf.toISOString() }),
             ...(notices.length === 0 ? {} : { notices }),
           };
         } catch (error) {

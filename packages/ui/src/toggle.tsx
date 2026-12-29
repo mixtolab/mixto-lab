@@ -79,7 +79,7 @@ export function Switch({
   const id = useId();
   return (
     <div className={cn("flex flex-col gap-1", className)}>
-      <label className="flex min-h-control cursor-pointer items-center gap-2 text-body has-disabled:cursor-not-allowed has-disabled:opacity-50">
+      <label className="flex min-h-control max-md:min-h-touch cursor-pointer items-center gap-2 text-body has-disabled:cursor-not-allowed has-disabled:opacity-50">
         <span className="relative inline-flex h-6 w-10 shrink-0">
           <input
             {...props}

@@ -130,3 +130,64 @@ describe("el alternador de comparación", () => {
     }
   });
 });
+
+describe("the switch", () => {
+  const year = { from: "2027-01-04", to: "2027-01-10" };
+  const draw = (
+    language: Language,
+    over: Partial<WidgetVariable>,
+    period: WidgetViewProps["period"],
+    options: unknown = { look: "switch" },
+  ) =>
+    renderToStaticMarkup(
+      <NextIntlClientProvider locale={language} messages={messages(language)}>
+        <ControlComparison
+          id="control"
+          type="control-comparison"
+          options={options}
+          data={null}
+          locale={language}
+          format={{} as never}
+          areas={{}}
+          interactions={bound(variable(over))}
+          period={period}
+        />
+      </NextIntlClientProvider>,
+    );
+
+  it.each([
+    ["es", "Comparar con 2026"],
+    ["en", "Compare with 2026"],
+  ] as const)("names the year before the period in sight (%s)", (language, label) => {
+    const html = draw(language, {}, year);
+    expect(html).toContain('role="switch"');
+    expect(html).toContain(label);
+    expect(html).not.toContain('checked=""');
+  });
+
+  it("is on while the page compares", () => {
+    const html = draw("es", { value: { kind: "previous_year" } }, year);
+    expect(html).toContain('checked=""');
+    expect(html).toContain("Comparar con 2026");
+  });
+
+  it.each([
+    ["no period", null],
+    ["a period that spans two years", { from: "2026-12-28", to: "2027-01-03" }],
+  ])("names no year with %s", (_case, period) => {
+    const html = draw("es", {}, period);
+    expect(html).toContain("Comparar con el año anterior");
+    expect(html).not.toMatch(/20\d\d/);
+  });
+
+  it("names a comparison it does not offer", () => {
+    const html = draw("es", { value: { kind: "previous_period" } }, year);
+    expect(html).toContain('checked=""');
+    expect(html).toContain(words("es").comparison?.previous_period ?? "");
+  });
+
+  it("can compare with the previous period instead", () => {
+    const html = draw("es", {}, year, { look: "switch", switchTo: "previous_period" });
+    expect(html).toContain("Comparar con el período anterior");
+  });
+});

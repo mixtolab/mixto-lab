@@ -4,10 +4,17 @@
  * sale del alto de fila del tema: un dibujo vacío de una fila de ancho y `n` de alto. Así ninguna
  * medida se escribe aquí ni hace falta un atributo `style` (ADR 0058 y 0186).
  */
-import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@mixto/ui";
+import { Icon, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@mixto/ui";
 import type { WidgetResult } from "@mixto/widgets";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
-import { CellContent, type CellContext, RowCheck, type Selection, type TableColumn } from "./cell";
+import {
+  CellContent,
+  type CellContext,
+  headerIcon,
+  RowCheck,
+  type Selection,
+  type TableColumn,
+} from "./cell";
 import { FIRST_PAINT_ROWS, type Group, rowWindow, type Sort } from "./rows";
 
 /** Lo escrito en cada columna de un total o subtotal, por la llave de la columna. */
@@ -49,6 +56,8 @@ export interface GridProps {
   readonly sort: Sort | null;
   /** `null`: no se puede ordenar. */
   readonly onSort: ((column: TableColumn) => void) | null;
+  /** Each column's name carries the icon of what it holds. */
+  readonly headerIcons: boolean;
   /** Las filas del pie (forma `totals`): con filtro, la de lo filtrado y la de todo. */
   readonly totals: readonly TotalRow[];
   /** Solo se dibujan las filas visibles, dentro de una zona con este alto máximo. */
@@ -92,6 +101,9 @@ export const NO_SCROLL_ANCHOR = "[overflow-anchor:none]";
 
 const PINNED_BODY = "sticky left-0 bg-card";
 const PINNED_CHOSEN = "sticky left-0 bg-accent";
+/** A thin line between columns, as in the approved sample (ADR 0296). */
+const COLUMN_LINES =
+  "[&_td]:border-r-(length:--mx-border-thin) [&_th]:border-r-(length:--mx-border-thin) [&_td:last-child]:border-r-0 [&_th:last-child]:border-r-0";
 const PINNED_HEAD = "sticky left-0 bg-table-header";
 const PINNED_FOOT = "sticky left-0 bg-muted";
 
@@ -154,6 +166,7 @@ export function Grid({
   groupView,
   sort,
   onSort,
+  headerIcons,
   totals,
   virtual,
   heightClass,
@@ -285,14 +298,17 @@ export function Grid({
         viewBox="0 0 1 1"
         className="pointer-events-none invisible absolute w-(--mx-table-row-height)"
       />
-      <table aria-rowcount={total + 1 + totals.length} className="w-full border-collapse text-body">
+      <table
+        aria-rowcount={total + 1 + totals.length}
+        className={`w-full border-collapse text-body ${COLUMN_LINES}`}
+      >
         <TableHead className="sticky top-0 layer-sticky">
           <tr aria-rowindex={1} className="h-(--mx-table-row-height)">
             {cols.map((col, c) => (
               <TableHeader
                 key={col.id}
                 numeric={col.end}
-                {...(onSort ? { sort: sortOf(col), onSort: () => onSort(col) } : {})}
+                {...(onSort ? { sort: sortOf(col), onSort: () => onSort(col), quiet: true } : {})}
                 {...(c === 0 && selection
                   ? {
                       lead: (
@@ -307,7 +323,14 @@ export function Grid({
                   : {})}
                 className={c === 0 && pinFirst ? PINNED_HEAD : ""}
               >
-                {col.label}
+                {headerIcons ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Icon name={headerIcon(col)} className="size-3.5 text-muted-foreground" />
+                    {col.label}
+                  </span>
+                ) : (
+                  col.label
+                )}
               </TableHeader>
             ))}
           </tr>

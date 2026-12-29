@@ -165,3 +165,40 @@ describe("la lista de ranking", () => {
     expect(plain(html)).toContain("9.007.199.254.740.993");
   });
 });
+
+describe("each entry's share and the total (version 2, ADR 0296)", () => {
+  const summed = (overrides: Partial<WidgetResult> = {}) =>
+    result({
+      columns: result().columns.map((c) => (c.name === "ventas" ? { ...c, agg: "sum" } : c)),
+      rows: [
+        ["North", "300", "200"],
+        ["South", "100", "100"],
+      ],
+      ...overrides,
+    });
+
+  it("says what part of the total each is, and the total below", () => {
+    const problems: string[] = [];
+    const html = render("es", summed(), {}, problems);
+    expect(items(html)[0]).toContain("75,0 %");
+    expect(items(html)[1]).toContain("25,0 %");
+    expect(plain(html)).toContain("Total 400 €");
+    expect(problems).toEqual([]);
+  });
+
+  it("says neither when adding would not be true", () => {
+    for (const main of [
+      summed({ truncated: true }),
+      summed({
+        rows: [
+          ["North", "300", "200"],
+          ["South", "-100", "100"],
+        ],
+      }),
+      result(),
+    ]) {
+      expect(render("es", main)).not.toContain("data-total");
+    }
+    expect(render("es", summed(), { showTotal: false })).not.toContain("data-total");
+  });
+});

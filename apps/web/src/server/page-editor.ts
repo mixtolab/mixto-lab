@@ -119,6 +119,7 @@ export function editorWidgetTypes(registry: WidgetRegistry): EditorWidgetType[] 
         name: manifest.name,
         description: manifest.description,
         category: manifest.category,
+        areas: version.areas?.kind === "fixed" ? Object.keys(version.areas.names) : null,
         data:
           data === null
             ? null

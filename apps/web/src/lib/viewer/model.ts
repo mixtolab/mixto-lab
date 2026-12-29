@@ -48,6 +48,8 @@ export type ViewInteraction =
       readonly pass: Readonly<Record<string, ViewPass>>;
     };
 
+export type ViewFrame = "card" | "plain" | "bare";
+
 export interface ViewWidget {
   readonly id: string;
   readonly type: string;
@@ -61,6 +63,13 @@ export interface ViewWidget {
   readonly hasData: boolean;
   /** `unavailable`: su tipo no está o la revisión no lo deja dibujar. Se muestra solo su error. */
   readonly status: "ready" | "unavailable";
+  /**
+   * El marco de su celda (ADR 0292): `card`, una tarjeta con su título; `bare`, sin tarjeta y del
+   * alto de lo que tiene, para que los filtros de la página vayan en una fila, como en la muestra
+   * aprobada. `plain` (ADR 0296): a container, without a card because what it holds already has its
+   * own.
+   */
+  readonly frame: ViewFrame;
   /** Las opciones resueltas de un widget listo; `null` si no está disponible. */
   readonly options: unknown;
   /** Las variables de las que dependen sus datos: solo al cambiar una se vuelven a pedir. */
@@ -93,6 +102,8 @@ export interface ViewPage {
   /** En el orden del documento. */
   readonly widgets: readonly ViewWidget[];
   readonly variables: readonly ViewVariable[];
+  /** The dates the page is showing, for the widgets that name them (ADR 0297). */
+  readonly period?: { readonly from: string; readonly to: string } | null;
   /** Etiquetas de las variables cuyo valor en la dirección no sirvió. */
   readonly rejected: readonly string[];
   /** La dirección nombraba variables que la página no tiene. */

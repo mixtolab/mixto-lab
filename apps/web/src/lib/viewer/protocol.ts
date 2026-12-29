@@ -70,6 +70,16 @@ export interface WidgetFormula {
   readonly text: string;
 }
 
+/** What a connection that gives agents only summaries left out of one result (ADR 0271). */
+export interface WithheldFromAgent {
+  /** Groups with too few rows behind them. */
+  readonly groups: number;
+  /** Figures that come empty because their column has too few values in the group. */
+  readonly values: number;
+  /** The row of the rest is not given: it would add up the missing groups. */
+  readonly rest: boolean;
+}
+
 export type WidgetDataPart =
   /**
    * El resultado de un widget. Sin filas en la forma principal, el visor dice «sin datos». Con
@@ -82,12 +92,24 @@ export type WidgetDataPart =
       readonly status: "ok";
       readonly data: WidgetData;
       readonly stale?: boolean | undefined;
+      /** The oldest moment these data were read from their source, ISO 8601 (ADR 0296). */
+      readonly asOf?: string | undefined;
       /** Lo que la cifra de un modelo tiene de particular (ADR 0246): solo los códigos. */
       readonly notices?: readonly string[] | undefined;
       /** Las fórmulas que usa, si quien armó la página deja verlas. */
       readonly formulas?: readonly WidgetFormula[] | undefined;
       /** Las variables sin nada elegido que dejan vacía una fórmula, por su nombre. */
       readonly emptyVariables?: readonly string[] | undefined;
+      /**
+       * Only when an agent reads the page (ADR 0300), and only in the results that miss something:
+       * `main`, or the name of an additional one. The browser never gets it.
+       */
+      readonly withheld?:
+        | {
+            readonly main?: WithheldFromAgent | undefined;
+            readonly extra: Readonly<Record<string, WithheldFromAgent>>;
+          }
+        | undefined;
     }
   /**
    * No se pudo. `code` es el de `AppError`; `sourceClass`, si falló la fuente; `cause`, arriba;
@@ -166,12 +188,13 @@ export function parsePart(line: string): WidgetDataPart | null {
     };
   }
   if (value.status === "ok" && isData(value.data)) {
-    const { notices, formulas, emptyVariables } = value;
+    const { notices, formulas, emptyVariables, asOf } = value;
     return {
       widget,
       status: "ok",
       data: value.data,
       stale: value.stale === true,
+      ...(typeof asOf === "string" && !Number.isNaN(Date.parse(asOf)) ? { asOf } : {}),
       ...(isTextList(notices) ? { notices } : {}),
       ...(isFormulaList(formulas) ? { formulas } : {}),
       ...(isTextList(emptyVariables) ? { emptyVariables } : {}),

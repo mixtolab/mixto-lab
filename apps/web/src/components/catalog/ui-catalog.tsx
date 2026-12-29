@@ -17,6 +17,7 @@ import {
   Checkbox,
   ChoiceMenu,
   DATA_STATES,
+  DateInput,
   DELTA_DIRECTIONS,
   DELTA_GOOD_WHEN,
   DeltaBadge,
@@ -52,8 +53,8 @@ import {
   type UiComponentId,
 } from "@mixto/ui";
 import { X } from "lucide-react";
-import { useTranslations } from "next-intl";
-import { type ComponentType, type ReactNode, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { type ComponentType, type ReactNode, useId, useState } from "react";
 import { AppDataState } from "@/components/states/app-data-state";
 import { useAppFormat } from "@/lib/use-format";
 
@@ -143,6 +144,42 @@ function TextFieldDemo() {
       <Spec state="loading">
         <TextField {...base} loadingText={t("loadingOptions")} />
       </Spec>
+    </>
+  );
+}
+
+function DateInputDemo() {
+  const t = useTranslations("uiCatalog.sample");
+  const id = useId();
+  const locale = useLocale();
+  const base = {
+    locale,
+    // Una muestra: en una pantalla, el día en que empieza la semana es el del espacio.
+    weekStart: 1,
+    labels: {
+      previousMonth: t("previousMonth"),
+      nextMonth: t("nextMonth"),
+      clear: t("clearDate"),
+    },
+  };
+  const field = (
+    state: "rest" | "selected" | "disabled",
+    props: { defaultValue?: string; disabled?: boolean },
+  ) => (
+    <Spec state={state}>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor={`${id}-${state}`} className="text-body font-emphasis">
+          {t("date")}
+        </label>
+        <DateInput {...base} {...props} id={`${id}-${state}`} />
+      </div>
+    </Spec>
+  );
+  return (
+    <>
+      {field("rest", {})}
+      {field("selected", { defaultValue: "2026-12-14" })}
+      {field("disabled", { defaultValue: "2026-12-14", disabled: true })}
     </>
   );
 }
@@ -609,6 +646,7 @@ const DEMOS: Record<UiComponentId, ComponentType> = {
   icon: IconDemo,
   searchField: SearchFieldDemo,
   select: SelectDemo,
+  dateInput: DateInputDemo,
   checkbox: CheckboxDemo,
   switch: SwitchDemo,
   dialog: DialogDemo,

@@ -5,6 +5,7 @@
  * mismo orden en que la capa los reparte y volviendo a empezar cuando se acaban.
  */
 import { PART_NAME } from "./name";
+import type { SeriesTone } from "./series";
 
 /** El relleno de cada color de la paleta categórica, en su orden (`legend.test.tsx` lo compara). */
 export const PALETTE_FILLS = [
@@ -30,10 +31,13 @@ export function ChartLegend({
   names,
   details = [],
   list = false,
+  lines,
 }: {
   names: readonly string[];
   details?: readonly (string | null)[];
   list?: boolean;
+  /** For lines: each swatch is a short stroke, drawn as its series is (ADR 0296). */
+  lines?: readonly (SeriesTone | undefined)[];
 }) {
   // Dos series pueden llamarse igual: la clave de cada una es su nombre y cuántas veces ya salió.
   const seen = new Map<string, number>();
@@ -41,7 +45,14 @@ export function ChartLegend({
     const times = seen.get(name) ?? 0;
     seen.set(name, times + 1);
     const detail = details[index] ?? null;
-    return { key: `${name}\u0000${times}`, name, detail, fill: paletteFill(index) };
+    const tone = lines?.[index];
+    const swatch =
+      lines === undefined
+        ? `size-2 shrink-0 rounded-pill ${paletteFill(index)}`
+        : tone === "target"
+          ? "w-3 shrink-0 border-t-thick border-dashed border-chart-guide"
+          : `h-0.5 w-3 shrink-0 rounded-pill ${tone === "muted" ? "bg-chart-muted" : paletteFill(index)}`;
+    return { key: `${name}\u0000${times}`, name, detail, swatch };
   });
   return (
     <ul
@@ -49,7 +60,7 @@ export function ChartLegend({
     >
       {items.map((item) => (
         <li key={item.key} className="flex min-w-0 items-center gap-2">
-          <span aria-hidden="true" className={`size-2 shrink-0 rounded-pill ${item.fill}`} />
+          <span aria-hidden="true" className={item.swatch} />
           <span className={PART_NAME}>{item.name}</span>
           {item.detail === null ? null : (
             <span

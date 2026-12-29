@@ -1,7 +1,7 @@
-import type { WidgetColumn, WidgetViewProps } from "@mixto/widgets";
+import type { WidgetColumn, WidgetResult, WidgetViewProps } from "@mixto/widgets";
 import { Bar, barShare, maxAbsOf } from "@mixto/widgets-kit/bar";
 import { Delta } from "@mixto/widgets-kit/delta";
-import { writers as makeWriters, slotIndex } from "@mixto/widgets-kit/numbers";
+import { writers as makeWriters, slotIndex, toNumber } from "@mixto/widgets-kit/numbers";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo } from "react";
 import { readOptions } from "./options";
@@ -40,6 +40,16 @@ export default function RankingList({ data, format, options }: WidgetViewProps<R
   const rest = main.restRow === null ? undefined : main.rows[main.restRow];
   const left = ranked.length - shown.length;
   const maxAbs = maxAbsOf(shown.map(({ row }) => row[valueAt]));
+  const total = totalOf(main, valueAt);
+  const share = (row: readonly unknown[]) => {
+    const part = toNumber(row[valueAt]);
+    if (!chosen.showShare || total === null || part === null) return null;
+    return (
+      <span className="numeric w-14 shrink-0 text-right text-caption text-muted-foreground">
+        {write.share(part / total)}
+      </span>
+    );
+  };
   const labels = {
     up: shared("delta.up"),
     down: shared("delta.down"),
@@ -76,10 +86,7 @@ export default function RankingList({ data, format, options }: WidgetViewProps<R
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
       <ol aria-label={t("label")} className="m-0 flex min-w-0 list-none flex-col p-0">
         {shown.map(({ row, at }, place) => (
-          <li
-            key={at}
-            className="flex min-w-0 gap-3 border-b-(length:--mx-border-thin) py-2 last:border-b-0"
-          >
+          <li key={at} className="flex min-w-0 gap-3 py-2">
             {chosen.showPosition ? (
               <span className="numeric w-6 shrink-0 text-right text-body text-muted-foreground">
                 {count(place + 1)}
@@ -89,6 +96,7 @@ export default function RankingList({ data, format, options }: WidgetViewProps<R
               <div className={line}>
                 <span className="min-w-0 break-words text-body">{name(row[labelAt])}</span>
                 <span className={figure}>{value(row[valueAt])}</span>
+                {share(row)}
               </div>
               {chosen.showBar ? (
                 <Bar
@@ -106,6 +114,7 @@ export default function RankingList({ data, format, options }: WidgetViewProps<R
         <div data-rest="" className={`${line} text-muted-foreground`}>
           <span className="min-w-0 break-words text-body">{name(rest[labelAt])}</span>
           <span className={figure}>{value(rest[valueAt])}</span>
+          {share(rest)}
         </div>
       ) : null}
       {left > 0 ? (
@@ -113,6 +122,28 @@ export default function RankingList({ data, format, options }: WidgetViewProps<R
           {t("more", { count: left, text: count(left) })}
         </p>
       ) : null}
+      {chosen.showTotal && total !== null ? (
+        <div data-total="" className={`${line} border-t-(length:--mx-border-thin) pt-2`}>
+          <span className="text-body text-muted-foreground">{t("total")}</span>
+          <span className={figure}>{value(total)}</span>
+        </div>
+      ) : null}
     </div>
   );
+}
+
+/**
+ * What the values add up to, or `null` if adding them would not say anything true: only sums and
+ * counts add up, only with every row in hand, and a share needs parts that are not negative.
+ */
+function totalOf(main: WidgetResult, valueAt: number): number | null {
+  const agg = main.columns[valueAt]?.agg;
+  if ((agg !== "sum" && agg !== "count") || main.truncated) return null;
+  let total = 0;
+  for (const row of main.rows) {
+    const part = toNumber(row[valueAt]);
+    if (part === null || part < 0) return null;
+    total += part;
+  }
+  return total > 0 ? total : null;
 }

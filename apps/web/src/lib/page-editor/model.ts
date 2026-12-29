@@ -60,6 +60,8 @@ export interface EditorWidgetType {
   readonly name: LocalizedName;
   readonly description: LocalizedName;
   readonly category: string;
+  /** The fixed areas of a container, where other widgets go; `null` for what is not one. */
+  readonly areas?: readonly string[] | null;
   /** `null`: el tipo no lleva datos. */
   readonly data: {
     readonly required: boolean;

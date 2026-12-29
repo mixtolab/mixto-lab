@@ -1,3 +1,4 @@
+import { Icon } from "@mixto/ui";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { Forbidden } from "@/components/forbidden";
@@ -12,6 +13,7 @@ import { workspaceHref } from "@/lib/nav";
 import { pageHref } from "@/lib/page-href";
 import { getWorkspaceContext } from "@/server/access";
 import { getPageDeps } from "@/server/page-api";
+import { favoritePageIds } from "@/server/page-favorites";
 import { listDeletedPages, listPages, type PageSummary } from "@/server/pages";
 
 type Status = "draft" | "published" | "changes";
@@ -41,9 +43,10 @@ export default async function PagesList({
   const [ctx, t] = await Promise.all([getWorkspaceContext(slug), getTranslations("pages.list")]);
   if (!ctx.allowed("page.view")) return <Forbidden ctx={ctx} permission="page.view" />;
   const editor = ctx.allowed("page.edit");
-  const [pages, deleted] = await Promise.all([
+  const [pages, deleted, favorites] = await Promise.all([
     listPages(getPageDeps(), ctx.actor, ctx.workspace.id),
     editor ? listDeletedPages(getPageDeps(), ctx.actor, ctx.workspace.id) : [],
+    favoritePageIds(getPageDeps().db, ctx.actor, ctx.workspace.id),
   ]);
 
   const search = first(raw.search).trim();
@@ -57,6 +60,8 @@ export default async function PagesList({
       (folder === "" || p.folder === folder || p.folder?.startsWith(`${folder}/`) === true) &&
       (status === "" || statusOf(p) === status),
   );
+  // Favorites first, so a phone finds them without a sidebar (ADR 0299).
+  shown.sort((a, b) => Number(favorites.has(b.id)) - Number(favorites.has(a.id)));
 
   return (
     <div className="flex flex-col gap-4">
@@ -162,6 +167,15 @@ export default async function PagesList({
                         >
                           {p.name}
                         </Link>
+                        {favorites.has(p.id) ? (
+                          <>
+                            <Icon
+                              name="star"
+                              className="size-3.5 fill-current text-muted-foreground"
+                            />
+                            <span className="sr-only">{t("favorite")}</span>
+                          </>
+                        ) : null}
                       </div>
                     </td>
                     <td className="hidden px-4 py-2.5 text-muted-foreground md:table-cell">

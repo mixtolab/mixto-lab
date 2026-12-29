@@ -1,0 +1,100 @@
+{
+  "options": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "search": {
+        "default": "auto",
+        "type": "string",
+        "enum": ["auto", "always", "never"]
+      },
+      "showLabel": {
+        "default": true,
+        "type": "boolean"
+      },
+      "allowAll": {
+        "default": true,
+        "type": "boolean"
+      },
+      "allLabel": {
+        "default": "",
+        "type": "string",
+        "maxLength": 60
+      }
+    },
+    "additionalProperties": false
+  },
+  "optionRules": {
+    "catchall": {
+      "type": "never"
+    },
+    "shape": {
+      "search": {
+        "defaultValue": "auto",
+        "innerType": {
+          "entries": {
+            "auto": "auto",
+            "always": "always",
+            "never": "never"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "showLabel": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "allowAll": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "allLabel": {
+        "defaultValue": "",
+        "innerType": {
+          "checks": [
+            {
+              "check": "max_length",
+              "maximum": 60
+            }
+          ],
+          "type": "string"
+        },
+        "type": "default"
+      }
+    },
+    "type": "object"
+  },
+  "data": {
+    "required": false,
+    "compare": false,
+    "slots": {
+      "value": {
+        "min": 1,
+        "max": 1,
+        "roles": ["dimension"],
+        "types": ["text", "integer", "decimal", "boolean", "date"]
+      },
+      "label": {
+        "min": 0,
+        "max": 1,
+        "roles": ["dimension"],
+        "types": ["text"]
+      }
+    },
+    "extra": {}
+  },
+  "events": {
+    "change": {
+      "point": false,
+      "value": ["choice", "text", "number", "list", "field"]
+    }
+  },
+  "areas": null
+}

@@ -7,6 +7,8 @@
  * defecto de un parámetro. Así «Este mes» es el mismo para todos, mire desde donde mire.
  */
 import type { PageVariableValue } from "@mixto/core";
+import { calendarWriter } from "@mixto/core/format";
+import { addDays, addMonths, isDay, monthStart, weekNumber, weekStartOf } from "@mixto/ui";
 import type { WidgetColumn, WidgetVariable } from "@mixto/widgets";
 import { sameValue } from "./control";
 
@@ -82,6 +84,7 @@ export const CONTROL_KEYS = [
   "range.fixed",
   "range.lastDays",
   "range.previousDays",
+  "range.week",
   ...PRESET_WORDS.map((word) => `range.${word}` as const),
   "comparison.none",
   "comparison.previous_period",
@@ -139,6 +142,63 @@ export function rangeText(value: PageVariableValue, t: ControlWords, write: Writ
   }
   const word = range.previous === true ? PREVIOUS_WORD[preset] : PRESET_WORD[preset];
   return word ? t(`range.${word}`) : t("nothing");
+}
+
+/** Cómo se lee un período en la ficha de un filtro: su nombre y, si ayuda, sus fechas. */
+export interface PeriodSummary {
+  readonly title: string;
+  readonly detail: string | null;
+}
+
+/** Lo que hace falta saber para escribir un período de calendario. */
+export interface PeriodCalendar {
+  readonly locale: string;
+  /** El día en que empieza la semana, de 1 (lunes) a 7 (domingo). */
+  readonly weekStart: number;
+  /** Hoy en la zona del espacio, si se sabe: un período de otro año dice su año. */
+  readonly today: string | undefined;
+}
+
+/**
+ * El período elegido, como lo dice la ficha (ADR 0292). Un rango fijo que es una semana, un mes o
+ * un año enteros se llama por su nombre (la semana, con sus fechas al lado); los demás, por sus
+ * fechas cortas. Un atajo relativo ya tiene nombre.
+ */
+export function periodSummary(
+  value: PageVariableValue,
+  t: ControlWords,
+  write: WriteOf,
+  calendar: PeriodCalendar,
+): PeriodSummary {
+  const range = record(value);
+  const from = text(range?.from);
+  const to = text(range?.to);
+  if (range?.kind !== "fixed" || !isDay(from) || !isDay(to) || from > to) {
+    return { title: rangeText(value, t, write), detail: null };
+  }
+  const writer = calendarWriter(calendar.locale);
+  const thisYear = calendar.today?.slice(0, 4);
+  const endYear = to.slice(0, 4);
+  const withYear = from.slice(0, 4) !== endYear || (thisYear !== undefined && thisYear !== endYear);
+  const dates = writer.range(from, to, withYear);
+  if (from === weekStartOf(from, calendar.weekStart) && to === addDays(from, 6)) {
+    return {
+      title: t("range.week", { week: weekNumber(from, calendar.weekStart) }),
+      detail: dates,
+    };
+  }
+  if (from === monthStart(from) && to === addDays(addMonths(from, 1), -1)) {
+    return { title: writer.month(from), detail: null };
+  }
+  if (from.endsWith("-01-01") && to === `${from.slice(0, 4)}-12-31`) {
+    return { title: writer.year(from), detail: null };
+  }
+  return { title: dates, detail: null };
+}
+
+/** Un día (`AAAA-MM-DD`) escrito con la función de formato, como en un rango fijo. */
+export function dayText(day: string, write: WriteOf): string {
+  return write(DATE_COLUMN)(day);
 }
 
 /** Cómo se lee una comparación. Sin ella, «Sin comparar». */

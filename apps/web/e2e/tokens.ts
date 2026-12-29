@@ -5,6 +5,7 @@
 import {
   colorPrimitives,
   factoryTheme,
+  mixedColors,
   radiusScale,
   THEME_COLOR_TOKENS,
   THEME_MODES,
@@ -29,7 +30,30 @@ export function pintar(mode: ThemeMode): ThemeColors {
 }
 
 export const ABSURDO = { light: pintar("light"), dark: pintar("dark") };
-export const delModo = (mode: ThemeMode) => Object.values(ABSURDO[mode]).map(rgb);
+
+/** Cómo informa el navegador un `color-mix`, con los decimales justos para compararlo. */
+const enSrgb = (canales: readonly number[]) =>
+  `color(srgb ${canales.map((c) => c.toFixed(4)).join(" ")})`;
+
+/** Los colores que el tema mezcla con dos de los suyos (ADR 0292): también son del tema. */
+function mezclados(colores: ThemeColors): string[] {
+  const canal = (hex: string, i: number) => Number.parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
+  return Object.values(mixedColors).map(({ from, toward, percent }) =>
+    enSrgb(
+      [0, 1, 2].map(
+        (i) =>
+          (canal(colores[from], i) * (100 - percent) + canal(colores[toward], i) * percent) /
+          100 /
+          255,
+      ),
+    ),
+  );
+}
+
+export const delModo = (mode: ThemeMode) => [
+  ...Object.values(ABSURDO[mode]).map(rgb),
+  ...mezclados(ABSURDO[mode]),
+];
 
 /** Los colores que se pintan dentro de lo que calce con `selector`, cada uno con quién lo usa. */
 export async function coloresPintados(
@@ -66,8 +90,12 @@ export async function coloresPintados(
 
 export function ajenos(found: Record<string, string>, allowed: readonly string[]): string[] {
   const set = new Set(allowed);
+  const comparable = (color: string) =>
+    color.startsWith("color(srgb ")
+      ? enSrgb(color.slice("color(srgb ".length, -1).split(" ").map(Number))
+      : color;
   return Object.entries(found)
-    .filter(([color]) => !set.has(color))
+    .filter(([color]) => !set.has(comparable(color)))
     .map(([color, element]) => `${color} en ${element}`);
 }
 

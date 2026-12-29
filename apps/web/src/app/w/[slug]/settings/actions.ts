@@ -19,6 +19,7 @@ import {
 } from "@/lib/workspace-settings";
 import { getWorkspaceContext, type WorkspaceContext } from "@/server/access";
 import { parseAgentSettings, updateAgentSettings } from "@/server/agent-settings";
+import { removeAnalystSettings, saveAnalystSettings } from "@/server/analyst-settings";
 import { normalizeEmail, revokeUserSessions } from "@/server/auth";
 import { clientAddress } from "@/server/auth/address";
 import { registerActionDenied } from "@/server/auth/denied";
@@ -31,6 +32,7 @@ import { isUniqueViolation, violatesConstraint } from "@/server/db-errors";
 import { createInvitation, revokeInvitation } from "@/server/invitations";
 import { getMailer } from "@/server/mail";
 import { closeMemberSessions, removeMember, setMemberRole } from "@/server/members";
+import { getSecretBox } from "@/server/secrets";
 import { acceptFactoryTheme } from "@/server/theme";
 import { updateWorkspaceSettings } from "@/server/workspaces";
 
@@ -330,4 +332,35 @@ export async function closeMemberSessionsAction(
     }
     return { errors: { form: await errorKey(error, "member.closeSessions", ctx) } };
   }
+}
+
+/** The model and key of the analyst (ADR 0300). The key goes one way: it is never sent back. */
+export async function saveAnalystAction(
+  slug: string,
+  _prev: FormState,
+  form: FormData,
+): Promise<FormState> {
+  const ctx = await getWorkspaceContext(slug);
+  const limit = text(form, "questionsPerDay").trim();
+  try {
+    await saveAnalystSettings({ db: getDb(), box: getSecretBox() }, ctx.actor, ctx.workspace.id, {
+      provider: text(form, "provider"),
+      model: text(form, "model"),
+      apiKey: text(form, "apiKey"),
+      questionsPerDay: limit === "" ? null : /^\d{1,9}$/.test(limit) ? Number(limit) : Number.NaN,
+    });
+  } catch (error) {
+    const field = isAppError(error) ? error.details.field : undefined;
+    if (typeof field === "string") return { errors: { [field]: "invalid" } };
+    return { errors: { form: await errorKey(error, "analyst_settings.update", ctx) } };
+  }
+  revalidatePath(workspaceHref(ctx.workspace.slug, "/settings/agents"));
+  return { errors: {}, saved: true };
+}
+
+/** Deletes the key: the pages stop showing the analyst. */
+export async function removeAnalystAction(slug: string): Promise<void> {
+  const ctx = await getWorkspaceContext(slug);
+  await removeAnalystSettings({ db: getDb() }, ctx.actor, ctx.workspace.id);
+  revalidatePath(workspaceHref(ctx.workspace.slug, "/settings/agents"));
 }

@@ -79,6 +79,8 @@ export const AUDIT_ACTIONS = [
   "theme.factory_accepted",
   // El interruptor y los límites de los agentes (F2b, tarea 12, ADR 0281).
   "agent_settings.changed",
+  // The model of the analyst on the screen (ADR 0300).
+  "analyst_settings.changed",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

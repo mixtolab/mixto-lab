@@ -4,6 +4,7 @@ import type { WidgetResult } from "@mixto/widgets";
 import { describe, expect, it, vi } from "vitest";
 import { COMPONENT_LOAD_MS, createComponentLoader } from "../component-loader";
 import { GRID_BREAKPOINTS, gridCss } from "./grid-css";
+import { inReadingOrder } from "./reading-order";
 import { defaultValues, visibleWidgets } from "./visibility";
 
 const box = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
@@ -34,6 +35,36 @@ describe("la grilla", () => {
     );
     expect(tablet).toMatch(new RegExp(`^@container previa \\(min-width:${at}px\\)`));
     expect(desktop).toMatch(new RegExp(`^@container previa \\(min-width:${at}px\\).*1/span 3`));
+  });
+
+  it("una celda sin tarjeta (un control) no toma el alto mínimo de su fila (ADR 0292)", () => {
+    const layout = widgets[0]?.layout as never;
+    const css = gridCss([
+      { id: "tarjeta", layout },
+      { id: "filtro", layout, frame: "bare" },
+    ]);
+    expect(css).toMatch(/\[data-mx-cell="tarjeta"\]\{[^}]*min-height/);
+    expect(css).toMatch(/\[data-mx-cell="filtro"\]\{grid-column:1\/span 12;grid-row:1\/span 2\}/);
+    expect(css).not.toMatch(/\[data-mx-cell="filtro"\]\{[^}]*min-height/);
+  });
+
+  it("follows the positions inside an area, for the eye and for the keyboard", () => {
+    const at = (id: string, x: number, y: number) => ({
+      id,
+      parent: { widget: "bar", area: "filters" },
+      layout: { phone: box(x, y, 3, 1), tablet: box(x, y, 3, 1), desktop: box(x, y, 3, 1) },
+    });
+    const moved = [at("first", 6, 0), at("second", 0, 1), at("third", 0, 0)];
+    const css = gridCss(moved);
+    for (const [id, order] of [
+      ["third", 0],
+      ["first", 6],
+      ["second", 12],
+    ]) {
+      expect(css).toContain(`[data-mx-cell="${id}"]{order:${order}}`);
+    }
+    expect(gridCss(widgets)).not.toContain("order:");
+    expect(inReadingOrder(moved).map((one) => one.id)).toEqual(["third", "first", "second"]);
   });
 
   it("no escribe un id o una caja que podrían salirse de la regla", () => {

@@ -21,6 +21,7 @@ import {
   placeBox,
 } from "./insert-widget";
 import { cursorContext, rangeOfPointer, readJson, valueOfNode } from "./json-tree";
+import type { EditorWidgetType } from "./model";
 
 /** El texto con `|` donde está el cursor. */
 function at(marked: string) {
@@ -487,5 +488,46 @@ describe("la comparación y la minitendencia que se eligen al agregar", () => {
         slots: { axis: ["dia"], values: ["monto_2"] },
       },
     });
+  });
+});
+
+describe("a filter added to a page with a filter bar", () => {
+  const box = { w: 3, h: 1 };
+  const control = (type: string, areas: readonly string[] | null): EditorWidgetType => ({
+    type,
+    version: 1,
+    name: { es: type, en: type },
+    description: { es: type, en: type },
+    category: "controls",
+    areas,
+    data: null,
+    sizes: { phone: box, tablet: box, desktop: box },
+    minSizes: { phone: box, tablet: box, desktop: box },
+    writes: [],
+    optionSchema: {},
+  });
+  const bar = control("bar", ["filters"]);
+  const chip = control("chip", null);
+  const types = [bar, chip];
+  const choice = { title: "", typeName: "x", dataset: null, fields: {} };
+  const layouts = (document: ReturnType<typeof addWidget>) =>
+    (document.widgets as { layout: Record<string, unknown> }[]).map((w) => w.layout);
+
+  it("goes inside the bar, beside the filters already there", () => {
+    const withBar = addWidget(emptyPageDocument("P"), bar, choice, types);
+    const two = addWidget(addWidget(withBar, chip, choice, types), chip, choice, types);
+    const [outer, first, second] = layouts(two);
+    expect(outer?.parent).toBeUndefined();
+    expect(first?.parent).toEqual({ widget: "bar", area: "filters" });
+    expect(second?.parent).toEqual(first?.parent);
+    expect(second?.desktop).not.toEqual(first?.desktop);
+  });
+
+  it("stays on the page when there is no bar, and a second bar never goes into the first", () => {
+    const [alone] = layouts(addWidget(emptyPageDocument("P"), chip, choice, types));
+    expect(alone?.parent).toBeUndefined();
+    const withBar = addWidget(emptyPageDocument("P"), bar, choice, types);
+    const [, other] = layouts(addWidget(withBar, bar, choice, types));
+    expect(other?.parent).toBeUndefined();
   });
 });

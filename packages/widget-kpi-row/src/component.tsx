@@ -1,22 +1,37 @@
 import type { WidgetViewProps } from "@mixto/widgets";
+import { Bar } from "@mixto/widgets-kit/bar";
 import { ACCENT_STROKE } from "@mixto/widgets-kit/choices";
 import { ComparisonNote } from "@mixto/widgets-kit/comparison-note";
 import { PICK_TARGET, pointSelection } from "@mixto/widgets-kit/control";
 import { Delta } from "@mixto/widgets-kit/delta";
-import { Figure } from "@mixto/widgets-kit/figure";
+import { FIGURE_LEADING, Figure } from "@mixto/widgets-kit/figure";
 import { columnLabel, PART_NAME } from "@mixto/widgets-kit/name";
 import {
   comparedValue,
   comparisonFailed,
   comparisonPending,
+  goalProgress,
   writers as makeWriters,
   slotIndex,
+  toNumber,
 } from "@mixto/widgets-kit/numbers";
 import { extremes, trendOf } from "@mixto/widgets-kit/spark";
 import { Sparkline } from "@mixto/widgets-kit/sparkline";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo } from "react";
 import { DEFAULT_INDICATOR, readOptions } from "./options";
+
+/**
+ * From the width of a wide cell, the leading indicator takes a bit more than the others; narrower
+ * than that, it takes a whole line and the rest go two by two. Written out so Tailwind sees them.
+ */
+const LEADING_COLUMNS: Readonly<Record<number, string>> = {
+  2: "@cell-lg:grid-cols-[1.35fr_1fr]",
+  3: "@cell-lg:grid-cols-[1.35fr_repeat(2,minmax(0,1fr))]",
+  4: "@cell-lg:grid-cols-[1.35fr_repeat(3,minmax(0,1fr))]",
+  5: "@cell-lg:grid-cols-[1.35fr_repeat(4,minmax(0,1fr))]",
+  6: "@cell-lg:grid-cols-[1.35fr_repeat(5,minmax(0,1fr))]",
+};
 
 /**
  * La fila de indicadores, como la franja de Tinta (ADR 0149): cada columna de la ranura `values`
@@ -62,11 +77,18 @@ export default function KpiRow({
   };
   const tones = { good: shared("tone.good"), bad: shared("tone.bad") };
 
+  const leads = chosen.highlightFirst && items.length > 1;
   return (
     // La caja recorta la línea de los que abren renglón: cada indicador la lleva a su izquierda
     // y la lista entera está corrida ese mismo espacio.
-    <div className="min-w-0 overflow-hidden">
-      <dl className="m-0 -ml-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,var(--mx-layout-column-min)),1fr))] gap-y-4">
+    <div className="@container min-w-0 overflow-hidden">
+      <dl
+        className={`m-0 -ml-4 grid gap-y-4 ${
+          leads
+            ? `grid-cols-2 ${LEADING_COLUMNS[items.length] ?? ""}`
+            : "grid-cols-[repeat(auto-fit,minmax(min(100%,var(--mx-layout-column-min)),1fr))]"
+        }`}
+      >
         {items.map(({ name, position, id }) => {
           const own = chosen.indicators[position] ?? DEFAULT_INDICATOR;
           const form = { ...own, abbreviate: chosen.abbreviate };
@@ -90,10 +112,21 @@ export default function KpiRow({
             trend ? history?.columns[trend.valueColumn] : undefined,
             form,
           );
+          const lead = leads && position === 0;
+          const goalAt = slotIndex(main, "goal", position);
+          const goalColumn = main.columns[goalAt];
+          const goal = toNumber(row?.[goalAt]);
+          // A goal in another currency or unit says nothing about how far it got: it is told.
+          const otherGoal =
+            goalColumn !== undefined && !write.comparable(main.columns[valueAt], goalColumn);
+          const progress = goalColumn && !otherGoal ? goalProgress(toNumber(value), goal) : null;
           return (
             <div
               key={id}
+              data-lead={lead ? "" : undefined}
               className={`relative flex min-w-0 flex-col pl-4 ${
+                lead ? "col-span-2 @cell-lg:col-span-1" : ""
+              } ${
                 chosen.dividers
                   ? "before:absolute before:inset-y-0 before:left-0 before:w-(--mx-border-thin) before:bg-border"
                   : ""
@@ -114,7 +147,11 @@ export default function KpiRow({
                 )}
               </dt>
               <dd className="m-0 mt-1 flex flex-col gap-1">
-                <Figure text={write.value(main.columns[valueAt], form)(value)} />
+                <Figure
+                  text={write.value(main.columns[valueAt], form)(value)}
+                  size={lead ? FIGURE_LEADING : undefined}
+                  wholeUnit
+                />
                 {againstColumn ? (
                   <Delta
                     change={delta.change}
@@ -132,7 +169,30 @@ export default function KpiRow({
                     }
                   />
                 ) : null}
-                {history && trend && first && last ? (
+                {goalColumn && progress !== null ? (
+                  <div className="flex flex-col gap-1">
+                    <p className="m-0 flex flex-wrap justify-between gap-x-2 text-caption">
+                      <span className="text-muted-foreground">{shared("goal")}</span>
+                      <span className="numeric">
+                        {shared("goalOf", {
+                          percent: write.progress(progress).text,
+                          goal: write.value(goalColumn, form)(goal),
+                        })}
+                      </span>
+                    </p>
+                    <Bar
+                      share={Math.min(100, Math.round(progress * 1000) / 10)}
+                      accent={own.accent}
+                      className="h-1.5 w-full"
+                    />
+                  </div>
+                ) : null}
+                {otherGoal && goal !== null ? (
+                  <p className="numeric m-0 text-caption text-muted-foreground">
+                    {shared("goalOtherUnit", { goal: write.value(goalColumn, form)(goal) })}
+                  </p>
+                ) : null}
+                {history && trend && first && last && !(lead && progress !== null) ? (
                   <Sparkline
                     trend={trend}
                     columns={history.columns}

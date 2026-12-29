@@ -218,17 +218,52 @@ export function placeBox(taken: readonly Box[], size: EditorBox, min: EditorBox)
   return { x: row.length * share, y: first.y, w: share, h: first.h };
 }
 
-function layoutFor(widgets: readonly unknown[], type: EditorWidgetType) {
+type Inside = { readonly widget: string; readonly area: string };
+
+/**
+ * Where a new filter goes: the page's first filter bar (ADR 0296), known by what its type
+ * declares: a control with an area for others. A container never goes into one.
+ */
+function filterRowFor(
+  widgets: readonly unknown[],
+  type: EditorWidgetType,
+  types: readonly EditorWidgetType[],
+): Inside | null {
+  if (type.category !== "controls" || type.areas) return null;
+  for (const widget of widgets) {
+    const { id, type: name } = record(widget);
+    const bar = types.find((t) => t.type === name && t.category === "controls");
+    const area = bar?.areas?.[0];
+    if (area !== undefined && typeof id === "string") return { widget: id, area };
+  }
+  return null;
+}
+
+function layoutFor(
+  widgets: readonly unknown[],
+  type: EditorWidgetType,
+  inside: Inside | null = null,
+) {
   const place = (breakpoint: "phone" | "tablet" | "desktop") => {
     const taken = widgets.flatMap((widget) => {
       const layout = record(record(widget).layout);
       const box = layout[breakpoint];
       // Los de un contenedor tienen su propia grilla.
-      return layout.parent === undefined && isBox(box) ? [box] : [];
+      const parent = layout.parent === undefined ? null : record(layout.parent);
+      const beside =
+        inside === null
+          ? parent === null
+          : parent?.widget === inside.widget && parent.area === inside.area;
+      return beside && isBox(box) ? [box] : [];
     });
     return placeBox(taken, type.sizes[breakpoint], type.minSizes[breakpoint]);
   };
-  return { phone: place("phone"), tablet: place("tablet"), desktop: place("desktop") };
+  return {
+    phone: place("phone"),
+    tablet: place("tablet"),
+    desktop: place("desktop"),
+    ...(inside === null ? {} : { parent: inside }),
+  };
 }
 
 /**
@@ -554,6 +589,8 @@ export function addWidget(
   document: DocumentObject,
   type: EditorWidgetType,
   choice: WidgetChoice,
+  /** Every installed type: to know which widgets of the page take others. */
+  types: readonly EditorWidgetType[] = [],
 ): DocumentObject {
   const next: DocumentObject = structuredClone(document);
   const widgets = Array.isArray(next.widgets) ? next.widgets : [];
@@ -596,7 +633,7 @@ export function addWidget(
     type: type.type,
     typeVersion: type.version,
     ...(title === "" ? {} : { title: title.slice(0, 200) }),
-    layout: layoutFor(widgets, type),
+    layout: layoutFor(widgets, type, filterRowFor(widgets, type, types)),
     ...(data === null ? {} : { data }),
     ...(modelData === null ? {} : { modelData }),
     options: {

@@ -23,7 +23,9 @@ import { httpDataSource } from "@/lib/viewer/data-source";
 import type { PageDataState } from "@/lib/viewer/data-state";
 import { resolveEvent } from "@/lib/viewer/interactions";
 import type { ViewMaxWidth, ViewPage, ViewWidget } from "@/lib/viewer/model";
+import { inReadingOrder } from "@/lib/viewer/reading-order";
 import { WIDGET_LOADERS } from "@/widgets-generated/client";
+import { usePageStatus } from "./use-page-status";
 import { useVariableUrl, VariableBar } from "./variable-bar";
 import { type ViewComponent, WidgetCell } from "./widget-cell";
 
@@ -124,6 +126,18 @@ export function PageViewer({
 
   const retry = useCallback((id: string) => controller.current?.request([id]), []);
 
+  const status = usePageStatus(page, data, format);
+  const subtitle =
+    page.description === null && status === null ? null : (
+      <>
+        {page.description === null ? null : <span className="block">{page.description}</span>}
+        {/* On a phone the line takes two, and both are held: the time arrives with the data. */}
+        {status === null ? null : (
+          <span className="block min-h-[2lh] sm:min-h-[1lh]">{status}</span>
+        )}
+      </>
+    );
+
   // Qué hace un evento lo dice el documento, no el widget (ADR 0195). Si abre otra página, solo
   // navega allá, con los valores como quedarían: dos navegaciones seguidas dependerían de su orden.
   // Sobre lo último elegido, no sobre lo que se ve: un segundo evento antes de que llegue la página
@@ -167,7 +181,7 @@ export function PageViewer({
         }
         const names = widget.areas ?? [...byArea.keys()];
         const areas = Object.fromEntries(
-          names.map((name) => [name, grid(byArea.get(name) ?? [], depth + 1)]),
+          names.map((name) => [name, grid(inReadingOrder(byArea.get(name) ?? []), depth + 1)]),
         );
         return (
           <WidgetCell
@@ -180,6 +194,7 @@ export function PageViewer({
             variables={page.variables}
             onEmit={emit}
             imageSource={imageSource}
+            period={page.period ?? null}
             areas={areas}
             orphans={
               inside.length === 0
@@ -195,14 +210,12 @@ export function PageViewer({
   return (
     <article className={`mx-auto flex w-full flex-col gap-4 ${MAX_WIDTH[page.maxWidth]}`}>
       {pagesPath === undefined ? (
-        <PageHeader title={page.title} subtitle={page.description} actions={actions} />
+        <PageHeader title={page.title} subtitle={subtitle} actions={actions} />
       ) : (
         // Dentro del editor, el título de la pantalla es el suyo: este es uno de segundo nivel.
         <header className="flex flex-col gap-1">
           <h2 className="text-subtitle font-strong">{page.title}</h2>
-          {page.description === null ? null : (
-            <p className="text-body text-muted-foreground">{page.description}</p>
-          )}
+          {subtitle === null ? null : <p className="text-body text-muted-foreground">{subtitle}</p>}
         </header>
       )}
       <VariableBar page={page} url={url} />

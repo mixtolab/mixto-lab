@@ -154,6 +154,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, Partial<Record<HttpMetho
     DELETE: needs("page.edit"),
   },
   "api/w/[slug]/pages/[pageId]/data": { POST: needs("page.view") },
+  "api/w/[slug]/pages/[pageId]/analyst": { POST: needs("page.view", "agent.use") },
+  "api/w/[slug]/pages/[pageId]/favorite": { POST: needs("page.view"), DELETE: needs("page.view") },
   // Las imágenes de otro origen de la publicada (ADR 0212): la misma puerta que los datos.
   "api/w/[slug]/pages/[pageId]/images": { GET: needs("page.view") },
   "api/w/[slug]/pages/[pageId]/restore": { POST: needs("page.edit") },

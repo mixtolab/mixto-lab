@@ -14,6 +14,7 @@ import { getWorkspaceContext } from "@/server/access";
 import { ACCOUNT_PATH, SIGN_OUT_PATH } from "@/server/auth/paths";
 import { servedOverHttps } from "@/server/config";
 import { getDb } from "@/server/db";
+import { favoritePageIds } from "@/server/page-favorites";
 import { listPages } from "@/server/pages";
 import { currentMode, sidebarCollapsed } from "@/server/preferences";
 import { workspaceCompiledTheme } from "@/server/theme";
@@ -33,12 +34,13 @@ export default async function WorkspaceLayout({
   const { slug } = await params;
   const ctx = await getWorkspaceContext(slug);
   const db = getDb();
-  const [theme, workspaces, mode, collapsed, pages] = await Promise.all([
+  const [theme, workspaces, mode, collapsed, pages, favorites] = await Promise.all([
     workspaceCompiledTheme(db, ctx.workspace.id),
     workspacesOfUser(db, ctx.viewer.id),
     currentMode(),
     sidebarCollapsed(),
     ctx.allowed("page.view") ? listPages({ db }, ctx.actor, ctx.workspace.id) : [],
+    favoritePageIds(db, ctx.actor, ctx.workspace.id),
   ]);
   const createActions = [
     ...(ctx.allowed("page.edit")
@@ -65,7 +67,7 @@ export default async function WorkspaceLayout({
           nav={buildNav(ctx.workspace.slug, ctx.allowed)}
           pages={pages
             .filter((p) => p.published !== null)
-            .map((p) => ({ slug: p.slug, name: p.name }))}
+            .map((p) => ({ slug: p.slug, name: p.name, favorite: favorites.has(p.id) }))}
           createActions={createActions}
           mode={mode}
           initiallyCollapsed={collapsed}

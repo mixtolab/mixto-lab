@@ -703,6 +703,7 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
           groupView={groupView}
           sort={sort}
           onSort={chosen.sortable ? cycle : null}
+          headerIcons={chosen.headerIcons}
           totals={totals}
           virtual={virtual}
           heightClass={HEIGHT[chosen.height]}

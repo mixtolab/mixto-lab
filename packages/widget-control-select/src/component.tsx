@@ -11,6 +11,7 @@ import {
   searchOptions,
   writesType,
 } from "@mixto/widgets-kit/control";
+import { FilterChip } from "@mixto/widgets-kit/filter-chip";
 import { writers } from "@mixto/widgets-kit/numbers";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo, useState } from "react";
@@ -20,26 +21,68 @@ const ALL = "all";
 const keyOf = (value: OptionValue) => `${typeof value}:${value}`;
 
 /**
- * El selector: la etiqueta de la variable, la búsqueda (si hay muchas opciones) y la lista. Con
- * una variable de lista se eligen varias; con las demás, una. Elegir emite `change` con el valor
- * nuevo; qué se escribe y qué se limpia lo resuelve el visor con el documento (ADR 0195). Todo
- * texto sale de las claves de idioma y todo valor, de la función de formato.
+ * El selector: una ficha que dice la etiqueta de la variable y lo elegido, y abre un cuadro con la
+ * búsqueda (si hay muchas opciones) y la lista (ADR 0292). Con una variable de lista se eligen
+ * varias y el cuadro sigue abierto; con las demás, una, y se cierra al elegir. Elegir emite
+ * `change` con el valor nuevo; qué se escribe y qué se limpia lo resuelve el visor con el
+ * documento (ADR 0195). Todo texto sale de las claves de idioma y todo valor, de la función de
+ * formato.
  */
-export default function ControlSelect({
-  data,
-  format,
-  locale,
-  options,
-  interactions,
-}: WidgetViewProps<ReactNode>) {
+export default function ControlSelect(props: WidgetViewProps<ReactNode>) {
+  const { data, format, options, interactions } = props;
+  const t = useTranslations("widgets.controls");
+  const chosen = readOptions(options);
+  const write = useMemo(() => writers(format), [format]);
+  const [open, setOpen] = useState(false);
+  const variable = boundVariable(interactions);
+  if (variable === null || !writesType(variable, WRITES)) {
+    return <p className="m-0 text-caption text-muted-foreground">{t("unbound")}</p>;
+  }
+  const { options: all } = controlChoices(variable, data?.main, write.of);
+  const picked = chosenValues(variable);
+  // Lo elegido puede no estar entre las opciones que llegaron (vino de la dirección): se escribe
+  // igual, tal como llega.
+  const labelOf = (value: unknown) => all.find((o) => o.value === value)?.label ?? String(value);
+  const summary =
+    picked.length === 0
+      ? chosen.allLabel || t("all")
+      : picked.length === 1
+        ? labelOf(picked[0])
+        : t("picked", { count: picked.length });
+
+  return (
+    <FilterChip
+      label={variable.label}
+      showLabel={chosen.showLabel}
+      value={summary}
+      open={open}
+      onOpenChange={setOpen}
+      menu
+    >
+      <SelectChoices view={props} onPicked={() => setOpen(false)} />
+    </FilterChip>
+  );
+}
+
+/**
+ * Lo que tiene el cuadro del selector: la búsqueda (si hay muchas opciones) y la lista. Con una
+ * sola opción por elegir, `onPicked` avisa al elegir para cerrarlo.
+ */
+export function SelectChoices({
+  view,
+  onPicked,
+}: {
+  /** Lo mismo que recibe el widget. */
+  readonly view: WidgetViewProps<ReactNode>;
+  readonly onPicked?: () => void;
+}) {
+  const { data, format, locale, options, interactions } = view;
   const t = useTranslations("widgets.controls");
   const chosen = readOptions(options);
   const write = useMemo(() => writers(format), [format]);
   const [query, setQuery] = useState("");
   const variable = boundVariable(interactions);
-  if (variable === null || !writesType(variable, WRITES)) {
-    return <p className="m-0 text-caption text-muted-foreground">{t("unbound")}</p>;
-  }
+  if (variable === null || !writesType(variable, WRITES)) return null;
   const { options: all, truncated } = controlChoices(variable, data?.main, write.of);
   const multiple = variable.type === "list";
   const searching =
@@ -49,7 +92,9 @@ export default function ControlSelect({
   const byKey = new Map(shown.map((o) => [keyOf(o.value), o.value]));
   const offerAll = !multiple && chosen.allowAll && variable.type !== "field";
   const items: ChoiceItem[] = [
-    ...(offerAll ? [{ key: ALL, label: t("all"), checked: variable.value === null }] : []),
+    ...(offerAll
+      ? [{ key: ALL, label: chosen.allLabel || t("all"), checked: variable.value === null }]
+      : []),
     ...shown.map((o) => ({
       key: keyOf(o.value),
       label: o.label,
@@ -59,14 +104,15 @@ export default function ControlSelect({
   const pick = (key: string) => {
     const value = key === ALL ? null : byKey.get(key);
     if (value === undefined) return;
+    if (!multiple) onPicked?.();
     interactions?.emit(CHANGE_EVENT, { value: pickValue(variable, value) });
   };
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="flex max-h-80 w-55 max-w-full min-w-0 flex-col">
       <ChoiceGroup
         legend={variable.label}
-        showLegend={chosen.showLabel}
+        showLegend={false}
         multiple={multiple}
         look="list"
         items={items}

@@ -16,14 +16,15 @@ import {
   Sun,
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useTransition } from "react";
 import { setLocaleAction, setModeAction } from "@/app/actions/preferences";
 import { LOCALES } from "@/i18n/locales";
 import { MODES, type Mode } from "@/lib/mode";
-import { workspaceHref } from "@/lib/nav";
+import { isActive, type NavItem, workspaceHref } from "@/lib/nav";
 import { AccountItem } from "./account-item";
+import { NAV_ICONS } from "./icons";
 import type { MenuTriggerProps } from "./lazy-menu";
 import { Initial, menuContent, menuItem, menuLabel, menuSeparator } from "./menu-parts";
 import { SignOutItem } from "./sign-out-item";
@@ -183,6 +184,39 @@ export function CreateMenuPanel({
                 <Link href={action.href}>
                   <Icon aria-hidden className="size-4" />
                   {t(action.id)}
+                </Link>
+              </Menu.Item>
+            );
+          })}
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
+  );
+}
+
+export interface SectionsMenuPanelProps {
+  items: readonly NavItem[];
+}
+
+/** The sections behind a place of the phone's bottom bar (ADR 0296). */
+export function SectionsMenuPanel({
+  items,
+  trigger,
+}: SectionsMenuPanelProps & { trigger: MenuTriggerProps }) {
+  const t = useTranslations("nav");
+  const pathname = usePathname();
+  return (
+    <Menu.Root defaultOpen>
+      <Menu.Trigger {...trigger} />
+      <Menu.Portal>
+        <Menu.Content align="end" side="top" sideOffset={6} className={menuContent}>
+          {items.map((item) => {
+            const Icon = NAV_ICONS[item.icon];
+            return (
+              <Menu.Item key={item.id} asChild className={menuItem}>
+                <Link href={item.href} aria-current={isActive(item, pathname) ? "page" : undefined}>
+                  <Icon aria-hidden className="size-4" />
+                  {t(item.label)}
                 </Link>
               </Menu.Item>
             );

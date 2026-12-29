@@ -42,42 +42,64 @@ const withComparison = (examples: Examples): Examples => ({
   },
 });
 
+/** Version 3 takes every example of 2 as converted, and one with a muted line and a goal. */
+const withStyles = (examples: Examples): Examples => ({
+  ...examples,
+  3: {
+    ...Object.fromEntries(
+      Object.entries(examples[2] ?? {}).map(([name, example]) => [
+        name,
+        {
+          ...example,
+          parts: {
+            ...example.parts,
+            options: { endValues: false, fromZero: true, ...example.parts.options },
+          },
+        },
+      ]),
+    ),
+    styled: { parts: { options: { styles: ["solid", "muted", "target"] }, data } },
+  },
+});
+
 describe("line-chart", () => {
   it("pasa la suite del contrato de widget", async () => {
     const report = await checkWidgetContract(widget, {
-      frozen: { 1: frozenOf(1), 2: frozenOf(2) },
-      examples: withComparison({
-        1: {
-          basic: { parts: { options: {}, data } },
-          complete: {
-            parts: {
-              options: {
-                area: "filled",
-                names: ["Venta neta"],
-                showLegend: false,
-                format: "currency",
-                decimals: 0,
-                abbreviate: "always",
-                references: [{ label: "Meta", kind: "value", value: 100 }],
-                valueBands: [{ label: "Sano", from: 10, to: 20 }],
-                periodBands: [{ label: "Feria", from: "2026-03-02", to: "2026-03-04" }],
-                annotations: [{ label: "Pico", at: "2026-03-03", series: 0 }],
-              },
-              data: {
-                ...data,
-                shape: {
-                  groupBy: ["dia"],
-                  measures: [
-                    { name: "total", agg: "sum", field: "venta" },
-                    { name: "plan", agg: "sum", field: "meta" },
-                  ],
+      frozen: { 1: frozenOf(1), 2: frozenOf(2), 3: frozenOf(3) },
+      examples: withStyles(
+        withComparison({
+          1: {
+            basic: { parts: { options: {}, data } },
+            complete: {
+              parts: {
+                options: {
+                  area: "filled",
+                  names: ["Venta neta"],
+                  showLegend: false,
+                  format: "currency",
+                  decimals: 0,
+                  abbreviate: "always",
+                  references: [{ label: "Meta", kind: "value", value: 100 }],
+                  valueBands: [{ label: "Sano", from: 10, to: 20 }],
+                  periodBands: [{ label: "Feria", from: "2026-03-02", to: "2026-03-04" }],
+                  annotations: [{ label: "Pico", at: "2026-03-03", series: 0 }],
                 },
-                slots: { axis: ["dia"], values: ["total"], projection: ["plan"] },
+                data: {
+                  ...data,
+                  shape: {
+                    groupBy: ["dia"],
+                    measures: [
+                      { name: "total", agg: "sum", field: "venta" },
+                      { name: "plan", agg: "sum", field: "meta" },
+                    ],
+                  },
+                  slots: { axis: ["dia"], values: ["total"], projection: ["plan"] },
+                },
               },
             },
           },
-        },
-      }),
+        }),
+      ),
     });
     expect(report).toEqual([]);
   });

@@ -18,6 +18,7 @@ import {
   DEFAULT_PAGE_SIZE,
   DISPLAYS,
   DISPLAYS_V1,
+  DISPLAYS_V3,
   HEIGHTS,
   MARK_ICONS,
   MARK_TONES,
@@ -302,7 +303,7 @@ const v2 = {
 
 /** La versión 3 (ADR 0243): una columna puede decir un estado o cuánto se avanzó. */
 const columnV3 = columnV1.extend({
-  display: z.enum(DISPLAYS).default("auto"),
+  display: z.enum(DISPLAYS_V3).default("auto"),
   marks: z
     .array(
       z.strictObject({
@@ -388,11 +389,35 @@ const v4 = {
   askOnAdd: { compare: ["columns.*.goodWhen", "judgeOpenPeriod", "showPeriods"] },
 } satisfies WidgetVersion;
 
+/** Version 5 (ADR 0296): a name with its mark, and the icons of the column names. */
+const v5 = {
+  ...v4,
+  options: v4.options.extend({
+    columns: z
+      .array(columnV3.extend({ display: z.enum(DISPLAYS).default("auto") }))
+      .max(MAX_COLUMNS)
+      .default([]),
+    headerIcons: z.boolean().default(true),
+  }),
+  optionLabels: {
+    ...v4.optionLabels,
+    headerIcons: t("Íconos en los nombres de las columnas", "Icons on the column names"),
+  },
+  valueLabels: {
+    ...v4.valueLabels,
+    "columns.*.display": {
+      ...v4.valueLabels["columns.*.display"],
+      tile: t("Un nombre con su cuadrito", "A name with its square"),
+      avatar: t("Una persona, con sus iniciales", "A person, with their initials"),
+    },
+  },
+} satisfies WidgetVersion;
+
 export const widget: WidgetDefinition = {
   manifest: {
     contract: 1,
     type: "table",
-    version: 4,
+    version: 5,
     name: t("Tabla", "Table"),
     description: t(
       "Las filas de un resultado, con orden, totales, grupos, barras y variaciones.",
@@ -402,13 +427,15 @@ export const widget: WidgetDefinition = {
     category: "tables",
     exports: [],
   },
-  versions: { 1: v1, 2: v2, 3: v3, 4: v4 },
+  versions: { 1: v1, 2: v2, 3: v3, 4: v4, 5: v5 },
   // Lo nuevo tiene valor de fábrica: una tabla de una versión anterior lo gana al convertirse.
   // Una tabla de la versión 3 se sigue viendo igual: sin la barra que la 4 pone por defecto.
   upgrades: {
     1: (previous) => previous,
     2: (previous) => previous,
     3: (previous) => ({ ...previous, options: { bars: false, ...previous.options } }),
+    // A table made before keeps its column names without icons.
+    4: (previous) => ({ ...previous, options: { headerIcons: false, ...previous.options } }),
   },
   load,
 };

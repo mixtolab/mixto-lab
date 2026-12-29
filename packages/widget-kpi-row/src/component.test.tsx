@@ -299,3 +299,36 @@ describe("la fila de indicadores", () => {
     expect(render("es", result())).not.toContain("<button");
   });
 });
+
+describe("the leading indicator and its goal (version 4, ADR 0296)", () => {
+  const main = result({
+    columns: [
+      ...result().columns,
+      { name: "meta", type: "decimal", role: "measure", format: "currency", decimals: 0 },
+    ],
+    rows: [["1500", "80", "1000", "100", "1250"]],
+    slots: {
+      values: ["ventas", "tickets"],
+      against: ["ventas_antes", "tickets_antes"],
+      goal: ["meta"],
+    },
+  });
+
+  it("leads the row with the first one, and says how far it got toward its goal", () => {
+    const problems: string[] = [];
+    const html = render("es", main, {}, problems);
+    expect(html.match(/data-lead=""/g)).toHaveLength(1);
+    expect(plain(html)).toContain("Meta 120,0 % de 1250");
+    // The bar stops at full, the figure does not.
+    expect(html).toContain('data-share="100"');
+    expect(problems).toEqual([]);
+  });
+
+  it("keeps them all one size when nothing is to lead", () => {
+    expect(render("es", main, { highlightFirst: false })).not.toContain("data-lead");
+  });
+
+  it("draws no goal for the value that has none", () => {
+    expect(plain(render("es", main)).split("Meta ").length).toBe(2);
+  });
+});

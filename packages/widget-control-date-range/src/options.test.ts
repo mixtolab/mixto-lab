@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { widget } from "./index";
-import { DEFAULT_OPTIONS, readOptions } from "./options";
+import { DEFAULT_OPTIONS, readOptions, todayIn } from "./options";
 
 const schema = widget.versions[1]?.options;
 
@@ -24,5 +24,20 @@ describe("las opciones de control-date-range", () => {
     for (const [key, value] of Object.entries(bad)) {
       expect(schema?.safeParse({ [key]: value }).success, key).toBe(false);
     }
+  });
+});
+
+describe("hoy en la zona del espacio", () => {
+  it("es el día de esa zona, no el del navegador", () => {
+    // Las 02:00 del 28 en UTC todavía son el 27 en Santiago y en Nueva York.
+    const now = new Date("2026-12-28T02:00:00Z");
+    expect(todayIn("UTC", now)).toBe("2026-12-28");
+    expect(todayIn("America/New_York", now)).toBe("2026-12-27");
+    expect(todayIn("Asia/Tokyo", now)).toBe("2026-12-28");
+  });
+
+  it("sin zona o con una que no existe, no marca ningún día", () => {
+    expect(todayIn(undefined)).toBeUndefined();
+    expect(todayIn("Zona/Inventada")).toBeUndefined();
   });
 });

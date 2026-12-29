@@ -57,7 +57,10 @@ test("la puerta nace apagada, se enciende desde la pantalla, deja su actividad y
   // Se enciende con un tope de tres llamadas.
   await page.getByRole("switch", { name: "Dejar entrar a los agentes" }).check();
   await page.getByLabel("Llamadas por día de cada autorización").fill("3");
-  await page.getByRole("button", { name: "Guardar" }).click();
+  await page
+    .getByRole("region", { name: "Interruptor y límites" })
+    .getByRole("button", { name: "Guardar" })
+    .click();
   await expect(page.getByText("Guardado")).toBeVisible();
   await page.reload();
   await expect(page.getByTestId("agents-state")).toContainText("Los agentes pueden entrar");
@@ -89,7 +92,10 @@ test("la puerta nace apagada, se enciende desde la pantalla, deja su actividad y
 
     // Apagarla corta la llamada siguiente del mismo agente, ya conectado.
     await page.getByRole("switch", { name: "Dejar entrar a los agentes" }).uncheck();
-    await page.getByRole("button", { name: "Guardar" }).click();
+    await page
+      .getByRole("region", { name: "Interruptor y límites" })
+      .getByRole("button", { name: "Guardar" })
+      .click();
     await expect(page.getByText("Guardado")).toBeVisible();
     await expect(client.callTool({ name: "describe_space", arguments: {} })).rejects.toThrow();
   } finally {
@@ -113,7 +119,10 @@ test.describe("en teléfono", () => {
     await page.goto(SCREEN);
     await expect(page.getByTestId("agents-state")).toContainText("Los agentes no pueden entrar");
     await page.getByRole("switch", { name: "Dejar entrar a los agentes" }).check();
-    await page.getByRole("button", { name: "Guardar" }).click();
+    await page
+      .getByRole("region", { name: "Interruptor y límites" })
+      .getByRole("button", { name: "Guardar" })
+      .click();
     await expect(page.getByText("Guardado")).toBeVisible();
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,

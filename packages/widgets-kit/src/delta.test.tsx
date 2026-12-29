@@ -32,6 +32,15 @@ describe("la variación", () => {
     expect(draw(0.01, "down")).toMatch(/<span class="text-caption font-regular"> peor<\/span>/);
   });
 
+  it("does not repeat the word when the arrow already says it (ADR 0296)", () => {
+    for (const html of [draw(0.01, "up"), draw(-0.01, "up")]) {
+      expect(html).toMatch(/<span class="sr-only"> (mejor|peor)<\/span>/);
+      expect(html).not.toContain('class="text-caption font-regular"');
+    }
+    // Going down is good here: the arrow alone would read the other way.
+    expect(draw(-0.01, "down")).toMatch(/<span class="text-caption font-regular"> mejor<\/span>/);
+  });
+
   it("con el período en curso va en gris y sin juicio, pero dice cuánto cambió", () => {
     const html = renderToStaticMarkup(
       <Delta

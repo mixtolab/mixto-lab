@@ -6,7 +6,7 @@ import es from "../messages/es.json" with { type: "json" };
 import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
 import { borrarFuente } from "./fuente";
-import { completarPrimerArranque, ESPACIO } from "./helpers";
+import { completarPrimerArranque, ESPACIO, elegirOpcion } from "./helpers";
 import { armarModelo, MODELO, publicarVentas } from "./modelos";
 
 test.use({ viewport: { width: 1280, height: 900 } });
@@ -26,8 +26,8 @@ test.beforeEach(async () => {
 /** Suma el corte «Tienda» al modelo ya armado y lo publica de nuevo. */
 async function agregarCorte(page: Page): Promise<void> {
   await page.getByRole("tab", { name: es.models.editor.tabCuts, exact: true }).click();
-  await page.getByLabel(es.models.cuts.table, { exact: true }).selectOption({ label: "Ventas" });
-  await page.getByLabel(es.models.cuts.column, { exact: true }).selectOption({ label: "tienda" });
+  await elegirOpcion(page.getByLabel(es.models.cuts.table, { exact: true }), "Ventas");
+  await elegirOpcion(page.getByLabel(es.models.cuts.column, { exact: true }), "tienda");
   await page.getByLabel(es.models.cuts.label, { exact: true }).fill("Tienda");
   await page.getByRole("button", { name: es.models.cuts.addButton, exact: true }).click();
   await page.getByRole("button", { name: es.models.editor.publish, exact: true }).click();

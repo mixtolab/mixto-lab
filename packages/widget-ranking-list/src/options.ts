@@ -28,6 +28,9 @@ export interface RankingOptions extends ValueForm {
   readonly showBar: boolean;
   /** La variación de cada valor, si la ranura `against` trae con qué compararlo. */
   readonly showChange: boolean;
+  /** Each entry's share of the total, and the total below, when the value can be added up. */
+  readonly showShare: boolean;
+  readonly showTotal: boolean;
   readonly goodWhen: GoodWhen;
   readonly accent: Accent;
 }
@@ -38,6 +41,8 @@ export const DEFAULT_OPTIONS: RankingOptions = {
   showPosition: true,
   showBar: true,
   showChange: true,
+  showShare: true,
+  showTotal: true,
   goodWhen: "up",
   accent: "chart1",
 };
@@ -59,6 +64,8 @@ export function readOptions(options: unknown): RankingOptions {
     showPosition: flag(option(options, "showPosition"), DEFAULT_OPTIONS.showPosition),
     showBar: flag(option(options, "showBar"), DEFAULT_OPTIONS.showBar),
     showChange: flag(option(options, "showChange"), DEFAULT_OPTIONS.showChange),
+    showShare: flag(option(options, "showShare"), DEFAULT_OPTIONS.showShare),
+    showTotal: flag(option(options, "showTotal"), DEFAULT_OPTIONS.showTotal),
     goodWhen: choice(GOOD_WHEN, option(options, "goodWhen"), DEFAULT_OPTIONS.goodWhen),
     accent: choice(ACCENTS, option(options, "accent"), DEFAULT_OPTIONS.accent),
   };

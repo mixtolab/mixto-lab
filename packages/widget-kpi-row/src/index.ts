@@ -175,11 +175,36 @@ const v3: WidgetVersion = {
   },
 };
 
+/**
+ * Version 4 (ADR 0296): the first indicator may lead the row, larger, and each value may have a
+ * goal, shown as a bar with how far it got.
+ */
+const v4: WidgetVersion = {
+  ...v3,
+  data: {
+    required: true,
+    compare: true,
+    slots: {
+      ...DATA.slots,
+      goal: measures(
+        t("Metas, en el mismo orden que los valores", "Goals, in the same order as the values"),
+        0,
+      ),
+    },
+    extra: v3.data?.extra ?? {},
+  },
+  options: OPTIONS_V3.extend({ highlightFirst: z.boolean().default(true) }),
+  optionLabels: {
+    ...v3.optionLabels,
+    highlightFirst: t("Destacar el primer indicador", "Highlight the first indicator"),
+  },
+};
+
 export const widget: WidgetDefinition = {
   manifest: {
     contract: 1,
     type: "kpi-row",
-    version: 3,
+    version: 4,
     name: t("Fila de indicadores", "Indicator row"),
     description: t(
       "Varios valores lado a lado, cada uno con su variación frente a otra medida.",
@@ -195,8 +220,17 @@ export const widget: WidgetDefinition = {
     2: { ...v1, events: { [SELECT_EVENT]: SELECT_EVENT_DECLARATION } },
     // La versión 3 (ADR 0264) admite comparar con otro período y la minitendencia de cada valor.
     3: v3,
+    4: v4,
   },
-  // Nada de una versión anterior deja de valer: la conversión deja el widget como estaba.
-  upgrades: { 1: (previous) => previous, 2: (previous) => previous },
+  // Nada de una versión anterior deja de valer: la conversión deja el widget como estaba. A row
+  // made before version 4 keeps all its indicators the same size.
+  upgrades: {
+    1: (previous) => previous,
+    2: (previous) => previous,
+    3: (previous) => ({
+      ...previous,
+      options: { highlightFirst: false, ...previous.options },
+    }),
+  },
   load,
 };

@@ -50,6 +50,9 @@
   --color-accent: var(--mx-accent);
   --color-accent-foreground: var(--mx-accent-foreground);
   --color-border: var(--mx-border);
+  --color-border-strong: var(--mx-border-strong);
+  --color-chart-muted: var(--mx-chart-muted);
+  --color-chart-guide: var(--mx-chart-axis-label);
   --color-ring: var(--mx-ring);
   --color-danger: var(--mx-danger);
   --color-danger-foreground: var(--mx-danger-foreground);
@@ -119,6 +122,7 @@
   /* Todo `p-4`, `gap-2` o `h-10` es un múltiplo de la unidad del tema. */
   --spacing: var(--mx-space-unit);
   --spacing-control: var(--mx-control-height);
+  --spacing-control-small: var(--mx-control-small-height);
   --spacing-control-x: var(--mx-control-padding-x);
   --spacing-touch: var(--mx-touch-height);
   --spacing-nav-bar: var(--mx-nav-bar-height);
@@ -172,6 +176,10 @@
 @utility border-b-thick {
   border-bottom-style: var(--tw-border-style, solid);
   border-bottom-width: var(--mx-border-thick);
+}
+@utility border-t-thick {
+  border-top-style: var(--tw-border-style, solid);
+  border-top-width: var(--mx-border-thick);
 }
 
 @layer base {

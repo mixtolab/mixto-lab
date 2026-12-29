@@ -5,8 +5,8 @@ import type { ReactNode } from "react";
 export const BODY = "body";
 
 /**
- * La sección: su título y su marco son los de la celda; adentro va su área. El orden de lectura y
- * del teclado es el del documento: no hay nada propio que enfocar.
+ * The section: its title is the cell's and it draws no card of its own (ADR 0296); inside goes its
+ * area. Reading and keyboard order are the document's: there is nothing of its own to focus.
  */
 export default function SectionWidget({ areas }: WidgetViewProps<ReactNode>) {
   return <div className="flex min-w-0 flex-col">{areas[BODY] ?? null}</div>;

@@ -472,7 +472,19 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
         : {}),
       // En una torta y un embudo la etiqueta de fábrica es el nombre: ahí no hay número.
       ...(CARTESIAN.has(series.type) ? { label: { ...dict(raw.label), formatter: label } } : {}),
-      ...(series.type === "line" ? { endLabel: { ...dict(raw.endLabel), formatter: label } } : {}),
+      ...(series.type === "line"
+        ? {
+            endLabel: {
+              ...dict(raw.endLabel),
+              // A value asked for at the end of a line is written short, as its axis writes it.
+              formatter:
+                raw.lastValue === true && valueAxis
+                  ? (params: Dict) =>
+                      valueAxis.ruler.write(pick(params, valueDim, valueDim === "x" ? 0 : 1))
+                  : label,
+            },
+          }
+        : {}),
       tooltip: {
         ...dict(raw.tooltip),
         valueFormatter: (value: unknown, dataIndex?: number) =>

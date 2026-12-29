@@ -2,7 +2,7 @@
  * Piezas comunes de los recorridos. Las personas, el espacio y las claves son inventados.
  * Las pantallas se buscan por su texto en español, el idioma con el que corre el navegador.
  */
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 export const PROPIETARIO = {
   nombre: "Ana Prueba",
@@ -22,6 +22,18 @@ export const ESPACIO = { nombre: "Espacio de prueba", direccion: "espacio-de-pru
 const MONEDA_ELEGIDA = "CLP";
 
 export type Persona = typeof PROPIETARIO;
+
+/**
+ * Elige una opción en una lista de la app (un botón que abre la lista), como lo haría una persona:
+ * abre la lista, toca la opción y espera que la lista se cierre.
+ */
+export async function elegirOpcion(campo: Locator, opcion: string): Promise<void> {
+  await campo.click();
+  const lista = campo.page().getByRole("listbox");
+  await lista.getByRole("option", { name: opcion, exact: true }).click();
+  await expect(lista).toBeHidden();
+  await expect(campo).toContainText(opcion);
+}
 
 /** Llena el primer arranque con la persona propietaria y la clave que se diga, y lo envía. */
 export async function enviarPrimerArranque(page: Page, clave = PROPIETARIO.clave): Promise<void> {

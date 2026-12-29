@@ -57,7 +57,8 @@ describe("armazón", () => {
   });
 
   it("muestra ajustes solo a quien tiene permiso", () => {
-    expect(count(render({ canSettings: true }), 'href="/w/huerto-norte/settings"')).toBe(2);
+    // The sidebar links them; the phone keeps them behind «More».
+    expect(count(render({ canSettings: true }), 'href="/w/huerto-norte/settings"')).toBe(1);
     expect(render({ canSettings: false })).not.toContain("/settings");
   });
 
@@ -93,5 +94,20 @@ describe("armazón", () => {
     expect(html).toContain('aria-label="Main navigation"');
     expect(html).toContain(">Home<");
     expect(html).not.toContain("Inicio");
+  });
+
+  it("the phone bar holds four places: home, pages, data and more (ADR 0296)", () => {
+    const bar = (canSettings: boolean) => {
+      const html = render({ canSettings });
+      return html.slice(html.lastIndexOf("<nav "));
+    };
+    const full = bar(true);
+    expect(count(full, "<li ")).toBe(4);
+    expect(full).toContain('aria-label="Datos"');
+    expect(full).toContain('aria-label="Más"');
+    // Without permissions only home is left, with no empty menus.
+    const least = bar(false);
+    expect(count(least, "<li ")).toBe(1);
+    expect(least).not.toContain("aria-haspopup");
   });
 });

@@ -2,10 +2,12 @@
  * La variación de un indicador como la dibuja Tinta (ADR 0149): una flecha y el porcentaje en el
  * color de su tono, sin caja, y al lado contra qué se compara. Qué es subir o bajar y qué tono le
  * toca lo deciden `deltaDirection` y `deltaTone` del sistema de diseño, los mismos de su insignia.
- * La dirección va también con palabras, para quien no ve la flecha. Si la variación es buena o
- * mala no lo dice solo el color: lo dice una palabra a la vista («mejor», «peor»), que lee también
- * un lector de pantalla y entiende quien no distingue los colores (ADR 0184). Con el período en
- * curso (`pending`) no se juzga: va en gris y sin palabra, porque faltan días (ADR 0264).
+ * La dirección va también con palabras, para quien no ve la flecha. Whether a change is good or
+ * bad is not told by color alone: the word («better», «worse») is always there for a screen reader,
+ * and it shows when the arrow by itself would mislead, that is, when going up is bad or going down
+ * is good (ADR 0296, which narrows ADR 0184 so the usual case does not repeat it on every figure).
+ * Con el período en curso (`pending`) no se juzga: va en gris y sin palabra, porque faltan días
+ * (ADR 0264).
  */
 import {
   type BadgeTone,
@@ -68,6 +70,8 @@ export function Delta({
   const tone = deltaTone(direction, pending ? "neither" : goodWhen);
   // Qué palabra le toca a cada tono lo decide el sistema de diseño, como en su insignia.
   const word = deltaToneWord(tone);
+  // «Up is good» is how an arrow reads on its own; only when that is false does the word show.
+  const misleading = word !== null && (direction === "up") !== (word === "good");
   return (
     <span className="flex flex-wrap items-center gap-x-2">
       <span
@@ -84,7 +88,12 @@ export function Delta({
         </svg>
         <span className="sr-only">{labels[direction]} </span>
         {text}
-        {word === null ? null : <span className="text-caption font-regular"> {tones[word]}</span>}
+        {word === null ? null : (
+          <span className={misleading ? "text-caption font-regular" : "sr-only"}>
+            {" "}
+            {tones[word]}
+          </span>
+        )}
       </span>
       {note === null ? null : (
         <span className="numeric min-w-0 break-words text-caption text-muted-foreground">

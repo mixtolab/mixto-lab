@@ -24,12 +24,15 @@ export function LazyMenu<Props extends object>({
   trigger,
   panelProps,
   noticePosition,
+  className = "relative",
 }: {
   load: () => Promise<ComponentType<Props & { trigger: MenuTriggerProps }>>;
   trigger: MenuTriggerProps;
   panelProps: Props;
   /** Dónde queda el aviso de que no se pudo abrir, respecto del botón. */
   noticePosition: string;
+  /** The box around the button before the menu loads: it has to stretch what the button does. */
+  className?: string;
 }) {
   const t = useTranslations("shell");
   const [Panel, setPanel] = useState<ComponentType<Props & { trigger: MenuTriggerProps }>>();
@@ -60,7 +63,7 @@ export function LazyMenu<Props extends object>({
   };
 
   return (
-    <div className="relative">
+    <div className={className}>
       <button
         type="button"
         {...trigger}

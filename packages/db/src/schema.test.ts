@@ -18,6 +18,7 @@ import {
   F1_TABLES,
   F2_TABLES,
   F2B_TABLES,
+  F3_TABLES,
   F4_TABLES,
   F5A_TABLES,
   fileUpload,
@@ -41,7 +42,7 @@ import { ensureDefaultTheme } from "./seed";
 import { createTestDatabase, type TestDatabase } from "./test-database";
 
 /** Migraciones versionadas en `packages/db/drizzle`. */
-const MIGRATION_COUNT = 45;
+const MIGRATION_COUNT = 47;
 
 let t: TestDatabase;
 let db: Database;
@@ -98,12 +99,20 @@ async function failure(run: () => Promise<unknown>): Promise<string> {
 }
 
 describe("migraciones", () => {
-  it("dejan exactamente las tablas de F0, F1, F2, F2b, F4 y F5a", async () => {
+  it("dejan exactamente las tablas de F0, F1, F2, F2b, F3, F4 y F5a", async () => {
     const r = await db.execute<{ table_name: string }>(
       sql`select table_name from information_schema.tables where table_schema = 'public' order by 1`,
     );
     expect(r.rows.map((x) => x.table_name).sort()).toEqual(
-      [...F0_TABLES, ...F1_TABLES, ...F2_TABLES, ...F2B_TABLES, ...F4_TABLES, ...F5A_TABLES].sort(),
+      [
+        ...F0_TABLES,
+        ...F1_TABLES,
+        ...F2_TABLES,
+        ...F2B_TABLES,
+        ...F3_TABLES,
+        ...F4_TABLES,
+        ...F5A_TABLES,
+      ].sort(),
     );
   });
 
@@ -149,6 +158,8 @@ describe("migraciones", () => {
         "agent_call_window",
         "agent_grant",
         "agent_settings",
+        "analyst_settings",
+        "analyst_turn",
         "audit_log",
         "catalog_snapshot",
         "comparison_rule",
@@ -184,6 +195,7 @@ describe("migraciones", () => {
         "user_attribute",
         "user_attribute_value",
         "user_page_state",
+        "user_page_favorite",
       ].sort(),
     );
     expect(r.rows.every((x) => x.rule === "c")).toBe(true);

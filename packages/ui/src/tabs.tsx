@@ -54,7 +54,7 @@ export function Tabs({
         className={cn(
           "flex gap-1 overflow-x-auto border-b",
           // Debajo del encabezado fijo de la app, si lo hay (`--mx-sticky-top`).
-          sticky && "sticky top-[var(--mx-sticky-top,0px)] layer-sticky bg-card",
+          sticky && "sticky top-[var(--mx-sticky-top,0px)] layer-sticky bg-background",
         )}
       >
         {items.map((item, index) => (

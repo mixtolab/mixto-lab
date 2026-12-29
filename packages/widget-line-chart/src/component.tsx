@@ -29,12 +29,17 @@ export function linePlan(main: WidgetResult, chosen: LineOptions): SeriesPlan {
   });
   return {
     axis: "axis",
-    series: parts.map((part) =>
-      part.position < projections ? { ...part, projection: "projection" } : part,
-    ),
+    series: parts.map((part) => ({
+      ...part,
+      tone: chosen.styles[part.position],
+      projection: part.position < projections ? "projection" : part.projection,
+    })),
     valueAxes: [{ slot: "values", form: chosen.form }],
     horizontal: false,
     marks: chosen.marks,
+    endValues: chosen.endValues,
+    // A stack is read by its height, so it keeps its zero.
+    fromZero: chosen.fromZero || chosen.area === "stacked",
   };
 }
 
@@ -92,7 +97,9 @@ export default function LineChart({
   }
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-      {chosen.showLegend && names.length > 1 ? <ChartLegend names={names} /> : null}
+      {chosen.showLegend && names.length > 1 ? (
+        <ChartLegend names={names} lines={plan.series.map((part) => part.tone)} />
+      ) : null}
       {plan.series.some((part) => part.projection !== null) ? (
         <p className="m-0 text-caption text-muted-foreground">{t("projected")}</p>
       ) : null}

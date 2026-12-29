@@ -23,7 +23,7 @@ import {
   validatePage,
 } from "@mixto/core";
 import type { FormatEnvironment, FormatReason } from "@mixto/core/format";
-import { areasOf } from "./manifest";
+import { areasOf, type WidgetCategory } from "./manifest";
 import {
   checkWidgets,
   culprits,
@@ -212,6 +212,12 @@ export interface WidgetInteractions {
  * estados (cargando, sin datos, error, sin permiso, truncado, atrasado) los pone él (D5), y un
  * componente nunca los dibuja. `Node` es lo que dibuja la librería de interfaz.
  */
+/** Calendar dates (`YYYY-MM-DD`), both ends included. */
+export interface WidgetPeriod {
+  readonly from: string;
+  readonly to: string;
+}
+
 export interface WidgetViewProps<Node = unknown> {
   /** El identificador del widget en la página. */
   readonly id: string;
@@ -237,6 +243,12 @@ export interface WidgetViewProps<Node = unknown> {
    * llama al origen de la imagen. Opcional, como `interactions`: el visor la pasa siempre.
    */
   readonly images?: WidgetImages | undefined;
+  /**
+   * The dates the page is showing, resolved by the server in the workspace's time zone, so a
+   * widget can name them (ADR 0297). `null` or absent if the page has no single date range with
+   * a value.
+   */
+  readonly period?: WidgetPeriod | null | undefined;
 }
 
 export interface WidgetImages {
@@ -265,6 +277,8 @@ export type PreparedWidget =
       readonly options: unknown;
       /** Los nombres de sus áreas, o `null` si no es un contenedor. */
       readonly areas: readonly string[] | null;
+      /** La categoría de su tipo: de ella sale el marco de su celda (ADR 0292). */
+      readonly category: WidgetCategory;
     }
   | {
       readonly status: "unavailable";
@@ -373,10 +387,16 @@ export function preparePageWidgets(raw: unknown, registry: WidgetRegistry): Prep
     const definition = registry.get(widget.type);
     const version = definition?.versions[widget.typeVersion];
     const options = resolveWidgetOptions(registry, widget);
-    if (!version || options === null) {
+    if (!definition || !version || options === null) {
       return { status: "unavailable", widget: original, reason: "check_failed" };
     }
-    return { status: "ready", widget, options, areas: areasOf(version, options) };
+    return {
+      status: "ready",
+      widget,
+      options,
+      areas: areasOf(version, options),
+      category: definition.manifest.category,
+    };
   });
   return { ok: true, page, widgets: prepared, errors };
 }

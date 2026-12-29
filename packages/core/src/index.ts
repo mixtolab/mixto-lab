@@ -1,5 +1,6 @@
 export * from "./agent-activity";
 export * from "./agent-output";
+export * from "./analyst";
 export * from "./audit";
 export * from "./cache-policy";
 export * from "./catalog";

@@ -13,6 +13,9 @@ const DEFAULTS: LineOptions = {
   showCompared: true,
   form: DEFAULT_FORM,
   marks: NO_MARKS,
+  styles: [],
+  endValues: true,
+  fromZero: false,
 };
 
 describe("las opciones de la línea", () => {

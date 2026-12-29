@@ -818,6 +818,102 @@ export function calendarNames(locale: string): {
   };
 }
 
+/** Lo que escribe la hoja de un mes (ADR 0292). Cada día va como `AAAA-MM-DD`, sin zona. */
+export interface CalendarWriter {
+  /** El mes y el año del día: «septiembre de 2026». */
+  month(day: string): string;
+  /** El día de la semana en una letra o dos, para la cabecera de la hoja. */
+  weekdayShort(day: string): string;
+  /** El día de la semana entero, para quien lee la cabecera con un lector de pantalla. */
+  weekdayLong(day: string): string;
+  /** El número del día en el mes, con los números del idioma. */
+  dayNumber(day: string): string;
+  /** La fecha entera, con el día de la semana: lo que dice un lector de pantalla en cada día. */
+  full(day: string): string;
+  /** La fecha como se lee en un campo: «14 dic 2026». */
+  date(day: string): string;
+  /** El año del día: «2026». */
+  year(day: string): string;
+  /** Un período corto, con o sin año: «14–20 dic». Con un solo día, ese día. */
+  range(from: string, to: string, withYear: boolean): string;
+}
+
+const CALENDAR_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** El día `AAAA-MM-DD` como el instante de su medianoche en UTC; `null` si no es un día. */
+function calendarDate(day: string): Date | null {
+  const match = CALENDAR_DAY.exec(day);
+  if (!match) return null;
+  const [year, month, dayOfMonth] = [Number(match[1]), Number(match[2]) - 1, Number(match[3])];
+  const date = new Date(0);
+  // `setUTCFullYear` y no `Date.UTC`, que lee los años 0 a 99 como 1900 a 1999.
+  date.setUTCFullYear(year, month, dayOfMonth);
+  // Un 30 de febrero pasaría a marzo: no es un día.
+  const same =
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month &&
+    date.getUTCDate() === dayOfMonth;
+  return same ? date : null;
+}
+
+/** Escribe un período de calendario en un idioma; lo que no es un día se devuelve tal cual. */
+function rangeWriter(locale: string): CalendarWriter["range"] {
+  const make = (withYear: boolean) => {
+    const options: Intl.DateTimeFormatOptions = {
+      day: "numeric",
+      month: "short",
+      ...(withYear ? { year: "numeric" } : {}),
+      calendar: "gregory",
+      timeZone: "UTC",
+    };
+    try {
+      return new Intl.DateTimeFormat(locale, options);
+    } catch {
+      return new Intl.DateTimeFormat(undefined, options);
+    }
+  };
+  const short = make(false);
+  const long = make(true);
+  return (from, to, withYear) => {
+    const start = calendarDate(from);
+    const end = calendarDate(to);
+    if (start === null || end === null) return `${from} – ${to}`;
+    return (withYear ? long : short).formatRange(start, end);
+  };
+}
+
+/**
+ * Las formas de escribir la hoja de un mes en un idioma. Las fechas son de calendario, sin hora:
+ * se escriben en UTC para que ninguna zona las corra de día. Un idioma mal escrito no tumba la
+ * pantalla: se escribe con el del equipo, que es lo que hace `Intl` con un idioma que no conoce.
+ * Lo que no es un día se devuelve tal cual.
+ */
+export function calendarWriter(locale: string): CalendarWriter {
+  const make = (options: Intl.DateTimeFormatOptions): ((day: string) => string) => {
+    const all = { ...options, calendar: "gregory", timeZone: "UTC" } as const;
+    let format: Intl.DateTimeFormat;
+    try {
+      format = new Intl.DateTimeFormat(locale, all);
+    } catch {
+      format = new Intl.DateTimeFormat(undefined, all);
+    }
+    return (day) => {
+      const date = calendarDate(day);
+      return date === null ? day : format.format(date);
+    };
+  };
+  return {
+    month: make({ month: "long", year: "numeric" }),
+    weekdayShort: make({ weekday: "narrow" }),
+    weekdayLong: make({ weekday: "long" }),
+    dayNumber: make({ day: "numeric" }),
+    full: make({ dateStyle: "full" }),
+    date: make({ dateStyle: "medium" }),
+    year: make({ year: "numeric" }),
+    range: rangeWriter(locale),
+  };
+}
+
 // ── El formateador ─────────────────────────────────────────────────────────────────────
 
 export interface Formatter {

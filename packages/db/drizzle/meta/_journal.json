@@ -316,6 +316,20 @@
       "when": 1798475377011,
       "tag": "0050_agent_activity",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798499718284,
+      "tag": "0051_user_page_favorite",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1798500625337,
+      "tag": "0052_analyst",
+      "breakpoints": true
     }
   ]
 }

@@ -12,7 +12,7 @@ import {
   TIME_STYLES,
   VALUE_FORMAT_KINDS,
 } from "@mixto/core";
-import { drawDeclared } from "./declared";
+import { type DeclaredTones, drawDeclared } from "./declared";
 import { isRow } from "./pick";
 import { checkTimeAxes } from "./time-axis";
 import { bindValues, type ChartValues } from "./value-format";
@@ -73,8 +73,18 @@ const FORMATTING_KEY = /formatter|precision/i;
 /** Los únicos lugares donde una opción declara una forma. */
 const DECLARATION = /^(?:(?:xAxis|yAxis|visualMap)(?:\[\d+\])?|series\[\d+\])\.valueFormat$/;
 /** Lo que una serie declara con un sí o un no, y `declared.ts` dibuja (ADR 0194). */
-const FLAG = /^series\[\d+\]\.(?:projected|compared|spacer|shareStack|markArea\.filled)$/;
-const FLAG_KEYS = new Set(["projected", "compared", "spacer", "shareStack", "filled"]);
+const FLAG =
+  /^series\[\d+\]\.(?:projected|compared|muted|goalLine|lastValue|spacer|shareStack|markArea\.filled)$/;
+const FLAG_KEYS = new Set([
+  "projected",
+  "compared",
+  "muted",
+  "goalLine",
+  "lastValue",
+  "spacer",
+  "shareStack",
+  "filled",
+]);
 /**
  * Lo que dice la etiqueta de cada marca de una serie (ADR 0204): su valor, su parte del todo o
  * solo su nombre. Es la única declaración que no es un sí o un no: son tres cosas distintas. La
@@ -255,7 +265,7 @@ function walk(value: unknown, path: string, depth: number): void {
       if (!FLAG.test(here)) {
         throw new ChartOptionError(
           here,
-          "goes on a series (projected, compared, spacer, shareStack) or on its markArea",
+          "goes on a series (projected, compared, muted, goalLine, lastValue, spacer, shareStack) or on its markArea",
         );
       }
       if (typeof inner !== "boolean") throw new ChartOptionError(here, "is true or false");
@@ -480,6 +490,11 @@ function checkDeclared(series: Series, path: string): void {
   if (series.compared === true && (series.type !== "line" || series.projected === true)) {
     throw new ChartOptionError(`${path}.compared`, "only a line that is not a projection");
   }
+  for (const flag of ["muted", "goalLine", "lastValue"] as const) {
+    if (series[flag] === true && series.type !== "line") {
+      throw new ChartOptionError(`${path}.${flag}`, "only a line takes this");
+    }
+  }
   checkLabelShows(series, path);
   checkMarkValues(series, path);
   if (series.spacer === true) {
@@ -536,12 +551,13 @@ export function drawableOption(
   option: ChartOption,
   motion: boolean,
   values: ChartValues,
+  tones?: DeclaredTones,
 ): Record<string, unknown> {
   checkChartOption(option);
   const written = bindValues(option, values);
   const bound: Record<string, unknown> & { series: Record<string, unknown>[] } = {
     ...written,
-    series: (written.series as Record<string, unknown>[]).map(drawDeclared),
+    series: (written.series as Record<string, unknown>[]).map((one) => drawDeclared(one, tones)),
   };
   const tooltip = bound.tooltip as Record<string, unknown> | undefined;
   return {

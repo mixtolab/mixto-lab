@@ -8,6 +8,7 @@ import { factoryTheme } from "./theme";
 import {
   chartScale,
   componentSizes,
+  DENSITIES,
   fontWeightScale,
   radiusScale,
   strokeScale,
@@ -33,8 +34,15 @@ describe("las escalas de la base", () => {
     }
   });
 
-  it("un control mide 36 de alto y lo que se toca con el dedo, 44", () => {
-    expect(componentSizes.controlHeight.comfortable).toBe(36);
+  it("un control mide 32 de alto, el chico 28 y lo que se toca con el dedo, 44", () => {
+    // Las de la muestra aprobada (ADR 0292).
+    expect(componentSizes.controlHeight.comfortable).toBe(32);
+    expect(componentSizes.controlSmallHeight.comfortable).toBe(28);
+    for (const density of DENSITIES) {
+      expect(componentSizes.controlSmallHeight[density]).toBeLessThan(
+        componentSizes.controlHeight[density],
+      );
+    }
     expect(componentSizes.touchHeight.comfortable).toBe(44);
     expect(componentSizes.tableRowHeight.comfortable).toBe(44);
     expect(componentSizes.cardPadding.comfortable).toBe(20);
@@ -80,6 +88,8 @@ describe("las escalas de la base", () => {
       markGap: 2,
       valueTicks: 4,
       trackHeight: 8,
+      endLabelGap: 8,
+      endLabelShare: 0.3,
     });
     expect(strokeScale.line).toBe(chartScale.lineWidth);
   });

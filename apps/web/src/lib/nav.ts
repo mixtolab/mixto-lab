@@ -130,3 +130,40 @@ export function settingsTabs(
     href: workspaceHref(slug, `/settings/${tab.id}`),
   }));
 }
+
+/** One place of the phone's bottom bar: a section, or a menu with several. */
+export type PhoneEntry =
+  | { kind: "link"; item: NavItem }
+  | { kind: "menu"; id: "data" | "more"; items: NavItem[] };
+
+const PHONE_DIRECT: readonly NavSection["id"][] = ["home", "pages"];
+const PHONE_DATA: readonly NavSection["id"][] = ["connections", "datasets", "models"];
+
+/**
+ * The bottom bar holds at most four places (ADR 0296): home, pages, the data sections together
+ * and the rest under «More». Sections the person may not see leave no place behind, and a data
+ * group of one is just that section.
+ */
+export function phoneNav(items: readonly NavItem[]): PhoneEntry[] {
+  const link = (item: NavItem): PhoneEntry => ({ kind: "link", item });
+  const data = items.filter((item) => PHONE_DATA.includes(item.id));
+  const rest = items.filter(
+    (item) => !PHONE_DIRECT.includes(item.id) && !PHONE_DATA.includes(item.id),
+  );
+  return [
+    ...items.filter((item) => PHONE_DIRECT.includes(item.id)).map(link),
+    ...(data.length > 1 ? [{ kind: "menu", id: "data", items: data } as const] : data.map(link)),
+    ...(rest.length > 0 ? [{ kind: "menu", id: "more", items: rest } as const] : []),
+  ];
+}
+
+/**
+ * The phone's bar has no list of published pages, so there «Pages» is also where one is looked at
+ * (`/w/[slug]/p/...`). The sidebar marks the page itself.
+ */
+export function isPhoneActive(item: NavItem, pathname: string): boolean {
+  if (item.id === "pages" && pathname.startsWith(item.match.href.replace(/\/pages$/, "/p/"))) {
+    return true;
+  }
+  return isActive(item, pathname);
+}

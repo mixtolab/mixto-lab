@@ -84,6 +84,43 @@ describe("tema como variables CSS", () => {
     expect(css).toContain('@media (prefers-color-scheme: dark){:root[data-mode="system"]{');
   });
 
+  it("el borde marcado sale del filo y de la tinta del tema, como el de la muestra", () => {
+    const css = themeCss(tokens());
+    expect(declarations(css, ":root").get("--mx-border-strong")).toBe(
+      "color-mix(in srgb,var(--mx-border),var(--mx-foreground) 8%)",
+    );
+    // Lo que da esa mezcla con el tema de fábrica, contra el de la muestra: #dad7d0 y #3a3936.
+    const rgb = (hex: string) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+    for (const [mode, sample] of [
+      ["light", "#dad7d0"],
+      ["dark", "#3a3936"],
+    ] as const) {
+      const foreground = rgb(factoryTheme[mode].foreground);
+      rgb(factoryTheme[mode].border).forEach((channel, i) => {
+        const mixed = channel * 0.92 + (foreground[i] ?? 0) * 0.08;
+        expect(Math.abs(mixed - (rgb(sample)[i] ?? 0)), `${mode} ${i}`).toBeLessThanOrEqual(2.5);
+      });
+    }
+  });
+
+  it("has a quiet gray for what charts compare against, close to the sample's", () => {
+    const css = themeCss(tokens());
+    expect(declarations(css, ":root").get("--mx-chart-muted")).toBe(
+      "color-mix(in srgb,var(--mx-chart-axis),var(--mx-foreground) 9%)",
+    );
+    const rgb = (hex: string) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+    for (const [mode, sample] of [
+      ["light", "#c9c5bd"],
+      ["dark", "#56544e"],
+    ] as const) {
+      const foreground = rgb(factoryTheme[mode].foreground);
+      rgb(factoryTheme[mode].chartAxis).forEach((channel, i) => {
+        const mixed = channel * 0.91 + (foreground[i] ?? 0) * 0.09;
+        expect(Math.abs(mixed - (rgb(sample)[i] ?? 0)), `${mode} ${i}`).toBeLessThanOrEqual(12);
+      });
+    }
+  });
+
   it("un color cambiado en el tema sale tal cual en la hoja", () => {
     const t = tokens();
     t.light.primary = "#0f766e";

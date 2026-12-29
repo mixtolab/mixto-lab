@@ -99,6 +99,14 @@ export function sparkPath(values: readonly number[]): string {
     .join(" ");
 }
 
+/** The last step of the series, on the same scale as `sparkPath`: what the accent color marks. */
+export function sparkTail(values: readonly number[]): string {
+  return sparkPoints(values)
+    .slice(-2)
+    .map(({ x, y }, i) => `${i === 0 ? "M" : "L"}${at(x)} ${at(y)}`)
+    .join(" ");
+}
+
 /**
  * El punto del último valor: un trazo casi sin largo que, con la punta redonda, se ve como un
  * círculo del grosor del trazo. Un `<circle>` se deformaría al estirar el dibujo.

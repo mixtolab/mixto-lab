@@ -21,6 +21,7 @@
     "./control-text": "./src/control-text.ts",
     "./delta": "./src/delta.tsx",
     "./figure": "./src/figure.tsx",
+    "./filter-chip": "./src/filter-chip.tsx",
     "./legend": "./src/legend.tsx",
     "./name": "./src/name.ts",
     "./numbers": "./src/numbers.ts",
@@ -29,7 +30,8 @@
     "./series": "./src/series.ts",
     "./series-schema": "./src/series-schema.ts",
     "./spark": "./src/spark.ts",
-    "./sparkline": "./src/sparkline.tsx"
+    "./sparkline": "./src/sparkline.tsx",
+    "./tint": "./src/tint.tsx"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
