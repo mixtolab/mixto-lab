@@ -1,92 +1,92 @@
-# 0236. El editor de páginas: la galería, la página dibujada y su código
+# 0236. The page editor: the gallery, the drawn page and its code
 
-Fecha: 2026-12-26. Estado: propuesta, con la tarea 21 de F2.
+Date: 2026-12-26. Status: proposed, with F2 task 21.
 
-## Qué faltaba
+## What was missing
 
-Las páginas se guardaban, publicaban y veían (ADR 0159 y 0166), pero crearlas y cambiarlas era solo
-por la API.
+Pages were saved, published and seen (ADR 0159 and 0166), but creating and changing them was only
+through the API.
 
-## Qué se decidió
+## What was decided
 
-**Las pantallas usan las rutas que ya había.** Lista, página nueva, guardar, publicar, revisar y
-versiones van por las mismas rutas que cualquier otro cliente. No hay un camino aparte para la app.
+**The screens use the routes that already existed.** List, new page, saving, publishing, checking and
+versions go through the same routes as any other client. There is no separate path for the app.
 
-**Se abre en la página, no en el código.** Quien arma páginas no tiene por qué programar: a la
-izquierda la galería y las versiones, a la derecha la página dibujada. El documento queda en la
-pestaña «Código», para quien lo quiera. Los problemas que encuentre la revisión se ven también bajo
-la página, y al tocar uno se abre el código en ese lugar.
+**It opens on the page, not on the code.** Whoever builds pages has no reason to program: on the
+left the gallery and the versions, on the right the drawn page. The document stays in the
+"Código" tab, for whoever wants it. The problems the check finds are also seen under
+the page, and on touching one the code opens at that place.
 
-**Agregar un widget guarda.** La vista previa dibuja lo guardado; para que el widget se vea aparecer
-con sus datos, agregarlo guarda una versión nueva y la pantalla lo lleva a la vista. Guardar no
-publica, y las versiones anteriores quedan. Guarda el documento entero, con lo que hubiera escrito a
-mano sin guardar. Si guardar falla, el widget queda en el borrador y se dice arriba. La otra salida,
-dibujar lo que aún no se guarda, pide una ruta que dé datos a un documento cualquiera: queda para
-otra tarea.
+**Adding a widget saves.** The preview draws what is saved; so that the widget is seen appearing
+with its data, adding it saves a new version and the screen takes it into view. Saving does not
+publish, and earlier versions remain. It saves the whole document, with what had been written by
+hand without saving. If saving fails, the widget stays in the draft and it is said above. The other way out,
+drawing what is not yet saved, asks for a route that gives data to any document: it is left for
+another task.
 
-**El documento es el texto que se edita.** La galería no tiene un modelo propio: agrega el widget al
-JSON y la persona puede seguir cambiándolo. Qué pide cada tipo (ranuras, roles, tipos de columna,
-tamaño, opciones obligatorias) sale de su definición (ADR 0157). Ninguna pantalla nombra un tipo.
+**The document is the text that is edited.** The gallery has no model of its own: it adds the widget to the
+JSON and the person can keep changing it. What each type asks for (slots, roles, column types,
+size, mandatory options) comes from its definition (ADR 0157). No screen names a type.
 
-**Qué vale lo dice el servidor.** El editor pide la revisión mientras se escribe (la misma de guardar
-y publicar) y muestra cada problema con su frase. El navegador no revisa por su cuenta.
+**The server says what holds.** The editor asks for the check while one types (the same as on saving
+and publishing) and shows each problem with its sentence. The browser does not check on its own.
 
-**La vista previa dibuja la versión guardada**, no lo que aún no se guarda. Sus datos se piden por
-una ruta nueva, `POST /api/w/{slug}/pages/{pageId}/versions/{versionId}/data`, con el mismo cuerpo y
-la misma respuesta que la de la página publicada. Pide `page.edit`, y el motor sigue exigiendo
-`query.edit` sobre cada dataset que la versión publicada no declare: la vista previa no le muestra a
-nadie un dato que no podía ver. Por eso no es un contrato nuevo: es el mismo protocolo sobre otra
-versión de la misma página. Los vínculos entre widgets y datos salen siempre de la versión guardada
-que el servidor lee, nunca del navegador.
+**The preview draws the saved version**, not what is not yet saved. Its data is asked for through
+a new route, `POST /api/w/{slug}/pages/{pageId}/versions/{versionId}/data`, with the same body and
+the same answer as that of the published page. It asks for `page.edit`, and the engine still requires
+`query.edit` on each dataset that the published version does not declare: the preview shows nobody
+a piece of data they could not see. That is why it is not a new contract: it is the same protocol over another
+version of the same page. The bindings between widgets and data always come from the saved version
+the server reads, never from the browser.
 
-**Va dentro de la pantalla, no en un marco.** La política de contenido prohíbe los marcos
-(`frame-ancestors 'none'`, ADR 0058). La grilla de la vista previa mira el ancho de su contenedor
-(`@container`) y no el de la ventana. La página publicada decide por la ventana (768 y 1024), pero
-la galería le quita ancho a la vista previa: con los mismos cortes mostraría la disposición de
-teléfono en un computador. Por eso la vista previa pasa a la de escritorio desde 640 y no muestra la
-de tableta.
+**It goes inside the screen, not in a frame.** The content policy forbids frames
+(`frame-ancestors 'none'`, ADR 0058). The preview grid looks at the width of its container
+(`@container`) and not at that of the window. The published page decides by the window (768 and 1024), but
+the gallery takes width away from the preview: with the same breakpoints it would show the phone
+layout on a computer. That is why the preview moves to the desktop one from 640 and does not show the
+tablet one.
 
-**Desde la vista previa, abrir otra página abre otra pestaña**: irse de la pantalla perdería lo
-escrito. Los enlaces de la app preguntan antes de salir con cambios sin guardar.
+**From the preview, opening another page opens another tab**: leaving the screen would lose what was
+typed. The app links ask before leaving with unsaved changes.
 
-**Sin librerías nuevas.** El editor usa el CodeMirror que ya usa el de consultas. Los colores del
-JSON y el autocompletado son propios: el autocompletado sale del esquema del documento (ADR 0151),
-del de las opciones de cada tipo y de los datasets publicados.
+**Without new libraries.** The editor uses the CodeMirror the query one already uses. The colors of the
+JSON and the autocomplete are our own: the autocomplete comes from the document schema (ADR 0151),
+from that of each type's options and from the published datasets.
 
-**Los datos que no caben lo dicen.** Cuando un resultado llega cortado por el tope de filas o de
-tamaño, o sus cuentas no caben en la memoria dada, calcular sobre una parte daría números falsos. La
-parte de ese widget lleva `cause: "too_much_data"` y la pantalla dice la causa y qué hacer, sin
-ofrecer reintentar. Cambiar el tope de fondo queda para el cubo de datos.
+**Data that does not fit says so.** When a result arrives cut by the cap of rows or of
+size, or its counts do not fit in the given memory, computing over a part would give false numbers. The
+part of that widget carries `cause: "too_much_data"` and the screen says the cause and what to do, without
+offering to retry. Changing the underlying cap is left for the data cube.
 
-**Un widget nuevo no deja huecos.** Cada fila de la grilla suma el ancho completo y sus piezas tienen
-el mismo alto. El nuevo toma lo que sobra de la última fila; si esa fila está repartida en partes
-iguales y de alto parecido, se reparte de nuevo con él (cuatro cifras, dos gráficos); si no, abre una
-fila entera. Repartir cambia el ancho de los que ya estaban, solo en esa fila. Lo armado a mano con
-anchos distintos no se toca.
+**A new widget does not leave gaps.** Each row of the grid adds up to the full width and its pieces have
+the same height. The new one takes what is left over from the last row; if that row is split in equal
+parts of similar height, it is split again with it (four figures, two charts); if not, it opens a
+whole row. Splitting changes the width of those that were already there, only in that row. What was built by hand with
+different widths is not touched.
 
-**Lo escrito no depende de salir bien.** Cada editor abierto deja su borrador en el navegador, por
-persona y página, con un identificador al azar y la versión sobre la que se escribió: cubre el botón
-Atrás, una recarga, una sesión terminada o cualquier salida que no pregunta. Dos pestañas no se
-pisan, y lo escrito mientras se guarda queda como borrador de la versión nueva. Un borrador solo se
-borra cuando su texto ya está guardado, cuando otro editor se lo lleva o cuando la persona lo
-descarta; los que no se ponen solos se ofrecen de a uno. Si otra pestaña borra el de un editor que
-sigue abierto con cambios, este lo vuelve a escribir. Se supone que el navegador deja escribir;
-si no, queda el aviso al salir, que es lo que había. No es una copia en el servidor: en otro equipo
-no está.
+**What was typed does not depend on leaving properly.** Each open editor leaves its draft in the browser, per
+person and page, with a random identifier and the version it was typed on: it covers the Back
+button, a reload, an ended session or any exit that does not ask. Two tabs do not step on
+each other, and what is typed while saving stays as a draft of the new version. A draft is only
+deleted when its text is already saved, when another editor takes it or when the person
+discards it; those that do not apply themselves are offered one at a time. If another tab deletes that of an editor that
+is still open with changes, this one writes it again. It is assumed that the browser lets one write;
+if not, the warning on leaving remains, which is what there was. It is not a copy on the server: on another machine
+it is not there.
 
-**Publicar lo recién editado dice sobre qué versión va.** El botón de la cabecera manda el número de
-la versión que se ve (`baseNumber`, opcional) y el servidor la rechaza con `stale_page` si otra
-persona guardó después, igual que al guardar. Publicar una versión elegida de la lista va sin número:
-ahí se pide justo esa.
+**Publishing what was just edited says which version it goes on.** The header button sends the number of
+the version that is seen (`baseNumber`, optional) and the server rejects it with `stale_page` if another
+person saved afterwards, the same as on saving. Publishing a version chosen from the list goes without a number:
+there exactly that one is asked for.
 
-**Un parámetro obligatorio pide su valor al agregar el widget**, y queda como valor de partida de la
-variable de la página. Sin eso la revisión daba la página por publicable y el widget fallaba siempre.
-Un período (`date`, `date_range`) parte solo con uno relativo, y es el único que comparten dos
-parámetros de distinto nombre. Los números se leen como los escribe el formato del espacio (ADR
-0229) y sin adivinar: «1.5» donde los miles van con punto se rechaza con un ejemplo, y una lista de
-números se separa con punto y coma cuando la coma es la de los decimales.
+**A mandatory parameter asks for its value on adding the widget**, and it stays as the starting value of the
+page variable. Without that the check took the page as publishable and the widget always failed.
+A period (`date`, `date_range`) starts only with a relative one, and it is the only one that two
+parameters with different names share. Numbers are read as the workspace format writes them (ADR
+0229) and without guessing: "1.5" where thousands go with a point is rejected with an example, and a list of
+numbers is separated with a semicolon when the comma is that of the decimals.
 
-## Lo que queda fuera
+## What is left out
 
-La pantalla de reglas de comparación con nombre, la galería de cada widget en cada estado y en los
-dos modos de tema, y renombrar, mover, borrar o duplicar páginas.
+The screen of named comparison rules, the gallery of each widget in each state and in the
+two theme modes, and renaming, moving, deleting or duplicating pages.

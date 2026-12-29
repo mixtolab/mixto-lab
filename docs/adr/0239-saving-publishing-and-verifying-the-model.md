@@ -1,57 +1,57 @@
-# 0239. Guardar, publicar y verificar el modelo de datos
+# 0239. Saving, publishing and verifying the data model
 
-Fecha: 2026-12-27. Estado: propuesto. Construye F5a tarea 3 sobre el contrato del ADR 0225. Lo
-marcado como **propuesta** no estaba pedido.
+Date: 2026-12-27. Status: proposed. It builds F5a task 3 on the contract of ADR 0225. What is
+marked as **proposal** was not asked for.
 
-## Contexto
+## Context
 
-El plan pide métricas con nombre que se creen, se versionen, se verifiquen y puedan volver a una
-versión anterior. El contrato del modelo ya dice que las medidas viven en el documento `data-model` y
-que este tiene versiones publicadas que no cambian, como un dataset.
+The plan asks for named metrics that are created, versioned, verified and can go back to an
+earlier version. The model contract already says that the measures live in the `data-model` document and
+that it has published versions that do not change, like a dataset.
 
-## Decisión
+## Decision
 
-1. **Una métrica es una medida del modelo.** No hay tabla aparte: se versiona con el modelo. Se puede
-   devolver el modelo entero (publicar una versión anterior, anotado como vuelta atrás) o una sola
-   medida (se copia de una versión vieja al borrador). El historial de una medida son las versiones en
-   que cambió lo que calcula.
-2. **Borrador por persona y versiones que no cambian** (`data_model`, `data_model_version`,
-   `data_model_draft`), igual que los datasets. El borrador tiene que ser un modelo bien armado; lo
-   que no calza con los datasets publicados se avisa y solo impide guardar la versión. Un dataset
-   que no es de este espacio no entra al borrador; uno que ya estaba y se borró después se queda y se
-   avisa, para no dejar el borrador sin poder guardarse.
-3. **Quién puede.** Ver y editar pide `query.edit` en cada dataset del modelo. Publicar y borrar piden
-   además acceso completo a las conexiones de esos datasets, los de la versión nueva y los de la
-   publicada. Cambiar qué dataset queda abierto para qué atributo (`openTables`) pide
-   `data_access.manage` y queda en la auditoría; se comparan la tabla y su dataset, porque cambiar
-   cualquiera de los dos abre otra cosa (una segunda tabla del mismo dataset, sin las relaciones
-   que lo limitan, mostraría filas de más).
-4. **Un dataset que filtra por quien pregunta** (`{{user.…}}`) no entra a un modelo. Se revisa al
-   guardar y al publicar, leyendo su consulta publicada; si no se puede leer, se rechaza. Como el
-   dataset puede publicarse de nuevo después, quien ejecute la pregunta tiene que revisarlo otra vez.
-5. **Verificar** pide un permiso nuevo, `content.verify`, que tienen propietario y administrador
-   (**propuesta**, la misma que el plan de F4 pone por defecto), y acceso completo: quien dice que la
-   cifra está bien tiene que poder verla entera. Se verifica una medida de la versión publicada, y
-   necesita descripción. Quien verifica manda la versión del modelo, las de los datasets y los
-   ajustes del espacio que tiene a la vista: si algo cambió entretanto, se rechaza.
-6. **La marca se cae sola.** Se guarda qué versión del modelo se miró, qué versión publicada tenía
-   cada dataset y los ajustes del espacio que pueden cambiar la cifra: la zona horaria y el primer
-   día de la semana (los reciben las consultas de los datasets) y, si la medida puede ser un monto,
-   la moneda (es la del monto que no dice la suya). El idioma y los formatos solo cambian cómo se
-   ordena y se muestra. Una marca sin esos ajustes anotados (anterior a la migración 0044) queda
-   por revisar. Al leer se compara con lo de hoy: la medida, las tablas que alcanza por las
-   relaciones, esas relaciones, el calendario, las tasas si no es un conteo (puede tomar la moneda
-   de su columna sin que el modelo la diga), el tiempo y las tablas abiertas. Si algo cambió, queda «por revisar»; si se vuelve a la versión verificada, vale otra vez.
-   Comparar documentos ya convertidos hace que un cambio de versión de esquema no la tumbe solo.
+1. **A metric is a measure of the model.** There is no separate table: it is versioned with the model. One can
+   bring back the whole model (publish an earlier version, noted as a rollback) or a single
+   measure (it is copied from an old version to the draft). The history of a measure is the versions in
+   which what it computes changed.
+2. **A draft per person and versions that do not change** (`data_model`, `data_model_version`,
+   `data_model_draft`), the same as datasets. The draft has to be a well-built model; what
+   does not fit the published datasets is warned of and only prevents saving the version. A dataset
+   that is not of this workspace does not go into the draft; one that was already there and was deleted afterwards stays and is
+   warned of, so as not to leave the draft unable to be saved.
+3. **Who can.** Seeing and editing asks for `query.edit` on each dataset of the model. Publishing and deleting ask
+   besides for full access to the connections of those datasets, those of the new version and those of the
+   published one. Changing which dataset is left open for which attribute (`openTables`) asks for
+   `data_access.manage` and stays in the audit; the table and its dataset are compared, because changing
+   either of the two opens something else (a second table of the same dataset, without the relationships
+   that limit it, would show rows too many).
+4. **A dataset that filters by whoever asks** (`{{user.…}}`) does not go into a model. It is checked on
+   saving and on publishing, reading its published query; if it cannot be read, it is rejected. Since the
+   dataset can be published again afterwards, whoever runs the question has to check it again.
+5. **Verifying** asks for a new permission, `content.verify`, that owner and administrator have
+   (**proposal**, the same one the F4 plan puts by default), and full access: whoever says the
+   figure is right has to be able to see it whole. A measure of the published version is verified, and
+   it needs a description. Whoever verifies sends the model version, those of the datasets and the
+   workspace settings they have in view: if something changed meanwhile, it is rejected.
+6. **The mark falls by itself.** What is saved is which version of the model was looked at, which published version
+   each dataset had and the workspace settings that can change the figure: the time zone and the first
+   day of the week (the dataset queries receive them) and, if the measure can be an amount,
+   the currency (it is that of the amount that does not say its own). The language and the formats only change how it is
+   ordered and shown. A mark without those settings noted (earlier than migration 0044) is left
+   to be reviewed. On reading it is compared with today's: the measure, the tables it reaches through
+   the relationships, those relationships, the calendar, the rates if it is not a count (it can take the currency
+   of its column without the model saying it), the time and the open tables. If something changed, it is left "to be reviewed"; if one goes back to the verified version, it holds again.
+   Comparing already converted documents makes a change of schema version not knock it down by itself.
 
-## Consecuencias
+## Consequences
 
-- La comparación es amplia a propósito: cambiar la etiqueta de una tabla alcanzada, o la zona del
-  espacio aunque ninguna consulta la use, deja la marca por revisar. Es preferible a una marca
-  puesta sobre algo que cambió.
-- Las fórmulas entraron con la versión 2 del documento ([ADR 0250](0250-the-data-model-version-2.md)).
-  Lo guardado en la versión 1 se convierte al leer. Una medida por fórmula depende también de las medidas
-  que usa: su marca cae y su historial suma una versión cuando cambia cualquiera de ellas.
-- Falta la ruta que responde preguntas sobre el modelo publicado: es el paso siguiente, antes de que
-  un widget lo use (tarea 6). El editor es la tarea 5.
-- El dueño de cada cosa verificada y el estado «obsoleto» llegan con F4 tarea 21.
+- The comparison is broad on purpose: changing the label of a reached table, or the zone of the
+  workspace even if no query uses it, leaves the mark to be reviewed. It is preferable to a mark
+  placed on something that changed.
+- Formulas came in with version 2 of the document ([ADR 0250](0250-the-data-model-version-2.md)).
+  What is saved in version 1 is converted on reading. A formula measure depends also on the measures
+  it uses: its mark falls and its history adds a version when any of them changes.
+- The route that answers questions about the published model is missing: it is the next step, before
+  a widget uses it (task 6). The editor is task 5.
+- The owner of each verified thing and the "obsolete" state arrive with F4 task 21.

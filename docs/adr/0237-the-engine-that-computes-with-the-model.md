@@ -1,93 +1,93 @@
-# 0237. El motor que calcula con el modelo de datos
+# 0237. The engine that computes with the data model
 
-Fecha: 2026-12-27. Estado: construido y revisado en frío. F5a tarea 2. Aplica los ADR
-[0225](0225-data-model-contract.md) (contrato, aprobado por el equipo),
-[0226](0226-large-tables-are-summarized-at-the-source.md) y
-[0227](0227-data-model-schema.md). No cambia ninguna de sus decisiones. Aquí va lo que
-quedó abierto. Lo marcado como **propuesta** no estaba pedido.
+Date: 2026-12-27. Status: built and reviewed cold. F5a task 2. It applies ADR
+[0225](0225-data-model-contract.md) (contract, approved by the team),
+[0226](0226-large-tables-are-summarized-at-the-source.md) and
+[0227](0227-data-model-schema.md). It changes none of their decisions. Here goes what was
+left open. What is marked as **proposal** was not asked for.
 
-## Qué hay
+## What there is
 
-`answerModelQuestion` en `packages/query/src/model/`. Recibe el modelo, la pregunta, los datasets ya
-resueltos, quién pide y una función que corre una sentencia en su fuente. No abre conexiones ni lee
-la base de configuración: eso, las rutas y las pantallas son de las tareas siguientes.
+`answerModelQuestion` in `packages/query/src/model/`. It receives the model, the question, the already
+resolved datasets, who asks and a function that runs a statement on its source. It does not open connections or read
+the configuration database: that, the routes and the screens belong to the following tasks.
 
-## Cómo calcula
+## How it computes
 
-1. **Cada tabla de hechos se agrega sola.** Las medidas de la misma tabla, con el mismo momento de
-   foto y la misma moneda, van en las mismas sentencias. Lo demás va aparte y se junta en memoria por
-   los cortes. Nunca se une un hecho con otro, así que no se duplican filas.
-2. **Se agrupa con `compilePushdown`** (ADR 0226), sobre una consulta que el motor arma alrededor de
-   la del dataset: las relaciones van como `LEFT JOIN`, las tasas y las fotos como subconsultas. No
-   hay un segundo camino para agrupar.
-3. **La llave única se comprueba en la misma sentencia que suma.** Si el lado «uno» repite la llave, o
-   dos vigencias se pisan, falla con `relation_key_not_unique` nombrando la relación. Así se rechaza
-   también el muchos a muchos que aparece en los datos. El código `many_to_many` no se usa: el esquema
-   no deja declararlo.
-4. **Antes de calcular solo se pregunta el primer y el último valor** de las columnas de fecha que hay
-   que repartir por zona o convertir. Si entre esa consulta y la suma aparecen fechas fuera del rango
-   (de la fila, de una vigencia o de su momento), se calcula todo de nuevo una vez; si vuelve a pasar,
+1. **Each fact table is aggregated alone.** The measures of the same table, with the same snapshot
+   moment and the same currency, go in the same statements. The rest goes apart and is put together in memory by
+   the breakdowns. A fact is never joined with another, so rows are not duplicated.
+2. **It is grouped with `compilePushdown`** (ADR 0226), over a query the engine builds around
+   that of the dataset: the relationships go as `LEFT JOIN`, the rates and the snapshots as subqueries. There is
+   no second way of grouping.
+3. **The unique key is checked in the same statement that adds up.** If the "one" side repeats the key, or
+   two validity periods overlap, it fails with `relation_key_not_unique` naming the relationship. That way the
+   many-to-many that appears in the data is also rejected. The code `many_to_many` is not used: the schema
+   does not let it be declared.
+4. **Before computing only the first and the last value are asked** of the date columns that have
+   to be split by zone or converted. If between that query and the sum dates appear outside the range
+   (of the row, of a validity period or of its moment), everything is computed again once; if it happens again,
    `data_changed`.
-5. **Los períodos se escriben sin funciones de fecha de cada motor:** un `CASE` con los límites como
-   valores del texto, y `CAST(... AS date)`, que es del estándar. Los límites salen del rango del paso
-   4, con un tope de 40.000 períodos.
-6. **Las fotos se eligen en una consulta aparte**, una vez por pregunta, y sus fechas van siempre
-   escritas en las que siguen: una foto que llegue entremedio no se suma. La fecha es la misma para
-   toda la pregunta; los filtros y permisos de filas se aplican después. El día de una foto por hora,
-   para su tasa, es el de la zona del modelo.
-7. **La conversión va dentro de la sentencia:** una tabla de tasas por día, con la última tasa que vale
-   dentro del plazo del modelo. Una tasa repetida el mismo día falla; una que no es positiva cuenta
-   como que falta. La política de filas del dataset de tasas vale también ahí.
-8. **La moneda y la unidad de la columna cuentan** ([0223](0223-currency-and-unit-per-column.md)). Si la
-   medida no dice ninguna, una suma, promedio, mínimo o máximo toma la de la columna del dataset, y se
-   convierte como si la dijera el modelo; contar no hereda nada. **Propuesta:** si el modelo y la
-   columna nombran cosas distintas (dos monedas, dos unidades, plata y kilos), la cifra no se entrega
-   (`mixed_units`, con la columna): no hay cómo saber cuál vale. Una columna de montos que no nombra
-   su moneda no contradice a la que declara el modelo, que es más precisa. Las fórmulas que combinen
-   medidas tendrán que aplicar la misma regla entre ellas. Lo que dice la columna sale solo junto
-   con su cifra: si la cifra no se entrega, tampoco su moneda ni su unidad, para no delatar nada de
-   una columna que quien pide no ve.
+5. **Periods are written without each engine's date functions:** a `CASE` with the limits as
+   values of the text, and `CAST(... AS date)`, which is standard. The limits come from the range of step
+   4, with a cap of 40,000 periods.
+6. **Snapshots are chosen in a separate query**, once per question, and their dates always go
+   written in those that follow: a snapshot that arrives in between is not added. The date is the same for
+   the whole question; the filters and row permissions are applied afterwards. The day of a snapshot with a time,
+   for its rate, is that of the model's zone.
+7. **The conversion goes inside the statement:** a table of rates by day, with the last rate that holds
+   within the term of the model. A rate repeated on the same day fails; one that is not positive counts
+   as missing. The row policy of the rates dataset holds there too.
+8. **The currency and the unit of the column count** ([0223](0223-currency-and-unit-per-column.md)). If the
+   measure says none, a sum, average, minimum or maximum takes that of the dataset column, and it
+   is converted as if the model said it; counting inherits nothing. **Proposal:** if the model and the
+   column name different things (two currencies, two units, money and kilos), the figure is not delivered
+   (`mixed_units`, with the column): there is no way to know which one holds. A column of amounts that does not name
+   its currency does not contradict the one the model declares, which is more precise. Formulas that combine
+   measures will have to apply the same rule between them. What the column says comes out only together
+   with its figure: if the figure is not delivered, neither are its currency nor its unit, so as not to give away anything of
+   a column the requester does not see.
 
-## Permisos
+## Permissions
 
-- Si el modelo tiene alguna política de filas, cada tabla alcanzable desde la de hechos con una
-  política que no deje ver todo limita la cifra por el camino por defecto y, además, por el que la
-  pregunta usa. Sin camino por defecto, se exigen todos (hasta 16). El calendario cuenta por la fecha.
-- Si algo no se puede limitar (un atributo que ninguna política alcanza, sin `openTables`, un dataset
-  que falta, demasiados caminos), la medida no sale y se avisa `restricted`.
-- El filtro va escrito dentro de la sentencia, con sus valores como parámetros. Cada sentencia lleva
-  `access` y `governed` para quien la ejecuta.
+- If the model has some row policy, each table reachable from the fact one with a
+  policy that does not let everything be seen limits the figure through the default path and, besides, through the one the
+  question uses. Without a default path, all are required (up to 16). The calendar counts through the date.
+- If something cannot be limited (an attribute that no policy reaches, without `openTables`, a dataset
+  that is missing, too many paths), the measure does not come out and `restricted` is warned.
+- The filter is written inside the statement, with its values as parameters. Each statement carries
+  `access` and `governed` for whoever runs it.
 
-## Lo que decidió esta tarea
+## What this task decided
 
-- **Con qué fecha se toma la tasa** cuando la pregunta pide otra fecha (`relations`): no es una regla
-  fija. Es una elección: `default`, la de la tabla (lo que vale sin decir nada), o
-  `asked`, la que pide la pregunta. En una foto, siempre la fecha de la foto. Nace de un mensaje de
-  el equipo (27-dic-2026). **Propuesta:** guardarla en el modelo como
-  elección de quien lo arma. Desde la versión 2 del documento va en `rates.dateUsed`, y el motor la lee
-  de ahí ([ADR 0250](0250-the-data-model-version-2.md)).
-- **Un resultado cortado por un tope es un error** (`truncated_input`), no una cifra parcial. El aviso
-  `truncated` del contrato queda sin usar hasta que el orden y el tope se lleven a la fuente.
-- **Comparar períodos** quedó para la tarea 4, que también decide cómo lo muestra la respuesta:
+- **With which date the rate is taken** when the question asks for another date (`relations`): it is not a fixed
+  rule. It is a choice: `default`, that of the table (what holds without saying anything), or
+  `asked`, the one the question asks for. In a snapshot, always the snapshot date. It comes from a message of
+  the team (27-Dec-2026). **Proposal:** to keep it in the model as a
+  choice of whoever builds it. Since version 2 of the document it goes in `rates.dateUsed`, and the engine reads it
+  from there ([ADR 0250](0250-the-data-model-version-2.md)).
+- **A result cut by a cap is an error** (`truncated_input`), not a partial figure. The warning
+  `truncated` of the contract stays unused until the order and the cap are taken to the source.
+- **Comparing periods** was left for task 4, which also decides how the answer shows it:
   [ADR 0255](0255-comparing-periods-in-the-model.md).
-- **Cortar por hora no se puede** (`grain_not_available`): ningún nivel de la pregunta lo pide hoy.
+- **Breaking down by hour cannot be done** (`grain_not_available`): no level of the question asks for it today.
 
-## Lo que le toca a quien lo llame
+## What falls to whoever calls it
 
-- Pasar `access` como `appliedAccess` a `executeQuery`, guardar el historial y usar en la llave de
-  caché el `accessKey` de **todos** los datasets del modelo (ADR 0225, permisos 7 a 10).
-- No mostrar a quien pregunta el texto de las sentencias: los límites de fecha salen de todas las
-  filas, también de las que esa persona no ve.
-- Con `governed`, no entregar ni guardar el mensaje de error de la fuente.
-- Decidir quién puede preguntar, y exigir acceso completo para probar un borrador.
+- Passing `access` as `appliedAccess` to `executeQuery`, saving the history and using in the cache
+  key the `accessKey` of **all** the datasets of the model (ADR 0225, permissions 7 to 10).
+- Not showing whoever asks the text of the statements: the date limits come out of all the
+  rows, also of those that person does not see.
+- With `governed`, neither delivering nor saving the source's error message.
+- Deciding who can ask, and requiring full access to test a draft.
 
-## Supuestos, y qué pasa si fallan
+## Assumptions, and what happens if they fail
 
-- **Cada sentencia lee la fuente en su momento.** Si los datos cambian entre dos, las cifras de dos
-  tablas, la fila del resto o un aviso pueden ser de momentos distintos. No se guarda nada con eso.
-  Leer todo sobre una misma foto de la base pide cambiar el contrato del conector.
-- **La fuente entiende `LEFT JOIN`, `VALUES`, funciones de ventana y `CAST` del estándar.** Una que no,
-  devuelve un error y no hay cifra. El motor se probó solo contra Postgres; los demás conectores y las
-  copias guardadas se prueban cuando se conecten a modelos.
-- **Los datasets de una sentencia están en el mismo lugar.** Si no, `needs_saved_copy`. Desde el ADR
-  [0272](0272-models-read-the-saved-copies.md) ese lugar también puede ser el de las copias guardadas.
+- **Each statement reads the source at its moment.** If the data changes between two, the figures of two
+  tables, the rest row or a warning may be of different moments. Nothing is saved with that.
+  Reading everything over one same snapshot of the database asks to change the connector contract.
+- **The source understands `LEFT JOIN`, `VALUES`, window functions and standard `CAST`.** One that does not
+  returns an error and there is no figure. The engine was tested only against Postgres; the other connectors and the
+  saved copies are tested when they are connected to models.
+- **The datasets of a statement are in the same place.** If not, `needs_saved_copy`. Since ADR
+  [0272](0272-models-read-the-saved-copies.md) that place can also be that of the saved copies.

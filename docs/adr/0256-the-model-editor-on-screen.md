@@ -1,26 +1,26 @@
-# 0256. El editor del modelo en pantalla
+# 0256. The model editor on screen
 
-## Contexto
+## Context
 
-La tarea 5 de F5a pide una pantalla para armar el modelo (datos, uniones, cortes, métricas y
-calendario) sin saber programar, con sugerencias de unión que nunca se aplican solas.
+Task 5 of F5a asks for a screen for building the model (data, joins, breakdowns, metrics and
+calendar) without knowing how to program, with join suggestions that are never applied by themselves.
 
-## Decisión
+## Decision
 
-1. El nombre interno de cada pieza sale del título que puso la persona y no cambia al cambiarlo: las
-   páginas y las fórmulas la nombran así.
-2. Las uniones se sugieren cuando dos tablas tienen una columna del mismo nombre y tipo y esa columna
-   es la llave de la de llegada, o la de llegada es una lista sin fecha. Solo se agregan al elegirlas.
-3. Una métrica se arma resumiendo una columna; la fórmula es la segunda opción. Lo que el formulario
-   no muestra de una medida guardada (monedas de varias columnas, columna de otra tabla) se conserva.
-4. Como tablas solo se ofrecen los datasets que después se podrán guardar: publicados, sobre
-   conexiones que la persona ve enteras y sin filtro por quien pregunta.
-5. No se quita una pieza que otra usa: la pantalla dice cuáles.
-6. El calendario parte con la zona y el primer día del espacio, a la vista y cambiables; no queda
-   nada fijo en el código.
+1. The internal name of each piece comes from the title the person gave it and does not change on changing it: the
+   pages and formulas name it that way.
+2. Joins are suggested when two tables have a column of the same name and type and that column
+   is the key of the target one, or the target one is a list without a date. They are only added on choosing them.
+3. A metric is built by aggregating a column; the formula is the second option. What the form
+   does not show of a saved measure (currencies of several columns, a column of another table) is kept.
+4. As tables only the datasets that can later be saved are offered: published, on
+   connections that the person sees whole and without a filter by whoever asks.
+5. A piece that another uses is not removed: the screen says which ones.
+6. The calendar starts with the zone and the first day of the workspace, in view and changeable; nothing is
+   left fixed in the code.
 
-## Lo que queda para después
+## What is left for later
 
-Tasas de cambio, jerarquías, valores fijos para los parámetros de un dataset, llaves de varias
-columnas, la marca de verificada y el historial de una métrica. Un modelo que ya los tenga los
-conserva al editarlo.
+Exchange rates, hierarchies, fixed values for the parameters of a dataset, keys of several
+columns, the verified mark and the history of a metric. A model that already has them
+keeps them on editing it.

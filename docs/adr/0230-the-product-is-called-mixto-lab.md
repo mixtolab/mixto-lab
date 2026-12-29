@@ -1,28 +1,28 @@
-# 0230. El producto se llama Mixto Lab
+# 0230. The product is called Mixto Lab
 
-Fecha: 2026-12-26. Estado: aceptada, sin revisar.
+Date: 2026-12-26. Status: accepted, not reviewed.
 
-## Contexto
+## Context
 
-La marca se había cerrado con la empresa Mixto Lab y el producto Mixto. El 26-dic-2026 el equipo decidió
-que el proyecto, la página y todo se llama Mixto Lab.
+The brand had been closed with the company Mixto Lab and the product Mixto. On 26-Dec-2026 the team decided
+that the project, the page and everything is called Mixto Lab.
 
-## Decisión
+## Decision
 
-- Todo texto que se lee dice "Mixto Lab": la app en los dos idiomas, los correos, los documentos, los
-  comentarios y `NOTICE`.
-- Los nombres internos no cambian (propuesta, sin confirmar): paquetes `@mixto/*`, variables
-  `MIXTO_*`, cookies, base de datos y tablas. Cambiarlos rompería instalaciones y no se ven.
-- `pnpm check:agnostic` falla si un archivo escribe "Mixto" sin "Lab" (`productName` en
-  `scripts/agnostic.config.json`). Mira todo archivo de texto y no solo lo visible: separar qué
-  texto se muestra es frágil. Quedan fuera los archivos del logo, los dos del análisis de la marca,
-  este registro y la prueba de la regla.
-- El logo completo de la app pasa a la variante que ya estaba en la marca y usa el sitio,
-  `docs/brand/logo/svg/mixtolab-logo-*.svg`, sin redibujar nada; el símbolo y los íconos no cambian.
-  Una prueba compara los trazos de la app con ese archivo. Los archivos de `docs/brand/logo` que
-  escriben "mixto" se quedan como están.
+- All text that is read says "Mixto Lab": the app in both languages, the emails, the documents, the
+  comments and `NOTICE`.
+- The internal names do not change (proposal, unconfirmed): packages `@mixto/*`, variables
+  `MIXTO_*`, cookies, database and tables. Changing them would break installations and they are not seen.
+- `pnpm check:agnostic` fails if a file writes "Mixto" without "Lab" (`productName` in
+  `scripts/agnostic.config.json`). It looks at every text file and not only what is visible: separating which
+  text is shown is fragile. Left out are the logo files, the two of the brand analysis,
+  this record and the test of the rule.
+- The full logo of the app moves to the variant that was already in the brand and is used by the site,
+  `docs/brand/logo/svg/mixtolab-logo-*.svg`, without redrawing anything; the symbol and the icons do not change.
+  A test compares the strokes of the app with that file. The files of `docs/brand/logo` that
+  write "mixto" stay as they are.
 
-## Lo que se supone
+## What is assumed
 
-Que "Mixto" con mayúscula siempre es el nombre. Si algún texto empieza una frase con la palabra
-común, el control falla y se reescribe la frase: no se pierde ningún dato.
+That "Mixto" with a capital is always the name. If some text starts a sentence with the common
+word, the check fails and the sentence is rewritten: no data is lost.

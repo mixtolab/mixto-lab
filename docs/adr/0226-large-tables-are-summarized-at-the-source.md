@@ -1,127 +1,127 @@
-# 0226. Las tablas grandes se resumen en la fuente
+# 0226. Large tables are summarized at the source
 
-Fecha: 2026-12-26. Estado: propuesta. Tarea 38 de F2. El dato nuevo del contrato del conector lo
-aprobó el equipo el 26-dic-2026.
+Date: 2026-12-26. Status: proposed. F2 task 38. The new piece of data of the connector contract was
+approved by the team on 26-Dec-2026.
 
-## Contexto
+## Context
 
-Un widget sobre un dataset con más filas que el tope de consulta (100.000) no mostraba nada: el
-motor corta el resultado y el motor de forma se niega a sumar un resultado cortado, con razón.
-Traer todas las filas no es salida: con millones no caben.
+A widget over a dataset with more rows than the query cap (100,000) showed nothing: the
+engine cuts the result and the shape engine refuses to add up a cut result, rightly.
+Bringing all the rows is no way out: with millions they do not fit.
 
-## Decisión
+## Decision
 
-1. **Solo cuando no cabe.** El dataset se consulta como siempre. Si el resultado llega cortado, las
-   formas que necesitan todas las filas se calculan en la fuente. Lo que cabe no cambia en nada.
-2. **Se envuelve la consulta del autor** (`packages/query/src/pushdown.ts`): sus marcas y valores
-   quedan como estaban, y por fuera se filtra, agrupa, ordena y corta. Lo único que se le puede
-   quitar es su `order by` final, y solo cuando nada mira ese orden y quitarlo no cambia qué filas
-   salen (ante un `limit`, `offset`, `fetch`, `top`, `distinct on`, o un parámetro o un paréntesis
-   en el orden, se deja: una función escrita ahí puede multiplicar las filas).
-3. **El motor de forma sigue mandando** (`source-shape.ts`). La fuente entrega una fila por grupo;
-   el orden del texto según el idioma del espacio, los empates, los decimales de un promedio, los
-   calculados, la fila del resto y el límite salen del motor, como con todas las filas. Para cortar
-   en la fuente solo se usan claves que ordena igual que el motor (números, fechas, horas,
-   booleanos); si queda una de texto, vuelven todos los empatados y decide el motor.
-4. **Permisos y filtros antes de agrupar.** Las filas que a alguien no le tocan no entran en
-   ninguna cuenta, una columna que le llega vacía no se lee y una oculta no se puede nombrar. Las
-   políticas de fila valen también sobre una columna vacía u oculta para quien pide. Los
-   nombres van citados por el dialecto y los valores viajan como parámetros. El resultado se guarda
-   en la caché con la misma llave de permisos que el resto, más lo que se le pidió a la fuente.
-5. **El contrato del conector suma un dato opcional**, `dialect.grouping.exactText`: cómo se
-   escribe un texto para compararlo letra por letra. Lo declaran Postgres y el almacén de la app,
-   así que los archivos subidos y lo que se copia al almacén también se resumen. BigQuery no lo
-   declara todavía porque no hay cómo probarlo aquí.
-6. **Lo que la fuente no puede hacer igual se rechaza**, con el problema `truncated_input` y una
-   causa en `details.cause`. Nunca se entrega un número parecido.
+1. **Only when it does not fit.** The dataset is queried as always. If the result arrives cut, the
+   shapes that need all the rows are computed at the source. What fits does not change at all.
+2. **The author's query is wrapped** (`packages/query/src/pushdown.ts`): its marks and values
+   stay as they were, and outside it is filtered, grouped, ordered and cut. The only thing that can be
+   removed from it is its final `order by`, and only when nothing looks at that order and removing it does not change which rows
+   come out (with a `limit`, `offset`, `fetch`, `top`, `distinct on`, or a parameter or a parenthesis
+   in the order, it is left: a function written there can multiply the rows).
+3. **The shape engine still rules** (`source-shape.ts`). The source delivers one row per group;
+   the order of text according to the workspace language, the ties, the decimals of an average, the
+   calculated ones, the rest row and the limit come out of the engine, as with all the rows. For cutting
+   at the source only keys it orders the same as the engine are used (numbers, dates, times,
+   booleans); if a text one is left, all the tied ones come back and the engine decides.
+4. **Permissions and filters before grouping.** The rows someone is not entitled to do not enter
+   any count, a column that reaches them empty is not read and a hidden one cannot be named. The
+   row policies hold also over a column that is empty or hidden for whoever asks. The
+   names are quoted by the dialect and the values travel as parameters. The result is saved
+   in the cache with the same permissions key as the rest, plus what was asked of the source.
+5. **The connector contract adds an optional piece of data**, `dialect.grouping.exactText`: how a
+   text is written to compare it letter by letter. Postgres and the app store declare it,
+   so uploaded files and what is copied to the store are also summarized. BigQuery does not
+   declare it yet because there is no way to test it here.
+6. **What the source cannot do the same is rejected**, with the problem `truncated_input` and a
+   cause in `details.cause`. A similar number is never delivered.
 
-| Causa                   | Cuándo                                                                |
-| ----------------------- | --------------------------------------------------------------------- |
-| `source_cannot_group`   | La fuente no declara `grouping`                                       |
-| `too_many_groups`       | Hay más grupos que el tope y la forma no pide un límite               |
-| `too_many_ties`         | Los primeros empatan en más grupos que el tope                        |
-| `order_not_in_source`   | El corte dependería de ordenar por texto, que la fuente hace distinto |
-| `filter_not_in_source`  | Rango sobre texto, o fecha y hora de la que no se sabe si es instante |
-| `measure_not_in_source` | Menor o mayor de texto o booleano; cuentas sobre JSON                 |
-| `too_nested`            | Más `SELECT` uno dentro de otro que los que admite la fuente          |
-| `rest_not_in_source`    | Resto con claves de decimales aproximados o binarios, o demasiadas    |
+| Cause                   | When                                                                                |
+| ----------------------- | ----------------------------------------------------------------------------------- |
+| `source_cannot_group`   | The source does not declare `grouping`                                              |
+| `too_many_groups`       | There are more groups than the cap and the shape asks for no limit                  |
+| `too_many_ties`         | The first ones tie in more groups than the cap                                      |
+| `order_not_in_source`   | The cut would depend on ordering by text, which the source does differently         |
+| `filter_not_in_source`  | Range over text, or date and time of which it is not known whether it is an instant |
+| `measure_not_in_source` | Smallest or largest of text or boolean; counts over JSON                            |
+| `too_nested`            | More `SELECT`s one inside another than the source admits                            |
+| `rest_not_in_source`    | Rest with keys of approximate decimals or binaries, or too many                     |
 
-## El permiso por fila, desde la primera lectura
+## The row permission, from the first read
 
-A quien tiene permiso por fila, la primera lectura también se filtra en la fuente, haya o no que
-resumir: si no, viajaban a la app todas las filas para descartar casi todas.
+For whoever has a row permission, the first read is also filtered at the source, whether or not there is something to
+summarize: if not, all the rows travelled to the app to discard almost all.
 
-- La puerta de acceso sigue mirando cada fila que llega (ADR 0032). El filtro de la fuente solo
-  ahorra viaje: si dejara pasar una fila de más, la puerta la saca igual.
-- Lo que no puede pasar es que deje fuera una que la puerta admitiría. Por eso se escribe igual que
-  al agrupar (texto letra por letra, número por su valor), y primero se piden las columnas sin
-  filas: si una columna de la política falta, está repetida o es de otro tipo, no se filtra en la
-  fuente y la puerta lo explica como siempre.
-- Un número de la política se compara leído por su texto, como en la puerta: un `oid` llega como
-  número y la fuente no sabe restarlo ni compararlo con uno.
-- Un nulo se reconoce con `num_nulls`, no con `is null`: `is null` da cierto también para un tipo
-  compuesto con todos sus campos vacíos, que el conector entrega como el texto `(,)`.
-- La consulta del autor va entera, con su `order by`. No toda consulta puede ir dentro de otra (un
-  `show`, o dos columnas con el mismo nombre en MySQL): si al pedir las columnas la fuente dice que
-  no la entiende, se lee como está y la puerta filtra cada fila, como antes de este filtro.
-- La estimación y el aviso de lectura grande (ADR 0090) se hacen sobre la consulta sin filtrar,
-  como antes; solo después va la consulta filtrada.
-- No se hace en una fuente que lanza trabajos ni en una que no declara `grouping`.
+- The access door keeps looking at each row that arrives (ADR 0032). The source filter only
+  saves the trip: if it let one row too many through, the door takes it out anyway.
+- What cannot happen is that it leave out one the door would admit. That is why it is written the same as
+  on grouping (text letter by letter, number by its value), and first the columns are asked for without
+  rows: if a column of the policy is missing, is repeated or is of another type, it is not filtered at the
+  source and the door explains it as always.
+- A number of the policy is compared read by its text, as in the door: an `oid` arrives as a
+  number and the source does not know how to subtract it or compare it with one.
+- A null is recognized with `num_nulls`, not with `is null`: `is null` gives true also for a composite
+  type with all its fields empty, which the connector delivers as the text `(,)`.
+- The author's query goes whole, with its `order by`. Not every query can go inside another (a
+  `show`, or two columns with the same name in MySQL): if on asking for the columns the source says
+  it does not understand it, it is read as it is and the door filters each row, as before this filter.
+- The estimate and the warning of a large read (ADR 0090) are done on the unfiltered query,
+  as before; only afterwards does the filtered query go.
+- It is not done in a source that launches jobs or in one that does not declare `grouping`.
 
-## Lo que se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- La fuente numera las filas de la subconsulta en el orden de la consulta. Postgres lo hace. MySQL
-  no siempre, y por eso declara `losesQueryOrder` (ADR 0233): si la consulta pide un orden, no se da
-  nada que dependa de él. Una fuente que no lo siguiera y no lo declarara entregaría otras primeras
-  filas, u otro orden de los grupos.
-- Una forma puede necesitar más de una consulta (grupos, resto, totales de una parte). Si la tabla
-  cambia entre ellas, el resto o la parte pueden no cuadrar con los primeros por lo que entró en
-  ese instante. No se guarda nada mal y la siguiente actualización lo corrige. Hacerlas sobre una
-  misma foto de la base pediría otro cambio del contrato del conector.
-- Las sumas y promedios de decimales aproximados (`float`) pueden diferir en el último dígito,
-  porque la fuente suma en otro orden. Al cortar por una de esas cifras, dos grupos que difieren
-  solo ahí pueden quedar en otro orden, o entrar uno por el otro en el borde del límite. Lo mismo
-  con promedios de enteros enormes, de los que Postgres guarda menos decimales que el motor.
-- La fuente redondea los promedios (MySQL, a cuatro decimales más que la columna). Redondear junta
-  valores distintos pero no los invierte: al cortar por un promedio no se desempata ahí, salen todos
-  los empatados y decide el motor. Si son más que el tope, el widget dice que no puede.
-- Una clave `numeric` sin escala fija puede mostrar el mismo número con otra cantidad de ceros.
-- Al filtrar por permiso, la fuente respeta el orden de la subconsulta. Postgres y MySQL lo hacen.
-  MariaDB no, y declara `filteringLosesOrder` ([ADR 0267](0267-mariadb-summarizes-at-the-source.md)): si la
-  consulta pide un orden, filtra la app. Una que no lo declarara mostraría las filas en otro orden.
+- The source numbers the rows of the subquery in the order of the query. Postgres does it. MySQL
+  not always, and that is why it declares `losesQueryOrder` (ADR 0233): if the query asks for an order, nothing
+  that depends on it is given. A source that did not follow it and did not declare it would deliver other first
+  rows, or another order of the groups.
+- A shape may need more than one query (groups, rest, totals of a part). If the table
+  changes between them, the rest or the part may not square with the first ones because of what came in during
+  that instant. Nothing is saved wrong and the next refresh corrects it. Doing them over one
+  same snapshot of the database would ask for another change of the connector contract.
+- Sums and averages of approximate decimals (`float`) may differ in the last digit,
+  because the source adds in another order. On cutting by one of those figures, two groups that differ
+  only there may end up in another order, or one may get in instead of the other at the edge of the limit. The same
+  with averages of enormous integers, of which Postgres keeps fewer decimals than the engine.
+- The source rounds the averages (MySQL, to four decimals more than the column). Rounding joins
+  distinct values but does not invert them: on cutting by an average ties are not broken there, all
+  the tied ones come out and the engine decides. If they are more than the cap, the widget says it cannot.
+- A `numeric` key without a fixed scale may show the same number with another amount of zeros.
+- On filtering by permission, the source respects the order of the subquery. Postgres and MySQL do it.
+  MariaDB does not, and declares `filteringLosesOrder` ([ADR 0267](0267-mariadb-summarizes-at-the-source.md)): if the
+  query asks for an order, the app filters. One that did not declare it would show the rows in another order.
 
-## Lo que todavía no hace
+## What it does not do yet
 
-- En una fuente que no declara `grouping`, a quien tiene permiso por fila le siguen llegando a la
-  app todas las filas para filtrarlas ahí.
-- En una base que no guarda en UTF-8, un valor de un atributo con una letra que la base no puede
-  escribir hace fallar la consulta filtrada (antes solo no coincidía). No muestra nada de más.
-- Con una fuente lenta, cada forma corta por tiempo por separado y van en fila: varios widgets del
-  mismo dataset suman sus esperas.
+- In a source that does not declare `grouping`, for whoever has a row permission all the rows still
+  reach the app to be filtered there.
+- In a database that does not store in UTF-8, a value of an attribute with a letter the database cannot
+  write makes the filtered query fail (before it just did not match). It shows nothing extra.
+- With a slow source, each shape times out separately and they go in a queue: several widgets of the
+  same dataset add up their waits.
 
-## Cuánto tarda
+## How long it takes
 
-El [ADR 0265](0265-large-tables-use-the-date-index.md) cambió cómo se escriben los filtros para que la
-fuente use sus índices. Lo de abajo es de antes.
+[ADR 0265](0265-large-tables-use-the-date-index.md) changed how filters are written so that the
+source uses its indexes. What is below is from before.
 
-Postgres local de 4 núcleos, 4,1 millones de filas, consulta del autor con su `order by`:
+Local Postgres with 4 cores, 4.1 million rows, author's query with its `order by`:
 
-| Forma                                            | De punta a punta |
-| ------------------------------------------------ | ---------------- |
-| 12 grupos ordenados                              | 3,6 s            |
-| 12 grupos sin orden pedido                       | 6,0 s            |
-| Los 10 primeros de 50.000, con la fila del resto | 6,4 s            |
-| Primeros 5 a 50 por dos claves, con el resto     | 4,3 a 4,7 s      |
+| Shape                                     | End to end   |
+| ----------------------------------------- | ------------ |
+| 12 ordered groups                         | 3.6 s        |
+| 12 groups without a requested order       | 6.0 s        |
+| The first 10 of 50,000, with the rest row | 6.4 s        |
+| First 5 to 50 by two keys, with the rest  | 4.3 to 4.7 s |
 
-Incluye la primera lectura hasta el tope, que la caché del dataset comparte. Quitar el `order by`
-del autor cuando nadie lo mira baja la consulta agrupada de 3,1 s a 0,6 s con el mismo resultado.
-Sin orden pedido en la forma se conserva, porque decide en qué orden salen los grupos.
+It includes the first read up to the cap, which the dataset cache shares. Removing the author's
+`order by` when nobody looks at it lowers the grouped query from 3.1 s to 0.6 s with the same result.
+Without a requested order in the shape it is kept, because it decides in which order the groups come out.
 
-## Alternativas
+## Alternatives
 
-- **Traer todo por partes y sumar en la app.** Descartada: con millones de filas tarda y ocupa lo
-  que no hay.
-- **Ordenar y desempatar todo en la fuente.** Descartada: el texto se ordena distinto y los números
-  en pantalla dependerían de la fuente.
-- **Que el autor escriba la consulta ya agrupada.** Sigue siendo posible, pero obliga a un dataset
-  por widget.
+- **Bringing everything in parts and adding up in the app.** Ruled out: with millions of rows it takes long and occupies what
+  there is not.
+- **Ordering and breaking ties for everything at the source.** Ruled out: text is ordered differently and the numbers
+  on screen would depend on the source.
+- **Having the author write the query already grouped.** It is still possible, but it forces one dataset
+  per widget.

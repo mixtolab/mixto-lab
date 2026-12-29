@@ -1,28 +1,28 @@
-# 0238. Una carga antigua se sigue leyendo como se leyó
+# 0238. An old load is still read as it was read
 
-Fecha: 2026-12-27. Estado: propuesta. Corrige el ADR 0224 en lo ya guardado.
+Date: 2026-12-27. Status: proposed. It corrects ADR 0224 in what was already saved.
 
-## Contexto
+## Context
 
-Antes del ADR 0224 la marca decimal venía puesta en «punto», y «punto» no aceptaba separador de
-miles. El 0224 dio otro sentido a «punto» (la coma separa miles) y conservó lo guardado. Al
-refrescar una carga antigua, un `2,500` que antes hacía fallar la columna numérica pasaba a leerse
-2500, sin que nadie lo hubiera elegido. La revisión lo anotó.
+Before ADR 0224 the decimal mark came set to "point", and "point" did not accept a thousands
+separator. 0224 gave another meaning to "point" (the comma separates thousands) and kept what was saved. On
+refreshing an old load, a `2,500` that before made the numeric column fail came to be read
+as 2500, without anyone having chosen it. The review noted it.
 
-## Decisión (propuesta)
+## Decision (proposal)
 
-- Dos opciones nuevas, que dicen lo que se hacía antes: marca decimal `plain` («Punto, sin separador
-  de miles») y orden de fechas `iso` («Solo año-mes-día»).
-- Lo guardado antes del 0224 pasa a ellas al convertirse (`readAsBefore`), salvo una coma elegida.
-  No se sabe si «punto» se eligió o venía puesto, así que se lee igual que entonces.
-- Si un valor pide otra lectura, la carga falla como antes y el aviso dice que se elija la marca o
-  el orden. La persona lo cambia en «Cambiar y cargar de nuevo».
-- Lo que la pantalla propone al cargar de nuevo sale convertido a la versión de hoy: antes se
-  proponían las opciones tal como se guardaron, y se habrían leído con las reglas nuevas.
-- Ajustes guardados: versión 5 en archivos subidos y 4 en archivos de afuera.
+- Two new options, which say what was done before: decimal mark `plain` ("Punto, sin separador
+  de miles") and date order `iso` ("Solo año-mes-día").
+- What was saved before 0224 goes to them on being converted (`readAsBefore`), save a chosen comma.
+  It is not known whether "point" was chosen or came set, so it is read the same as then.
+- If a value asks for another reading, the load fails as before and the warning says to choose the mark or
+  the order. The person changes it in "Cambiar y cargar de nuevo".
+- What the screen proposes on loading again comes out converted to today's version: before, the
+  options were proposed as they were saved, and they would have been read with the new rules.
+- Saved settings: version 5 for uploaded files and 4 for external files.
 
-## Lo que se supone
+## What is assumed
 
-Que no hay cargas hechas entre el 0224 y este cambio que haya que distinguir: todavía no hay
-instalaciones en uso. Si las hubiera, una carga antigua refrescada en ese tiempo quedó guardada como
-«punto» con miles, y así sigue; se cambia a mano.
+That there are no loads made between 0224 and this change that have to be told apart: there are no
+installations in use yet. If there were, an old load refreshed in that time was saved as
+"point" with thousands, and it stays so; it is changed by hand.

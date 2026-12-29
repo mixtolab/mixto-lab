@@ -1,103 +1,103 @@
-# 0221. Archivos JSON como fuente
+# 0221. JSON files as a source
 
-Fecha: 2026-12-26. Estado: aceptada, revisada. F1b tarea 1 (N3). No cambia el
-contrato del conector. Lo marcado como propuesta no estaba pedido.
+Date: 2026-12-26. Status: accepted, reviewed. F1b task 1 (N3). It does not change the
+connector contract. What is marked as proposal was not asked for.
 
-## Qué pide la tarea
+## What the task asks
 
-"Archivos JSON: subidos o leídos desde un enlace, un almacén de objetos o una carpeta en la nube,
-con el lector de archivos que ya existe". Terminada cuando el mismo archivo da la misma tabla subido
-o leído desde fuera, los objetos anidados se aplanan con una regla escrita y un archivo inválido
-falla diciendo dónde.
+"JSON files: uploaded or read from a link, an object store or a cloud folder,
+with the file reader that already exists". Finished when the same file gives the same table uploaded
+or read from outside, nested objects are flattened with a written rule and an invalid file
+fails saying where.
 
-## Decisión
+## Decision
 
-**No es un conector nuevo.** JSON es un formato más de `@mixto/source-kit/file-reader`, y lo ganan a
-la vez el conector de archivos y el de archivo remoto. Las extensiones son `json` (un documento) y
-`jsonl` y `ndjson` (JSON Lines). El archivo remoto suma `json` y `jsonl` a sus formatos.
+**It is not a new connector.** JSON is one more format of `@mixto/source-kit/file-reader`, and the
+file connector and the remote file one gain it at once. The extensions are `json` (one document) and
+`jsonl` and `ndjson` (JSON Lines). The remote file one adds `json` and `jsonl` to its formats.
 
-### Qué formas se leen
+### Which shapes are read
 
-| Forma                            | Ejemplo                       | Cómo                                |
+| Shape                            | Example                       | How                                 |
 | -------------------------------- | ----------------------------- | ----------------------------------- |
-| Una lista de objetos             | `[{…}, {…}]`                  | Directo                             |
-| La lista dentro de un objeto     | `{"datos": {"filas": [{…}]}}` | Opción `recordsPath`: `datos.filas` |
-| Un objeto por línea (JSON Lines) | `{…}` salto `{…}`             | Archivo `.jsonl` o `.ndjson`        |
+| A list of objects                | `[{…}, {…}]`                  | Directly                            |
+| The list inside an object        | `{"datos": {"filas": [{…}]}}` | Option `recordsPath`: `datos.filas` |
+| One object per line (JSON Lines) | `{…}` line break `{…}`        | File `.jsonl` or `.ndjson`          |
 
-`recordsPath` se escribe como la del conector de API: claves separadas por puntos, y un número para
-una posición dentro de una lista. Sin ella, un archivo que es un objeto falla y el error nombra las
-propiedades que sí tienen una lista. No se adivina cuál usar.
+`recordsPath` is written like that of the API connector: keys separated by points, and a number for
+a position inside a list. Without it, a file that is an object fails and the error names the
+properties that do have a list. Which one to use is not guessed.
 
-**No se leen:** filas que son listas (`[[1,"a"],[2,"b"]]`), filas que son valores sueltos, un objeto
-cuyas propiedades son las filas (`{"a1": {…}, "a2": {…}}`), datos por columnas
-(`{"id": [1,2]}`), comentarios, comas sobrantes, `NaN` ni `Infinity`, una clave con un punto dentro
-de `recordsPath`, ni las filas repartidas en varias listas del mismo archivo.
+**Not read:** rows that are lists (`[[1,"a"],[2,"b"]]`), rows that are loose values, an object
+whose properties are the rows (`{"a1": {…}, "a2": {…}}`), data by columns
+(`{"id": [1,2]}`), comments, trailing commas, `NaN` or `Infinity`, a key with a point inside
+`recordsPath`, or rows spread across several lists of the same file.
 
-### Cómo se aplana
+### How it is flattened
 
-Las reglas siguen a las del conector de API (ADR 0036):
+The rules follow those of the API connector (ADR 0036):
 
-- Las columnas salen de **todas** las filas, en el orden en que aparecen.
-- Un objeto anidado se abre en columnas `padre.hijo` hasta `flattenDepth` niveles (3 si no se dice).
-- Una lista queda entera en una columna JSON: una fila del archivo es una fila de la tabla.
-- Un campo que en unas filas es un objeto y en otras viene nulo o vacío no suma una columna aparte.
-  Si en unas es un objeto y en otras un valor, quedan `a` y `a.x`.
-- Dos caminos con el mismo nombre (`"a.b"` y `a` → `b`) quedan como `a.b` y `a.b_2`, como dos
-  encabezados repetidos de un CSV. Una clave repetida dentro de un objeto es un error: `JSON.parse`
-  se queda con la última y pierde la otra en silencio.
+- The columns come from **all** the rows, in the order in which they appear.
+- A nested object opens into columns `padre.hijo` up to `flattenDepth` levels (3 if not said).
+- A list stays whole in a JSON column: one row of the file is one row of the table.
+- A field that in some rows is an object and in others comes null or empty does not add a separate column.
+  If in some it is an object and in others a value, `a` and `a.x` remain.
+- Two paths with the same name (`"a.b"` and `a` → `b`) stay as `a.b` and `a.b_2`, like two
+  repeated headers of a CSV. A repeated key inside an object is an error: `JSON.parse`
+  keeps the last and loses the other silently.
 
-### Tipos
+### Types
 
-Se respeta lo que el JSON dice: número, booleano y texto. Un texto que parece número o booleano
-(`"007"`, `"10"`, `"true"`) sigue siendo texto. **Propuesta:** dos clases de texto se toman por lo
-que son, porque JSON no tiene cómo decirlas: las fechas, fechas y horas y horas (igual que en un
-CSV), y los decimales entre comillas (una columna cuyos textos son todos números con la marca
-decimal elegida en la conexión, como `"125.90"` con punto o `"125,90"` con coma, es decimal). No se
-supone moneda, país ni idioma, y ningún nombre de propiedad cambia cómo se lee su valor. Así salen los importes de muchos exportadores, también el generador de datos
-de referencia. La persona cambia cualquier tipo en la vista previa.
+What the JSON says is respected: number, boolean and text. A text that looks like a number or boolean
+(`"007"`, `"10"`, `"true"`) is still text. **Proposal:** two classes of text are taken for what
+they are, because JSON has no way of saying them: dates, dates and times and times (the same as in a
+CSV), and decimals in quotes (a column whose texts are all numbers with the decimal
+mark chosen on the connection, such as `"125.90"` with a point or `"125,90"` with a comma, is decimal). No
+currency, country or language is assumed, and no property name changes how its value is read. That is how the amounts of many exporters come out, also the reference data
+generator. The person changes any type in the preview.
 
-Ningún número se redondea: un entero o un decimal largo llega con todas sus cifras. El tipo JSON
-guarda números de coma flotante, así que una lista con un número que no cabe exacto queda como
-texto, y pedirla como JSON es un error.
+No number is rounded: an integer or a long decimal arrives with all its digits. The JSON type
+keeps floating-point numbers, so a list with a number that does not fit exactly stays as
+text, and asking for it as JSON is an error.
 
-### El lector es propio
+### The reader is our own
 
-`JSON.parse` necesita el archivo entero en memoria, pierde cifras y no siempre dice dónde está la
-falla (y su mensaje repite un trozo del archivo). `json.ts` lee a medida que llega, guarda solo la
-fila en curso, revisa el documento completo (también lo que no son filas) y falla con línea y
-columna sin repetir valores. No suma dependencias. Topes: los de una fila y un valor de un CSV, 1000
-columnas y 100 niveles de anidado.
+`JSON.parse` needs the whole file in memory, loses digits and does not always say where the
+failure is (and its message repeats a piece of the file). `json.ts` reads as it arrives, keeps only the
+row in progress, checks the whole document (also what is not rows) and fails with line and
+column without repeating values. It adds no dependencies. Caps: those of a row and a value of a CSV, 1000
+columns and 100 levels of nesting.
 
-Se recorre el archivo dos veces siempre, también con los tipos ya elegidos, porque las columnas
-salen de todas las filas. En un archivo remoto, las dos descargas tienen que dar los mismos bytes
-(como en un CSV sin tipos elegidos).
+The file is always walked twice, also with the types already chosen, because the columns
+come from all the rows. In a remote file, the two downloads have to give the same bytes
+(as in a CSV without chosen types).
 
-### La vista previa dice dónde
+### The preview says where
 
-La vista previa de un archivo subido devolvía solo la clase del error. Ahora manda también lo que
-dijo el conector (línea y columna, o fila y columna), como ya lo hacía la carga. Vale para CSV y
+The preview of an uploaded file returned only the class of the error. Now it also sends what
+the connector said (line and column, or row and column), as the load already did. It holds for CSV and
 Excel.
 
-## Versiones de lo guardado
+## Saved versions
 
-Las opciones de un recurso suman `recordsPath` y `flattenDepth`: la versión de lo guardado pasa a 3
-en el conector de archivos y a 2 en el de archivo remoto. Lo anterior vale tal cual, con su prueba.
+The options of a resource add `recordsPath` and `flattenDepth`: the saved version moves to 3
+in the file connector and to 2 in the remote file one. What was before holds as is, with its test.
 
-## Cambios de la revisión
+## Changes from the review
 
-1. **Un número con muchos ceros trababa el proceso entero.** Comprobar si cabe exacto usaba
-   `/0+$/`, que tarda el cuadrado del largo: con 200 000 ceros, 15 s sin atender a nadie; con un
-   valor al tope, minutos. Ahora los ceros se quitan contando.
-2. **La memoria no quedaba acotada.** El tope de una fila era de texto, y un `{}` son tres
-   caracteres en el archivo y unos 400 bytes leído: una fila de 8 MB pasaba de 1 GB. Se suma un
-   tope de 200 000 valores por fila, contando los de adentro de sus objetos y listas, y para armar
-   lotes una fila pesa lo mayor entre su texto y sus valores. Una fila que pase el tope falla
-   diciendo dónde. Ese tope es nuevo: una lista de más de 200 000 valores muy cortos que antes
-   habría cabido en una celda ya no se lee.
-3. **La vista previa mandaba las columnas JSON enteras** al navegador (hasta 20 filas de megas).
-   Ahora un objeto o una lista largos viajan como su texto recortado, igual que un texto. Vale
-   también para la vista previa de un recurso de cualquier conector.
-4. **Un JSON leído de afuera no decía dónde fallaba.** La vista previa de un recurso mostraba solo
-   la clase del error, y sin vista previa no se puede cargar. Ahora manda lo que dijo el conector,
-   como la de un archivo subido y como la carga (vale para cualquier conector; los secretos los
-   quita la bóveda).
+1. **A number with many zeros jammed the whole process.** Checking whether it fits exactly used
+   `/0+$/`, which takes the square of the length: with 200,000 zeros, 15 s without serving anyone; with a
+   value at the cap, minutes. Now the zeros are removed by counting.
+2. **The memory was not bounded.** The cap of a row was of text, and a `{}` is three
+   characters in the file and about 400 bytes read: a row of 8 MB went past 1 GB. A
+   cap of 200,000 values per row is added, counting those inside its objects and lists, and for building
+   batches a row weighs the larger of its text and its values. A row that goes over the cap fails
+   saying where. That cap is new: a list of more than 200,000 very short values that before
+   would have fit in a cell is no longer read.
+3. **The preview sent the whole JSON columns** to the browser (up to 20 rows of megabytes).
+   Now a long object or list travels as its trimmed text, the same as a text. It holds
+   also for the preview of a resource of any connector.
+4. **A JSON read from outside did not say where it failed.** The preview of a resource showed only
+   the class of the error, and without a preview it cannot be loaded. Now it sends what the connector said,
+   like that of an uploaded file and like the load (it holds for any connector; secrets are
+   removed by the vault).

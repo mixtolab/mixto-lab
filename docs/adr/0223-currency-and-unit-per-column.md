@@ -1,48 +1,48 @@
-# 0223. Cada columna dice su moneda o su unidad
+# 0223. Each column says its currency or its unit
 
-Fecha: 2026-12-26. Estado: en PR. Aprobado por el equipo.
+Date: 2026-12-26. Status: in PR. Approved by the team.
 
-## Contexto
+## Context
 
-Con el ADR 0229 el país de números y fechas se elige en el espacio, pero la moneda seguía siendo
-una sola para todo el espacio y un número no podía decir en qué se mide. Un dataset con montos en
-dólares en un espacio en pesos se escribía mal, y un año salía `2.026`.
+With ADR 0229 the country of numbers and dates is chosen in the workspace, but the currency was still
+only one for the whole workspace and a number could not say what it is measured in. A dataset with amounts in
+dollars in a workspace in pesos was written wrong, and a year came out `2.026`.
 
-## Decisión
+## Decision
 
-La definición del dataset pasa a la versión 4. Cada columna suma:
+The dataset definition moves to version 4. Each column adds:
 
-- `currency`: la moneda de un monto (ISO 4217). Solo con el formato de moneda. Vacía, la del
-  espacio.
-- `unit`: texto libre de hasta 16 caracteres (`kg`, `km`, `cajas`). Solo con el formato de número;
-  va después del número, con un espacio duro.
-- El formato `plain`: número sin separador de miles, para años y códigos. No se abrevia.
+- `currency`: the currency of an amount (ISO 4217). Only with the currency format. Empty, that of the
+  workspace.
+- `unit`: free text of up to 16 characters (`kg`, `km`, `cajas`). Only with the number format; it goes
+  after the number, with a hard space.
+- The format `plain`: a number without a thousands separator, for years and codes. It is not abbreviated.
 
-La conversión desde la 3 deja `currency` y `unit` vacíos: nada cambia hasta que alguien los elija.
-Los dos viajan con la misma regla que el formato (ADR 0166): los conservan una suma, un promedio,
-un mínimo, un máximo y su acumulado. Todo se escribe con la función única (ADR 0164), así que vale
-igual en tablas, cifras y gráficos.
+The conversion from 3 leaves `currency` and `unit` empty: nothing changes until someone chooses them.
+Both travel with the same rule as the format (ADR 0166): a sum, an average,
+a minimum, a maximum and its running total keep them. Everything is written with the single function (ADR 0164), so it holds
+the same in tables, figures and charts.
 
-La unidad es texto y no una lista: el producto no sabe qué mide cada quien. Por eso no se traduce
-ni se convierte entre unidades.
+The unit is text and not a list: the product does not know what each one measures. That is why it is not translated
+or converted between units.
 
-## Lo que no se mezcla
+## What is not mixed
 
-Dos columnas que dicen estar en cosas distintas (dólares y pesos, kilos y cajas) no se suman, no se
-restan ni se dividen entre sí. La regla es una sola (`sameMagnitude`): un monto sin moneda es de la
-del espacio, y una columna que no dice en qué está no contradice a ninguna.
+Two columns that say they are in different things (dollars and pesos, kilos and boxes) are not added,
+subtracted or divided by each other. The rule is only one (`sameMagnitude`): an amount without a currency is of that
+of the workspace, and a column that does not say what it is in contradicts none.
 
-- La variación frente a otra medida dice "Sin comparación".
-- Una meta en otra moneda o unidad se muestra con la suya y se dice por qué no hay avance; tampoco se
-  dibuja en la misma escala, ni un rango.
-- En un gráfico de series, las que no van juntas no se apilan; un eje que las junta no nombra ninguna
-  moneda ni unidad, y cada serie dice la suya en el aviso.
-- Las barras al 100 % con medidas distintas no se dibujan: se dice por qué.
+- The change against another measure says "Sin comparación".
+- A target in another currency or unit is shown with its own and it is said why there is no progress; nor is it
+  drawn on the same scale, or a range.
+- In a series chart, those that do not go together are not stacked; an axis that joins them names no
+  currency or unit, and each series says its own in the tooltip.
+- 100% bars with different measures are not drawn: it is said why.
 
-No mira lo que la persona escribe a mano en las opciones de un widget (una meta fija, una línea de
-referencia): se entiende en la unidad del valor.
+It does not look at what the person writes by hand in the options of a widget (a fixed target, a reference
+line): it is understood in the unit of the value.
 
-## Lo que no hace
+## What it does not do
 
-No convierte montos entre monedas: la moneda dice en qué está el dato, no en qué se quiere ver.
-No adivina moneda ni unidad a partir del nombre de la columna.
+It does not convert amounts between currencies: the currency says what the data is in, not what one wants to see it in.
+It does not guess currency or unit from the column name.

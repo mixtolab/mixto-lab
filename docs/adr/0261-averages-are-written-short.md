@@ -1,32 +1,32 @@
-# 0261. Una cifra que sale de una división se escribe corta
+# 0261. A figure that comes out of a division is written short
 
-Fecha: 2026-12-27. Estado: propuesta. Precisa el ADR 0164 en los promedios y las razones.
+Date: 2026-12-27. Status: proposed. It refines ADR 0164 for averages and ratios.
 
-## Contexto
+## Context
 
-Sin decimales elegidos, un número se escribe con los que traiga (ADR 0164). Un promedio de una
-columna entera trae los de la división: `15.189,660119047619` en la fila, la tarjeta y la tabla,
-partido en dos o tres renglones. Lo mismo una razón o una participación calculadas. Y el «vs …» de
-una variación, con una cifra larga, se salía de la columna de su indicador.
+Without chosen decimals, a number is written with those it brings (ADR 0164). An average of an
+integer column brings those of the division: `15.189,660119047619` in the row, the card and the table,
+split into two or three lines. The same for a calculated ratio or share. And the "vs …" of
+a change, with a long figure, went out of the column of its indicator.
 
-## Decisión (propuesta)
+## Decision (proposal)
 
-- La columna de un resultado dice si su cifra sale de una división (`WidgetColumn.divided`): un
-  promedio, una razón, una participación y el acumulado de una de ellas. Lo sabe el servidor por la
-  forma que se pidió (`dividedColumns`), no por el nombre ni por los valores.
-- Sin decimales elegidos, esa cifra va con a lo más dos; si no llega a uno, con tres cifras
-  significativas, para que un valor chico no se lea cero. En un porcentaje se mide lo que se lee.
-  Un monto usa los de su moneda, como antes.
-- Quien elige decimales, en el dataset o en el widget, manda.
-- Se aplica en `resolveFormat`, por donde pasan todos los widgets y los gráficos (`short`).
-- En un gráfico, lo corto es el dato (punto, etiqueta, aviso). Lo que se lee sobre una escala
-  (marcas, puntero, líneas y la escala de color) lleva las cifras que la escala pide: cortas, dos
-  marcas cercanas dirían lo mismo.
-- Las celdas parten una palabra larga (`break-words`), y el «vs …» de una variación puede
-  achicarse.
+- The column of a result says whether its figure comes out of a division (`WidgetColumn.divided`): an
+  average, a ratio, a share and the running total of one of them. The server knows it by the
+  shape that was asked for (`dividedColumns`), not by the name or by the values.
+- Without chosen decimals, that figure goes with at most two; if it does not reach one, with three
+  significant digits, so that a small value does not read as zero. In a percentage what is read is measured.
+  An amount uses those of its currency, as before.
+- Whoever chooses decimals, in the dataset or in the widget, rules.
+- It is applied in `resolveFormat`, which all the widgets and charts go through (`short`).
+- In a chart, what is short is the datum (point, label, tooltip). What is read on a scale
+  (marks, pointer, lines and the color scale) carries the digits the scale asks for: short, two
+  close marks would say the same.
+- Cells break a long word (`break-words`), and the "vs …" of a change can
+  shrink.
 
-## Lo que queda igual
+## What stays the same
 
-Una columna que la fuente ya entrega calculada (un `avg()` escrito en la consulta del dataset) es un
-dato: se escribe con lo que traiga, y sus decimales se eligen en el dataset. El motor no puede saber
-que salió de una división.
+A column that the source already delivers computed (an `avg()` written in the dataset query) is a
+datum: it is written with what it brings, and its decimals are chosen in the dataset. The engine cannot know
+that it came out of a division.

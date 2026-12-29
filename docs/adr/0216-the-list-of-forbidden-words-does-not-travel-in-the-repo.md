@@ -1,31 +1,31 @@
-# 0216. La lista de palabras prohibidas propias no viaja en el repo
+# 0216. The list of own forbidden words does not travel in the repo
 
-Fecha: 2026-12-26. Estado: en main, sin revisar.
+Date: 2026-12-26. Status: in main, not reviewed.
 
-## Contexto
+## Context
 
-`pnpm check:agnostic` vigila que no entren nombres de clientes ni de productos ajenos. Los guardaba
-como SHA-256 en `scripts/agnostic.config.json`. Con el repo abierto eso ya no sirve: la huella de
-una palabra corta se adivina probando palabras, así que la lista publica lo que quiere ocultar.
+`pnpm check:agnostic` watches that no names of customers or of other people's products get in. It kept them
+as SHA-256 in `scripts/agnostic.config.json`. With the repo open that no longer serves: the fingerprint of
+a short word is guessed by trying words, so the list publishes what it wants to hide.
 
-## Decisión
+## Decision
 
-- `blockedHashes` queda vacía en el repo. Ahí solo van palabras que pueden ser públicas.
-- La lista propia entra por `MIXTO_BLOCKED_HASHES` (huellas separadas por comas o espacios) o por
-  `scripts/agnostic.local.json` (`{ "blockedHashes": ["..."] }`), que git ignora.
-- En GitHub Actions es el secreto `MIXTO_BLOCKED_HASHES`.
-- Una lista mal escrita da error. El resultado dice cuántas palabras vigiló.
-- Se compara palabra por palabra. Un nombre de dos palabras necesita la huella de la que lo
-  distingue y la de la forma junta. Una palabra común del código daría falsos avisos: no va.
+- `blockedHashes` stays empty in the repo. Only words that can be public go there.
+- The own list comes in through `MIXTO_BLOCKED_HASHES` (fingerprints separated by commas or spaces) or through
+  `scripts/agnostic.local.json` (`{ "blockedHashes": ["..."] }`), which git ignores.
+- In GitHub Actions it is the secret `MIXTO_BLOCKED_HASHES`.
+- A badly written list gives an error. The result says how many words it watched.
+- It is compared word by word. A two-word name needs the fingerprint of the one that
+  distinguishes it and that of the joined form. A common word of the code would give false warnings: it does not go.
 
-## Lo que se supone
+## What is assumed
 
-Que quien tiene una lista propia la deja puesta en cada máquina donde corre el control. Si falta,
-el control pasa vigilando cero palabras y lo dice en su salida: no se pierde ningún dato, pero un
-nombre podría entrar sin aviso. Un PR desde un fork no recibe el secreto; lo vigila la corrida
-sobre main.
+That whoever has a list of their own leaves it set on each machine where the check runs. If it is missing,
+the check passes watching zero words and says so in its output: no data is lost, but a
+name could get in without warning. A PR from a fork does not receive the secret; the run
+on main watches it.
 
-> **Nota del 2026-12-27 (ADR 0260).** La «corrida sobre main» no vigilaba nada si el secreto no
-> estaba puesto: salía en verde con cero palabras. Ahora, sin lista propia, el control avisa siempre,
-> y en un push a main de un repo que no es fork falla y pide `MIXTO_BLOCKED_HASHES`. En un PR solo
-> avisa, porque los de un fork no reciben el secreto. La lista del repo no cuenta como lista propia.
+> **Note of 2026-12-27 (ADR 0260).** The "run on main" watched nothing if the secret was not
+> set: it came out green with zero words. Now, without an own list, the check always warns,
+> and on a push to main of a repo that is not a fork it fails and asks for `MIXTO_BLOCKED_HASHES`. In a PR it only
+> warns, because those of a fork do not receive the secret. The list of the repo does not count as an own list.

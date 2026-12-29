@@ -1,104 +1,104 @@
-# 0234. Una cuenta que llega a los archivos del servidor no consulta
+# 0234. An account that reaches the server's files does not query
 
-Fecha: 2026-12-27. Estado: construida y revisada. Arreglo de seguridad del conector de
-Postgres (F1 tarea 5). Lo marcado como propuesta no lo aprobó el equipo.
+Date: 2026-12-27. Status: built and reviewed. Security fix of the Postgres
+connector (F1 task 5). What is marked as proposal was not approved by the team.
 
-## El problema
+## The problem
 
-La sesión de solo lectura impide escribir en las tablas, no llegar al servidor. Comprobado contra
-Postgres 16, dentro de `begin read only` y con el filtro de solo lectura del motor dejando pasar
-el texto:
+The read-only session prevents writing in the tables, not reaching the server. Checked against
+Postgres 16, inside `begin read only` and with the engine's read-only filter letting the
+text through:
 
-- Con una cuenta superusuaria, un `select` lee cualquier archivo (`pg_read_file`,
-  `pg_read_binary_file`), lista carpetas (`pg_ls_dir`, `pg_stat_file`) y escribe archivos
-  (`lo_export`). Con la extensión `dblink` abre otra conexión, y por ella ejecuta programas
+- With a superuser account, a `select` reads any file (`pg_read_file`,
+  `pg_read_binary_file`), lists folders (`pg_ls_dir`, `pg_stat_file`) and writes files
+  (`lo_export`). With the `dblink` extension it opens another connection, and through it runs programs
   (`copy … to program`).
-- El nombre de la función se esconde: `U&"pg\005Fread\005Ffile"`, o armado mientras corre
-  (`query_to_xml('select pg_' || 'read_file(…)')`, `ts_stat`), también desde un parámetro.
-- Una cuenta que no es superusuaria pero es miembro de una, sin heredar, sube de rol en la misma
-  consulta (`set_config('role', …)`).
-- Con una cuenta corriente, el servidor niega todo lo anterior, también a través de una vista. Lo
-  único que queda abierto es `dblink`, si está instalado.
+- The function name is hidden: `U&"pg\005Fread\005Ffile"`, or built while running
+  (`query_to_xml('select pg_' || 'read_file(…)')`, `ts_stat`), also from a parameter.
+- An account that is not a superuser but is a member of one, without inheriting, raises its role in the same
+  query (`set_config('role', …)`).
+- With an ordinary account, the server denies all of the above, also through a view. The
+  only thing left open is `dblink`, if it is installed.
 
-MySQL se cerró prohibiendo el nombre `LOAD_FILE` (ADR 0233). Aquí ese criterio solo no alcanza,
-porque el nombre se puede esconder.
+MySQL was closed by forbidding the name `LOAD_FILE` (ADR 0233). Here that criterion alone is not enough,
+because the name can be hidden.
 
-## Decisión
+## Decision
 
-Dos capas. La primera es la que garantiza.
+Two layers. The first is the one that guarantees.
 
-**1. En el conector: con una cuenta que llega al servidor no corre ninguna consulta**
-(propuesta: la decidió el hilo coordinador, no el equipo). Es `server-access.ts`. Cuenta que, con su
-rol o con cualquiera que pueda asumir (`SET`; antes de la 16, del que sea miembro):
+**1. In the connector: with an account that reaches the server no query runs**
+(proposal: the coordinating thread decided it, not the team). It is `server-access.ts`. It counts that, with its
+role or with any it can assume (`SET`; before 16, any it is a member of):
 
-- es superusuaria;
-- puede usar `pg_read_server_files`, `pg_write_server_files` o `pg_execute_server_program`;
-- puede ejecutar `pg_read_file`, `pg_read_binary_file`, `lo_import`, `lo_export`,
-  `pg_file_write`, `pg_file_unlink` (los dos de `adminpack`, hasta la 16) o `dblink_connect_u`,
-  porque alguien le dio ese permiso.
+- it is a superuser;
+- it can use `pg_read_server_files`, `pg_write_server_files` or `pg_execute_server_program`;
+- it can execute `pg_read_file`, `pg_read_binary_file`, `lo_import`, `lo_export`,
+  `pg_file_write`, `pg_file_unlink` (the two of `adminpack`, up to 16) or `dblink_connect_u`,
+  because someone gave it that permission.
 
-Se pregunta en cada transacción, en el mismo pedido que la abre, así que un permiso dado con la
-sesión abierta cuenta desde la consulta siguiente. Vale para ejecutar y para estimar. La prueba de
-la conexión falla en el paso de lectura. Si la respuesta no es un "no" claro, se rechaza.
+It is asked in each transaction, in the same request that opens it, so a permission given with the
+session open counts from the next query. It holds for executing and for estimating. The connection
+test fails at the read step. If the answer is not a clear "no", it is rejected.
 
-No cuentan los roles de administración y de monitoreo que no llegan a los archivos (`createrole`,
-`createdb`, `pg_monitor`, `pg_read_all_data`, `pg_signal_backend`), ni un rol dado sin permiso
-para usarlo ni asumirlo. Así es la cuenta principal de un servicio gestionado (RDS, Cloud SQL),
-que no es superusuaria. Se probó con una cuenta armada igual, **no con un servicio de verdad**. Si
-alguno diera a su administradora uno de los permisos de arriba, se rechazaría: no se pierde nada,
-se usa una cuenta de solo lectura.
+The administration and monitoring roles that do not reach the files do not count (`createrole`,
+`createdb`, `pg_monitor`, `pg_read_all_data`, `pg_signal_backend`), nor does a role given without permission
+to use or assume it. Such is the main account of a managed service (RDS, Cloud SQL),
+which is not a superuser. It was tested with an account built the same, **not with a real service**. If
+some service gave its administrator one of the permissions above, it would be rejected: nothing is lost,
+a read-only account is used.
 
-**2. En el analizador: el filtro de solo lectura rechaza los nombres** (`SERVER_ACCESS_NAMES`),
-en el texto entero y sin importar mayúsculas: las funciones que leen o listan archivos, `dblink`,
-las que corren un texto como consulta (`query_to_xml` y parientes, `ts_stat`, `ts_rewrite`) y los
-nombres escritos con códigos (`U&"…"`). Sirve para lo que una cuenta corriente sí puede: `dblink`
-y, con `pg_monitor`, listar las carpetas de registros. Vale para toda fuente, porque son nombres
-que no se usan para otra cosa. Cuesta que una columna o un texto que se llame exactamente así se
-rechace.
+**2. In the analyzer: the read-only filter rejects the names** (`SERVER_ACCESS_NAMES`),
+in the whole text and regardless of capitals: the functions that read or list files, `dblink`,
+those that run a text as a query (`query_to_xml` and relatives, `ts_stat`, `ts_rewrite`) and the
+names written with codes (`U&"…"`). It serves for what an ordinary account can indeed do: `dblink`
+and, with `pg_monitor`, listing the log folders. It holds for every source, because they are names
+that are not used for anything else. The cost is that a column or a text called exactly that way is
+rejected.
 
-## Qué ve la persona
+## What the person sees
 
-Un error con **ayuda**: en palabras simples, qué pasa, y las órdenes para crear una cuenta de solo
-lectura en esa base. Se ve al probar la conexión (nueva o guardada), en lugar del texto general
-del error, y al ejecutar en el editor de datasets. Quien solo mira una página recibe, como antes,
-que la cuenta no puede leer y que avise a quien administra.
+An error with **help**: in simple words, what happens, and the commands for creating a read-only
+account in that database. It is seen on testing the connection (new or saved), in place of the general text
+of the error, and on executing in the dataset editor. Whoever only looks at a page receives, as before,
+that the account cannot read and to tell whoever administers.
 
-Para eso `SourceError` gana un campo optativo, `help` (texto en cada idioma y órdenes para
-copiar). Es un cambio al contrato del conector (ADR 0022), aprobado por el equipo el 27-dic-2026. Es
-solo un agregado: ningún conector tiene que cambiar.
+For that `SourceError` gains an optional field, `help` (text in each language and commands to
+copy). It is a change to the connector contract (ADR 0022), approved by the team on 27-Dec-2026. It is
+only an addition: no connector has to change.
 
-## Lo que deja de funcionar
+## What stops working
 
-Una conexión guardada con `postgres` u otra superusuaria deja de consultar hasta que se cambie la
-cuenta. El catálogo se sigue viendo. No se toca nada guardado.
+A connection saved with `postgres` or another superuser stops querying until the
+account is changed. The catalog is still seen. Nothing saved is touched.
 
-## Lo que sigue abierto
+## What remains open
 
-- **`dblink` con una cuenta corriente.** Si la extensión está instalada, el servidor la deja usar
-  a cualquiera. El filtro rechaza el nombre, y una función de otra extensión que corra un texto
-  (`crosstab`, `connectby`) lo puede esconder. No se rechazan porque sirven para tablas cruzadas.
-  Se cierra quitando el permiso en la base.
-- **Lo que creó quien administra.** Una función `security definer` de una superusuaria, o una
-  tabla externa sobre un archivo (`file_fdw`), entregan lo que su autor puso ahí a quien tenga
-  permiso de usarlas. Es un permiso dado a propósito.
-- **Otras fuentes compatibles con Postgres** que no tengan `pg_has_role` harían fallar la
-  consulta. No hay ningún conector así hoy.
+- **`dblink` with an ordinary account.** If the extension is installed, the server lets anyone
+  use it. The filter rejects the name, and a function of another extension that runs a text
+  (`crosstab`, `connectby`) can hide it. They are not rejected because they serve for cross tables.
+  It is closed by removing the permission in the database.
+- **What whoever administers created.** A `security definer` function of a superuser, or a
+  foreign table over a file (`file_fdw`), deliver what their author put there to whoever has
+  permission to use them. It is a permission given on purpose.
+- **Other Postgres-compatible sources** that do not have `pg_has_role` would make the
+  query fail. There is no such connector today.
 
-## Cambios de la revisión
+## Changes from the review
 
-- **Una función propia con un nombre de la lista rechazaba a todas las cuentas.** Se buscaba por
-  nombre en cualquier esquema: una `lo_export` de la aplicación en el esquema `public` dejaba la
-  conexión sin consultar con cualquier cuenta. Ahora las funciones de la base se miran solo en
-  `pg_catalog`, y `dblink_connect_u` se reconoce por su biblioteca.
-- **Con el permiso sobre `pg_file_write` de `adminpack` la cuenta pasaba** y escribía archivos en
-  la carpeta de datos, también dentro de `begin read only`. Se suman `pg_file_write` y
-  `pg_file_unlink`. No se suma `pg_file_rename`: `adminpack` deja una de sus formas abierta a
-  todos, y rechazaría a cualquiera.
+- **A function of one's own with a name on the list rejected all accounts.** It was searched by
+  name in any schema: an `lo_export` of the application in the `public` schema left the
+  connection unable to query with any account. Now the database functions are looked at only in
+  `pg_catalog`, and `dblink_connect_u` is recognized by its library.
+- **With the permission over `adminpack`'s `pg_file_write` the account passed** and wrote files in
+  the data folder, also inside `begin read only`. `pg_file_write` and
+  `pg_file_unlink` are added. `pg_file_rename` is not added: `adminpack` leaves one of its forms open to
+  everyone, and it would reject anyone.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Un conector nuevo sobre un motor SQL: mira qué puede una cuenta administradora desde un
-  `select`, y si el nombre se puede esconder, rechaza la cuenta y no solo el nombre.
-- Las pruebas que consultan por el conector no usan la cuenta que administra el servidor de
-  prueba: `createReaderAccount` (`@mixto/connector-postgres/testing`).
-- Los recorridos piden un permiso más a su usuario (ADR 0071): dar `pg_read_server_files`.
+- A new connector over an SQL engine: look at what an administrator account can do from a
+  `select`, and if the name can be hidden, reject the account and not only the name.
+- The tests that query through the connector do not use the account that administers the test
+  server: `createReaderAccount` (`@mixto/connector-postgres/testing`).
+- The walks ask for one more permission for their user (ADR 0071): giving `pg_read_server_files`.

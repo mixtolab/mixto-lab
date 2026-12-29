@@ -1,94 +1,94 @@
-# 0231. Lo que llega por la red se copia al llegar
+# 0231. What arrives over the network is copied on arrival
 
-Fecha: 2026-12-26. Estado: propuesta. Sigue a la revisión del ADR 0212.
+Date: 2026-12-26. Status: proposed. It follows the review of ADR 0212.
 
-## Qué pasaba
+## What was happening
 
-Todo lector acotaba los bytes que leía, pero guardaba cada trozo tal como llegaba (`chunks.push`) o
-sumaba el texto trozo a trozo. El tamaño de cada trozo lo elige quien manda, y cada uno cuesta
-cientos de bytes aunque traiga uno solo. Con trozos de un byte, el tope de bytes no acota la memoria.
+Every reader bounded the bytes it read, but kept each chunk as it arrived (`chunks.push`) or
+added the text chunk by chunk. The size of each chunk is chosen by the sender, and each one costs
+hundreds of bytes even if it brings a single one. With one-byte chunks, the byte cap does not bound the memory.
 
-Medido en la nube (Node 24), con un cuerpo de 4 MiB de a un byte, cuánto creció el proceso:
+Measured in the cloud (Node 24), with a body of 4 MiB one byte at a time, how much the process grew:
 
-| Lector                                   | Antes   | Ahora  |
-| ---------------------------------------- | ------- | ------ |
-| Solo leer y tirar (lo mínimo posible)    | 173 MB  | 187 MB |
-| Conector de API                          | 1,2 GB  | 216 MB |
-| Conector de planilla en línea            | 1,35 GB | 265 MB |
-| `source-kit` (lectura de una respuesta)  | 1,8 GB  | 393 MB |
-| BigQuery (tope de 64 MiB)                | 840 MB  | 266 MB |
-| Libro de Excel (tope de 100 MiB)         | 1,8 GB  | 387 MB |
-| Cuerpo de una petición (`server/api.ts`) | 1,95 GB | 220 MB |
+| Reader                                    | Before  | Now    |
+| ----------------------------------------- | ------- | ------ |
+| Only reading and discarding (the minimum) | 173 MB  | 187 MB |
+| API connector                             | 1.2 GB  | 216 MB |
+| Online spreadsheet connector              | 1.35 GB | 265 MB |
+| `source-kit` (reading a response)         | 1.8 GB  | 393 MB |
+| BigQuery (64 MiB cap)                     | 840 MB  | 266 MB |
+| Excel workbook (100 MiB cap)              | 1.8 GB  | 387 MB |
+| Body of a request (`server/api.ts`)       | 1.95 GB | 220 MB |
 
-Y lo peor estaba antes del código del producto. **Next copia el cuerpo de cada petición** para que
-`proxy.ts` pueda leerlo, y guarda cada trozo en las dos copias. Pasa en cualquier ruta, también sin
-sesión y aunque la ruta no exista. En la app armada, 4 MiB de a un byte a `/api/auth/oidc/start`
-subían el proceso 1,8 GB. El tope de esa copia es de 10 MB, así que una sola petición podía llegar
-a unos 4,5 GB (calculado, no medido).
+And the worst was before the product code. **Next copies the body of each request** so that
+`proxy.ts` can read it, and keeps each chunk in both copies. It happens on any route, also without
+a session and even if the route does not exist. In the built app, 4 MiB one byte at a time to `/api/auth/oidc/start`
+raised the process 1.8 GB. The cap of that copy is 10 MB, so a single request could reach
+about 4.5 GB (calculated, not measured).
 
-Aparte, `FLOAT_TEXT` (`connectors/values.ts`) y `NUMBER_TEXT` (`widgets-kit/numbers.ts`) tardaban
-un tiempo que crecía con el cuadrado del largo: 100.000 cifras y una letra frenaban 4,6 segundos.
+Besides, `FLOAT_TEXT` (`connectors/values.ts`) and `NUMBER_TEXT` (`widgets-kit/numbers.ts`) took
+a time that grew with the square of the length: 100,000 digits and one letter stalled 4.6 seconds.
 
-## El tope de memoria de los hilos
+## The memory cap of the threads
 
-Lo vio el hilo del CI. Si el proceso arranca con `--max-old-space-size` (o `--max-heap-size`), a
-mano o en `NODE_OPTIONS`, V8 usa esa cifra en todo heap nuevo y no mira el `resourceLimits` de un
-hilo. Medido: con 8192 MB en el proceso, un hilo con tope de 64 MB llegó a 3 GB. El tope de los
-hilos de las formas (ADR 0175) no valía, y fallaban tres pruebas de `apps/web` en la nube.
+The CI thread saw it. If the process starts with `--max-old-space-size` (or `--max-heap-size`), by
+hand or in `NODE_OPTIONS`, V8 uses that figure in every new heap and does not look at the `resourceLimits` of a
+thread. Measured: with 8192 MB in the process, a thread with a 64 MB cap reached 3 GB. The cap of the
+shape threads (ADR 0175) did not hold, and three `apps/web` tests failed in the cloud.
 
-Antes de crear cada hilo, el grupo pone los dos argumentos en 0 (`worker-heap.ts`): el heap
-principal ya está armado y conserva su cifra, y el hilo vuelve a tener la suya. Cambiar un
-argumento de V8 con el proceso andando no está prometido por Node, así que `worker-heap.test.ts`
-lo comprueba en un proceso aparte: si una versión nueva deja de hacerlo, cae ahí. Se descartó
-pedir que nadie use el argumento (es común en una instalación) y pasar las formas a procesos
-aparte (cambio grande para lo mismo). Un hilo sin tope propio, creado después, queda con el
-máximo normal de Node y no con el del proceso; el producto no tiene ninguno.
+Before creating each thread, the pool sets both arguments to 0 (`worker-heap.ts`): the main
+heap is already built and keeps its figure, and the thread gets its own again. Changing a
+V8 argument with the process running is not promised by Node, so `worker-heap.test.ts`
+checks it in a separate process: if a new version stops doing it, it fails there. Asking that
+nobody use the argument was ruled out (it is common in an installation), and so was moving the shapes to separate
+processes (a big change for the same thing). A thread without a cap of its own, created afterwards, is left with the
+normal maximum of Node and not that of the process; the product has none.
 
-## Lo que se decidió
+## What was decided
 
-1. **Los lectores copian cada trozo al recibirlo** a un bloque que crece al doble, sin pasar del
-   tope: `ByteCollector`, en `@mixto/connectors`. El texto se decodifica una sola vez al final.
-2. **Next va parcheado** (`patches/next@16.4.6.patch`, como en el ADR 0218): la copia junta los
-   trozos en bloques de 64 KiB. Con el parche, los mismos 4 MiB suben 18 MB y 12 MiB suben 41 MB.
-   La versión más nueva de Next al escribir esto (16.6.0-canary.36) hace lo mismo que 16.4.6.
-3. **Las dos expresiones** piden las cifras después del punto en un grupo aparte. Aceptan lo mismo.
+1. **The readers copy each chunk on receiving it** to a block that grows by doubling, without going past the
+   cap: `ByteCollector`, in `@mixto/connectors`. The text is decoded only once at the end.
+2. **Next goes patched** (`patches/next@16.4.6.patch`, as in ADR 0218): the copy joins the
+   chunks in blocks of 64 KiB. With the patch, the same 4 MiB raise 18 MB and 12 MiB raise 41 MB.
+   The newest version of Next at the time of writing this (16.6.0-canary.36) does the same as 16.4.6.
+3. **The two expressions** ask for the digits after the point in a separate group. They accept the same.
 
-## El formulario de entrada por proveedor
+## The provider sign-in form
 
-Lo encontró la revisión. `/api/auth/oidc/start` leía su formulario con `request.formData()`, sin
-sesión y sin tope propio. Con un cuerpo `application/x-www-form-urlencoded` de muchos campos, esa
-lectura crece con el cuadrado del largo y ocupa el hilo principal: 512 KiB eran 0,7 segundos, 1 MiB
-2,5 y 2 MiB 11 sin atender a nadie. Ahora se lee con un tope de 16 KiB (trae dos campos cortos) y
-con `URLSearchParams`, que no crece así. Un cuerpo que no cabe, o que no es de ese tipo, se trata
-como un formulario vacío. Medido en la app armada: con 9 MiB, la peor espera de otra petición fue
-de 40 ms.
+The review found it. `/api/auth/oidc/start` read its form with `request.formData()`, without
+a session and without a cap of its own. With an `application/x-www-form-urlencoded` body of many fields, that
+read grows with the square of the length and occupies the main thread: 512 KiB were 0.7 seconds, 1 MiB
+2.5 and 2 MiB 11 without serving anyone. Now it is read with a cap of 16 KiB (it brings two short fields) and
+with `URLSearchParams`, which does not grow that way. A body that does not fit, or that is not of that type, is treated
+as an empty form. Measured in the built app: with 9 MiB, the worst wait of another request was
+40 ms.
 
-Era la única ruta que usaba `formData()`. Las acciones del servidor no tienen este problema: Next
-no procesa las de formulario codificado en la URL, y las de varias partes tienen tope de 1 MB y
-crecen en línea recta (48 ms con 1 MiB).
+It was the only route that used `formData()`. Server actions do not have this problem: Next
+does not process those of a URL-encoded form, and multipart ones have a cap of 1 MB and
+grow in a straight line (48 ms with 1 MiB).
 
-## Lo que se pensó
+## What was considered
 
-- **Bajar el tope de la copia** (`proxyClientMaxBodySize`). Las partes de un archivo son de 4 MiB,
-  así que no baja de ahí: seguirían siendo casi 2 GB por petición.
-- **Confiar en el intermediario de delante** (Caddy). Puede juntar trozos o no, y una instalación
-  puede poner otro. La app tiene que aguantar sola.
-- **Sacar de `proxy.ts` las rutas que reciben cuerpo.** Ahí están las cabeceras de seguridad y el
-  rechazo de lo que viene de otro sitio.
+- **Lowering the cap of the copy** (`proxyClientMaxBodySize`). The parts of a file are 4 MiB,
+  so it cannot go below that: it would still be almost 2 GB per request.
+- **Trusting the intermediary in front** (Caddy). It may join chunks or not, and an installation
+  may put another. The app has to hold up on its own.
+- **Taking out of `proxy.ts` the routes that receive a body.** The security headers and the
+  rejection of what comes from another site are there.
 
-## Qué hay que cuidar
+## What to take care of
 
-- **Al subir Next** hay que rehacer el parche. `pnpm install` falla si no calza, y
-  `next-body-patch.test.ts` cae si la copia vuelve a guardar los trozos.
-- **Un lector nuevo** de algo que viene de afuera usa `ByteCollector` o procesa trozo a trozo sin
-  guardarlos. Nada lo obliga solo: lo mira la revisión.
-- **No usar `request.formData()`** en una ruta: se lee con `readBytes` y un tope chico.
+- **On raising Next** the patch has to be redone. `pnpm install` fails if it does not fit, and
+  `next-body-patch.test.ts` fails if the copy keeps the chunks again.
+- **A new reader** of something that comes from outside uses `ByteCollector` or processes chunk by chunk without
+  keeping them. Nothing forces it by itself: the review looks at it.
+- **Do not use `request.formData()`** in a route: it is read with `readBytes` and a small cap.
 
-## Lo que no se cambió
+## What was not changed
 
-- La descarga de un archivo remoto (`connector-remote-file/content.ts`) junta trozos, pero nunca
-  más de un bloque de 256 KiB. Medido: no crece con el archivo.
-- El almacenamiento propio (`platform/files/s3.ts`) y las lecturas del navegador van contra
-  servidores de la misma instalación.
-- El controlador de Postgres ya copia lo que le llega a un bloque propio. No se midió.
-- Muchas peticiones a la vez siguen sumando su memoria: aquí se acota lo que cuesta cada una.
+- The download of a remote file (`connector-remote-file/content.ts`) joins chunks, but never
+  more than one block of 256 KiB. Measured: it does not grow with the file.
+- Own storage (`platform/files/s3.ts`) and the browser reads go against
+  servers of the same installation.
+- The Postgres driver already copies what arrives to a block of its own. It was not measured.
+- Many requests at once still add up their memory: here what each one costs is bounded.

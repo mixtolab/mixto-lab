@@ -1,82 +1,82 @@
-# 0251. El motor calcula las medidas por fórmula
+# 0251. The engine computes the formula measures
 
-Fecha: 2026-12-27. Estado: construido, sin revisar. F3 tarea 23. Aplica el contrato del
-[ADR 0228](0228-formula-language-contract.md) (puntos 3, 5 y 7) en el motor del
-[ADR 0237](0237-the-engine-that-computes-with-the-model.md), con el documento del
-[ADR 0250](0250-the-data-model-version-2.md). Lo marcado como **propuesta** no estaba pedido.
+Date: 2026-12-27. Status: built, not reviewed. F3 task 23. It applies the contract of
+[ADR 0228](0228-formula-language-contract.md) (points 3, 5 and 7) in the engine of
+[ADR 0237](0237-the-engine-that-computes-with-the-model.md), with the document of
+[ADR 0250](0250-the-data-model-version-2.md). What is marked as **proposal** was not asked for.
 
-## Cómo se calcula
+## How it is computed
 
-1. **Una fórmula se separa en totales.** Un total es una medida del modelo que junta una columna, o un resumen
-   escrito en la fórmula (`SUM([lineas].[unidades] * [lineas].[precio])`). Cada uno se pide como una medida más de su
-   tabla: mismos caminos, permisos, fotos, conversión y avisos que ya tenía el motor. El mismo total se pide una vez,
-   lo usen las medidas que lo usen.
-2. **La cuenta entre totales la hace el servidor**, exacta hasta el final. Un promedio entra como su suma y su
-   cuenta, sin redondear.
-3. **La cuenta por fila la hace la fuente**, y solo sobre las filas que quedan: los permisos y los filtros de la
-   pregunta van en una capa más adentro, detrás de la barrera del conector. Una fila que la persona no puede ver no
-   entra en la cuenta ni la hace fallar.
-4. **`TOTAL` es otra agrupación** de las mismas filas, con los cortes que conserva. Se piden los permisos de los
-   caminos de todas las agrupaciones de esa tabla, para que una parte y su total miren lo mismo.
+1. **A formula is separated into totals.** A total is a model measure that aggregates a column, or an aggregation
+   written in the formula (`SUM([lineas].[unidades] * [lineas].[precio])`). Each one is asked for as one more measure of its
+   table: the same paths, permissions, snapshots, conversion and warnings the engine already had. The same total is asked for once,
+   however many measures use it.
+2. **The count between totals is done by the server**, exact to the end. An average enters as its sum and its
+   count, without rounding.
+3. **The per-row count is done by the source**, and only over the rows that remain: the permissions and the filters of the
+   question go in an inner layer, behind the connector's barrier. A row that the person cannot see does not
+   enter the count or make it fail.
+4. **`TOTAL` is another grouping** of the same rows, with the breakdowns it keeps. The permissions of the
+   paths of all the groupings of that table are asked for, so that a part and its total look at the same.
 
-## Decisiones
+## Decisions
 
-- **La moneda.** Se convierte el resultado de cada fila, no cada columna. Lo que va dividido por un monto (unidades
-  por peso) se divide por la tasa.
-- **Sin moneda pedida, si los montos traen la suya en una columna, la fórmula sale separada por moneda**, y con ella
-  todos sus totales: también los conteos, las unidades y cada `TOTAL`. Las filas que no dicen su moneda quedan fuera de
-  todos. Si no, la venta en una moneda se dividiría por las boletas de todas. Una cuenta de otra tabla se separa por la
-  misma columna si llega a ella; si no llega, `mixed_units`. Pidiendo una moneda no hace falta separar: ahí un conteo sí
-  incluye las filas sin moneda, que no suman, y el aviso `currency_missing` dice cuántas son.
-- **Una participación separada por moneda no es plata.** Su columna dice de qué moneda son sus filas en
-  `splitCurrency`, y `currency` queda para los montos. **Propuesta.**
-- **El calendario.** A sus columnas se llega por la fecha de la tabla, la suya o la otra que pide la pregunta. Una tabla
-  por mes no puede leer una columna de día (`grain_not_available`), y quien no ve la fecha no recibe la medida. Lo mismo
-  al cortar o filtrar por una columna del calendario, que hasta ahora mostraba los días a quien no podía ver la fecha:
-  la columna sale vacía, y el filtro se rechaza.
-- **Sin moneda pedida, dos montos de monedas distintas no se juntan** (`mixed_units`). Se mira medida por medida, con
-  la moneda en que de verdad llega cada total. Tampoco sale una fórmula separada por moneda que usa un monto que viene
-  de otra parte, aunque solo lo compare con cero: no hay una columna donde poner el resultado.
-- **Fotos.** Cada resumen sobre una tabla de fotos se junta en el tiempo como dice la medida donde está escrito.
-  `TOTAL` no puede quitar un corte de tiempo sobre fotos (`not_additive_over_time`), tenga el nombre que tenga.
-- **La fila del resto.** Cada total se calcula de nuevo desde el detalle de lo que no se mostró. Un `TOTAL` ahí es el
-  de toda la pregunta, también el que conserva un corte: esa fila no tiene región que conservar. **Propuesta.**
-- **Una fórmula que solo pide totales** (`TOTAL([venta])`) también pide los suyos con todos los cortes, para saber qué
-  filas tiene la respuesta. Si su tabla no llega a ese corte, la medida no se da. **Propuesta**: que no dependa de qué
-  otras medidas la acompañen.
-- **Los avisos salen con el nombre de la medida que se preguntó**, una vez cada uno. Si dos totales avisan de lo mismo
-  queda el que cuenta más filas, y sin monto: lo que faltó en un total no es lo que le falta al resultado.
-- **`empty_operands`** dice en cuántas filas faltaba una parte y en qué columnas, o en cuántas filas de la respuesta le
-  faltó un total a la cuenta. Se cuenta después de los permisos.
-- **`formula_not_available`** cambia de sentido: ahora dice qué parte no se puede calcular (`running`, o una función
-  que esa fuente no tiene). Las demás medidas de la pregunta salen igual.
-- **`formula_too_large`**, nuevo: los topes del ADR 0228 valen para todas las fórmulas de la pregunta juntas. Si cada
-  una cabe y todas juntas no, falla la pregunta entera.
+- **The currency.** The result of each row is converted, not each column. What is divided by an amount (units
+  per peso) is divided by the rate.
+- **Without a requested currency, if the amounts bring theirs in a column, the formula comes out separated by currency**, and with it
+  all its totals: also the counts, the units and each `TOTAL`. The rows that do not say their currency are left out of
+  all of them. If not, the sales in one currency would be divided by the receipts of all. A count of another table is separated by the
+  same column if it reaches it; if it does not, `mixed_units`. When asking for a currency there is no need to separate: there a count does
+  include the rows without a currency, which do not add up, and the warning `currency_missing` says how many there are.
+- **A share separated by currency is not money.** Its column says which currency its rows are of in
+  `splitCurrency`, and `currency` is left for amounts. **Proposal.**
+- **The calendar.** Its columns are reached through the table's date, its own or the other the question asks for. A table
+  by month cannot read a day column (`grain_not_available`), and whoever does not see the date does not receive the measure. The same
+  on breaking down or filtering by a calendar column, which until now showed the days to whoever could not see the date:
+  the column comes out empty, and the filter is rejected.
+- **Without a requested currency, two amounts of different currencies are not joined** (`mixed_units`). It is looked at measure by measure, with
+  the currency each total really arrives in. Nor does a formula separated by currency come out that uses an amount that comes
+  from elsewhere, even if it only compares it with zero: there is no column to put the result in.
+- **Snapshots.** Each aggregation over a snapshot table is put together over time as the measure where it is written says.
+  `TOTAL` cannot remove a time breakdown over snapshots (`not_additive_over_time`), whatever it is called.
+- **The rest row.** Each total is computed again from the detail of what was not shown. A `TOTAL` there is that
+  of the whole question, also the one that keeps a breakdown: that row has no region to keep. **Proposal.**
+- **A formula that only asks for totals** (`TOTAL([venta])`) also asks for its own with all the breakdowns, to know which
+  rows the answer has. If its table does not reach that breakdown, the measure is not given. **Proposal**: that it not depend on which
+  other measures accompany it.
+- **The warnings come out with the name of the measure that was asked**, once each. If two totals warn of the same thing
+  the one that counts more rows stays, and without an amount: what was missing in a total is not what the result is missing.
+- **`empty_operands`** says in how many rows a part was missing and in which columns, or in how many rows of the answer the
+  count was missing a total. It is counted after the permissions.
+- **`formula_not_available`** changes meaning: now it says which part cannot be computed (`running`, or a function
+  that that source does not have). The other measures of the question come out the same.
+- **`formula_too_large`**, new: the caps of ADR 0228 hold for all the formulas of the question together. If each
+  one fits and all together do not, the whole question fails.
 
-## Lo que cambia para quien llama al motor
+## What changes for whoever calls the engine
 
-`answerModelQuestion` pide tres datos más: `now`, `workspace.timezone` y `workspace.weekStart`. Son para `TODAY()` y
-las funciones de fecha cuando el modelo no trae su sección de tiempo; si la trae, valen su zona y su semana.
+`answerModelQuestion` asks for three more pieces of data: `now`, `workspace.timezone` and `workspace.weekStart`. They are for `TODAY()` and
+the date functions when the model does not bring its time section; if it brings it, its zone and its week hold.
 
-## Pruebas
+## Tests
 
-En `model-engine.test.ts`, contra Postgres y con una cuenta que solo lee. 150 preguntas al azar con once fórmulas, en
-dos zonas y con una política de filas, dan lo mismo que la cuenta hecha a mano sobre las filas. Aparte van monedas,
-fotos, permisos, vacíos, la fila del resto y dos tablas de hechos. Al romper a propósito 40 partes del código la suite
-lo nota, salvo en una: contar vacíos también en la fila del resto solo gasta de más.
+In `model-engine.test.ts`, against Postgres and with an account that only reads. 150 random questions with eleven formulas, in
+two zones and with a row policy, give the same as the count done by hand over the rows. Currencies,
+snapshots, permissions, empty values, the rest row and two fact tables go apart. On breaking 40 parts of the code on purpose the suite
+notices, except in one: counting empty values also in the rest row only spends more than needed.
 
-## Lo que todavía no
+## What not yet
 
-- `RUNNING`, `COMPARED` y `CHANGE` llegaron después: [ADR 0254](0254-running-totals-inside-a-formula.md) y
+- `RUNNING`, `COMPARED` and `CHANGE` arrived later: [ADR 0254](0254-running-totals-inside-a-formula.md) and
   [ADR 0255](0255-comparing-periods-in-the-model.md).
-- Los conectores que no declaran fórmulas: ahí solo se calculan las cuentas entre medidas que ya existen.
-- Medir una fórmula por fila sobre millones de filas: hecho en el
+- The connectors that do not declare formulas: there only the counts between existing measures are computed.
+- Measuring a per-row formula over millions of rows: done in
   [ADR 0265](0265-large-tables-use-the-date-index.md).
-- La pantalla para escribirlas (tarea 27).
+- The screen for writing them (task 27).
 
-## Supuestos, y qué pasa si fallan
+## Assumptions, and what happens if they fail
 
-- **Las sentencias de una pregunta leen la fuente en momentos distintos** (ADR 0237). Si entran filas entre una y otra,
-  una participación puede sumar un poco más o menos que uno. No se guarda ni se pierde nada.
-- **La barrera del conector detiene a la fuente** de calcular la fórmula antes de filtrar. Si fallara, una fila que no
-  se ve podría hacer fallar la consulta, nunca entrar en la cifra. La conformidad del conector lo prueba.
+- **The statements of a question read the source at different moments** (ADR 0237). If rows come in between one and the other,
+  a share may add up to a bit more or less than one. Nothing is saved or lost.
+- **The connector's barrier stops the source** from computing the formula before filtering. If it failed, a row that is
+  not seen could make the query fail, never enter the figure. The connector's conformance suite tests it.
