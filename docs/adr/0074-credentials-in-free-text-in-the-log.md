@@ -32,7 +32,11 @@ Date: 2026-11-20. Status: accepted, reviewed (see "Changes from the review", at 
      U+00A0 and tabs). Proposal: also `=>` and `:=`, as other languages write a dictionary
      (`[password] => …`, `"password" => "…"`, `password := "…"`); without that, the value stayed
      visible.
-   - **The quoted value** (`"`, `'` or ``      ` ``) extends to the matching closing quote: the same character, with no backslash before it, and not attached to a letter, a number, a `_` or another identical quote (in `'it''s'` and `"ab"cd"` the middle quote is part of the value). If it is never closed, it is masked to the end of the text. The contents are masked and the quotes stay: `{"token":"[redacted]"}`.
+   - **The quoted value** (`"`, `'` or `` ` ``) extends to the matching closing quote: the same
+     character, with no backslash before it, and not attached to a letter, a number, a `_` or another
+     identical quote (in `'it''s'` and `"ab"cd"` the middle quote is part of the value). If it is never
+     closed, it is masked to the end of the text. The contents are masked and the quotes stay:
+     `{"token":"[redacted]"}`.
    - **The unquoted value** extends to the first space, or to the end of the line for a header value:
      `Cookie: a=1; b=2` is left `Cookie: [redacted]`.
    - What the parameter rule already masked (the value starts with `[redacted]`) is not masked again:

@@ -1,6 +1,7 @@
 # 0062. Generating migrations with a free number and without overwriting main's
 
-Date: 2026-11-20. Status: accepted, reviewed (boundary F1-1). Fix (N2). Anything marked as a proposal was not requested.
+Date: 2026-11-20. Status: accepted, reviewed (boundary F1-1). Fix (N2). Anything marked as a proposal
+was not requested.
 
 ## What was happening
 

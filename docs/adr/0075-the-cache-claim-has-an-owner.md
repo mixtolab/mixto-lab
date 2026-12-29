@@ -1,7 +1,9 @@
 # 0075. The cache claim has an owner: renew and release only if it is mine
 
-Date: 2026-11-20. Status: accepted, reviewed (see "Changes from the review", at the end). Fix (N3, team decision 5 in another change). It carries a review of its own at the issue's request: it touches the result cache and the
-cache contract. No route of `docs/templates/sensitive-routes.txt` changes. Anything marked as a proposal was not requested.
+Date: 2026-11-20. Status: accepted, reviewed (see "Changes from the review", at the end). Fix (N3, team
+decision 5 in another change). It carries a review of its own at the issue's request: it touches the
+result cache and the cache contract. No route of `docs/templates/sensitive-routes.txt` changes. Anything
+marked as a proposal was not requested.
 
 ## What was happening
 

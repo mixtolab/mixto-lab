@@ -1,8 +1,9 @@
 # 0061. Comparing the fingerprints of applied migrations
 
-Date: 2026-11-20. Status: accepted, reviewed. Fix (N3), decided by the team on
-19-Nov-2026 as a complement of [ADR 0048](0048-a-migration-in-main-is-not-edited.md) and of another change.
-It touches a sensitive route (`packages/db/src/migrate*`): it carries a review of its own. Anything marked as a proposal was not requested.
+Date: 2026-11-20. Status: accepted, reviewed. Fix (N3), decided by the team on 19-Nov-2026 as a
+complement of [ADR 0048](0048-a-migration-in-main-is-not-edited.md) and of another change. It touches a
+sensitive route (`packages/db/src/migrate*`): it carries a review of its own. Anything marked as a
+proposal was not requested.
 
 ## What was happening
 
