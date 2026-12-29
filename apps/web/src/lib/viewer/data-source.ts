@@ -1,9 +1,9 @@
 /**
- * De dónde saca el visor los datos. La interfaz es `WidgetDataSource`; la del producto es
- * `httpDataSource`, contra la ruta que cumple la tarea 8. Quién corta cada espera y en cuánto:
- * el silencio de la respuesta (sin ningún byte, ni siquiera una línea vacía) la corta el visor a
- * los `DATA_IDLE_MS`, y la respuesta entera, a los `DATA_TOTAL_MS`. Al cortar, aborta la petición
- * y los widgets que no recibieron su parte quedan en error, con «Intentar de nuevo».
+ * Where the viewer takes the data from. The interface is `WidgetDataSource`; the product's is
+ * `httpDataSource`, against the route task 8 fulfills. Who cuts each wait and after how long: the
+ * silence of the response (without any byte, not even an empty line) is cut by the viewer after
+ * `DATA_IDLE_MS`, and the whole response, after `DATA_TOTAL_MS`. On cutting, it aborts the request
+ * and the widgets that did not receive their part are left in error, with «Intentar de nuevo».
  */
 import {
   DATA_CONTENT_TYPE,
@@ -14,31 +14,31 @@ import {
 
 export const DATA_IDLE_MS = 120_000;
 export const DATA_TOTAL_MS = 600_000;
-/** Tope de una línea de la respuesta. Una más larga corta la lectura como respuesta mal formada. */
+/** Cap of a response line. A longer one cuts the read as a malformed response. */
 export const DATA_MAX_LINE_CHARS = 16 * 1024 * 1024;
 
-/** Por qué una petición terminó sin entregar lo que faltaba. */
+/** Why a request ended without delivering what was missing. */
 export type DataFailure =
-  /** La respuesta llegó completa y no traía la parte del widget. */
+  /** The response arrived complete and did not bring the widget's part. */
   | "missing"
-  /** Pasó el plazo. */
+  /** The deadline passed. */
   | "timeout"
-  /** No se pudo pedir, o se cortó la conexión. */
+  /** It could not be asked, or the connection was cut. */
   | "network"
-  /** Una línea que no es una parte, o demasiado larga. */
+  /** A line that is not a part, or too long. */
   | "invalid"
-  /** La página cambió mientras estaba abierta (409). */
+  /** The page changed while it was open (409). */
   | "stale_page"
-  /** Sin permiso (401 o 403). */
+  /** No permission (401 or 403). */
   | "forbidden"
-  /** Cualquier otra respuesta que no es 200. */
+  /** Any other response that is not 200. */
   | "failed";
 
 export interface WidgetDataSource {
   /**
-   * Pide los datos y llama a `onPart` con cada parte cuando llega. Resuelve al terminar: `null` si
-   * la respuesta terminó bien (los widgets sin parte son `missing` para quien llama), o la falla.
-   * Si `signal` se aborta, resuelve `null` y no llama más.
+   * Asks for the data and calls `onPart` with each part when it arrives. It resolves on finishing:
+   * `null` if the response ended well (widgets without a part are `missing` for the caller), or the
+   * failure. If `signal` is aborted, it resolves `null` and calls no more.
    */
   load(
     request: WidgetDataRequest,
@@ -89,10 +89,11 @@ export function httpDataSource(url: string, options: HttpDataOptions = {}): Widg
         if (response.status === 409) return "stale_page";
         if (response.status !== 200 || !response.body) return "failed";
         const reader = response.body.getReader();
-        // El corte tiene que soltar la lectura aunque quien entrega el cuerpo no mire la señal.
+        // The cut has to release the read even if whoever delivers the body does not look at the
+        // signal.
         const stop = () => void reader.cancel().catch(() => {});
         cut.signal.addEventListener("abort", stop);
-        // Un corte que llegó antes de enganchar el aviso no lo dispara.
+        // A cut that arrived before hooking the notice does not fire it.
         if (cut.signal.aborted) stop();
         const decoder = new TextDecoder();
         let pending = "";
@@ -127,8 +128,8 @@ export function httpDataSource(url: string, options: HttpDataOptions = {}): Widg
         clearTimeout(total);
         clearTimeout(idle);
         signal.removeEventListener("abort", abort);
-        // Se salga por donde se salga, no queda una petición abierta: en una respuesta que no es
-        // 200, o mal formada, el cuerpo que no se leyó la dejaría viva.
+        // Whichever way it exits, no request is left open: in a response that is not 200, or
+        // malformed, the unread body would leave it alive.
         cut.abort();
       }
     },

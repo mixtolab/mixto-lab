@@ -1,10 +1,12 @@
 /**
- * Las medidas por fórmula de un modelo (ADR 0228, punto 7): lo que `data-model.ts` revisa de ellas.
+ * The measures by formula of a model (ADR 0228, point 7): what `data-model.ts` checks about them.
  *
- * - `checkModelFormulas` mira el documento solo: nombres, ciclos, desde qué tabla se ve cada resumen.
- * - `checkModelFormulaKinds` mira los tipos, los niveles y las monedas, con las columnas de verdad.
+ * - `checkModelFormulas` looks at the document alone: names, cycles, from which table each summary is
+ *   seen.
+ * - `checkModelFormulaKinds` looks at the types, the levels and the currencies, with the real
+ *   columns.
  *
- * El problema de una fórmula sale con la ruta de la pieza que lo tiene:
+ * A formula's problem comes out with the path of the piece that has it:
  * `/measures/margen/value/formula/args/0`.
  */
 import type { DataModel, DataModelMeasure, DataModelProblemReason } from "./data-model";
@@ -32,7 +34,7 @@ export type DataModelAggregateMeasure = Exclude<DataModelMeasure, DataModelFormu
 export const isFormulaMeasure = (measure: DataModelMeasure): measure is DataModelFormulaMeasure =>
   measure.value.kind === "formula";
 
-/** Si la medida, o alguna de las que usa, llama a una de esas funciones. */
+/** Whether the measure, or any of those it uses, calls one of those functions. */
 function calls(model: DataModel, name: string, functions: ReadonlySet<string>): boolean {
   const seen = new Set<string>();
   const inside = (node: FormulaNode): boolean => {
@@ -51,17 +53,17 @@ function calls(model: DataModel, name: string, functions: ReadonlySet<string>): 
 const RUNNING: ReadonlySet<string> = new Set(["running"]);
 const COMPARISON: ReadonlySet<string> = new Set(["compared", "change"]);
 
-/** Si la medida lleva un acumulado: su cifra depende del orden de las filas. */
+/** Whether the measure carries a running total: its figure depends on the order of the rows. */
 export const usesRunning = (model: DataModel, name: string): boolean => calls(model, name, RUNNING);
 
-/** Si la medida ya mira el período con que se compara la pregunta. */
+/** Whether the measure already looks at the period the question compares with. */
 export const usesComparison = (model: DataModel, name: string): boolean =>
   calls(model, name, COMPARISON);
 
-/** De dónde sale la moneda de los montos que no nombran la suya. */
+/** Where the currency of the amounts that do not name their own comes from. */
 type CurrencySource = NonNullable<DataModelFormulaMeasure["value"]["currency"]>;
 
-/** La ruta de documento de un lugar de la fórmula. */
+/** The document path of a place in the formula. */
 const formulaPath = (measure: string, path: readonly number[]): Path => [
   "measures",
   measure,
@@ -69,7 +71,7 @@ const formulaPath = (measure: string, path: readonly number[]): Path => [
   "formula",
   ...path.flatMap((at) => ["args", at]),
 ];
-/** La misma, desde la ruta escrita de un problema de fórmula: `/args/0/args/1`. */
+/** The same, from the written path of a formula problem: `/args/0/args/1`. */
 const problemPath = (measure: string, pointer: string): Path =>
   formulaPath(
     measure,
@@ -83,13 +85,13 @@ type Reaches = (from: string, to: string) => boolean;
 
 export interface ModelFormulaTools {
   readonly bad: Report;
-  /** Si de una tabla se llega a otra, aunque sea por más de un camino. */
+  /** Whether one table can be reached from another, even if by more than one path. */
   readonly reaches: Reaches;
-  /** Deja dicho en `path` el problema de no llegar, o de que haya más de un camino. */
+  /** Records at `path` the problem of not reaching, or of there being more than one path. */
   readonly reach: (from: string, to: string, path: Path) => void;
 }
 
-/** Lo que de una fórmula se sabe sin mirar los datasets. */
+/** What can be known about a formula without looking at the datasets. */
 export function checkModelFormulas(model: DataModel, tools: ModelFormulaTools): void {
   for (const [name, measure] of Object.entries(model.measures)) {
     if (isFormulaMeasure(measure)) checkOne(model, name, measure, tools);
@@ -143,13 +145,13 @@ function checkOne(
     else if (node.kind === "measure") {
       if (!measures.has(node.name)) fail(at, "unknown_name", { name: node.name, table: null });
     } else if (node.kind === "variable") {
-      // Una métrica vale lo mismo en todas partes: no depende de la página donde se muestra.
+      // A metric is worth the same everywhere: it does not depend on the page where it is shown.
       fail(at, "unknown_name", { name: node.name, table: null });
     } else if (node.kind === "call") {
       const fn = FORMULA_FUNCTIONS.get(node.fn);
       if (!fn) fail(at, "unknown_function", { name: node.fn });
       node.args.forEach((arg, i) => {
-        // Un corte es una dimensión del modelo: por ellas se corta una pregunta, no por columnas.
+        // A cut is a dimension of the model: a question is cut by those, not by columns.
         if (fn && isCut(fn, i)) {
           if (arg.kind === "column" && (arg.table !== undefined || !isDimension(arg.name))) {
             fail(formulaPath(name, [...path, i]), "unknown_dimension", { name: arg.name });
@@ -161,7 +163,7 @@ function checkOne(
         if (base === null) {
           const tables = namedTables(node);
           if (tables.length > 0) fail(at, "many_to_many", { tables });
-          // `COUNTROWS()`: en un modelo hay que decir de qué tabla.
+          // `COUNTROWS()`: in a model one has to say of which table.
           else if (node.fn === "countrows") fail(at, "table_not_named");
           return;
         }
@@ -183,7 +185,7 @@ function checkOne(
   }
 }
 
-/** Las tablas que nombra un resumen, en orden. En `COUNTROWS([ventas], …)`, primero esa. */
+/** The tables that a summary names, in order. In `COUNTROWS([ventas], …)`, that one first. */
 function namedTables(summary: FormulaCallNode): string[] {
   const { columns, tables } = namesIn(summary);
   const named = columns.flatMap(({ table }) => (table === undefined ? [] : [table]));
@@ -191,28 +193,30 @@ function namedTables(summary: FormulaCallNode): string[] {
 }
 
 /**
- * La tabla cuyas filas junta un resumen: la que llega a todas las demás que nombra (ADR 0228, punto
- * 7.1). Entre dos de uno a uno que se llegan entre sí, la primera que se nombra. `null`: ninguna.
+ * The table whose rows a summary puts together: the one that reaches all the others it names (ADR
+ * 0228, point 7.1). Between two one-to-one tables that reach each other, the first one named.
+ * `null`: none.
  */
 export function baseOf(summary: FormulaCallNode, reaches: Reaches): string | null {
   const all = namedTables(summary);
   const [first] = all;
-  // La que se cuenta es la que se nombra, no otra que llegue a ella.
+  // The one counted is the one named, not another that reaches it.
   const candidates = summary.args[0]?.kind === "table" && first !== undefined ? [first] : all;
   return candidates.find((from) => all.every((to) => reaches(from, to))) ?? null;
 }
 
-// ── Qué se divide ──────────────────────────────────────────────────────────────────────
+// ── What is divided ────────────────────────────────────────────────────────────────────
 
 /**
- * Si la cifra de una medida sale de una división (`WidgetColumn.divided`, ADR 0261): un promedio,
- * también el de las fechas de una foto, una razón, una variación, y lo que se calcule con ellas.
+ * Whether a measure's figure comes out of a division (`WidgetColumn.divided`, ADR 0261): an
+ * average, also that of a snapshot's dates, a ratio, a change, and whatever is computed with them.
  */
 export function measureDivides(model: DataModel, name: string): boolean {
   const seen = new Set<string>();
   const byMeasure = (name: string): boolean => {
     const measure = Object.hasOwn(model.measures, name) ? model.measures[name] : undefined;
-    // Cada medida se mira una vez: así un ciclo, que el documento no admite, tampoco da vueltas.
+    // Each measure is looked at once: that way a cycle, which the document does not admit, does not
+    // go around in circles either.
     if (measure === undefined || seen.has(name)) return false;
     seen.add(name);
     if ("overTime" in measure && measure.overTime === "average") return true;
@@ -222,9 +226,9 @@ export function measureDivides(model: DataModel, name: string): boolean {
   return byMeasure(name);
 }
 
-// ── Contra los datasets ────────────────────────────────────────────────────────────────
+// ── Against the datasets ───────────────────────────────────────────────────────────────
 
-/** El nombre con que se distingue una moneda que sale de otra columna. */
+/** The name that tells apart a currency that comes from another column. */
 const columnCurrency = (source: Extract<CurrencySource, { kind: "column" }>): Magnitude => ({
   kind: "currency",
   name: [...source.columns.map(({ table, column }) => `${table}.${column}`), source.fallback ?? ""]
@@ -232,7 +236,7 @@ const columnCurrency = (source: Extract<CurrencySource, { kind: "column" }>): Ma
     .join(", "),
 });
 
-/** En qué está un monto que no nombra su moneda. */
+/** What currency an amount that does not name its own is in. */
 function fromSource(
   source: CurrencySource | undefined,
   workspace: string | null,
@@ -244,23 +248,27 @@ function fromSource(
 
 export interface ModelFormulaFacts extends ModelFormulaTools {
   readonly warn: Report;
-  /** La columna, si está una sola vez y sirve en una fórmula. Deja dicho el problema si no. */
+  /**
+   * The column, if it appears exactly once and is usable in a formula. Records the problem if not.
+   */
   readonly column: (
     table: string,
     name: string,
     path: Path,
     types?: readonly DatasetColumnType[],
   ) => DatasetColumn | undefined;
-  /** Lo que entrega una medida que junta una columna, o `null` si esa medida tiene un problema. */
+  /**
+   * What a measure that puts together a column hands over, or `null` if that measure has a problem.
+   */
   readonly aggregate: (name: string, measure: DataModelAggregateMeasure) => DatasetColumn | null;
-  /** La moneda del espacio, la que vale para un monto que nadie nombra. */
+  /** The workspace currency, the one that applies to an amount nobody names. */
   readonly workspaceCurrency: string | null;
 }
 
-/** Qué es cada parte de la fórmula de una medida sana. */
+/** What each part of the formula of a sound measure is. */
 export type ModelFormulaKinds = ReadonlyMap<string, ReadonlyMap<FormulaNode, FormulaKind>>;
 
-/** Los tipos, los niveles y las monedas de cada medida por fórmula. */
+/** The types, the levels and the currencies of each measure by formula. */
 export function checkModelFormulaKinds(
   model: DataModel,
   facts: ModelFormulaFacts,
@@ -270,9 +278,10 @@ export function checkModelFormulaKinds(
   const known = new Map<string, FormulaKind | null>();
   const sound = new Map<string, ReadonlyMap<FormulaNode, FormulaKind>>();
   /**
-   * Con tasas, la pregunta puede pedir los montos en cualquier moneda y cada total llega convertido
-   * (ADR 0228, 7.5). Por eso dos totales en monedas distintas se pueden juntar, y un número escrito no
-   * se les puede sumar: no se sabe en cuál está. Si la pregunta no pide ninguna, lo decide quien calcula.
+   * With rates, the question can ask for the amounts in any currency and each total arrives converted
+   * (ADR 0228, 7.5). That is why two totals in different currencies can be put together, and a written
+   * number cannot be added to them: it is not known in which one it is. If the question asks for none,
+   * whoever computes decides it.
    */
   const total = (magnitude: FormulaMagnitude | null): FormulaMagnitude | null => {
     if (magnitude === null || model.rates === undefined) return magnitude;
@@ -304,7 +313,8 @@ export function checkModelFormulaKinds(
   const kindOf = (name: string): FormulaKind | null => {
     const found = known.get(name);
     if (found !== undefined) return found;
-    // Un ciclo ya se rechazó mirando el documento; si llega aquí igual, no se queda dando vueltas.
+    // A cycle was already rejected by looking at the document; if one gets here anyway, it does not
+    // keep going around.
     known.set(name, null);
     const measure = measures.get(name);
     let kind: FormulaKind | null = null;
@@ -344,7 +354,7 @@ export function checkModelFormulaKinds(
         node.args.forEach((arg, i) => {
           visit(arg, [...path, i]);
         });
-        // La moneda de la fila tiene que verse desde la tabla que se suma.
+        // The row's currency has to be seen from the table being added up.
         if (FORMULA_FUNCTIONS.get(node.fn)?.use !== "summary" || currency?.kind !== "column")
           return;
         const amounts = namesIn(node).columns.some(({ table, name: column }) => {
@@ -365,7 +375,7 @@ export function checkModelFormulaKinds(
         if (!facts.column(table, column, at, ["text"])) broken = true;
       });
     }
-    // Una columna que ya nombra esa misma moneda no la contradice.
+    // A column that already names that same currency does not contradict it.
     const said = source.varies ? null : source.magnitude.name;
     const takes = (column: DatasetColumn) =>
       unnamed(column) || (column.format === "currency" && column.currency === said);
@@ -378,7 +388,7 @@ export function checkModelFormulaKinds(
     const scope: FormulaScope = {
       column: (column, table) => {
         if (table === undefined) {
-          // Solo llega aquí un corte de `TOTAL`: una dimensión.
+          // Only a `TOTAL` cut gets here: a dimension.
           const type = dimensionType(column);
           return type && { type, magnitude: null };
         }
@@ -414,10 +424,10 @@ export function checkModelFormulaKinds(
   };
 
   const dimensionType = (name: string): FormulaType | null => {
-    // Por la fecha común se corta por períodos: cada uno es una fecha.
+    // By the common date, cuts are by periods: each one is a date.
     if (model.time?.dimension === name) return "date";
     const dimension = Object.hasOwn(model.dimensions, name) ? model.dimensions[name] : undefined;
-    // Del corte solo importa su nombre: su columna la revisa la dimensión.
+    // Only the name of the cut matters: the dimension checks its column.
     return dimension ? "text" : null;
   };
 
@@ -426,8 +436,8 @@ export function checkModelFormulaKinds(
 }
 
 /**
- * Kilos por caja no tiene nombre hasta que alguien se lo pone con `format.unit`, y desde ahí es ese para
- * quien use la medida.
+ * Kilos per box has no name until someone gives it one with `format.unit`, and from there on it is that
+ * one for whoever uses the measure.
  */
 export function withOwnUnit({ format }: DataModelFormulaMeasure, kind: FormulaKind): FormulaKind {
   const unit = format?.kind === "number" ? format.unit : undefined;
@@ -435,7 +445,7 @@ export function withOwnUnit({ format }: DataModelFormulaMeasure, kind: FormulaKi
   return { ...kind, magnitude: simpleMagnitude({ kind: "unit", name: unit }) };
 }
 
-/** Lo que la persona dijo de cómo se muestra, contra lo que la fórmula entrega. */
+/** What the person said about how it is shown, against what the formula delivers. */
 function checkFormat(
   name: string,
   measure: DataModelFormulaMeasure,
@@ -452,7 +462,7 @@ function checkFormat(
   const shown = shownMagnitude(kind.magnitude);
   if (format.kind === "currency") {
     if (shown?.kind === "currency") return kind;
-    // Una cuenta que no da un monto no se muestra con el signo de una moneda.
+    // A calculation that does not give an amount is not shown with the sign of a currency.
     bad(at, "mixed_units", { expected: shown?.name ?? null, actual: format.kind });
     return null;
   }

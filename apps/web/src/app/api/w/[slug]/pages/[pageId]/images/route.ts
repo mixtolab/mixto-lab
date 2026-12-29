@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; pageId: string }> };
 
-/** Lo más largo que puede ser el JSON de las variables en la dirección. */
+/** The longest the JSON of the variables in the address can be. */
 const VARIABLES_MAX_CHARS = 8192;
 
 const askSchema = z.strictObject({
@@ -51,7 +51,7 @@ function readAsk(url: URL) {
       variables = null;
     }
   }
-  // Las variables pasan las mismas revisiones de forma que en la ruta de datos (ADR 0185).
+  // The variables go through the same shape checks as in the data route (ADR 0185).
   const checked = pageDataRequestSchema.shape.variables.optional().safeParse(variables);
   if (!checked.success) {
     throw new AppError("validation_failed", "The variables are not valid", {
@@ -62,9 +62,9 @@ function readAsk(url: URL) {
 }
 
 /**
- * Una imagen de otro origen de una página publicada, servida desde el propio origen (ADR 0212).
- * La dirección no llega del navegador: sale del documento publicado o de la fila de los datos,
- * con los permisos de quien mira.
+ * An image of another origin of a published page, served from the own origin (ADR 0212). The
+ * address does not arrive from the browser: it comes from the published document or from the data
+ * row, with the permissions of whoever looks.
  */
 export async function GET(request: Request, { params }: Params) {
   const { slug, pageId } = await params;
@@ -108,8 +108,9 @@ export async function GET(request: Request, { params }: Params) {
       url,
       { person: ctx.actor.userId, signal: request.signal },
     );
-    // Sin `cache-control`: `proxy.ts` pone `no-store` en cada respuesta y Next no deja que la ruta
-    // la cambie (ADR 0212). Es lo que esta ruta necesita: la dirección nombra la fila por su número.
+    // Without `cache-control`: `proxy.ts` sets `no-store` on each response and Next does not let the
+    // route change it (ADR 0212). It is what this route needs: the address names the row by its
+    // number.
     return new Response(new Blob([image.body.slice().buffer], { type: image.type }), {
       status: 200,
       headers: {

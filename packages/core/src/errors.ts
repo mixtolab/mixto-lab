@@ -1,6 +1,7 @@
 /**
- * Errores tipados. Todo error que cruza un límite (API, tarea, conector) es un AppError con un
- * código estable. El mensaje es para quien opera la instalación; la interfaz traduce el código.
+ * Typed errors. Every error that crosses a boundary (API, task, connector) is an AppError with a
+ * stable code. The message is for whoever operates the installation; the interface translates the
+ * code.
  */
 export const ERROR_CODES = {
   config_invalid: 500,
@@ -10,8 +11,8 @@ export const ERROR_CODES = {
   not_found: 404,
   conflict: 409,
   rate_limited: 429,
-  // La petición estaba bien y falló la fuente de datos. El detalle dice de qué clase fue la
-  // falla (`@mixto/connectors`, `SourceError`).
+  // The request was fine and the data source failed. The detail says what class of failure it was
+  // (`@mixto/connectors`, `SourceError`).
   source_error: 424,
   internal: 500,
 } as const;
@@ -21,25 +22,25 @@ export type ErrorCode = keyof typeof ERROR_CODES;
 export type ErrorDetails = Readonly<Record<string, unknown>>;
 
 /**
- * La marca de un `AppError`. `Symbol.for` entrega la misma a cada copia de este módulo.
+ * The mark of an `AppError`. `Symbol.for` hands the same one to every copy of this module.
  *
- * Hace falta porque la app corre este módulo más de una vez en el mismo proceso: las pantallas y
- * las rutas de la API se arman por separado y cada una trae su copia, pero comparten objetos que
- * viven en el proceso (el registro de conectores, la puerta a la red). Un error lanzado por un
- * objeto creado en una copia llega a código de la otra, donde `instanceof` contra su propia
- * clase diría que no es un `AppError`, y un 404 saldría como 500. Por eso un error se reconoce
- * por su marca y no por la identidad de la clase.
+ * It is needed because the app runs this module more than once in the same process: the screens and
+ * the API routes are built separately and each brings its own copy, but they share objects that
+ * live in the process (the connector registry, the network gateway). An error thrown by an object
+ * created in one copy reaches code in the other, where `instanceof` against its own class would say
+ * it is not an `AppError`, and a 404 would come out as a 500. That is why an error is recognized by
+ * its mark and not by the identity of the class.
  */
 const APP_ERROR_BRAND = Symbol.for("mixto.core.AppError");
 
-/** Cierto si el valor lleva la marca, la haya puesto esta copia del módulo u otra. */
+/** True if the value carries the mark, whether this copy of the module or another put it there. */
 export function hasErrorBrand(value: unknown, brand: symbol): boolean {
   return typeof value === "object" && value !== null && Reflect.get(value, brand) === true;
 }
 
 /**
- * Pone la marca en el prototipo de una clase de error, para que la hereden sus instancias sin
- * que aparezca entre sus propiedades.
+ * Puts the mark on the prototype of an error class, so that its instances inherit it without it
+ * appearing among their properties.
  */
 export function brandErrorClass(prototype: object, brand: symbol): void {
   Object.defineProperty(prototype, brand, { value: true });
@@ -47,15 +48,15 @@ export function brandErrorClass(prototype: object, brand: symbol): void {
 
 export class AppError extends Error {
   /**
-   * `instanceof AppError` mira la marca, así vale entre copias del módulo. Una clase hija que
-   * no declare la suya se reconoce como siempre, por su prototipo.
+   * `instanceof AppError` looks at the mark, so it works across copies of the module. A child class
+   * that does not declare its own is recognized as usual, by its prototype.
    */
   static override [Symbol.hasInstance](value: unknown): boolean {
-    // biome-ignore-start lint/complexity/noThisInStatic: `this` es la clase por la que se pregunta, que puede ser una hija.
+    // biome-ignore-start lint/complexity/noThisInStatic: `this` is the class being asked about, which may be a child.
     return this === AppError
       ? hasErrorBrand(value, APP_ERROR_BRAND)
       : Function.prototype[Symbol.hasInstance].call(this, value);
-    // biome-ignore-end lint/complexity/noThisInStatic: fin.
+    // biome-ignore-end lint/complexity/noThisInStatic: end.
   }
 
   readonly code: ErrorCode;
@@ -81,7 +82,7 @@ export function isAppError(value: unknown): value is AppError {
   return hasErrorBrand(value, APP_ERROR_BRAND);
 }
 
-/** Forma pública de un error: nunca incluye la causa ni la traza. */
+/** Public form of an error: it never includes the cause or the stack trace. */
 export interface PublicError {
   code: ErrorCode;
   message: string;

@@ -1,6 +1,6 @@
 "use client";
 
-/** Las opciones de una vista, juntas en una sola pieza. */
+/** The options of a view, together in a single piece. */
 export function Segmented<Value extends string>({
   label,
   options,

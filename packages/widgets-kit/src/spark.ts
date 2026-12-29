@@ -1,24 +1,24 @@
-/** El minigráfico: de un resultado a los puntos y al trazo. Sin librería de gráficos. */
+/** The sparkline: from a result to the points and the stroke. Without a chart library. */
 import type { WidgetResult } from "@mixto/widgets";
 import { slotIndex, toNumber } from "./numbers";
 
-/** Tope de puntos del minigráfico y de su tabla: con más, quedan los últimos. */
+/** Cap of points of the sparkline and of its table: with more, the last ones remain. */
 export const MAX_TREND_POINTS = 366;
 
 /**
- * La caja del dibujo. No son píxeles: el dibujo se estira a su celda (`preserveAspectRatio="none"`)
- * y los trazos conservan su grosor (`vector-effect`).
+ * The drawing box. They are not pixels: the drawing stretches to its cell
+ * (`preserveAspectRatio="none"`) and the strokes keep their thickness (`vector-effect`).
  */
 export const SPARK_WIDTH = 100;
 export const SPARK_HEIGHT = 100;
 
 export interface TrendPoint {
-  /** El lugar de su fila en el resultado: no se repite, aunque se repita la fecha. */
+  /** The place of its row in the result: it does not repeat, even if the date repeats. */
   readonly id: number;
-  /** El valor de la ranura de eje, como llegó (se escribe con la función de formato). */
+  /** The value of the axis slot, as it arrived (it is written with the format function). */
   readonly axis: unknown;
   readonly value: number;
-  /** El valor de la ranura tal como llegó, para escribirlo con la forma de su columna. */
+  /** The value of the slot as it arrived, to write it with the shape of its column. */
   readonly raw: unknown;
 }
 
@@ -26,19 +26,19 @@ export interface Trend {
   readonly points: readonly TrendPoint[];
   readonly axisColumn: number;
   readonly valueColumn: number;
-  /** Había más puntos que el tope: solo están los últimos. */
+  /** There were more points than the cap: only the last ones are there. */
   readonly cut: boolean;
 }
 
 /**
- * Los puntos de la forma adicional `trend`, de lo más antiguo a lo más nuevo. Los valores que no
- * son número se dejan fuera. Se ordena por fecha solo si todas se leen: con una que no, queda el
- * orden de la forma.
+ * The points of the additional `trend` shape, from oldest to newest. Values that are not numbers
+ * are left out. It is sorted by date only if all can be read: with one that cannot, the order of
+ * the shape remains.
  */
 export function trendOf(result: WidgetResult | undefined, position = 0): Trend | null {
   if (!result) return null;
   const axisColumn = slotIndex(result, "axis");
-  // Con varios indicadores, el que sigue cada uno está en su mismo lugar de la ranura.
+  // With several indicators, the one that follows each is in its same place in the slot.
   const valueColumn = slotIndex(result, "values", position);
   if (axisColumn < 0 || valueColumn < 0) return null;
   const read = result.rows.flatMap((row, id) => {
@@ -58,8 +58,9 @@ export function trendOf(result: WidgetResult | undefined, position = 0): Trend |
 }
 
 /**
- * Los puntos del valor más bajo y del más alto, para escribirlos desde el dato como llegó: el
- * `value` de un punto pasó por `Number` y, con más de 15 dígitos, se escribiría con otros.
+ * The points of the lowest and the highest value, to write them from the data as it arrived: the
+ * `value` of a point went through `Number` and, with more than 15 digits, it would be written with
+ * others.
  */
 export function extremes(points: readonly TrendPoint[]): {
   low: TrendPoint | undefined;
@@ -74,24 +75,26 @@ export function extremes(points: readonly TrendPoint[]): {
   return { low, high };
 }
 
-/** Una coordenada del dibujo, a dos decimales. No es un número que se muestre: va al trazo. */
+/**
+ * A drawing coordinate, to two decimals. It is not a number that is shown: it goes to the stroke.
+ */
 const at = (n: number) => String(Math.round(n * 100) / 100);
 
-/** Dónde cae cada valor en la caja: de izquierda a derecha, el más alto arriba. */
+/** Where each value falls in the box: from left to right, the highest on top. */
 export function sparkPoints(values: readonly number[]): { x: number; y: number }[] {
   const low = Math.min(...values);
   const high = Math.max(...values);
   const span = high - low;
   const step = values.length > 1 ? SPARK_WIDTH / (values.length - 1) : 0;
   return values.map((value, i) => ({
-    // Un solo punto va al final, donde va el más nuevo.
+    // A single point goes at the end, where the newest one goes.
     x: values.length > 1 ? i * step : SPARK_WIDTH,
-    // Una serie plana va por el medio.
+    // A flat series goes through the middle.
     y: span === 0 ? SPARK_HEIGHT / 2 : (1 - (value - low) / span) * SPARK_HEIGHT,
   }));
 }
 
-/** El trazo de la serie. Con menos de dos puntos no hay línea que dibujar: vacío. */
+/** The stroke of the series. With fewer than two points there is no line to draw: empty. */
 export function sparkPath(values: readonly number[]): string {
   if (values.length < 2) return "";
   return sparkPoints(values)
@@ -108,8 +111,8 @@ export function sparkTail(values: readonly number[]): string {
 }
 
 /**
- * El punto del último valor: un trazo casi sin largo que, con la punta redonda, se ve como un
- * círculo del grosor del trazo. Un `<circle>` se deformaría al estirar el dibujo.
+ * The point of the last value: a stroke almost without length which, with a round cap, looks like a
+ * circle of the stroke's thickness. A `<circle>` would be deformed on stretching the drawing.
  */
 export function sparkDot(values: readonly number[]): string {
   const last = sparkPoints(values).at(-1);

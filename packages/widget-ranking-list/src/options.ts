@@ -1,6 +1,6 @@
 /**
- * Las opciones de la lista de ranking, leídas en el navegador sin Zod. Las listas son las mismas
- * que usa el esquema de `index.ts`; `options.test.ts` comprueba que los dos dan lo mismo.
+ * The ranking list options, read in the browser without Zod. The lists are the same ones the schema
+ * of `index.ts` uses; `options.test.ts` checks that both give the same.
  */
 import {
   ACCENTS,
@@ -14,19 +14,19 @@ import {
   type ValueForm,
 } from "@mixto/widgets-kit/choices";
 
-/** Cuántos renglones muestra la lista: lo que cabe leer de una mirada, y su tope. */
+/** How many lines the list shows: what can be read at a glance, and its cap. */
 export const MIN_LIMIT = 3;
 export const MAX_LIMIT = 50;
 export const DEFAULT_LIMIT = 10;
 
 export interface RankingOptions extends ValueForm {
-  /** Cuántos renglones se muestran, desde el primero que llega. */
+  /** How many lines are shown, from the first one that arrives. */
   readonly limit: number;
-  /** El lugar de cada renglón (1, 2, 3…). */
+  /** The place of each line (1, 2, 3…). */
   readonly showPosition: boolean;
-  /** La barra de cada valor contra el mayor de la lista. */
+  /** The bar of each value against the largest of the list. */
   readonly showBar: boolean;
-  /** La variación de cada valor, si la ranura `against` trae con qué compararlo. */
+  /** The change of each value, if the `against` slot brings something to compare it with. */
   readonly showChange: boolean;
   /** Each entry's share of the total, and the total below, when the value can be added up. */
   readonly showShare: boolean;
@@ -56,7 +56,10 @@ function limitOf(value: unknown): number {
     : DEFAULT_OPTIONS.limit;
 }
 
-/** Las opciones que el visor entrega ya validadas, con su valor de fábrica si algo faltara. */
+/**
+ * The options the viewer delivers already validated, with their factory value if something were
+ * missing.
+ */
 export function readOptions(options: unknown): RankingOptions {
   return {
     ...formOf(options),

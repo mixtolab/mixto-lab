@@ -1,27 +1,34 @@
 /**
- * Crear algo si falta cuando otra sesión puede estar creándolo a la vez, sin un candado que las
- * ordene (ADR 0180). Lo usan el diario de las migraciones (`migrate.ts`) y las tablas con que se
- * ordena el almacén (`@mixto/platform`, `materialization/postgres.ts`).
+ * Creating something if it is missing when another session may be creating it at the same time,
+ * without a lock that orders them (ADR 0180). It is used by the migration journal (`migrate.ts`)
+ * and the tables with which the store is ordered (`@mixto/platform`,
+ * `materialization/postgres.ts`).
  *
- * Con `if not exists`, la base ordena las dos creaciones pero no deja pasar a la segunda: le
- * contesta con un error, y cuál depende de en qué paso de la creación la alcanzó la otra (23505,
- * 42P06, 42P07 o 42710, entre otros). Por eso no se decide por el código del error sino por lo que
- * quedó. Cada sentencia va sola, fuera de transacción, y crea todo o nada; y la base contesta así
- * solo cuando la otra creación ya se confirmó. Si después de fallar lo que se quería crear ya está,
- * lo creó otra sesión y se sigue; si no está, la falla es otra y se devuelve tal cual.
+ * With `if not exists`, the database orders the two creations but does not let the second one
+ * through: it answers it with an error, and which one depends on at which step of the creation the
+ * other one reached it (23505, 42P06, 42P07 or 42710, among others). That is why it is not decided
+ * by the error code but by what was left. Each statement goes alone, outside a transaction, and
+ * creates all or nothing; and the database answers like that only when the other creation has
+ * already been confirmed. If after failing what was to be created is already there, another session
+ * created it and it carries on; if it is not, the failure is another and it is returned as is.
  *
- * Solo sirve fuera de una transacción: dentro, el error ya la deshizo y preguntar falla.
+ * It only works outside a transaction: inside, the error has already undone it and asking fails.
  */
 
-/** Lo que se necesita de una conexión o de un pool: mandar una sentencia y leer sus filas. */
+/** What is needed of a connection or a pool: sending a statement and reading its rows. */
 export interface SqlRunner {
   query(text: string, values?: unknown[]): Promise<{ rows: unknown[] }>;
 }
 
-/** Lo que crea la sentencia, con su nombre ya escrito como en SQL (con comillas si las lleva). */
+/**
+ * What the statement creates, with its name already written as in SQL (with quotes if it has them).
+ */
 export type CreatedObject = { readonly schema: string } | { readonly relation: string };
 
-/** Corre `statement` (un `create … if not exists`); si falla, sigue solo si `object` ya está. */
+/**
+ * Runs `statement` (a `create … if not exists`); if it fails, it carries on only if `object` is
+ * already there.
+ */
 export async function createUnlessPresent(
   db: SqlRunner,
   statement: string,
@@ -34,7 +41,7 @@ export async function createUnlessPresent(
   }
 }
 
-/** Cierto si ya está, en una sentencia nueva. Si preguntar falla, no se sabe: falso. */
+/** True if it is already there, in a new statement. If asking fails, it is not known: false. */
 async function isPresent(db: SqlRunner, object: CreatedObject): Promise<boolean> {
   const [check, name] =
     "schema" in object

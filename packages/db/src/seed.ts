@@ -4,8 +4,8 @@ import type { DatabaseExecutor } from "./client";
 import { theme } from "./schema";
 
 /**
- * Siembra el tema por defecto (claro y oscuro) de un espacio de trabajo, si no tiene uno.
- * Devuelve el id del tema por defecto.
+ * Seeds the default theme (light and dark) of a workspace, if it does not have one. Returns the id
+ * of the default theme.
  */
 export async function ensureDefaultTheme(
   db: DatabaseExecutor,
@@ -21,14 +21,14 @@ export async function ensureDefaultTheme(
     .values({
       workspaceId,
       name: DEFAULT_THEME_NAME,
-      // Sin diferencias: el espacio sigue al tema de fábrica hasta que alguien cambie algo.
+      // No differences: the workspace follows the factory theme until someone changes something.
       tokens: themeDocument.serialize({}),
       isDefault: true,
     })
     .onConflictDoNothing()
     .returning({ id: theme.id });
   if (inserted[0]) return inserted[0].id;
-  // Otra petición lo creó al mismo tiempo.
+  // Another request created it at the same time.
   const again = await db
     .select({ id: theme.id })
     .from(theme)

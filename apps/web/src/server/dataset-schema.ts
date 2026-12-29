@@ -1,14 +1,14 @@
 /**
- * Aviso de cambio de esquema de un dataset (tarea 14 de F1, ADR 0038).
+ * Notice of schema change of a dataset (F1 task 14, ADR 0038).
  *
- * Cada vez que se ejecuta la versión publicada de un dataset, las columnas que entregó la
- * fuente se comparan con las que esa versión guardó al publicarse. Si no calzan, el dataset
- * queda marcado (`dataset.schema_change`) con cada columna que cambió; si vuelven a calzar, la
- * marca se quita. El aviso vale solo para la versión con que se comparó: al publicar otra, se
- * ignora hasta que esa se ejecute.
+ * Each time the published version of a dataset is run, the columns the source delivered are
+ * compared with those that version saved on publishing. If they do not fit, the dataset is left
+ * marked (`dataset.schema_change`) with each column that changed; if they fit again, the mark is
+ * removed. The notice holds only for the version it was compared with: on publishing another, it is
+ * ignored until that one is run.
  *
- * Solo la versión publicada marca. Un borrador cambia sus columnas cuando quien edita cambia la
- * consulta, y eso no es un cambio de la fuente.
+ * Only the published version marks. A draft changes its columns when whoever edits changes the
+ * query, and that is not a change of the source.
  */
 import {
   type Actor,
@@ -25,7 +25,7 @@ import {
 import { type Database, dataset, recordAudit } from "@mixto/db";
 import { eq } from "drizzle-orm";
 
-/** Lee el aviso guardado. Uno que esta versión de la app no sabe leer se trata como ausente. */
+/** Reads the saved notice. One this app version cannot read is treated as absent. */
 export function readSchemaChange(raw: unknown): DatasetSchemaChangeDocument | null {
   if (raw === null || raw === undefined) return null;
   try {
@@ -36,8 +36,8 @@ export function readSchemaChange(raw: unknown): DatasetSchemaChangeDocument | nu
 }
 
 /**
- * El aviso guardado lo escribió una versión más nueva de la app. No se muestra (no se sabe leer)
- * y tampoco se pisa ni se borra: es de quien lo escribió (ADR 0005).
+ * A newer app version wrote the saved notice. It is not shown (it cannot be read) and it is not
+ * overwritten or deleted either: it belongs to whoever wrote it (ADR 0005).
  */
 function writtenByNewerApp(raw: unknown): boolean {
   if (raw === null || raw === undefined) return false;
@@ -50,8 +50,8 @@ function writtenByNewerApp(raw: unknown): boolean {
 }
 
 /**
- * El aviso que vale hoy: el que se comparó con la versión que está publicada. Un aviso de una
- * versión anterior no dice nada de lo que ven los lectores ahora.
+ * The notice that holds today: the one compared with the version that is published. A notice of an
+ * earlier version says nothing of what readers see now.
  */
 export function currentSchemaChange(
   raw: unknown,
@@ -67,23 +67,23 @@ const sameChanges = (a: readonly DatasetSchemaChange[], b: readonly DatasetSchem
 export interface ObservedSchema {
   workspaceId: string;
   datasetId: string;
-  /** La versión publicada que se ejecutó, y todo lo que guardó, también lo que hoy se oculta. */
+  /** The published version that was run, and everything it saved, also what is hidden today. */
   version: { id: string; number: number; columns: readonly DatasetColumn[] };
   /**
-   * Las columnas que la política del dataset oculta (ADR 0032). No llegan en `measured`, así que
-   * tampoco se comparan: la línea base es lo que la versión guardó menos esto.
+   * The columns the dataset policy hides (ADR 0032). They do not arrive in `measured`, so they are
+   * not compared either: the baseline is what the version saved minus this.
    */
   hidden: readonly string[];
-  /** Las columnas que entregó la fuente a quien pidió, sin las ocultas. */
+  /** The columns the source delivered to whoever asked, without the hidden ones. */
   measured: readonly MeasuredColumn[];
 }
 
 type Step = "nothing" | "clear" | "write";
 
 /**
- * Qué hay que hacer con el aviso guardado en `row`, dado lo que se acaba de comparar. Nada si la
- * versión ya no es la publicada, o si el aviso lo escribió una versión más nueva de la app (no se
- * pisa: ADR 0005).
+ * What has to be done with the notice saved in `row`, given what was just compared. Nothing if the
+ * version is no longer the published one, or if the notice was written by a newer app version (it
+ * is not overwritten: ADR 0005).
  */
 function nextStep(
   row: { workspaceId: string; publishedVersionId: string | null; schemaChange: unknown },
@@ -101,20 +101,20 @@ function nextStep(
 }
 
 /**
- * Compara lo que entregó la fuente con lo que guardó la versión publicada y deja el aviso al
- * día. Devuelve los cambios que quedan marcados. No hace nada si la versión ya no es la
- * publicada, si la versión no guardó columnas (no hay con qué comparar), si el resultado trae
- * más columnas de las que se pueden guardar o si el aviso guardado es de una app más nueva.
+ * Compares what the source delivered with what the published version saved and brings the notice up
+ * to date. Returns the changes left marked. It does nothing if the version is no longer the
+ * published one, if the version saved no columns (there is nothing to compare with), if the result
+ * brings more columns than can be saved or if the saved notice is of a newer app.
  *
- * Si hay con qué comparar se compara siempre, aunque la política oculte todas las columnas que
- * guardó la versión: la línea base queda vacía, y cualquier columna que llegue es nueva y se
- * avisa. "No guardó columnas" se decide con lo que guardó la versión, no con lo que queda
- * después de ocultar.
+ * If there is something to compare with it is always compared, even if the policy hides all the
+ * columns the version saved: the baseline is left empty, and any column that arrives is new and is
+ * warned. "It saved no columns" is decided with what the version saved, not with what is left after
+ * hiding.
  *
- * Casi siempre no hay nada que escribir: eso se ve sin candado, para que cada ejecución de la
- * publicada no haga fila detrás de las demás ni de quien guarda el dataset. Solo cuando hay que
- * escribir se toma el candado y se vuelve a mirar. Marcar no cambia `updated_at`: el dataset no
- * lo cambió nadie.
+ * Almost always there is nothing to write: that is seen without a lock, so that each run of the
+ * published one does not queue behind the others or behind whoever saves the dataset. Only when
+ * something has to be written is the lock taken and it is looked at again. Marking does not change
+ * `updated_at`: nobody changed the dataset.
  */
 export async function observeResultSchema(
   deps: { db: Database; logger: Logger; now?: () => Date },
@@ -128,7 +128,7 @@ export async function observeResultSchema(
   const hidden = new Set(observed.hidden);
   const baseline = version.columns.filter((column) => !hidden.has(column.name));
   const changes = compareResultSchemas(baseline, normalized.columns);
-  /** Lo que queda marcado cuando no hay nada que escribir. */
+  /** What is left marked when there is nothing to write. */
   const unchanged = (row: { publishedVersionId: string | null; schemaChange: unknown }) =>
     row.publishedVersionId === version.id && !writtenByNewerApp(row.schemaChange) ? changes : [];
 

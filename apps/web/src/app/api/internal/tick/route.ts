@@ -9,10 +9,10 @@ import { getSecretBox } from "@/server/secrets";
 import { NO_STORE } from "@/server/security-headers";
 import { handleTick } from "@/server/tick";
 
-// Cada llamada corre las tareas vencidas: nunca se guarda una respuesta.
+// Each call runs the due tasks: a response is never saved.
 export const dynamic = "force-dynamic";
 
-/** Toda salida de esta ruta, buena o mala, va sin copia en ningún intermediario (ADR 0058). */
+/** Every exit of this route, good or bad, goes without a copy in any intermediary (ADR 0058). */
 function reply(body: unknown, status = 200): NextResponse {
   return NextResponse.json(body, { status, headers: { "cache-control": NO_STORE } });
 }

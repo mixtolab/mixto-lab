@@ -11,15 +11,16 @@ import { acceptInvitationAction } from "./actions";
 import { RoleName } from "./role-name";
 
 export const metadata: Metadata = {
-  // La dirección de esta página lleva el token: no se le pasa a ningún otro sitio ni se indexa.
-  // `proxy.ts` pone lo mismo en las cabeceras de la respuesta (ADR 0058).
+  // The address of this page carries the token: it is not passed to any other site or indexed.
+  // `proxy.ts` sets the same in the response headers (ADR 0058).
   referrer: "no-referrer",
   robots: { index: false, follow: false },
 };
 
 /**
- * Aceptar una invitación. Sin cuenta con ese correo, se crea aquí; con cuenta, hay que entrar con
- * ella primero. Un enlace vencido, usado o anulado muestra que ya no sirve.
+ * Accept an invitation. Without an account with that email, it is created here; with an account,
+ * one has to sign in with it first. An expired, used or cancelled link shows that it no longer
+ * serves.
  */
 export default async function InvitePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;

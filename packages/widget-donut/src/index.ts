@@ -1,4 +1,6 @@
-/** La dona (ADR 0193): las partes de un total, con el total en el centro y su lista al lado. */
+/**
+ * The donut (ADR 0193): the parts of a total, with the total in the center and its list beside it.
+ */
 import type { LocalizedText, WidgetDefinition } from "@mixto/widgets";
 import { ABBREVIATE, FORMATS, MAX_DECIMALS } from "@mixto/widgets-kit/choices";
 import { SELECT_EVENT, SELECT_EVENT_DECLARATION } from "@mixto/widgets-kit/control";
@@ -32,7 +34,7 @@ export const widget: WidgetDefinition = {
   versions: {
     1: {
       size: {
-        // Una fila de la grilla mide 100 px. En teléfono la lista va debajo del dibujo.
+        // A grid row measures 100 px. On a phone the list goes below the drawing.
         phone: { min: { w: 12, h: 3 }, recommended: { w: 12, h: 4 } },
         tablet: { min: { w: 4, h: 3 }, recommended: { w: 6, h: 3 } },
         desktop: { min: { w: 3, h: 3 }, recommended: { w: 4, h: 3 } },
@@ -58,7 +60,7 @@ export const widget: WidgetDefinition = {
         },
         extra: {},
       },
-      // El clic en una parte (ADR 0195 y 0205): trae su fila y, como valor, el campo del valor.
+      // The click on a part (ADR 0195 and 0205): it brings its row and, as value, the value field.
       events: { [SELECT_EVENT]: SELECT_EVENT_DECLARATION },
       areas: null,
       options: z.strictObject({

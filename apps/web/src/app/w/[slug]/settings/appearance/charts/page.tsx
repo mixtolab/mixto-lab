@@ -5,7 +5,7 @@ import { Forbidden } from "@/components/forbidden";
 import { workspaceHref } from "@/lib/nav";
 import { getWorkspaceContext } from "@/server/access";
 
-/** Gráficos de muestra con el tema del espacio y el modo de la persona. */
+/** Sample charts with the workspace theme and the person's mode. */
 export default async function ChartSamplePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const [ctx, t] = await Promise.all([

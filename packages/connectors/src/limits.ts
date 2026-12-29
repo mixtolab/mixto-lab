@@ -1,18 +1,18 @@
 /**
- * La revisión de los límites que recibe un conector, que hace el contrato antes de llamarlo
- * (ADR 0106): los de una ejecución (`ExecutionLimits`) y el tope de recursos de un
- * catálogo (`IntrospectRequest.maxResources`).
+ * The check of the limits a connector receives, which the contract does before calling it (ADR
+ * 0106): those of an execution (`ExecutionLimits`) and the resource cap of a catalog
+ * (`IntrospectRequest.maxResources`).
  *
- * Un límite es un número finito y mayor que 0. Un `NaN`, un infinito, un 0, un negativo o algo
- * que no es un número no es un límite: comparado con cualquier cosa da falso, y un conector que
- * pregunta "¿me pasé?" sigue leyendo sin tope (ADR 0072, revisión). Por eso no llega nunca al
- * conector: `checkConnector` revisa cada pedido con límites y, si alguno no lo es, falla sin
- * llamarlo.
+ * A limit is a finite number greater than 0. A `NaN`, an infinity, a 0, a negative or something
+ * that is not a number is not a limit: compared with anything it gives false, and a connector that
+ * asks "did I go over?" keeps reading without a cap (ADR 0072, revision). That is why it never
+ * reaches the connector: `checkConnector` checks each request with limits and, if any is not one,
+ * fails without calling it.
  */
 import { AppError } from "@mixto/core";
 import type { ExecutionLimits, IntrospectRequest } from "./connector";
 
-/** Los límites de `ExecutionLimits`, en el orden en que se revisan. */
+/** The limits of `ExecutionLimits`, in the order they are checked. */
 export const EXECUTION_LIMIT_KEYS = [
   "maxRows",
   "maxBatchRows",
@@ -21,17 +21,17 @@ export const EXECUTION_LIMIT_KEYS = [
 ] as const;
 export type ExecutionLimitKey = (typeof EXECUTION_LIMIT_KEYS)[number];
 
-/** El único que puede faltar: sin él, la fuente no tiene tope de bytes leídos. */
+/** The only one that can be missing: without it, the source has no cap of bytes read. */
 const OPTIONAL_LIMITS: ReadonlySet<ExecutionLimitKey> = new Set(["maxBytesRead"]);
 
 /**
- * Por qué un límite no vale:
- * - `missing`: falta (o falta el objeto `limits` entero).
- * - `not_an_object`: `limits` no es un objeto.
- * - `not_a_number`: no es un número (un texto, `null`, un `bigint`...).
- * - `nan`: es `NaN`.
- * - `infinite`: es infinito, positivo o negativo.
- * - `not_positive`: es 0 o negativo.
+ * Why a limit does not hold:
+ * - `missing`: it is missing (or the whole `limits` object is missing).
+ * - `not_an_object`: `limits` is not an object.
+ * - `not_a_number`: it is not a number (a text, `null`, a `bigint`...).
+ * - `nan`: it is `NaN`.
+ * - `infinite`: it is infinite, positive or negative.
+ * - `not_positive`: it is 0 or negative.
  */
 export const LIMIT_PROBLEMS = [
   "missing",
@@ -45,12 +45,15 @@ export type LimitProblem = (typeof LIMIT_PROBLEMS)[number];
 
 export interface LimitIssue {
   /**
-   * El límite con problema: uno de `ExecutionLimits`, `limits` si el problema es el objeto entero,
-   * o `maxResources` en un pedido de catálogo.
+   * The limit with a problem: one of `ExecutionLimits`, `limits` if the problem is the whole
+   * object, or `maxResources` in a catalog request.
    */
   readonly limit: ExecutionLimitKey | "limits" | "maxResources";
   readonly problem: LimitProblem;
-  /** Qué es, en pocas palabras y en inglés, como el resto de los errores. Sin repetir un texto. */
+  /**
+   * What it is, in a few words and in English, like the rest of the errors. Without repeating a
+   * text.
+   */
   readonly said: string;
 }
 
@@ -58,7 +61,9 @@ export type LimitsResult =
   | { readonly ok: true; readonly limits: ExecutionLimits }
   | { readonly ok: false; readonly issues: readonly LimitIssue[] };
 
-/** Qué es algo que no es un número, sin repetirlo: un texto podría ser largo o traer cualquier cosa. */
+/**
+ * What something that is not a number is, without repeating it: a text could be long or bring anything.
+ */
 function kindOf(value: unknown): string {
   if (value === null) return "null";
   if (Array.isArray(value)) return "a list";
@@ -78,22 +83,22 @@ function kindOf(value: unknown): string {
   }
 }
 
-/** El problema de un valor que dice ser un límite, o `null` si es un número finito sobre 0. */
+/** The problem of a value that says it is a limit, or `null` if it is a finite number above 0. */
 function issueOf(value: unknown): Pick<LimitIssue, "problem" | "said"> | null {
   if (typeof value !== "number") {
     return { problem: "not_a_number", said: `is ${kindOf(value)}, not a number` };
   }
   if (Number.isNaN(value)) return { problem: "nan", said: "is NaN" };
   if (!Number.isFinite(value)) return { problem: "infinite", said: `is ${String(value)}` };
-  // `-0 > 0` es falso: el 0 con signo también queda fuera.
+  // `-0 > 0` is false: a signed 0 also stays out.
   if (!(value > 0)) return { problem: "not_positive", said: `is ${String(value)}` };
   return null;
 }
 
 /**
- * Revisa los límites de una ejecución sin lanzar. Si valen, devuelve una copia nueva y congelada
- * con solo los límites del contrato: lo que se revisó es exactamente lo que llega, aunque el
- * objeto de quien llama cambie después o lea distinto la segunda vez.
+ * Checks the limits of an execution without throwing. If they hold, returns a new frozen copy with
+ * only the contract limits: what was checked is exactly what arrives, even if the caller's object
+ * changes later or reads differently the second time.
  */
 export function parseExecutionLimits(input: unknown): LimitsResult {
   if (input === undefined || input === null) {
@@ -106,9 +111,9 @@ export function parseExecutionLimits(input: unknown): LimitsResult {
     };
   }
   const issues: LimitIssue[] = [];
-  /** El límite, si vale. Si no, anota por qué y no devuelve nada. */
+  /** The limit, if it holds. If not, notes why and returns nothing. */
   const take = (key: ExecutionLimitKey): number | undefined => {
-    // Cada límite se lee una sola vez: un valor que cambia entre lecturas no se cuela.
+    // Each limit is read only once: a value that changes between reads does not slip in.
     const value: unknown = Reflect.get(input, key);
     if (value === undefined) {
       if (!OPTIONAL_LIMITS.has(key)) {
@@ -130,7 +135,7 @@ export function parseExecutionLimits(input: unknown): LimitsResult {
   const maxBatchRows = take("maxBatchRows");
   const timeoutMs = take("timeoutMs");
   const maxBytesRead = take("maxBytesRead");
-  // Un obligatorio que falta ya quedó anotado en `take`.
+  // A required one that is missing was already noted in `take`.
   if (
     issues.length > 0 ||
     maxRows === undefined ||
@@ -148,17 +153,18 @@ export function parseExecutionLimits(input: unknown): LimitsResult {
   return { ok: true, limits };
 }
 
-/** Dónde se revisó: para el mensaje y los detalles del error. */
+/** Where it was checked: for the message and details of the error. */
 export interface LimitsCheckedAt {
   readonly connector: string;
   readonly method: string;
 }
 
 /**
- * El error de unos límites que no valen: nombra cada uno con su problema. Es un error interno:
- * quien llama al conector es la plataforma, que arma los límites, y un límite que no es un número
- * es una falla suya, nunca de la persona que pidió la consulta. No lleva nada de la conexión ni
- * del pedido: solo el conector, el método y el nombre de cada límite.
+ * The error of limits that do not hold: it names each one with its problem. It is an internal
+ * error: the caller of the connector is the platform, which builds the limits, and a limit that is
+ * not a number is a failure of its own, never of the person who asked for the query. It carries
+ * nothing of the connection or the request: only the connector, the method and the name of each
+ * limit.
  */
 function limitsError(issues: readonly LimitIssue[], where: LimitsCheckedAt): AppError {
   const said = issues.map((issue) => `${issue.limit} ${issue.said}`).join(", ");
@@ -176,7 +182,7 @@ function limitsError(issues: readonly LimitIssue[], where: LimitsCheckedAt): App
   );
 }
 
-/** Igual que `parseExecutionLimits`, pero lanza un error que nombra cada límite con su problema. */
+/** Like `parseExecutionLimits`, but throws an error that names each limit with its problem. */
 export function assertExecutionLimits(input: unknown, where: LimitsCheckedAt): ExecutionLimits {
   const result = parseExecutionLimits(input);
   if (result.ok) return result.limits;
@@ -184,9 +190,9 @@ export function assertExecutionLimits(input: unknown, where: LimitsCheckedAt): E
 }
 
 /**
- * El tope de recursos de un pedido de catálogo, con la misma regla: un número finito y mayor que
- * 0. Sin él, o con algo que no es un pedido, falta. Lanza el mismo error que los límites de una
- * ejecución.
+ * The resource cap of a catalog request, with the same rule: a finite number greater than 0.
+ * Without it, or with something that is not a request, it is missing. It throws the same error as
+ * the limits of an execution.
  */
 export function assertMaxResources(request: unknown, where: LimitsCheckedAt): number {
   const value: unknown =

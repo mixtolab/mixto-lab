@@ -1,15 +1,16 @@
 /**
- * Las llaves con que un agente actúa por una persona en un espacio (F2b, tarea 2, ADR 0259): crear,
- * listar, revocar y, en cada llamada, leer quién llama.
+ * The keys with which an agent acts for a person in a workspace (F2b, task 2, ADR 0259): create,
+ * list, revoke and, on each call, read who calls.
  *
- * - La llave se muestra una sola vez, al crearla. En la base queda su huella y sus últimas cuatro
- *   letras: quien lea la base no puede usarla.
- * - `readAgentCaller` lee la llave y al miembro juntos, en cada llamada y sin memoria: lo revocado,
- *   lo vencido y el permiso quitado cortan la siguiente. Nada de lo que devuelve se guarda.
- * - Los permisos no se copian en la llave: son los que la persona tiene en ese momento. El ámbito
- *   solo recorta.
- * - Todas las horas las pone y las compara la base.
- * - Cada cambio deja su fila de auditoría en la misma transacción, sin la llave ni su huella.
+ * - The key is shown a single time, on creating it. The database keeps its fingerprint and its last
+ *   four characters: whoever reads the database cannot use it.
+ * - `readAgentCaller` reads the key and the member together, on each call and without memory: what
+ *   is revoked, what is expired and the removed permission cut the next one. Nothing it returns is
+ *   kept.
+ * - Permissions are not copied into the key: they are those the person has at that moment. The
+ *   scope only trims.
+ * - All times are set and compared by the database.
+ * - Each change leaves its audit row in the same transaction, without the key or its fingerprint.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { hasControlCharacters } from "@mixto/connectors";
@@ -39,19 +40,19 @@ import { identifiedRecently, type SessionRef } from "./account";
 
 export const AGENT_KEY_DEFAULT_DAYS = 90;
 export const AGENT_KEY_MAX_DAYS = 365;
-/** Llaves vigentes de una persona en un espacio. */
+/** Current keys of a person in a workspace. */
 export const AGENT_KEY_MAX_ACTIVE = 20;
 
-/** Tras el comienzo fijo (`AGENT_KEY_PREFIX`), que deja reconocer una llave perdida en un archivo. */
+/** After the fixed start (`AGENT_KEY_PREFIX`), which lets a key lost in a file be recognized. */
 const KEY_BYTES = 32;
 const KEY_PATTERN = new RegExp(`^${AGENT_KEY_PREFIX}[A-Za-z0-9_-]{43}$`);
 const ENDING_LENGTH = 4;
-/** Cada cuánto se vuelve a anotar el último uso: sin esto, cada llamada escribiría una fila. */
+/** How often the last use is noted again: without this, each call would write a row. */
 const LAST_USED_EVERY_SECONDS = 60;
 
 const hashKey = (key: string): string => createHash("sha256").update(key, "utf8").digest("hex");
 
-/** Vigente, dicho por la base con la hora en que mira la fila. */
+/** Current, said by the database with the time at which it looks at the row. */
 const isLive = sql<boolean>`(${agentGrant.revokedAt} is null and ${agentGrant.expiresAt} > clock_timestamp())`;
 
 export type AgentGrantStatus = "active" | "expired" | "revoked";
@@ -61,7 +62,7 @@ export interface AgentGrantRow {
   userId: string;
   name: string;
   scope: ToolScope;
-  /** Las últimas letras de la llave. */
+  /** The last characters of the key. */
   ending: string;
   status: AgentGrantStatus;
   createdAt: Date;
@@ -99,28 +100,29 @@ function cleanName(name: string): string {
 
 export interface CreateAgentKeyInput {
   workspaceId: string;
-  /** La sesión que pide, tal como la trajo la petición (`getPresentedSession`). */
+  /** The asking session, as the request brought it (`getPresentedSession`). */
   session: Omit<SessionRef, "userId">;
   name: string;
   scope: ToolScope;
-  /** Días hasta que vence. Por defecto, `AGENT_KEY_DEFAULT_DAYS`. */
+  /** Days until it expires. By default, `AGENT_KEY_DEFAULT_DAYS`. */
   expiresInDays?: number;
 }
 
 export interface CreatedAgentKey {
-  /** La llave entera. No se guarda ni se vuelve a mostrar. */
+  /** The whole key. It is not saved or shown again. */
   key: string;
   grant: AgentGrantRow;
 }
 
 /**
- * Crea una llave propia. Nadie crea una para otra persona.
+ * Creates a key of one's own. Nobody creates one for another person.
  *
- * Pide que la sesión se haya vuelto a identificar hace poco (ADR 0117): la llave vive más que la
- * sesión, y sin esto una cookie copiada se convertiría en un acceso de meses.
+ * It asks that the session has identified itself again recently (ADR 0117): the key lives longer than
+ * the session, and without this a copied cookie would become an access of months.
  *
- * Corre con la fila de miembro tomada con candado: dos creaciones a la vez no pasan del tope, y una
- * que corre a la vez que quitar a la persona o que revocar todo queda antes o después, nunca al medio.
+ * It runs with the member row locked: two creations at once do not go past the cap, and one running at
+ * the same time as removing the person or revoking everything lands before or after, never in the
+ * middle.
  */
 export async function createAgentKey(
   db: Database,
@@ -134,7 +136,7 @@ export async function createAgentKey(
   if (!Number.isInteger(days) || days < 1 || days > AGENT_KEY_MAX_DAYS) {
     throw invalid("expiresInDays", `A key lasts from 1 to ${AGENT_KEY_MAX_DAYS} days`);
   }
-  // Un identificador mal formado no es de ningún espacio: se responde como en uno ajeno.
+  // A badly formed identifier belongs to no workspace: it is answered as with someone else's.
   if (!isUuid(workspaceId)) assertCan(null, "agent.use", { type: "workspace", workspaceId });
   return db.transaction(async (tx) => {
     const own = and(eq(member.workspaceId, workspaceId), eq(member.userId, actor.userId));
@@ -184,7 +186,7 @@ export async function createAgentKey(
   });
 }
 
-/** Las llaves de quien pregunta en ese espacio, de la más nueva a la más antigua. */
+/** The keys of whoever asks in that workspace, from the newest to the oldest. */
 export async function listOwnAgentGrants(
   db: DatabaseExecutor,
   actor: Actor,
@@ -203,7 +205,7 @@ export interface WorkspaceAgentGrantRow extends AgentGrantRow {
   userEmail: string;
 }
 
-/** Las llaves de todas las personas del espacio. Pide `agent.configure`. */
+/** The keys of all the people in the workspace. Asks for `agent.configure`. */
 export async function listWorkspaceAgentGrants(
   db: DatabaseExecutor,
   actor: Actor,
@@ -219,11 +221,11 @@ export async function listWorkspaceAgentGrants(
 }
 
 /**
- * Revoca una llave. Puede su dueña, aunque ya no pueda usar el agente, y quien configura el agente
- * del espacio. A los demás se les responde igual que si no existiera. No pide volver a
- * identificarse: cortar un acceso tiene que ser rápido, y lo que se corta se puede volver a crear.
+ * Revokes a key. Its owner can, even if they can no longer use the agent, and whoever configures
+ * the workspace agent. The others are answered the same as if it did not exist. It does not ask to
+ * identify again: cutting an access has to be quick, and what is cut can be created again.
  *
- * Repetirla no cambia nada: la hora y el autor siguen siendo los de la primera vez.
+ * Repeating it changes nothing: the time and the author stay those of the first time.
  */
 export async function revokeAgentGrant(
   db: Database,
@@ -266,10 +268,10 @@ export async function revokeAgentGrant(
 }
 
 /**
- * Revoca de una vez todas las llaves vigentes del espacio y dice cuántas eran. Pide
- * `agent.configure`. Toma antes las filas de miembros, igual que cambiar un rol (`lockMembers`):
- * una llave que se está creando a la vez queda escrita antes, y entonces también se revoca, o
- * espera a que esto termine.
+ * Revokes all the current keys of the workspace at once and says how many there were. Asks for
+ * `agent.configure`. It takes the member rows first, the same as changing a role (`lockMembers`): a
+ * key being created at the same time is written first, and then is also revoked, or waits until
+ * this finishes.
  */
 export async function revokeAllAgentGrants(
   db: Database,
@@ -283,7 +285,7 @@ export async function revokeAllAgentGrants(
     );
     const current = await findActor(tx, { userId: actor.userId, workspaceId });
     assertCan(current, "agent.configure", { type: "workspace", workspaceId });
-    // En el orden de su identificador, para que dos a la vez vayan en fila y no se traben.
+    // In the order of its identifier, so that two at once go in line and do not deadlock.
     const revoked = await tx
       .select({ id: agentGrant.id, userId: agentGrant.userId, name: agentGrant.name })
       .from(agentGrant)
@@ -302,7 +304,7 @@ export async function revokeAllAgentGrants(
       action: "agent_grant.all_revoked",
       entityType: "workspace",
       entityId: workspaceId,
-      // Cuáles y de quién: la limpieza borra las filas a los 30 días.
+      // Which ones and whose: the cleanup deletes the rows after 30 days.
       before: { keys: revoked },
       after: { revoked: revoked.length },
     });
@@ -311,14 +313,14 @@ export async function revokeAllAgentGrants(
 }
 
 /**
- * Quién llama con esta llave, leído ahora. Es el `caller()` de `runTool` (ADR 0258): va en cada
- * llamada, y su resultado no se guarda para la siguiente.
+ * Who calls with this key, read now. It is the `caller()` of `runTool` (ADR 0258): it goes on each
+ * call, and its result is not kept for the next one.
  *
- * La llave, el miembro y el espacio se leen en una sola instrucción. Todo lo que no vale (mal
- * escrita, desconocida, vencida, revocada, persona fuera del espacio, espacio borrado) lanza el
- * mismo error: quien prueba llaves no se entera de cuál existió.
+ * The key, the member and the workspace are read in a single statement. Everything that does not
+ * hold (badly written, unknown, expired, revoked, person outside the workspace, deleted workspace)
+ * throws the same error: whoever tries keys does not find out which one existed.
  *
- * No mira permisos: eso lo hace `runTool`, con el actor que sale de aquí.
+ * It does not look at permissions: `runTool` does that, with the actor that comes out of here.
  */
 export async function readAgentCaller(
   db: DatabaseExecutor,
@@ -344,7 +346,8 @@ export async function readAgentCaller(
     .where(and(eq(agentGrant.secretHash, hashKey(key)), isLive, isNull(workspace.deletedAt)));
   if (!found) throw rejected();
   if (found.noteUse) {
-    // Si la están revocando, espera; al volver ya no está vigente y no se anota: tampoco pasa.
+    // If it is being revoked, it waits; on returning it is no longer current and is not noted: it
+    // does not pass either.
     const noted = await db
       .update(agentGrant)
       .set({ lastUsedAt: sql`clock_timestamp()` })

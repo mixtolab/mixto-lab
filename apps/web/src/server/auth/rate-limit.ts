@@ -1,19 +1,19 @@
 /**
- * Límite de peticiones por ventana fija, para lo que no es "fallos seguidos": la vuelta del
- * proveedor de identidad y las pruebas de conexión (ADR 0125). Cuenta en `auth_throttle`
- * (Postgres, `countInWindow`), así que vale igual con varias instancias y en serverless: nada
- * depende de que las peticiones lleguen al mismo proceso.
+ * Request limit by fixed window, for what is not "failures in a row": the return of the identity
+ * provider and the connection tests (ADR 0125). It counts in `auth_throttle` (Postgres,
+ * `countInWindow`), so it holds the same with several instances and on serverless: nothing depends
+ * on requests reaching the same process.
  *
- * Una petición pasa por una lista de reglas, de la más personal a la más compartida. Cada regla
- * es una llave con su tope y su ventana:
+ * A request goes through a list of rules, from the most personal to the most shared. Each rule is a
+ * key with its cap and its window:
  *
- * - Se cuentan todas antes de hacer lo que cuesta (abrir la red hacia el proveedor o la fuente),
- *   y en orden: si una rechaza, lo contado antes se descuenta, porque la petición no llegó a
- *   hacerse. Así una persona ya bloqueada no le gasta cupo a lo compartido, y una llave compartida
- *   agotada no le gasta cupo a la persona.
- * - Ningún cupo compartido cabe en el de una sola persona (la configuración lo exige): una
- *   persona no deja sin su salida a las demás.
- * - Rechazar no cuenta ni alarga el bloqueo: termina solo cuando cierra la ventana.
+ * - All are counted before doing what costs (opening the network to the provider or the source),
+ *   and in order: if one rejects, what was counted before is discounted, because the request did
+ *   not get to be made. That way an already blocked person does not spend quota of what is shared,
+ *   and an exhausted shared key does not spend the person's quota.
+ * - No shared quota fits within that of a single person (the configuration demands it): a person
+ *   does not leave the others without their way out.
+ * - Rejecting does not count or lengthen the block: it ends only when the window closes.
  */
 import { createHash } from "node:crypto";
 import type { AppConfig, Logger } from "@mixto/core";
@@ -31,7 +31,9 @@ import {
   OIDC_START_WINDOW_MS,
 } from "./policy";
 
-/** Qué llave rechazó. Sale en el registro de seguridad para que quien opera sepa por qué falla. */
+/**
+ * Which key rejected. It comes out in the security log so that whoever operates knows why it fails.
+ */
 export type RateLimitBy =
   | "flow"
   | "address"
@@ -43,7 +45,7 @@ export type RateLimitBy =
   | "workspace"
   | "agent_grant";
 
-/** Las llaves que son de todos y no de una persona, una dirección o un flujo. */
+/** The keys that are everyone's and not of a person, an address or a flow. */
 const SHARED_BY: ReadonlySet<RateLimitBy> = new Set(["global", "connection", "workspace"]);
 
 export function isSharedLimit(by: RateLimitBy): boolean {
@@ -61,21 +63,21 @@ export type RateLimitScope =
 
 export interface RateRule {
   by: RateLimitBy;
-  /** Quién gasta esta llave: no se escribe en el registro (puede ser la huella de un flujo). */
+  /** Who spends this key: it is not written in the log (it may be the fingerprint of a flow). */
   subject: string;
   key: string;
   max: number;
   windowMs: number;
-  /** Si el intento resultó bien, ¿se descuenta? Solo donde se cuentan los fallos. */
+  /** If the attempt turned out well, is it discounted? Only where failures are counted. */
   refundOnSuccess: boolean;
 }
 
 export type Admission =
   | {
       ok: true;
-      /** En qué ventana se contó cada regla, por si después hay que descontarla. */
+      /** In which window each rule was counted, in case it has to be discounted later. */
       counted: readonly { by: RateLimitBy; key: string; windowStartedAt: Date }[];
-      /** Descuenta las reglas que no cuentan lo que salió bien. No lanza: ver `admit`. */
+      /** Discounts the rules that do not count what went well. It does not throw: see `admit`. */
       refundSuccess(): Promise<void>;
     }
   | { ok: false; by: RateLimitBy; subject: string; until: Date; retryAfterSeconds: number };
@@ -87,12 +89,12 @@ export interface AdmitOptions {
 }
 
 /**
- * Cuenta la petición contra cada regla, en orden. Devuelve cuál la rechazó y hasta cuándo, o un
- * descuento para las reglas que no cuentan lo que sale bien.
+ * Counts the request against each rule, in order. Returns which one rejected it and until when, or
+ * a discount for the rules that do not count what goes well.
  *
- * Si la base falla mientras se cuenta, lanza: la petición no se hace. Un descuento que falla no
- * lanza (la petición ya se hizo y no hay nada que deshacer): deja la cuenta de más, que es el
- * lado seguro, y se avisa.
+ * If the database fails while counting, it throws: the request is not made. A discount that fails
+ * does not throw (the request was already made and there is nothing to undo): it leaves the count
+ * too high, which is the safe side, and a warning is given.
  */
 export async function admit(options: AdmitOptions, rules: readonly RateRule[]): Promise<Admission> {
   const { db, logger } = options;
@@ -114,7 +116,8 @@ export async function admit(options: AdmitOptions, rules: readonly RateRule[]): 
     try {
       state = await countInWindow(db, rule.key, rule, at);
     } catch (error) {
-      // No se pudo contar: lo contado antes no debe quedar gastado por una petición que no corre.
+      // It could not be counted: what was counted before must not stay spent by a request that does
+      // not run.
       await release(counted);
       throw error;
     }
@@ -125,17 +128,19 @@ export async function admit(options: AdmitOptions, rules: readonly RateRule[]): 
         by: rule.by,
         subject: rule.subject,
         until: state.until,
-        // Cuánto falta lo resta la base, con la hora con que contó: el reloj de este proceso no
-        // entra, así que un proceso con la hora corrida no manda a esperar de más ni de menos.
+        // The database subtracts how much is left, with the time it counted with: the clock of this
+        // process does not come in, so a process with a skewed time does not send anyone to wait
+        // too long or too little.
         retryAfterSeconds: Math.max(1, Math.ceil(state.retryAfterMs / 1000)),
       };
     }
     counted.push({ rule, windowStartedAt: state.windowStartedAt });
   }
-  // De paso se borran las ventanas viejas, para que la tabla no crezca sin fin: una instalación
-  // que entra solo con el proveedor nunca pasa por la limpieza de la entrada con contraseña. Se
-  // cortan con la hora de la base, la misma con que se cuentan (`pruneWindows`): el reloj de este
-  // proceso no decide qué ventana sigue vigente. Si falla, no importa: es limpieza.
+  // The old windows are deleted in passing, so that the table does not grow without end: an
+  // installation that signs in only with the provider never goes through the cleanup of the
+  // password sign-in. They are cut with the database's time, the same they are counted with
+  // (`pruneWindows`): the clock of this process does not decide which window is still current. If
+  // it fails, it does not matter: it is cleanup.
   try {
     await pruneWindows(db, LONGEST_THROTTLE_WINDOW_MS, at);
   } catch (error) {
@@ -152,7 +157,7 @@ export async function admit(options: AdmitOptions, rules: readonly RateRule[]): 
   };
 }
 
-/** Los topes de la entrada con el proveedor, de la configuración de la instalación. */
+/** The caps of the sign-in with the provider, from the installation configuration. */
 export function oidcLimitsFrom(
   config: Pick<
     AppConfig,
@@ -170,7 +175,7 @@ export function oidcLimitsFrom(
   };
 }
 
-/** Los topes de las pruebas de conexión, de la configuración de la instalación. */
+/** The caps of the connection tests, from the installation configuration. */
 export function connectionTestLimitsFrom(
   config: Pick<
     AppConfig,
@@ -190,21 +195,22 @@ export function connectionTestLimitsFrom(
   };
 }
 
-// ── Las reglas de cada superficie ──────────────────────────────────────────────────────
+// ── The rules of each surface ──────────────────────────────────────────────────────
 
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
 
 /**
- * La dirección con que se cuenta cuando la instalación dijo de qué cabecera sale
- * (`CLIENT_IP_HEADER`) y la petición no la trae (ADR 0133). Todas esas comparten una sola llave:
- * quitar la cabecera no deja a nadie sin límite. No es una dirección, así que no choca con ninguna.
+ * The address counted with when the installation said from which header it comes
+ * (`CLIENT_IP_HEADER`) and the request does not bring it (ADR 0133). All of those share a single
+ * key: removing the header leaves nobody without a limit. It is not an address, so it clashes with
+ * none.
  */
 export const UNRESOLVED_ADDRESS = "sin-direccion";
 
 /**
- * Con qué dirección se cuenta una petición: la suya; la compartida de las que no la traen, si la
- * instalación dijo de dónde sale; o ninguna, si no lo dijo (sin dirección en la que confiar, el
- * límite por dirección no corre).
+ * With which address a request is counted: its own; the shared one of those that do not bring it,
+ * if the installation said where it comes from; or none, if it did not say (without an address to
+ * trust, the per-address limit does not run).
  */
 export function addressForLimit(address: string | null, trackAddress: boolean): string | null {
   if (address) return address;
@@ -212,9 +218,9 @@ export function addressForLimit(address: string | null, trackAddress: boolean): 
 }
 
 /**
- * Inicio de la entrada con el proveedor, por dirección (ADR 0133). Cuenta cada inicio y se
- * descuenta cuando ese flujo termina en entrada (`refundOidcStart`): una oficina entera detrás de
- * una misma dirección entra a la vez; lo que se acota son los flujos que nadie termina.
+ * Start of the sign-in with the provider, by address (ADR 0133). It counts each start and is
+ * discounted when that flow ends in a sign-in (`refundOidcStart`): a whole office behind a same
+ * address signs in at once; what is bounded are the flows nobody finishes.
  */
 export function oidcStartRule(
   limits: Pick<OidcLimits, "startPerAddress">,
@@ -233,14 +239,14 @@ export function oidcStartRule(
 const oidcStartKey = (address: string) => `os:a:${address}`;
 
 /**
- * Descuenta el inicio de un flujo que terminó en entrada. El inicio viaja sellado en la cookie del
- * flujo (su dirección y su ventana), así que se descuenta de la llave que lo contó aunque la vuelta
- * llegue por otra dirección.
+ * Discounts the start of a flow that ended in a sign-in. The start travels sealed in the flow
+ * cookie (its address and its window), so it is discounted from the key that counted it even if the
+ * return arrives from another address.
  *
- * Una vez por flujo: la cookie se puede repetir y, con dos códigos para el mismo pedido, entrar dos
- * veces. La primera entrada gasta una llave de un solo uso del flujo; las siguientes la encuentran
- * gastada y no descuentan nada. Si la base falla, no descuenta (queda contado: el lado seguro) y
- * se avisa.
+ * Once per flow: the cookie can be repeated and, with two codes for the same request, one can sign
+ * in twice. The first sign-in spends a single-use key of the flow; the following ones find it spent
+ * and discount nothing. If the database fails, it does not discount (it stays counted: the safe
+ * side) and a warning is given.
  */
 export async function refundOidcStart(
   options: AdmitOptions,
@@ -268,14 +274,13 @@ export async function refundOidcStart(
 }
 
 /**
- * Vuelta del proveedor. De lo más acotado a lo más compartido, al revés de cómo gastan: primero
- * la llave de todos, porque es la que acota cuántas filas nuevas puede crear quien inventa flujos;
- * un rechazo posterior descuenta las anteriores.
+ * Return of the provider. From the most bounded to the most shared, the reverse of how they spend:
+ * first everyone's key, because it is the one that bounds how many new rows whoever invents flows
+ * can create; a later rejection discounts the previous ones.
  *
- * La llave del flujo cuenta todo, también lo que sale bien: la cookie sellada no se gasta en el
- * servidor y se puede repetir mientras vive. La dirección y la global cuentan solo lo que no
- * terminó en entrada: una oficina entera detrás de una misma dirección entrando a las nueve no se
- * bloquea a sí misma.
+ * The flow key counts everything, also what goes well: the sealed cookie is not spent on the server
+ * and can be repeated while it lives. The address and the global one count only what did not end in
+ * a sign-in: a whole office behind a same address signing in at nine does not block itself.
  */
 export function oidcCallbackRules(
   limits: OidcCallbackLimits,
@@ -314,9 +319,9 @@ export function oidcCallbackRules(
 }
 
 /**
- * Probar una conexión guardada: primero lo que cubre a la persona entera (todas sus pruebas,
- * guardadas y borradores), después lo suyo con esa conexión, al final lo de todos con ella.
- * Se cuenta todo, salga bien o mal: un acierto no reinicia nada.
+ * Testing a saved connection: first what covers the whole person (all their tests, saved and
+ * drafts), then theirs with that connection, at the end everyone's with it. Everything is counted,
+ * whether it goes well or badly: a success resets nothing.
  */
 export function savedTestRules(
   limits: ConnectionTestLimits,
@@ -344,8 +349,8 @@ export function savedTestRules(
 }
 
 /**
- * Probar datos que no se guardan. La llave de la persona de los borradores no lleva el espacio:
- * cambiar de espacio no la evade.
+ * Testing data that is not saved. The person's drafts key does not carry the workspace: changing
+ * workspace does not evade it.
  */
 export function draftTestRules(
   limits: ConnectionTestLimits,
@@ -373,16 +378,17 @@ export function draftTestRules(
 }
 
 /**
- * Una conexión nueva todavía no tiene número: cuenta solo en lo que cubre a la persona entera,
- * junto con sus pruebas (ADR 0244). Así, crear una conexión por destino no la saca del tope.
+ * A new connection has no number yet: it counts only in what covers the whole person, together with
+ * their tests (ADR 0244). That way, creating one connection per target does not take it out of the
+ * cap.
  */
 export function createRules(limits: ConnectionTestLimits, who: { userId: string }): RateRule[] {
   return [personRule(limits, who.userId)];
 }
 
 /**
- * La puerta de los agentes, por dirección (ADR 0262). Se cuentan solo las llaves que no valen,
- * después de buscarlas: una que vale no pasa por aquí.
+ * The agents' door, by address (ADR 0262). Only the keys that do not hold are counted, after
+ * looking them up: one that holds does not go through here.
  */
 export function agentKeyRule(address: string): RateRule {
   return {
@@ -396,8 +402,8 @@ export function agentKeyRule(address: string): RateRule {
 }
 
 /**
- * Una llamada a una herramienta, por llave y herramienta, con el tope que declara la herramienta.
- * `tool` es un nombre del registro o nulo: lo que escribe un agente no crea filas nuevas.
+ * A call to a tool, by key and tool, with the cap the tool declares. `tool` is a name of the
+ * registry or null: what an agent writes creates no new rows.
  */
 export function agentCallRule(call: {
   grantId: string;

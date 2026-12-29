@@ -1,13 +1,14 @@
 /**
- * La sesión de SQL Server: una conexión, un llamado a la vez.
+ * The SQL Server session: one connection, one call at a time.
  *
- * Que no se escriba lo garantizan los permisos de la cuenta (`access.ts`): con una que pueda
- * escribir no se abre. Además, como redes que no dependen de eso:
- * - No se ejecuta lo que sale del servidor o lee sus archivos (`guard.ts`).
- * - Cada consulta corre dentro de una transacción que siempre se deshace.
+ * That nothing is written is guaranteed by the account's permissions (`access.ts`): with one that
+ * can write it does not open. Besides, as nets that do not depend on that:
+ * - What leaves the server or reads its files is not run (`guard.ts`).
+ * - Each query runs inside a transaction that is always rolled back.
  *
- * El plazo se cuenta aquí, con un reloj propio. Cancelar o pasarse del plazo manda al servidor el
- * aviso de corte; si no lo confirma, se cierra la conexión y el llamado siguiente abre otra.
+ * The deadline is counted here, with a clock of its own. Cancelling or going past the deadline
+ * sends the server the cut notice; if it does not confirm it, the connection is closed and the next
+ * call opens another.
  */
 import {
   type CallOptions,
@@ -48,18 +49,22 @@ export interface SqlServerSession {
   close(): Promise<void>;
 }
 
-/** El plazo más largo que entienden el reloj y el servidor, en milisegundos (casi 25 días). */
+/** The longest deadline the clock and the server understand, in milliseconds (almost 25 days). */
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
-/** El plazo como número de milisegundos válido. Sin un número, el mínimo: nunca sin plazo. */
+/**
+ * The deadline as a valid number of milliseconds. Without a number, the minimum: never without a
+ * deadline.
+ */
 function timeoutOf(timeoutMs: number): number {
   if (Number.isNaN(timeoutMs)) return 1;
   return Math.min(MAX_TIMEOUT_MS, Math.max(1, Math.floor(timeoutMs)));
 }
 
 /**
- * Abre la transacción de una consulta. Con `XACT_ABORT`, un error o un corte la deshacen; con
- * `LOCK_TIMEOUT`, el servidor no espera un candado más que el plazo, aunque este proceso muera.
+ * Opens the transaction of a query. With `XACT_ABORT`, an error or a cut roll it back; with
+ * `LOCK_TIMEOUT`, the server does not wait for a lock longer than the deadline, even if this
+ * process dies.
  */
 export function beginStatement(timeoutMs: number): string {
   return `SET XACT_ABORT ON; SET LOCK_TIMEOUT ${timeoutOf(timeoutMs)}; BEGIN TRANSACTION`;
@@ -67,18 +72,18 @@ export function beginStatement(timeoutMs: number): string {
 
 const ROLLBACK_SQL = "IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION";
 
-/** Una conexión abierta y lo que se sabe de ella. */
+/** An open connection and what is known of it. */
 interface Link {
   readonly connection: Connection;
   readonly info: ServerInfo;
   dead: boolean;
-  /** Lo que está leyendo, para avisarle si la conexión se cae. */
+  /** What is being read, to warn it if the connection drops. */
   feed: RowFeed | undefined;
 }
 
 /**
- * Conecta y examina la cuenta. Se examina aquí y no solo en la prueba de la conexión: sus permisos
- * y los enlaces del servidor pueden cambiar después de guardarla.
+ * Connects and examines the account. It is examined here and not only in the connection test: its
+ * permissions and the server links can change after saving it.
  */
 async function openChecked(
   settings: SqlServerSettings,
@@ -136,11 +141,11 @@ export async function openSqlServerSession(
   let link: Link | undefined = await openLink(settings, context, context.signal);
   let closed = false;
   let busy = false;
-  /** Lo que hay que soltar cuando se cierra la sesión con un resultado abierto. */
+  /** What has to be released when the session is closed with a result open. */
   let releaseOpenResult: (() => Promise<void>) | undefined;
-  /** Corta el llamado en curso cuando se cierra la sesión. */
+  /** Cuts the call in progress when the session is closed. */
   const closing = new AbortController();
-  /** Se cumple cuando el llamado en curso soltó todo. */
+  /** It resolves when the call in progress released everything. */
   let idle = Promise.resolve();
   let leave = (): void => {};
 
@@ -157,7 +162,7 @@ export async function openSqlServerSession(
     });
   };
 
-  /** La conexión de la sesión; si se perdió o se cerró, una nueva. */
+  /** The session connection; if it was lost or closed, a new one. */
   const acquire = async (signal: AbortSignal): Promise<Link> => {
     if (link === undefined || link.dead) link = await openLink(settings, context, signal);
     return link;
@@ -168,7 +173,7 @@ export async function openSqlServerSession(
     dispose(lost.connection);
   };
 
-  /** Corta la consulta en el servidor. Si no lo confirma a tiempo, cierra la conexión. */
+  /** Cuts the query on the server. If it does not confirm it in time, closes the connection. */
   const cut = async (current: Link, feed: RowFeed): Promise<void> => {
     if (current.dead || feed.done) return;
     current.connection.cancel();
@@ -181,8 +186,8 @@ export async function openSqlServerSession(
   };
 
   /**
-   * Corre algo contra el servidor. Si la señal se cumple (cancelado o fuera de plazo), corta lo
-   * que corre antes de devolver el motivo.
+   * Runs something against the server. If the signal fires (cancelled or out of time), cuts what
+   * runs before returning the reason.
    */
   const guarded = async <T>(
     current: Link,
@@ -194,18 +199,18 @@ export async function openSqlServerSession(
       return await untilAborted(work(), signal);
     } catch (error) {
       if (signal.aborted) {
-        // Sin una consulta a la que avisarle el corte, cerrar la conexión es lo que la suelta.
+        // Without a query to warn of the cut, closing the connection is what releases it.
         if (current.feed) await cut(current, current.feed);
         else lose(current);
         throw signal.reason;
       }
-      // Lo que no contestó el servidor deja la conexión sin saber en qué quedó.
+      // What the server did not answer leaves the connection without knowing how it ended up.
       if (serverNumberOf(error) === undefined && !(error instanceof SourceError)) lose(current);
       throw toSourceError(error);
     }
   };
 
-  /** Deshace la transacción de la consulta. */
+  /** Rolls back the query transaction. */
   const rollback = async (current: Link): Promise<void> => {
     if (current.dead) return;
     try {
@@ -233,13 +238,15 @@ export async function openSqlServerSession(
     async execute(request, call) {
       enter(call);
       const { limits } = request;
-      // El plazo corre desde aquí y cubre hasta la última fila.
+      // The deadline runs from here and covers up to the last row.
       const deadline = new AbortController();
       const timer = setTimeout(() => deadline.abort(timedOut()), timeoutOf(limits.timeoutMs));
       const signal = AbortSignal.any([call.signal, deadline.signal, closing.signal]);
       let current: Link | undefined;
       let releasing: Promise<void> | undefined;
-      /** Si hay algo esperando al servidor, que al cortarse suelta por su cuenta. */
+      /**
+       * Whether there is something waiting for the server, which on being cut releases on its own.
+       */
       let waiting = false;
 
       const letGo = async (): Promise<void> => {
@@ -257,14 +264,14 @@ export async function openSqlServerSession(
         }
       };
       /**
-       * Suelta lo que el llamado tenga tomado. Sirve para terminar bien, fallar o abandonar, y
-       * quien llama mientras ya se está soltando espera a que termine.
+       * Releases what the call has taken. It serves to finish well, fail or abandon, and whoever
+       * calls while it is already being released waits for it to finish.
        */
       const release = (): Promise<void> => {
         releasing ??= letGo();
         return releasing;
       };
-      // El plazo y el corte valen aunque quien lee no pida más filas.
+      // The deadline and the cut hold even if the reader does not ask for more rows.
       const onAbort = (): void => {
         if (!waiting) void release();
       };
@@ -283,7 +290,7 @@ export async function openSqlServerSession(
             "Functions that open another connection or read files of the server are not supported",
           );
         }
-        // La marca del dialecto lleva el nombre del parámetro (`@p1`).
+        // The dialect placeholder carries the parameter name (`@p1`).
         const values = request.params.map((param) => [param.name, paramText(param)] as const);
         current = await acquire(signal);
         const used: Link = current;
@@ -292,7 +299,7 @@ export async function openSqlServerSession(
 
         const feed = new RowFeed();
         const statement = new Request(request.sql, (error) => feed.complete(error));
-        // Los valores viajan como texto; la marca del dialecto les da su tipo.
+        // The values travel as text; the dialect placeholder gives them their type.
         for (const [name, value] of values) statement.addParameter(name, TYPES.NVarChar, value);
         feed.watch(statement);
         feed.onSecondResult = () => {
@@ -331,8 +338,8 @@ export async function openSqlServerSession(
                 last = ahead === undefined;
               }
               const converted = rows.map(convert);
-              // Antes de entregar el último lote se suelta todo: se corta lo que la fuente siga
-              // mandando y se deshace la transacción.
+              // Before delivering the last batch everything is released: what the source keeps
+              // sending is cut and the transaction is rolled back.
               if (last) await release();
               if (converted.length > 0) yield converted;
               if (last) return;
@@ -344,15 +351,15 @@ export async function openSqlServerSession(
           }
         }
 
-        // Un cierre o un corte que llegó mientras llegaban las columnas: hasta aquí nadie más
-        // puede soltar el llamado, y `close` lo está esperando.
+        // A close or a cut that arrived while the columns were arriving: up to here no one else can
+        // release the call, and `close` is waiting for it.
         signal.throwIfAborted();
         releaseOpenResult = release;
         return cursorFromBatches(columns, batches(), { onClose: release });
       } catch (error) {
         await release();
         if (signal.aborted) throw signal.reason;
-        // Un error de la consulta llega por la fila o las columnas, ya convertido.
+        // A query error arrives through the row or the columns, already converted.
         throw error;
       }
     },
@@ -360,8 +367,8 @@ export async function openSqlServerSession(
     async close() {
       if (closed) return;
       closed = true;
-      // El llamado en curso corta su consulta en la fuente, y se espera a que termine: también
-      // si estaba abriendo una conexión nueva, que así no queda suelta.
+      // The call in progress cuts its query at the source, and it is waited for to end: also if it
+      // was opening a new connection, which this way is not left loose.
       closing.abort(new AppError("internal", "The session is closed"));
       if (releaseOpenResult) await releaseOpenResult();
       await idle;

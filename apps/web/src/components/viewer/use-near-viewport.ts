@@ -3,9 +3,9 @@
 import { type RefObject, useEffect, useState } from "react";
 
 /**
- * Si el elemento ya estuvo cerca de la pantalla: un widget fuera de ella no se dibuja ni carga su
- * código hasta acercarse. Una vez cerca, queda así. Al imprimir se dibujan todos. Sin
- * `IntersectionObserver`, se dibuja de inmediato.
+ * Whether the element was already near the screen: a widget outside it is not drawn and does not
+ * load its code until it gets near. Once near, it stays so. On printing all are drawn. Without
+ * `IntersectionObserver`, it is drawn at once.
  */
 export function useNearViewport(ref: RefObject<Element | null>): boolean {
   const [near, setNear] = useState(false);

@@ -1,18 +1,18 @@
 /**
- * Una forma sobre un resultado que no cabe en el tope de filas (ADR 0226). La fuente filtra,
- * agrupa y, si hay más grupos que el tope, ordena y corta; el motor de forma hace el resto sobre
- * lo que vuelve. Así lo que se dibuja es lo mismo que daría el motor con todas las filas: el
- * orden del texto, los empates, los decimales de un promedio y los calculados salen de él.
+ * A shape over a result that does not fit in the row cap (ADR 0226). The source filters, groups
+ * and, if there are more groups than the cap, orders and cuts; the shape engine does the rest over
+ * what comes back. That way what is drawn is the same the engine would give with all the rows: the
+ * text order, the ties, the decimals of an average and the calculated ones come from it.
  *
- * Qué pide, según la forma:
- * - Con `groupBy` o `measures`: una fila por grupo. Si los grupos pasan el tope y la forma tiene
- *   `limit`, los primeros (con sus empates), ordenados en la fuente.
- * - Sin ellos: las filas que pasan los filtros; con `limit`, las primeras.
- * - Aparte, cuando hacen falta: los totales de `share` y la fila del resto, que se cuentan desde
- *   las filas y no desde los grupos.
+ * What it asks, by the shape:
+ * - With `groupBy` or `measures`: one row per group. If the groups pass the cap and the shape has
+ *   `limit`, the first ones (with their ties), ordered at the source.
+ * - Without them: the rows that pass the filters; with `limit`, the first ones.
+ * - Apart, when needed: the totals of `share` and the rest row, which are counted from the rows and
+ *   not from the groups.
  *
- * Lo que la fuente no puede hacer igual que el motor se rechaza con su causa
- * (`SourceShapeCause`); nunca se entrega un número parecido.
+ * What the source cannot do the same as the engine is rejected with its cause (`SourceShapeCause`);
+ * a similar number is never delivered.
  */
 import {
   type CommonType,
@@ -64,15 +64,15 @@ import type { PushdownFormulas } from "./source-formulas";
 type PageFilter = NonNullable<PageShape["filters"]>[number];
 type PageMeasure = NonNullable<PageShape["measures"]>[number];
 
-/** Cuántos valores de claves, como mucho, se mandan de vuelta para contar la fila del resto. */
+/** How many key values, at most, are sent back to count the rest row. */
 export const REST_MAX_KEY_VALUES = 5000;
 
-/** Si una columna de fecha y hora trae instantes o horas de reloj. */
+/** Whether a date and time column brings instants or clock times. */
 export type DatetimeKind = "instant" | "wall";
 
 /**
- * La clase de cada columna `datetime`, mirando las filas que ya llegaron. Una sin ningún valor
- * no aparece: no se puede saber.
+ * The class of each `datetime` column, looking at the rows that already arrived. One without any
+ * value does not appear: it cannot be known.
  */
 export function datetimeKinds(
   columns: readonly ResultColumn[],
@@ -95,34 +95,34 @@ export interface SourceShapeRows {
   readonly rows: readonly Row[];
   readonly truncated: boolean;
   /**
-   * Cuántos decimales promete quien contestó en una cuenta exacta, si los fija (`exactNumbers`). La escribe
-   * con esos o con más, hasta los que guarda: `1.5` llega con 30 o con 38, y los ceros que le puso no son del
-   * dato.
+   * How many decimals whoever answered promises in an exact count, if they fix them (`exactNumbers`). It
+   * writes it with those or with more, up to those it keeps: `1.5` arrives with 30 or with 38, and the zeros
+   * it added are not of the data.
    */
   readonly exactDecimals?: number | undefined;
 }
 
 export interface SourceShapeInput {
-  /** Las columnas del resultado del dataset, como las recibe quien pide. */
+  /** The columns of the dataset result, as whoever asks receives them. */
   readonly columns: readonly ResultColumn[];
   readonly datetimeKinds: Readonly<Record<string, DatetimeKind>>;
   readonly request: ShapeRequest;
   readonly context: ShapeContext;
-  /** Corre una consulta en la fuente, con los permisos y los límites de quien pide. */
+  /** Runs a query at the source, with the permissions and limits of whoever asks. */
   readonly run: (query: PushdownQuery) => Promise<SourceShapeRows>;
-  /** Aplica una forma (el motor de forma, donde quien llama lo corra). */
+  /** Applies a shape (the shape engine, wherever the caller runs it). */
   readonly shape: (input: ShapeInput, request: ShapeRequest) => Promise<ShapedResult>;
 }
 
 export type ShapeInput = Parameters<typeof shapeResult>[0];
 
 export interface SourceShapeOutput {
-  /** Lo que el motor de forma recibe en lugar del resultado entero. */
+  /** What the shape engine receives instead of the whole result. */
   readonly input: ShapeInput;
   readonly request: ShapeRequest;
 }
 
-// ── Filtros ────────────────────────────────────────────────────────────────────────────
+// ── Filters ────────────────────────────────────────────────────────────────────────────
 
 const isEmptyChoice = (value: unknown): boolean =>
   value === null || value === "" || (Array.isArray(value) && value.length === 0);
@@ -145,8 +145,8 @@ const compare = (column: SourceColumnRef, op: Compare, to: SourceValue): SourceC
 });
 
 /**
- * El primer instante de un día en la zona, escrito. `null` si cae fuera de los años que un valor
- * puede escribir: ahí el borde no deja nada afuera.
+ * The first instant of a day in the zone, written. `null` if it falls outside the years a value can
+ * write: there the edge leaves nothing outside.
  */
 function dayStart(day: string | null, timezone: string): string | null {
   if (day === null || !isCalendarDate(day)) return null;
@@ -156,12 +156,12 @@ function dayStart(day: string | null, timezone: string): string | null {
 
 const nextDay = (day: string): string | null => (day >= "9999-12-31" ? null : addDays(day, 1));
 
-/** El operador de una comparación contra un valor de una columna que no es de fecha y hora. */
+/** The operator of a comparison against a value of a column that is not of date and time. */
 const OPERATORS = { eq: "=", gt: ">", gte: ">=", lt: "<", lte: "<=" } as const;
 
 /**
- * La condición de un filtro, o `null` si no se aplica. Los valores ya pasaron por el motor de
- * forma (`validate`): aquí se escriben, no se vuelven a juzgar.
+ * The condition of a filter, or `null` if it is not applied. The values already went through the
+ * shape engine (`validate`): here they are written, not judged again.
  */
 export function filterCondition(
   filter: PageFilter,
@@ -187,7 +187,7 @@ export function filterCondition(
     if (kind === undefined) throw cannot();
     const zone = input.context.timezone;
     const write = (value: string): SourceValue => ({ type: "datetime", value });
-    // Una fecha sola es el día entero: en un instante, el día de la zona del espacio.
+    // A date alone is the whole day: in an instant, the day of the workspace's zone.
     const startOf = (day: string | null) =>
       kind === "instant" ? dayStart(day, zone) : day === null ? null : `${day}T00:00:00`;
     const exact = (value: unknown): string => {
@@ -220,7 +220,7 @@ export function filterCondition(
       case "lte":
         return to(raw);
       case "gt": {
-        // Después de un día entero es desde el siguiente. Sin siguiente que escribir, no hay ninguno.
+        // After a whole day is from the next one. Without a next one to write, there is none.
         if (!isCalendarDate(raw)) return compare(column, ">", write(exact(raw)));
         const end = startOf(nextDay(raw));
         return end === null ? any() : compare(column, ">=", write(end));
@@ -245,7 +245,7 @@ export function filterCondition(
       case "decimal":
         return { type: "decimal", value: toCommonValue("decimal", value) };
       case "float":
-        // Sumar 0 deja `-0` en `0`: un parámetro no lleva `-0`.
+        // Adding 0 leaves `-0` as `0`: a parameter carries no `-0`.
         return { type: "float", value: Number(value) + 0 };
       case "boolean":
       case "date":
@@ -273,7 +273,7 @@ export function filterCondition(
     case "gte":
     case "lt":
     case "lte":
-      // El motor ordena el texto con el idioma del espacio, y la fuente no.
+      // The engine orders text with the workspace's language, and the source does not.
       if (column.type === "text") throw cannot();
       return compare(column, OPERATORS[op], sourceValue(raw));
     case "between":
@@ -285,9 +285,9 @@ export function filterCondition(
   }
 }
 
-// ── Valores que vuelven ────────────────────────────────────────────────────────────────
+// ── Values that come back ────────────────────────────────────────────────────────────────
 
-/** Los tipos que la fuente ordena igual que el motor de forma. */
+/** The types the source orders the same as the shape engine. */
 const ORDERED_IN_SOURCE: ReadonlySet<CommonType> = new Set([
   "integer",
   "decimal",
@@ -298,12 +298,12 @@ const ORDERED_IN_SOURCE: ReadonlySet<CommonType> = new Set([
   "time",
 ]);
 
-/** Cuántas columnas de la respuesta ocupa una medida. */
+/** How many columns of the response a measure takes up. */
 const widthOf = (measure: SourceMeasure) => (measure.agg === "avg" ? 2 : 1);
 
 /**
- * El valor de una medida como lo entregaría el motor de forma, desde lo que trajo la fuente.
- * `type` es el tipo de salida de la medida.
+ * The value of a measure as the shape engine would deliver it, from what the source brought. `type`
+ * is the output type of the measure.
  */
 export function sourceMeasureValue(
   measure: SourceMeasure,
@@ -318,13 +318,13 @@ export function sourceMeasureValue(
     if (type === "float") return finite(Number(value) / rows);
     return formatExact(averageExact(parseExact("decimal", String(value)), rows));
   }
-  // La suma de enteros puede volver como decimal.
+  // The sum of integers may come back as decimal.
   if (type === "integer") return toCommonValue("integer", String(value));
   if (type === "decimal") return toCommonValue("decimal", String(value));
   return value;
 }
 
-/** Las medidas de una fila de la respuesta, desde la columna `from`. */
+/** The measures of a row of the response, from column `from`. */
 function measuresOf(
   row: Row,
   from: number,
@@ -340,17 +340,17 @@ function measuresOf(
   });
 }
 
-/** Lo que dio cada total de las fórmulas, por lo que dice (`printFormula`) o por su medida. */
+/** What each total of the formulas gave, by what it says (`printFormula`) or by its measure. */
 type Totals = ReadonlyMap<string, readonly CommonValue[]>;
 const measureKey = (name: string) => `[${name}]`;
 const NO_PLAN: FormulaFields["plan"] = { groupings: [] };
 
-/** Cada resumen una vez, aunque lo pidan varias fórmulas. */
+/** Each summary once, even if several formulas ask for it. */
 const distinct = (nodes: readonly FormulaCallNode[]): readonly FormulaCallNode[] => [
   ...new Map(nodes.map((node) => [printFormula(node), node])).values(),
 ];
 
-/** Las columnas de esos totales en lo que recibe el motor de forma, con nombres que nadie más usa. */
+/** The columns of those totals in what the shape engine receives, with names nobody else uses. */
 function totalColumns(
   leaves: readonly FormulaLeaf[],
   taken: readonly ResultColumn[],
@@ -358,14 +358,15 @@ function totalColumns(
   let prefix = "t";
   while (taken.some(({ name }) => name.startsWith(prefix))) prefix = `_${prefix}`;
   const types = leaves.flatMap((leaf): CommonType[] => {
-    // El tipo solo dice cómo se empaca: cada valor lo lee quien sabe de qué total es.
+    // The type only says how it is packed: each value is read by whoever knows of which total it
+    // is.
     const type = leaf.kind === "summary" ? leaf.type : "decimal";
     return leafWidth(leaf) === 2 ? [type, "integer"] : [type];
   });
   return types.map((type, at) => ({ name: `${prefix}${at}`, type }));
 }
 
-/** Un resumen exacto, sin los ceros que le puso la fuente. Los enteros los cuenta en decimal: `12.0000`. */
+/** An exact summary, without the zeros the source added. It counts integers in decimal: `12.0000`. */
 function exactTotal(
   value: CommonValue,
   type: FormulaType,
@@ -373,16 +374,17 @@ function exactTotal(
 ): CommonValue {
   if (type !== "integer" && type !== "decimal") return value;
   const text = value === null ? null : String(value);
-  // Sin punto no hay relleno: los ceros del final son de la cifra, también si se prometen cero decimales.
+  // Without a point there is no padding: the final zeros are of the figure, also if zero decimals are
+  // promised.
   const written = text?.split(".")[1]?.length ?? 0;
   const filled =
     exactDecimals !== undefined && text !== null && written > 0 && written >= exactDecimals;
   return writeValue(readValue(filled ? text.replace(/\.?0+$/, "") : text, "decimal"), type);
 }
 
-// ── El plan ────────────────────────────────────────────────────────────────────────────
+// ── The plan ────────────────────────────────────────────────────────────────────────────
 
-/** Lo que una forma necesita, ya revisado por el motor de forma. */
+/** What a shape needs, already checked by the shape engine. */
 function validate(input: SourceShapeInput) {
   const { request, columns, context } = input;
   const shape = request.shape ?? {};
@@ -391,8 +393,8 @@ function validate(input: SourceShapeInput) {
     ...(shape.measures ?? []).map((m) => m.name),
     ...(shape.calculated ?? []).flatMap((c) => (c.op === "formula" ? [c.name] : [])),
   ];
-  // El motor de forma sin ninguna fila: rechaza lo mismo que rechazaría con todas, y dice el
-  // tipo y el vaciado de cada columna de salida.
+  // The shape engine without any row: it rejects the same it would reject with all, and says the
+  // type and the emptiness of each output column.
   const empty = shapeResult(
     { columns, rows: [], truncated: false },
     { ...request, keep: [...(request.keep ?? []), ...names] },
@@ -428,14 +430,14 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
   const limit = shape.limit;
   const calculated = shape.calculated ?? [];
 
-  /** Los campos de los que sale un calculado, a través de otros. */
+  /** The fields a calculated one comes from, through others. */
   const basesOf = (name: string): readonly string[] => {
     const spec = calculated.find((c) => c.name === name);
     if (spec === undefined) return [name];
     if (spec.op === "formula") return (prepared?.fields.get(name)?.inputs ?? []).flatMap(basesOf);
     return calculatedInputs(spec).flatMap(basesOf);
   };
-  /** Los campos de los que sale el total de un `share`: el de una fórmula se pide entero. */
+  /** The fields the total of a `share` comes from: that of a formula is asked for whole. */
   const totalsFor = (name: string): readonly string[] => {
     const spec = calculated.find((c) => c.name === name);
     if (spec === undefined || spec.op === "formula") return [name];
@@ -444,7 +446,7 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
   const shared = [
     ...new Set(calculated.flatMap((c) => (c.op === "share" ? totalsFor(c.field) : []))),
   ];
-  /** Lo que piden las fórmulas en una consulta, con lo que necesitan para escribirse. */
+  /** What the formulas ask for in a query, with what they need to be written. */
   const formulasFor = (
     wanted: Partial<Pick<PushdownFormulas, "calculated" | "summaries">>,
   ): Pick<PushdownQuery, "formulas"> => {
@@ -477,8 +479,8 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
   };
 
   /**
-   * Las claves de orden que la fuente respeta, de la primera a la primera que no. Cortar por
-   * ellas, con los empates, no deja fuera ninguna fila que el motor habría dejado dentro.
+   * The order keys the source respects, from the first to the first that it does not. Cutting by
+   * them, with the ties, leaves out no row the engine would have left in.
    */
   const orderOf = (
     outputOf: (field: string) => (Omit<SourceOrder, "direction"> & { rounded?: boolean }) | null,
@@ -488,7 +490,7 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
     let rounded = false;
     for (const { field, direction } of sort) {
       const column = outputs.get(field) ?? byName.get(field);
-      // Una columna vacía es igual en todas las filas: no ordena nada.
+      // An empty column is equal in all the rows: it orders nothing.
       if (column?.masked === true) {
         skipped += 1;
         continue;
@@ -496,8 +498,8 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
       const output = outputOf(field);
       if (output === null || column === undefined || !ORDERED_IN_SOURCE.has(column.type)) break;
       order.push({ output: output.output, index: output.index, direction });
-      // La fuente redondea un promedio (MySQL, a cuatro decimales más que la columna): junta
-      // valores distintos, nunca los invierte. Nada puede desempatarlos ahí; salen todos.
+      // The source rounds an average (MySQL, to four more decimals than the column): it joins
+      // distinct values, it never inverts them. Nothing can break ties there; all come out.
       if (output.rounded) {
         rounded = true;
         break;
@@ -512,7 +514,7 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
     cannotShapeInSource(
       limit !== undefined && rows > limit.count ? "too_many_ties" : "too_many_groups",
     );
-  /** Cuántas filas había antes de cortar: la última columna de cada fila. */
+  /** How many rows there were before cutting: the last column of each row. */
   const totalRows = (rows: readonly Row[]) => Number(rows[0]?.at(-1) ?? 0);
 
   if (shape.groupBy === undefined && shape.measures === undefined) {
@@ -520,7 +522,7 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
   }
   return shapeGroups(shape.groupBy ?? [], shape.measures ?? []);
 
-  // ── Sin agrupar ──────────────────────────────────────────────────────────────────────
+  // ── Without grouping ──────────────────────────────────────────────────────────────────────
 
   async function shapeRows(): Promise<SourceShapeOutput> {
     const against = request.compare?.against;
@@ -533,17 +535,17 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
       ...sort.map((s) => s.field),
       ...calculated.flatMap((c) => basesOf(c.name)),
     ]);
-    /** Una fórmula por fila que la fuente puede calcular: sale solo de columnas del dataset. */
+    /** A formula per row the source can calculate: it comes out only of dataset columns. */
     const inSource = (name: string): FormulaField | undefined => {
       const field = prepared?.fields.get(name);
       return field?.inputs.every((one) => byName.has(one)) ? field : undefined;
     };
-    // Para cortar por una fórmula, la fuente también la calcula. El valor que se entrega es el del motor.
+    // To cut by a formula, the source also calculates it. The value delivered is that of the engine.
     const sorted = [...new Set(sort.map((s) => s.field))].flatMap((name) => {
       const field = inSource(name);
       return field === undefined || field.masked ? [] : [{ name, formula: field.formula }];
     });
-    // En el orden del resultado: el motor entrega las columnas en ese orden.
+    // In the order of the result: the engine delivers the columns in that order.
     const picked = columns.filter((column) => wanted.has(column.name));
     const fields = picked.map((column) => ({ name: column.name, type: column.type }));
     const order = () => ({
@@ -567,8 +569,8 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
     } else {
       let found = await run({ ...base, keepOrder: true });
       if (found.truncated && sort.length > 0) {
-        // Sigue sin caber: las primeras en el orden pedido, marcadas como cortadas. Con una parte
-        // del orden no se sabe cuáles son las primeras.
+        // It still does not fit: the first ones in the requested order, marked as cut. With a part
+        // of the order it is not known which are the first.
         const ordered = order();
         if (!ordered.orderComplete) throw cannotShapeInSource("order_not_in_source");
         found = await run({ ...base, ...ordered, keepOrder: true });
@@ -577,10 +579,10 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
       truncated = found.truncated;
       rows = plain(found.rows);
     }
-    // Con todas las filas, el motor cuenta los totales; con una parte, se piden.
+    // With all the rows, the engine counts the totals; with a part, they are asked for.
     const partial = given?.prefix === true || truncated;
     if (partial && shared.length > 0) {
-      // Primero las columnas, después las fórmulas: así vienen en la respuesta.
+      // First the columns, then the formulas: that is how they come in the response.
       const plainOnes = shared.filter((name) => !prepared?.fields.has(name));
       const calculatedOnes = shared.filter((name) => prepared?.fields.get(name)?.masked === false);
       const summaries = calculatedOnes.map((name): FormulaCallNode => {
@@ -619,7 +621,7 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
     };
   }
 
-  // ── Agrupando ────────────────────────────────────────────────────────────────────────
+  // ── Grouping ────────────────────────────────────────────────────────────────────────
 
   async function shapeGroups(
     groupBy: readonly string[],
@@ -659,8 +661,9 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
     ];
     const named = (values: readonly CommonValue[]) =>
       Object.fromEntries(names.map((name, index) => [name, values[index] ?? null]));
-    // El mínimo se aplica antes de ordenar y de cortar: si corta la fuente, lo aplica ella. Sobre lo
-    // que vuelve, el motor lo repite sin cambiar nada: cada grupo trae sus conteos.
+    // The minimum is applied before ordering and cutting: if the source cuts, it applies it. Over
+    // what comes back, the engine repeats it without changing anything: each group brings its
+    // counts.
     const minimum: PushdownQuery["minimum"] = request.minimum && {
       rows: request.minimum.rows,
       values: names.flatMap((name, index) =>
@@ -676,10 +679,11 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
       ),
     );
 
-    // Con `sort`, el motor desempata los grupos por sus claves; sin él, quedan como aparecieron:
-    // solo entonces importa el orden de llegada, y no pedirlo deja a la fuente agrupar en paralelo.
-    // Con un mínimo, sin `sort` el motor los ordena por las claves (ADR 0282): el orden de llegada
-    // podría seguir un valor que no se entrega, así que ni se pide.
+    // With `sort`, the engine breaks ties of the groups by their keys; without it, they stay as
+    // they appeared: only then does the arrival order matter, and not asking for it lets the source
+    // group in parallel. With a minimum, without `sort` the engine orders them by the keys (ADR
+    // 0282): the arrival order could follow a value that is not delivered, so it is not even asked
+    // for.
     const byKeysOnly = sort.length === 0 && request.minimum !== undefined;
     const keepOrder = sort.length === 0 && keys.length > 0 && !byKeysOnly;
     const asked = { filters, select, ...formulasFor({ summaries: ownSummaries }) };
@@ -691,7 +695,8 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
       const sorted = orderOf((field) => {
         const key = groupBy.indexOf(field);
         if (key !== -1) return { output: "key", index: key };
-        // Una fórmula que es un solo resumen, o una medida con otro nombre, también se ordena ahí.
+        // A formula that is a single summary, or a measure with another name, is also ordered
+        // there.
         const formula = prepared?.fields.get(field)?.formula;
         const written = formula === undefined ? "" : printFormula(formula);
         const summary = ownSummaries.findIndex((node) => printFormula(node) === written);
@@ -703,15 +708,15 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
         if (measure === -1) return null;
         return { output: "measure", index: measure, rounded: counted[measure]?.agg === "avg" };
       });
-      // El desempate del motor es por las claves, de menor a mayor. Si la fuente las ordena igual,
-      // salen exactamente las primeras; si alguna es texto o el orden pasa por un promedio, salen
-      // todos los empatados.
+      // The engine's tie break is by the keys, from smallest to largest. If the source orders them
+      // the same, exactly the first ones come out; if any is text or the order goes through an
+      // average, all the tied come out.
       const byKeys =
         sort.length > 0 &&
         sorted.orderComplete &&
         keys.every((key) => masked(key.name) || ORDERED_IN_SOURCE.has(key.type));
-      // Ordenado solo por las claves, la fuente ordena las primeras que sabe ordenar igual; desde la
-      // primera de texto, salen todos los empatados y decide el motor.
+      // Ordered only by the keys, the source orders the first ones it knows how to order the same;
+      // from the first text one, all the tied come out and the engine decides.
       const keyOrder: SourceOrder[] = [];
       for (const [index, key] of keys.entries()) {
         if (masked(key.name)) continue;
@@ -720,8 +725,8 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
       }
       const ties: SourceOrder[] = byKeys || byKeysOnly ? keyOrder : [];
       const order = [...sorted.order, ...ties];
-      // Ordenado solo por columnas vacías, o solo por las claves, el motor decide por ellas; si la
-      // fuente no las ordena igual (un texto), no sabe cuáles son los primeros.
+      // Ordered only by empty columns, or only by the keys, the engine decides by them; if the
+      // source does not order them the same (a text), it does not know which are the first.
       if (order.length === 0 && !keepOrder) throw cannotShapeInSource("order_not_in_source");
       found = await run({ ...asked, order, top: limit.count, keepOrder, minimum });
       if (found.truncated) throw tooMany(found.rows.length);
@@ -747,7 +752,7 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
       keys.length > 0 &&
       (groupCount ?? rows.length) > limit.count;
 
-    /** Los totales de las fórmulas que trae una fila de la respuesta, por lo que dice cada uno. */
+    /** The totals of the formulas a row of the response brings, by what each one says. */
     const totalsIn = (
       { exactDecimals }: SourceShapeRows,
       row: Row,
@@ -788,7 +793,7 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
       whole = withMeasures(totalsIn(sums, row, width - keys.length, summaries), totals);
     }
 
-    // Un `TOTAL` que conserva algún corte es otra agrupación: cada grupo toma el valor de la suya.
+    // A `TOTAL` that keeps some cut is another grouping: each group takes the value of its own.
     const byCuts = new Map<number, ReadonlyMap<string, Totals>>();
     const cutKey = (cuts: readonly number[], value: (at: number, place: number) => CommonValue) =>
       JSON.stringify(
@@ -830,12 +835,12 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
         ),
       );
     }
-    /** Los totales en el orden en que los lee el motor de forma (`leavesOf`). */
+    /** The totals in the order the shape engine reads them (`leavesOf`). */
     const inOrder = (from: (leaf: FormulaLeaf) => Totals | undefined): readonly CommonValue[] =>
       leaves.flatMap((leaf) => {
         const key = leaf.kind === "measure" ? measureKey(leaf.name) : printFormula(leaf.node);
         const found = from(leaf)?.get(key);
-        // Los avisos no tienen un total de todo, y nadie lo lee.
+        // The warnings have no total of everything, and nobody reads it.
         return found ?? Array.from({ length: leafWidth(leaf) }, () => null);
       });
     const withTotals = rows.map((row, at): Row => {
@@ -848,14 +853,15 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
         const cuts = cutsAt(grouping);
         if (cuts.length === 0) return whole;
         const same = byCuts.get(grouping)?.get(cutKey(cuts, (cut) => row[cut] as CommonValue));
-        // Cada consulta mira la fuente en su momento: entre una y otra pudo llegar un grupo nuevo.
+        // Each query looks at the source at its moment: between one and another a new group could
+        // arrive.
         if (same === undefined) throw cannotShapeInSource("source_changed");
         return same;
       });
       return [...row, ...totals];
     });
 
-    // El motor de forma recibe una fila por grupo: el máximo de un solo valor es ese valor.
+    // The shape engine receives one row per group: the maximum of a single value is that value.
     const { filters: _applied, ...kept } = shape;
     const rewritten: PageShape = {
       ...kept,
@@ -886,14 +892,15 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
     let rest: Record<string, CommonValue> | undefined;
     let restTotals: readonly CommonValue[] | undefined;
     if (wantsRest && limit !== undefined) {
-      // Cuáles son los primeros lo dice el motor, con su orden y sus desempates.
+      // Which are the first is said by the engine, with its order and its tie breaks.
       const first = await input.shape(shaped, {
         ...request,
         shape: { ...rewritten, limit: { count: limit.count, rest: false } },
         keep: [...(request.keep ?? []), ...groupBy],
         given,
       });
-      // Con un grupo que no sale no hay resto, y ese grupo tampoco cuenta para pasar el límite.
+      // With a group that does not come out there is no rest, and that group does not count to pass
+      // the limit either.
       const { groups: missing = 0 } = first.withheld ?? {};
       if (missing === 0 && first.rowsBeforeLimit > limit.count)
         rest = await restOf(first, limit.count);
@@ -911,7 +918,7 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
       request: { ...request, shape: rewritten, given: known },
     };
 
-    /** Las medidas de lo que queda fuera de los primeros. */
+    /** The measures of what is left outside the first ones. */
     async function restOf(
       first: ShapedResult,
       shown: number,
@@ -929,7 +936,7 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
           return { type: key.type, value };
         }),
       );
-      // Si todas las claves llegan vacías hay un solo grupo, y aquí no se llega.
+      // If all the keys arrive empty there is a single group, and this is not reached.
       const others = await run({
         filters,
         select: { kind: "groups", keys: [], measures: counted },
@@ -937,13 +944,14 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
         keepOrder: false,
         ...formulasFor({ summaries: ownSummaries }),
       }).catch((error: unknown) => {
-        // La misma pregunta sin los grupos a la vista cupo: los que no caben en la fuente son estos.
+        // The same question without the groups in view fit: those that do not fit in the source are
+        // these.
         throw hasTooManyValues(error) ? cannotShapeInSource("rest_not_in_source") : error;
       });
       const row = others.rows[0] ?? [];
       const measured = named(measuresOf(row, 0, counted, types));
       const own = withMeasures(totalsIn(others, row, width - keys.length, ownSummaries), measured);
-      // Un `TOTAL` en la fila del resto es el de todo, como en el motor de forma.
+      // A `TOTAL` in the rest row is that of everything, as in the shape engine.
       restTotals = inOrder(({ grouping }) => (grouping === prepared?.own ? own : whole));
       return measured;
     }

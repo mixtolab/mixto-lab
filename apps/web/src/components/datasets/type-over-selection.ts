@@ -2,25 +2,25 @@ import type { Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
 /**
- * Escribir sobre una selección lo hace el editor, no el navegador (ADR 0058).
+ * Typing over a selection is done by the editor, not by the browser (ADR 0058).
  *
- * Chrome, al reemplazar una selección que empieza en una palabra coloreada, pone lo escrito en un
- * elemento con `style="color: …; font-weight: …"` para que se vea como lo que borró. La política
- * de contenido bloquea ese atributo (no abre estilos en línea) y el navegador avisa la violación.
- * El atributo nunca hacía falta: el editor dibuja el texto desde su propio estado. Por eso aquí se
- * toma ese caso antes que el navegador: se cancela su edición y la hace el editor, pasando por los
- * mismos manejadores de escritura que una tecla normal (cerrar paréntesis, autocompletar).
+ * Chrome, on replacing a selection that starts in a colored word, puts what is typed in an element
+ * with `style="color: …; font-weight: …"` so that it looks like what it erased. The content policy
+ * blocks that attribute (it does not open inline styles) and the browser reports the violation. The
+ * attribute was never needed: the editor draws the text from its own state. That is why here that
+ * case is taken before the browser: its edit is cancelled and the editor does it, going through the
+ * same input handlers as a normal key (closing brackets, autocomplete).
  *
- * Cubre lo que se teclea con una selección; pegar y soltar ya los hace el editor. Lo que se escribe
- * con un método de entrada (acentos compuestos, idiomas con composición) no se puede cancelar y
- * sigue por el navegador: sobre una selección coloreada, Chrome puede volver a intentar el
- * atributo, que la política bloquea sin efecto en el texto.
+ * It covers what is typed with a selection; paste and drop are already done by the editor. What is
+ * written with an input method (composed accents, languages with composition) cannot be cancelled
+ * and goes on through the browser: over a colored selection, Chrome may try the attribute again,
+ * which the policy blocks with no effect on the text.
  */
 export const typeOverSelection = EditorView.domEventHandlers({
   beforeinput(event, view) {
     if (event.inputType !== "insertText" || !event.data || event.isComposing) return false;
-    // Donde el navegador no deja cancelar (Chrome en Android), su edición sigue igual: hacerla
-    // también aquí escribiría dos veces.
+    // Where the browser does not let it be cancelled (Chrome on Android), its edit goes on all the
+    // same: doing it here too would write twice.
     if (!event.cancelable) return false;
     if (view.composing || view.state.readOnly) return false;
     const { main } = view.state.selection;

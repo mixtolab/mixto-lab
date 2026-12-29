@@ -1,37 +1,37 @@
 /**
- * Las siete clases de error de una fuente de datos. Cada conector traduce los errores de su
- * fuente a una de ellas y adjunta el mensaje original. La interfaz y el agente reaccionan a la
- * clase, nunca al texto.
+ * The seven error classes of a data source. Each connector translates its source's errors to one of
+ * them and attaches the original message. The interface and the agent react to the class, never to
+ * the text.
  *
- * - `configuration`: los datos de la conexión están mal o apuntan a algo que no existe (una
- *   base desconocida, una dirección mal escrita o no permitida, una opción inválida).
- * - `authentication`: la fuente rechazó la credencial.
- * - `permission`: la credencial vale, pero no puede hacer esto (leer esa tabla, escribir).
- * - `syntax`: la fuente rechazó la consulta: está mal escrita o nombra algo que no existe.
- * - `limit_exceeded`: se pasó un límite: el de la consulta, una cuota o un tope de la fuente.
- * - `timeout`: la fuente o la red no respondieron a tiempo.
- * - `unavailable`: no se pudo llegar a la fuente, o la fuente falló por su cuenta.
+ * - `configuration`: the connection data is wrong or points to something that does not exist (an
+ *   unknown database, an address badly written or not permitted, an invalid option).
+ * - `authentication`: the source rejected the credential.
+ * - `permission`: the credential is good, but it cannot do this (read that table, write).
+ * - `syntax`: the source rejected the query: it is badly written or names something that does not
+ *   exist.
+ * - `limit_exceeded`: a limit was passed: that of the query, a quota or a cap of the source.
+ * - `timeout`: the source or the network did not answer in time.
+ * - `unavailable`: the source could not be reached, or the source failed on its own.
  *
- * Lo que un conector lanza y no es un `SourceError` se trata como una falla del conector: sale
- * como error interno, sin detalle.
+ * What a connector throws and is not a `SourceError` is treated as a connector failure: it comes
+ * out as an internal error, without detail.
  *
- * Un error lleva dos textos, y no los ve la misma gente:
- * - `message`: lo escribe el conector, en inglés, y es fijo. No trae nombres ni valores de la
- *   fuente. Sale por la API a cualquiera que reciba el error, junto con la clase.
- * - `sourceMessage`: el mensaje tal como lo dio la fuente. Puede nombrar tablas y columnas, y
- *   hasta traer el valor de una fila ("no es un número: ..."). Por eso no sale solo: no va en
- *   la forma pública del error. La ruta que atiende a alguien con permiso para verlo (quien
- *   edita la consulta o administra la conexión) lo agrega con `toSourceErrorData`, después de
- *   preguntar con `can`. Quien solo mira una página recibe la clase y el mensaje fijo.
+ * An error carries two texts, and they are not seen by the same people:
+ * - `message`: written by the connector, in English, and fixed. It brings no names or values of the
+ *   source. It goes out through the API to anyone who receives the error, along with the class.
+ * - `sourceMessage`: the message as the source gave it. It may name tables and columns, and even
+ *   bring the value of a row ("not a number: ..."). That is why it does not go out on its own: it
+ *   is not in the public shape of the error. The route that serves someone with permission to see
+ *   it (whoever edits the query or administers the connection) adds it with `toSourceErrorData`,
+ *   after asking with `can`. Whoever only looks at a page receives the class and the fixed message.
  *
- * Además puede llevar `help`: qué puede hacer quien administra la conexión, para un problema que
- * el conector reconoce (ADR 0234). Lo escribe el conector, en cada idioma, como los textos de su
- * manifiesto; `code` son órdenes para copiar, sin idioma. La pantalla lo muestra en lugar del
- * texto general de la clase, a quien puede ver el mensaje de la fuente y viaja junto a él.
+ * Besides, it can carry `help`: what whoever administers the connection can do, for a problem the
+ * connector recognizes (ADR 0234). The connector writes it, in each language, like the texts of its
+ * manifest; `code` are commands to copy, without language. The screen shows it in place of the
+ * general text of the class, to whoever can see the source message, and it travels along with it.
  *
- * Ninguno de los dos puede traer un secreto. Aquí se ocultan las contraseñas escritas dentro de
- * una dirección; quien llama al conector quita además los secretos de la conexión antes de que
- * el error salga a cualquier parte.
+ * Neither of the two may bring a secret. Here the passwords written inside an address are hidden;
+ * whoever calls the connector also removes the connection secrets before the error goes anywhere.
  */
 import { AppError, brandErrorClass, hasErrorBrand, isAppError, scrub } from "@mixto/core";
 import type { LocalizedText } from "./text";
@@ -52,31 +52,31 @@ export function isSourceErrorClass(value: unknown): value is SourceErrorClass {
   return typeof value === "string" && (SOURCE_ERROR_CLASSES as readonly string[]).includes(value);
 }
 
-/** Tope del mensaje original de la fuente. Lo que sobra se corta. */
+/** Cap of the original message of the source. What is left over is cut. */
 export const MAX_SOURCE_MESSAGE_LENGTH = 4000;
 
-/** Qué puede hacer quien administra la conexión ante un problema que el conector reconoce. */
+/** What whoever administers the connection can do about a problem the connector recognizes. */
 export interface SourceErrorHelp {
   readonly text: LocalizedText;
-  /** Órdenes para copiar tal cual. No llevan secretos ni se traducen. */
+  /** Commands to copy as they are. They carry no secrets and are not translated. */
   readonly code?: string;
 }
 
 export interface SourceErrorOptions {
-  /** El mensaje tal como lo dio la fuente. Solo lo ve quien tiene permiso: no es público. */
+  /** The message as the source gave it. Only whoever has permission sees it: it is not public. */
   sourceMessage?: string;
   help?: SourceErrorHelp;
   cause?: unknown;
 }
 
 /**
- * Un error de la fuente completo, en forma de datos: así viaja en un diagnóstico, se guarda en
- * el historial o se escribe en el registro. Trae el mensaje original, así que solo se le
- * entrega a quien puede verlo.
+ * A whole source error, in the form of data: that way it travels in a diagnosis, is stored in the
+ * history or is written in the log. It brings the original message, so it is only given to whoever
+ * can see it.
  */
 export interface SourceErrorData {
   readonly errorClass: SourceErrorClass;
-  /** Mensaje fijo del conector, en inglés. No trae nombres ni valores de la fuente. */
+  /** Fixed message of the connector, in English. It brings no names or values of the source. */
   readonly message: string;
   readonly sourceMessage?: string;
   readonly help?: SourceErrorHelp;
@@ -89,21 +89,23 @@ function clip(text: string): string {
     : clean;
 }
 
-/** La marca de un `SourceError`, la misma en cada copia de este módulo (ver `AppError`). */
+/** The brand of a `SourceError`, the same in each copy of this module (see `AppError`). */
 const SOURCE_ERROR_BRAND = Symbol.for("mixto.connectors.SourceError");
 
 export class SourceError extends AppError {
-  /** `instanceof SourceError` mira la marca, así vale entre copias del módulo. */
+  /** `instanceof SourceError` looks at the brand, so it holds between copies of the module. */
   static override [Symbol.hasInstance](value: unknown): boolean {
-    // biome-ignore-start lint/complexity/noThisInStatic: `this` es la clase por la que se pregunta, que puede ser una hija.
+    // biome-ignore-start lint/complexity/noThisInStatic: `this` is the class asked about, which may be a child.
     return this === SourceError
       ? hasErrorBrand(value, SOURCE_ERROR_BRAND)
       : Function.prototype[Symbol.hasInstance].call(this, value);
-    // biome-ignore-end lint/complexity/noThisInStatic: fin.
+    // biome-ignore-end lint/complexity/noThisInStatic: end.
   }
 
   readonly errorClass: SourceErrorClass;
-  /** El mensaje de la fuente. Va aquí y no en `details`, que es lo que sale por la API. */
+  /**
+   * The source message. It goes here and not in `details`, which is what goes out through the API.
+   */
   readonly sourceMessage: string | undefined;
   readonly help: SourceErrorHelp | undefined;
 
@@ -125,7 +127,7 @@ export class SourceError extends AppError {
 
 brandErrorClass(SourceError.prototype, SOURCE_ERROR_BRAND);
 
-/** La clase de un error de la fuente, o null si es otro error. */
+/** The class of a source error, or null if it is another error. */
 export function sourceErrorClass(error: unknown): SourceErrorClass | null {
   if (!isAppError(error) || error.code !== "source_error") return null;
   const value = error.details.errorClass;
@@ -137,8 +139,8 @@ export function isSourceError(error: unknown): error is AppError & { code: "sour
 }
 
 /**
- * El error completo como datos, con el mensaje original. Null si no es de la fuente. Es para un
- * diagnóstico, el historial, el registro, o la respuesta a quien tiene permiso para verlo.
+ * The whole error as data, with the original message. Null if it is not from the source. It is for
+ * a diagnosis, the history, the log, or the response to whoever has permission to see it.
  */
 export function toSourceErrorData(error: unknown): SourceErrorData | null {
   const errorClass = sourceErrorClass(error);
@@ -153,13 +155,13 @@ export function toSourceErrorData(error: unknown): SourceErrorData | null {
   };
 }
 
-/** La ayuda, si tiene la forma que promete el tipo: el error puede venir de otra copia. */
+/** The help, if it has the shape the type promises: the error may come from another copy. */
 function helpOf(value: unknown): SourceErrorHelp | undefined {
   if (value === null || typeof value !== "object" || !("text" in value)) return undefined;
   return value as SourceErrorHelp;
 }
 
-/** Vuelve a armar el error desde sus datos, por ejemplo al leer un trabajo que falló. */
+/** Builds the error again from its data, for example on reading a job that failed. */
 export function sourceErrorFromData(data: SourceErrorData): SourceError {
   return new SourceError(data.errorClass, data.message, {
     ...(data.sourceMessage === undefined ? {} : { sourceMessage: data.sourceMessage }),

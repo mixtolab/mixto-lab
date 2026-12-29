@@ -2,7 +2,7 @@
 
 import { useMessages, useTranslations } from "next-intl";
 
-/** "Te invitaron como {rol} con el correo {correo}", con el rol en el idioma de la pantalla. */
+/** "You were invited as {role} with the email {email}", with the role in the screen language. */
 export function RoleName({ role, email }: { role: string; email: string }) {
   const t = useTranslations();
   const known = useMessages().roles;

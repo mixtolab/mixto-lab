@@ -23,7 +23,7 @@ import { readPagePreference } from "@/server/page-preference";
 import { findPageIdBySlug, loadViewerPage, type ViewerResult } from "@/server/page-viewer";
 import { NONCE_HEADER } from "@/server/security-headers";
 
-/** El visor de una página publicada (ADR 0166). La dirección trae sus variables (ADR 0178). */
+/** The viewer of a published page (ADR 0166). The address brings its variables (ADR 0178). */
 export default async function ViewerRoute({
   params,
   searchParams,
@@ -41,7 +41,8 @@ export default async function ViewerRoute({
   try {
     pageId = await findPageIdBySlug(deps.db, ctx.workspace.id, page);
     const target = { workspaceId: ctx.workspace.id, pageId };
-    // La preferencia es la de quien mira. Si no puede ver la página, `loadViewerPage` lo dice.
+    // The preference is that of whoever looks. If they cannot see the page, `loadViewerPage` says
+    // so.
     const preference = await readPagePreference(deps.db, ctx.actor, target);
     result = await loadViewerPage(deps, ctx.actor, target, (published) =>
       resolveVariables(published, { query, preference }),

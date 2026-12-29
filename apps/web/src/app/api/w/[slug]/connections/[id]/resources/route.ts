@@ -7,7 +7,9 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; id: string }> };
 
-/** Las tablas cargadas desde los recursos de la conexión, con cómo se leyó cada una (ADR 0091). */
+/**
+ * The tables loaded from the resources of the connection, with how each one was read (ADR 0091).
+ */
 export async function GET(request: Request, { params }: Params) {
   const { slug, id } = await params;
   return handleApi(request, slug, async (ctx) =>

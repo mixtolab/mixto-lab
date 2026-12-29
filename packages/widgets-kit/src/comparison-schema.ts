@@ -1,20 +1,20 @@
 /**
- * Lo que quien arma la página elige de la comparación (ADR 0264): lo que la definición de cada
- * widget que compara suma a sus opciones. Lleva Zod, así que solo lo importa la definición
- * (`index.ts`), nunca el componente: allí se lee con `flag`.
+ * What whoever builds the page chooses about the comparison (ADR 0264): what the definition of each
+ * widget that compares adds to its options. It carries Zod, so only the definition (`index.ts`)
+ * imports it, never the component: there it is read with `flag`.
  */
 import type { LocalizedText } from "@mixto/widgets";
 import { z } from "zod";
 
 const t = (es: string, en: string): LocalizedText => ({ es, en });
 
-/** Decir contra qué fechas se compara: en todo widget que compara. */
+/** Say which dates it compares with: in every widget that compares. */
 export const PERIOD_OPTIONS = { showPeriods: z.boolean().default(true) };
 
-/** Y, en los que dicen cuánto cambió, juzgarlo también con el período sin terminar. */
+/** And, in those that say how much it changed, judge it also with the unfinished period. */
 export const CHANGE_OPTIONS = { ...PERIOD_OPTIONS, judgeOpenPeriod: z.boolean().default(false) };
 
-/** Y, en los que escriben «vs tanto» al lado, decir ese valor. */
+/** And, in those that write «vs so much» beside, say that value. */
 export const VALUE_OPTIONS = { showComparedValue: z.boolean().default(true) };
 
 export const VALUE_OPTION_LABELS = {

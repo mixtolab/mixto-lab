@@ -1,17 +1,19 @@
 "use client";
 
 /**
- * Un gráfico en la pantalla, para la app y para los widgets (ADR 0194). Es la única pieza de React
- * sobre la capa de gráficos (`@mixto/charts`, ADR 0142): arma el gráfico, lo redibuja cuando cambia
- * el tema o el tamaño de su caja y lo suelta al salir.
+ * A chart on the screen, for the app and for the widgets (ADR 0194). It is the only React piece on
+ * top of the chart layer (`@mixto/charts`, ADR 0142): it builds the chart, redraws it when the
+ * theme or the size of its box changes and releases it on leaving.
  *
- * - `ChartCanvas` es la caja con el dibujo. Recibe datos y disposición en `option`, que se arma una
- *   vez por cambio de datos (`useMemo`); los colores y la letra los pone la capa con el tema
- *   activo. Su `className` tiene que darle ancho y alto.
- * - `useChartValues` arma con qué se escriben los números y las fechas (ADR 0164).
- * - `WidgetChart` es lo que usa un widget: llena su celda y toma el formato de sus propiedades.
- * - `onPick` recibe el clic en un punto (ADR 0205): la fila que la opción declaró en el dato y el
- *   lugar de su serie, sin nada de la librería. Es lo que un widget emite como `row` (ADR 0195).
+ * - `ChartCanvas` is the box with the drawing. It receives data and layout in `option`, which is
+ *   built once per data change (`useMemo`); colors and font are set by the layer with the active
+ *   theme. Its `className` has to give it width and height.
+ * - `useChartValues` builds what numbers and dates are written with (ADR 0164).
+ * - `WidgetChart` is what a widget uses: it fills its cell and takes the format from its
+ *   properties.
+ * - `onPick` receives the click on a point (ADR 0205): the row the option declared in the data and
+ *   the place of its series, with nothing of the library. It is what a widget emits as `row` (ADR
+ *   0195).
  */
 import {
   type ChartHandle,
@@ -32,13 +34,17 @@ import type { WidgetFormat } from "@mixto/widgets";
 import { type RefObject, useEffect, useMemo, useRef } from "react";
 import { useChartTheme } from "./chart-theme";
 
-/** El entorno con que un gráfico escribe sus valores: el del espacio y el día en que empieza su semana. */
+/**
+ * The environment with which a chart writes its values: that of the workspace and the day its week starts.
+ */
 export type ChartEnvironment = FormatEnvironment & {
-  /** 1 lunes ... 7 domingo. */
+  /** 1 Monday ... 7 Sunday. */
   readonly weekStart: number;
 };
 
-/** Los idiomas en que la capa escribe lo suyo. Otro idioma de pantalla se dibuja en el primero. */
+/**
+ * The languages in which the layer writes its own. Another screen language is drawn in the first.
+ */
 const LANGUAGES: readonly ChartLanguage[] = ["es", "en"];
 
 export function chartLanguage(locale: string): ChartLanguage {
@@ -47,8 +53,8 @@ export function chartLanguage(locale: string): ChartLanguage {
 }
 
 /**
- * Con qué escribe un gráfico sus valores. Es el mismo objeto mientras el entorno y los textos no
- * cambien: una pantalla que se pide de nuevo no arma el gráfico otra vez.
+ * What a chart writes its values with. It is the same object while the environment and the texts do
+ * not change: a screen that is asked for again does not build the chart once more.
  */
 export function useChartValues(
   environment: ChartEnvironment,
@@ -76,10 +82,10 @@ export function useChartValues(
   }, [written]);
 }
 
-/** Quien recibe el clic en un punto. */
+/** Who receives the click on a point. */
 export type ChartPickHandler = (pick: ChartPick) => void;
 
-/** Lo último que recibió `ChartCanvas`: el gráfico lo lee sin armarse de nuevo. */
+/** The last thing `ChartCanvas` received: the chart reads it without being built again. */
 export interface CanvasLatest {
   theme: ChartSettings["theme"];
   option: ChartOption;
@@ -87,10 +93,10 @@ export interface CanvasLatest {
 }
 
 /**
- * Con qué se arma el gráfico de `ChartCanvas`. Con `listening`, el clic llega siempre a lo último
- * que se le pasó en `onPick`: un widget que cambia de `onPick` no arma el gráfico otra vez. Sin
- * `listening`, la capa no escucha clics; `ChartCanvas` arma el gráfico de nuevo cuando un widget
- * gana o pierde su `onPick`, que pasa solo cuando cambian sus interacciones.
+ * What the chart of `ChartCanvas` is built with. With `listening`, the click always reaches the
+ * last thing passed in `onPick`: a widget that changes `onPick` does not build the chart again.
+ * Without `listening`, the layer does not listen to clicks; `ChartCanvas` builds the chart again
+ * when a widget gains or loses its `onPick`, which happens only when its interactions change.
  */
 export function canvasSettings(
   latest: RefObject<CanvasLatest>,
@@ -115,10 +121,10 @@ export function ChartCanvas({
 }: {
   option: ChartOption;
   values: ChartValues;
-  /** El idioma de la pantalla: en él escribe la capa sus propios textos. */
+  /** The screen language: the layer writes its own texts in it. */
   locale: string;
   className: string;
-  /** El clic en un punto con fila declarada (ADR 0205). */
+  /** The click on a point with a declared row (ADR 0205). */
   onPick?: ChartPickHandler | undefined;
 }) {
   const theme = useChartTheme();
@@ -154,10 +160,10 @@ export function ChartCanvas({
 }
 
 /**
- * El gráfico de un widget. No lleva título a la vista: el de la celda lo pone el visor. `label` es
- * su nombre para quien no lo ve. Llena la celda y nunca le pide alto (regla de diseño 7 del ADR
- * 0173): el dibujo va en una caja con posición absoluta, y la figura tiene un alto mínimo para que
- * una celda sin alto propio no lo deje en nada.
+ * The chart of a widget. It carries no visible title: the cell's one is set by the viewer. `label`
+ * is its name for whoever does not see it. It fills the cell and never asks it for height (design
+ * rule 7 of ADR 0173): the drawing goes in a box with absolute position, and the figure has a
+ * minimum height so that a cell without its own height does not leave it at nothing.
  */
 export function WidgetChart({
   option,
@@ -168,14 +174,14 @@ export function WidgetChart({
 }: {
   option: ChartOption;
   label: string;
-  /** `props.locale` del widget. */
+  /** `props.locale` of the widget. */
   locale: string;
-  /** `props.format` del widget. */
+  /** `props.format` of the widget. */
   format: WidgetFormat;
   /**
-   * El clic en un punto (ADR 0205): la fila que la opción declaró en el dato (`row`) y el lugar de
-   * su serie, o `null` si se eligió una categoría entera. El widget lo emite con
-   * `pointSelection` (ADR 0195). Sin interacciones, no se pasa.
+   * The click on a point (ADR 0205): the row the option declared in the data (`row`) and the place
+   * of its series, or `null` if a whole category was chosen. The widget emits it with
+   * `pointSelection` (ADR 0195). Without interactions, it is not passed.
    */
   onPick?: ChartPickHandler | undefined;
 }) {
@@ -193,5 +199,5 @@ export function WidgetChart({
   );
 }
 
-/** Las clases de la figura de `WidgetChart`. El alto mínimo va en unidades de espacio del tema. */
+/** The classes of the figure of `WidgetChart`. The minimum height goes in theme space units. */
 export const WIDGET_CHART = "relative m-0 min-h-32 min-w-0 flex-1";

@@ -1,58 +1,59 @@
 /**
- * La escala del indicador con viñeta y lo que se dibuja sobre ella: los rangos de fondo, la barra
- * del valor y la marca de la meta. Las posiciones son coordenadas del dibujo (de 0 a `SCALE_WIDTH`),
- * no números que se muestren: por eso aquí sí se usa `Number`. Lo que se escribe sale del dato como
- * llegó, en el componente (ADR 0173, «Qué se supone»).
+ * The scale of the bullet indicator and what is drawn on it: the background ranges, the value bar
+ * and the goal mark. The positions are drawing coordinates (from 0 to `SCALE_WIDTH`), not numbers
+ * that are shown: that is why `Number` is used here. What is written comes from the data as it
+ * arrived, in the component (ADR 0173, «Qué se supone»).
  */
 import type { GoodWhen } from "@mixto/widgets-kit/choices";
 
-/** El ancho del dibujo. No son píxeles: el dibujo se estira a su celda. */
+/** The width of the drawing. They are not pixels: the drawing stretches to its cell. */
 export const SCALE_WIDTH = 100;
-/** El alto del dibujo, en las mismas unidades. Los rangos lo ocupan entero. */
+/** The height of the drawing, in the same units. The ranges take it whole. */
 export const SCALE_HEIGHT = 12;
-/** La barra del valor ocupa el tercio del medio del alto. */
+/** The value bar takes the middle third of the height. */
 const BAR_TOP = 4;
 const BAR_HEIGHT = 4;
-/** La marca de la meta deja un poco de aire arriba y abajo. */
+/** The goal mark leaves a little air above and below. */
 const MARK_TOP = 1;
 const MARK_BOTTOM = 11;
 
-/** Cuántos rangos admite: tres, como los de un semáforo (malo, regular, bueno). */
+/** How many ranges it admits: three, like those of a traffic light (bad, fair, good). */
 export const MAX_RANGES = 3;
 
 /**
- * El tono de cada rango, del peor al mejor: los pasos de un solo tono del tema, como pide la base
- * del ADR 0198 («Datos: cantidad», para mapas de calor y rangos). El mejor rango lleva el paso 1,
- * el mismo del carril sin rangos; el peor, el más intenso. Son clases enteras para que Tailwind las
- * vea (ADR 0209).
+ * The tone of each range, from worst to best: the steps of a single tone of the theme, as the base
+ * of ADR 0198 asks («Datos: cantidad», for heat maps and ranges). The best range takes step 1, the
+ * same as the rail without ranges; the worst, the most intense. They are whole classes so that
+ * Tailwind sees them (ADR 0209).
  */
 const BAND_FILLS: readonly string[] = [
   "fill-chart-sequential-3",
   "fill-chart-sequential-2",
   "fill-chart-sequential-1",
 ];
-/** Sin rangos, el carril es uno solo: el paso 1. */
+/** Without ranges, the rail is just one: step 1. */
 export const TRACK_FILL = "fill-chart-sequential-1";
 
 export interface Scale {
-  /** Dónde empieza y dónde termina la escala, en las unidades del valor. */
+  /** Where the scale starts and where it ends, in the units of the value. */
   readonly start: number;
   readonly end: number;
 }
 
-/** Un rango de fondo: desde dónde hasta dónde va, en el dibujo, y su tono. */
+/** A background range: from where to where it goes, on the drawing, and its tone. */
 export interface Band {
   readonly from: number;
   readonly to: number;
   readonly fill: string;
 }
 
-/** Una coordenada del dibujo, a dos decimales. */
+/** A drawing coordinate, to two decimals. */
 const at = (n: number) => String(Math.round(n * 100) / 100);
 
 /**
- * Los límites de los rangos: los que son números, de menor a mayor y sin repetir, hasta
- * `MAX_RANGES`. Cada límite es dónde termina un rango; lo que pasa del último es del último.
+ * The limits of the ranges: those that are numbers, from lowest to highest and without repeats, up
+ * to `MAX_RANGES`. Each limit is where a range ends; what goes past the last one belongs to the
+ * last.
  */
 export function boundsOf(values: readonly (number | null)[]): number[] {
   const numbers = values.filter((value): value is number => value !== null);
@@ -60,8 +61,8 @@ export function boundsOf(values: readonly (number | null)[]): number[] {
 }
 
 /**
- * La escala: del menor al mayor de lo que hay que mostrar, con el cero siempre adentro (la barra
- * nace en el cero). `null` si no hay nada que medir (todo vale cero).
+ * The scale: from the lowest to the highest of what has to be shown, with zero always inside (the
+ * bar is born at zero). `null` if there is nothing to measure (everything is zero).
  */
 export function scaleOf(values: readonly (number | null)[]): Scale | null {
   const numbers = values.filter((value): value is number => value !== null);
@@ -70,18 +71,19 @@ export function scaleOf(values: readonly (number | null)[]): Scale | null {
   return end > start ? { start, end } : null;
 }
 
-/** Dónde cae un valor en el dibujo, recortado a la escala. */
+/** Where a value falls on the drawing, clipped to the scale. */
 export function positionOf(scale: Scale, value: number): number {
   const share = (value - scale.start) / (scale.end - scale.start);
   return Math.min(Math.max(share, 0), 1) * SCALE_WIDTH;
 }
 
 /**
- * Los rangos de fondo, en el orden de la escala. Con los límites `b1 < b2 < b3`, los rangos van del
- * comienzo de la escala a `b1`, de `b1` a `b2` y de `b2` al final: el último límite solo dice hasta
- * dónde llega, como mínimo, la escala (`scaleOf` lo incluye). El tono va del peor al mejor según
- * qué dirección es buena: si lo bueno es subir (o «ninguna»), el peor es el de abajo; si lo bueno es
- * bajar, el de arriba. Un solo límite no separa nada: queda un fondo, como sin rangos.
+ * The background ranges, in scale order. With the limits `b1 < b2 < b3`, the ranges go from the
+ * start of the scale to `b1`, from `b1` to `b2` and from `b2` to the end: the last limit only says
+ * how far, at least, the scale reaches (`scaleOf` includes it). The tone goes from worst to best
+ * according to which direction is good: if good means rising (or «ninguna»), the worst is the bottom
+ * one; if good means falling, the top one. A single limit separates nothing: one background remains,
+ * as without ranges.
  */
 export function bandsOf(scale: Scale, bounds: readonly number[], goodWhen: GoodWhen): Band[] {
   const count = Math.min(bounds.length, MAX_RANGES);
@@ -96,12 +98,12 @@ export function bandsOf(scale: Scale, bounds: readonly number[], goodWhen: GoodW
   }));
 }
 
-/** El trazo de un rectángulo que ocupa el alto entero, de `from` a `to`. */
+/** The stroke of a rectangle that takes the whole height, from `from` to `to`. */
 export function bandPath(band: Band): string {
   return `M${at(band.from)} 0H${at(band.to)}V${SCALE_HEIGHT}H${at(band.from)}Z`;
 }
 
-/** La barra del valor: del cero al valor, hacia la derecha o hacia la izquierda. */
+/** The value bar: from zero to the value, to the right or to the left. */
 export function barPath(scale: Scale, value: number): string {
   const zero = positionOf(scale, 0);
   const to = positionOf(scale, value);
@@ -110,7 +112,7 @@ export function barPath(scale: Scale, value: number): string {
   return `M${at(left)} ${BAR_TOP}H${at(right)}V${BAR_TOP + BAR_HEIGHT}H${at(left)}Z`;
 }
 
-/** La marca de la meta: una raya vertical en su lugar. */
+/** The goal mark: a vertical stripe at its place. */
 export function markPath(scale: Scale, goal: number): string {
   const x = at(positionOf(scale, goal));
   return `M${x} ${MARK_TOP}V${MARK_BOTTOM}`;

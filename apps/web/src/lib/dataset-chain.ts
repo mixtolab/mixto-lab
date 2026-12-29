@@ -1,6 +1,7 @@
 /**
- * Lo que la pantalla deduce de la cadena de datasets (ADR 0275): de cuáles se puede leer, cómo se
- * llama la tabla de cada uno y qué se refresca junto con un dataset. No habla con el servidor.
+ * What the screen deduces from the dataset chain (ADR 0275): which ones can be read from, what the
+ * table of each is called and what is refreshed along with a dataset. It does not talk to the
+ * server.
  */
 import {
   DATASET_REFERENCE_NAME_MAX_BYTES,
@@ -15,7 +16,7 @@ import type { CatalogLookup } from "./sql-autocomplete";
 export const dependencyMap = (chain: readonly ChainDatasetDto[]): DependencyMap =>
   new Map(chain.map((item) => [item.datasetId, item.reads]));
 
-/** Los datasets de los que este puede leer: guardados, a la vista, y que no dependen de él. */
+/** The datasets this one can read from: saved, in view, and that do not depend on it. */
 export function sourceCandidates(
   chain: readonly ChainDatasetDto[],
   datasetId: string,
@@ -31,7 +32,7 @@ export function sourceCandidates(
   );
 }
 
-/** Los datasets que se pueden declarar como el detalle de un resumen. */
+/** The datasets that can be declared as the detail of a summary. */
 export function detailCandidates(
   chain: readonly ChainDatasetDto[],
   datasetId: string,
@@ -41,7 +42,7 @@ export function detailCandidates(
   );
 }
 
-/** Lo que entra de un texto en un número de bytes, sin partir una letra. */
+/** What fits of a text in a number of bytes, without splitting a letter. */
 function fitted(text: string, bytes: number): string {
   const encoder = new TextEncoder();
   let found = "";
@@ -52,7 +53,7 @@ function fitted(text: string, bytes: number): string {
   return found;
 }
 
-/** Un nombre de tabla que parte del nombre del dataset y no repite los que ya hay. */
+/** A table name that starts from the dataset name and does not repeat those there already are. */
 export function tableNameFor(name: string, used: readonly string[], fallback: string): string {
   const plain = (text: string) =>
     text
@@ -71,7 +72,7 @@ export function tableNameFor(name: string, used: readonly string[], fallback: st
   return found;
 }
 
-/** Lo que se refresca, en orden: de lo que pide el alcance, lo que está en modo guardado. */
+/** What is refreshed, in order: of what the scope asks, what is in saved mode. */
 export function refreshPlan(
   chain: readonly ChainDatasetDto[],
   datasetId: string,
@@ -81,7 +82,7 @@ export function refreshPlan(
   return refreshOrder(dependencyMap(chain), datasetId, scope).filter((id) => saved.has(id));
 }
 
-/** Las tablas y columnas que ofrece el editor a quien escribe sobre otros datasets. */
+/** The tables and columns the editor offers to whoever writes over other datasets. */
 export function referenceCatalog(
   references: readonly { name: string; datasetId: string }[],
   chain: readonly ChainDatasetDto[],

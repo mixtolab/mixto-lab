@@ -1,7 +1,7 @@
 /**
- * La comprobación de las migraciones al arrancar en modo serverless (ADR 0065): la base tiene que
- * ser la que describen los archivos que trae esta versión. Usa el pool de la app, así que la
- * conexión que abre es la que la primera petición va a usar.
+ * The check of the migrations on startup in serverless mode (ADR 0065): the database has to be the
+ * one described by the files this version brings. It uses the app pool, so the connection it opens
+ * is the one the first request is going to use.
  */
 import { checkMigrations, MigrationCheckError } from "@mixto/db";
 import { getDb } from "./db";

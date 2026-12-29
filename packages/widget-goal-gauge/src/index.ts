@@ -1,4 +1,4 @@
-/** El medidor de cumplimiento contra meta (ADR 0173): un valor sobre su meta, en un arco. */
+/** The goal completion gauge (ADR 0173): a value over its goal, on an arc. */
 import type { LocalizedText, SlotDeclaration, WidgetDefinition } from "@mixto/widgets";
 import { ABBREVIATE, ACCENTS, FORMATS, MAX_DECIMALS } from "@mixto/widgets-kit/choices";
 import { z } from "zod";
@@ -30,7 +30,7 @@ export const widget: WidgetDefinition = {
   versions: {
     1: {
       size: {
-        // Una fila de la grilla mide 100 px en el tema de fábrica: en dos cabe el arco con su texto.
+        // A grid row measures 100 px in the factory theme: two fit the arc with its text.
         phone: { min: { w: 6, h: 2 }, recommended: { w: 6, h: 2 } },
         tablet: { min: { w: 4, h: 2 }, recommended: { w: 4, h: 2 } },
         desktop: { min: { w: 3, h: 2 }, recommended: { w: 3, h: 2 } },

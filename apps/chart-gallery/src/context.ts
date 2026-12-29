@@ -6,13 +6,13 @@ export interface ChartContext {
   data: Datasets;
   messages: Messages;
   language: Language;
-  /** `null` pide el estilo por defecto de la librería: no se le pasa ningún token. */
+  /** `null` asks for the library's default style: no token is passed to it. */
   tokens: ChartTokens | null;
-  /** Pantalla angosta: menos adornos. */
+  /** Narrow screen: fewer ornaments. */
   compact: boolean;
 }
 
-/** Lo que la capa necesita de un gráfico ya dibujado, sea cual sea la librería. */
+/** What the layer needs from an already drawn chart, whatever the library. */
 export interface Mounted {
   toPNG(): Promise<string>;
   toSVG(): Promise<string>;

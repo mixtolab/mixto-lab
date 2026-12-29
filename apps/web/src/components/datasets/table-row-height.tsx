@@ -6,7 +6,7 @@ import { TableRowHeight } from "./table-row-height-context";
 
 export { TableRowHeightProvider } from "./table-row-height-provider";
 
-/** El alto de fila del tema que puso el armazón; sin él, el de fábrica. */
+/** The row height of the theme the shell set; without it, the factory one. */
 export function useTableRowHeight(): number {
   return useContext(TableRowHeight) ?? componentSizes.tableRowHeight[factoryTheme.density];
 }

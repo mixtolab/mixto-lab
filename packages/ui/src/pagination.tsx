@@ -5,8 +5,8 @@ import { Icon } from "./icons";
 import { pageRange } from "./page-range";
 
 /**
- * Anterior, dónde se está y siguiente. En los extremos el botón queda sin efecto pero sigue
- * recibiendo el foco (`aria-disabled`): quien avanza con Enter no pierde su lugar al llegar.
+ * Previous, where you are and next. At the ends the button has no effect but still receives focus
+ * (`aria-disabled`): whoever moves with Enter does not lose their place on arriving.
  */
 export function Pagination({
   page,
@@ -17,7 +17,7 @@ export function Pagination({
   page: number;
   pageCount: number;
   onPageChange: (page: number) => void;
-  /** `position` ya viene traducido y con los números ("Página 2 de 5"). */
+  /** `position` comes already translated and with the numbers ("Página 2 de 5"). */
   labels: { navigation: string; previous: string; next: string; position: string };
 }) {
   const range = pageRange(page, pageCount);

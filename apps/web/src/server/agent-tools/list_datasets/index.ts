@@ -28,7 +28,7 @@ export const tool = defineTool<AgentToolServices>()({
         name: z.string(),
         description: z.string().nullable(),
         folder: z.string().nullable(),
-        /** `null` en los dos: el dataset lee de otros datasets guardados. */
+        /** `null` in both: the dataset reads from other saved datasets. */
         connectionId: z.string().nullable(),
         connectionName: z.string().nullable(),
         published: z.boolean(),
@@ -36,8 +36,8 @@ export const tool = defineTool<AgentToolServices>()({
     ),
   }),
   async run({ search }, { actor, services, maxItems }) {
-    // No se usa la búsqueda de la lista de la app: mira también el texto de la consulta, y con ella
-    // un agente podría ir adivinando los valores que esa consulta nombra.
+    // The search of the app list is not used: it also looks at the query text, and with it an agent
+    // could go on guessing the values that query names.
     const { datasets, total } = await findDatasets(
       { db: services.db, registry: services.connectors },
       actor,

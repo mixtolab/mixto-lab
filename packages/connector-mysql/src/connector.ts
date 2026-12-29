@@ -1,7 +1,7 @@
 /**
- * Los conectores de MySQL (y compatibles) y de MariaDB: el mismo código con dos manifiestos.
- * Declaran su manifiesto, prueban la conexión por pasos y abren sesiones de solo lectura. Todo lo
- * demás (el formulario, qué se guarda cifrado, los límites) sale del manifiesto o del motor.
+ * The MySQL (and compatibles) and MariaDB connectors: the same code with two manifests. They
+ * declare their manifest, test the connection step by step and open read-only sessions. Everything
+ * else (the form, what is stored encrypted, the limits) comes from the manifest or the engine.
  */
 import {
   type ConnectorContext,
@@ -31,9 +31,9 @@ import { MARIADB_MANIFEST, MYSQL_MANIFEST } from "./manifest";
 import { openMysqlSession } from "./session";
 
 /**
- * ¿Puede leer algo? Una base sin tablas no falla; una con tablas de las que la credencial no puede
- * leer ninguna, sí: es un problema de permisos, y mejor verlo en la prueba que en la primera
- * consulta. Poder leer algunas columnas de una tabla cuenta como poder leerla.
+ * Can it read something? A database without tables does not fail; one with tables of which the
+ * credential can read none does: it is a permissions problem, and better to see it in the test than
+ * in the first query. Being able to read some columns of a table counts as being able to read it.
  */
 const READ_CHECK_SQL = `
 select (select count(*) from information_schema.tables where table_schema = database()),
@@ -61,14 +61,15 @@ async function testMysql(
   try {
     connection = await connectDriver(settings, endpoint, signal);
   } catch (error) {
-    // Una prueba cancelada no es un paso que falló: sale con el motivo de quien la canceló.
+    // A cancelled test is not a step that failed: it comes out with the reason of whoever cancelled
+    // it.
     if (signal.aborted) throw error;
-    // Quien conecta y presenta la credencial es un solo paso de la librería: si el servidor
-    // contestó y fue él quien rechazó la entrada, se llegó hasta ahí.
+    // Connecting and presenting the credential is a single step of the library: if the server
+    // answered and it was the one that rejected the login, it got that far.
     const failure = toSourceError(error);
     const answered = answeredByServer(failure);
     if (answered) steps.push({ step: "connect", status: "passed" });
-    // La credencial valió y lo que falta es permiso sobre la base: falla la lectura.
+    // The credential was good and what is missing is permission on the database: the read fails.
     if (answered && failure.errorClass === "permission") {
       steps.push({ step: "authenticate", status: "passed" }, failedStep("read", failure));
     } else {
@@ -86,7 +87,7 @@ async function testMysql(
       version = info.version;
       const mismatch = wrongServer(kind, info);
       if (mismatch !== undefined) {
-        // Con la versión, para que se vea qué servidor contestó.
+        // With the version, so that it shows which server answered.
         steps.push(failedStep("read", mismatch));
         return testReport(steps, { sourceVersion: version });
       }
@@ -105,7 +106,7 @@ async function testMysql(
 
     try {
       const [role] = await ask("SELECT CURRENT_ROLE()").catch((error: unknown) => {
-        // Un servidor sin roles no conoce la función.
+        // A server without roles does not know the function.
         if (serverErrorOf(error) === undefined) throw error;
         return [];
       });
@@ -119,7 +120,7 @@ async function testMysql(
       return testReport(steps, { writeAccess, sourceVersion: version });
     } catch (error) {
       if (signal.aborted) throw error;
-      // No poder averiguarlo no es un fallo: la interfaz muestra que no se sabe.
+      // Not being able to find out is not a failure: the interface shows that it is not known.
       steps.push({ step: "write_check", status: "skipped" });
       return testReport(steps, { sourceVersion: version });
     }
@@ -131,7 +132,7 @@ async function testMysql(
 export function createMysqlConnector() {
   return defineConnector({
     manifest: MYSQL_MANIFEST,
-    // Primera versión de lo guardado: todavía no hay nada que convertir.
+    // First version of what is stored: there is nothing to convert yet.
     upgrades: {},
 
     test: (config, context) => testMysql("mysql", settingsOf(config), context),
@@ -151,7 +152,7 @@ export function createMariadbConnector() {
   });
 }
 
-/** Lo que crea el paquete en la app: un conector por cada tipo de conexión. */
+/** What the package creates in the app: one connector for each connection type. */
 export function createMysqlConnectors() {
   return [createMysqlConnector(), createMariadbConnector()];
 }

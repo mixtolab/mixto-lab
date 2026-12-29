@@ -6,11 +6,11 @@ import { useLocale } from "next-intl";
 import { useChartValues } from "./chart-format";
 
 /**
- * Un gráfico en una pantalla de la app, con su nombre a la vista. El dibujo es el de la pieza
- * común (`ChartCanvas`, ADR 0194), el mismo que usan los widgets: recibe datos y disposición en
- * `option`, que se arma una vez por cambio de datos (`useMemo`); los colores, la letra y su tamaño
- * los pone la capa con el tema activo, y los números y las fechas se escriben con el formato del
- * espacio. La caja la define `className`, que tiene que darle alto.
+ * A chart on a screen of the app, with its name in view. The drawing is that of the common piece
+ * (`ChartCanvas`, ADR 0194), the same one widgets use: it receives data and layout in `option`,
+ * which is built once per data change (`useMemo`); the colors, the font and its size are set by the
+ * layer with the active theme, and numbers and dates are written with the workspace format. The box
+ * is defined by `className`, which has to give it height.
  */
 export function Chart({
   option,
@@ -18,7 +18,7 @@ export function Chart({
   className,
 }: {
   option: ChartOption;
-  /** El nombre del gráfico para quien no lo ve. */
+  /** The name of the chart for whoever does not see it. */
   label: string;
   className: string;
 }) {

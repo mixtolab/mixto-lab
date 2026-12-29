@@ -7,7 +7,7 @@ export interface Stat {
   icon: ReactNode;
 }
 
-/** Las cifras de arriba de una pantalla: una sola tarjeta partida en columnas. */
+/** The figures at the top of a screen: a single card split into columns. */
 export function StatStrip({ label, stats }: { label: string; stats: readonly Stat[] }) {
   if (stats.length === 0) return null;
   return (

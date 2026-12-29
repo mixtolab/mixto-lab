@@ -1,6 +1,6 @@
 /**
- * El alternador de comparación (tarea 17 de F2, ADR 0195): con qué período se compara la página.
- * Escribe una variable `comparison`, la que leen las formas que comparan (`compare.against`).
+ * The comparison toggle (task 17 of F2, ADR 0195): which period the page is compared with. It
+ * writes a `comparison` variable, the one read by the shapes that compare (`compare.against`).
  * Since version 2 it can also be drawn as one switch (ADR 0297).
  */
 import type { LocalizedText, WidgetDefinition, WidgetVersion } from "@mixto/widgets";

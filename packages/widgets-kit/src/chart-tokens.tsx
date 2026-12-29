@@ -1,16 +1,17 @@
 "use client";
 
 /**
- * Los tokens del tema para los gráficos (ADR 0142 y 0194), aparte de `chart-theme.ts`: el armazón
- * del espacio usa solo esto, así que ninguna pantalla carga lo que arma el tema de un gráfico si
- * no dibuja uno (ADR 0166, el peso del visor). Aquí no se importa ningún valor de `@mixto/core`.
+ * The theme tokens for charts (ADR 0142 and 0194), apart from `chart-theme.ts`: the workspace frame
+ * uses only this, so no screen loads what builds a chart's theme if it draws none (ADR 0166, the
+ * viewer's weight). No value of `@mixto/core` is imported here.
  *
- * Vive en la pieza común porque lo leen la app y los widgets, y nadie importa la app: el contrato
- * de un widget (`WidgetViewProps`) no trae el tema, que llega por este contexto.
+ * It lives in the common piece because the app and the widgets read it, and nobody imports the app:
+ * a widget's contract (`WidgetViewProps`) does not bring the theme, which arrives through this
+ * context.
  *
- * La superficie dice sobre qué fondo va el gráfico (`CHART_SURFACES` de `@mixto/core`). La declara
- * quien pinta ese fondo, junto a su clase: la celda de un widget es una tarjeta. Sin declarar, el
- * gráfico va sobre la página.
+ * The surface says which background the chart goes on (`CHART_SURFACES` of `@mixto/core`). Whoever
+ * paints that background declares it, next to its class: a widget's cell is a card. Without
+ * declaring, the chart goes on the page.
  */
 import type { ChartSurface, ThemeTokens } from "@mixto/core";
 import { createContext, type ReactNode } from "react";

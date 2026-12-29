@@ -1,34 +1,34 @@
 /**
- * La sesión de lectura del almacén en Postgres: una conexión del rol aislado de una conexión de
- * archivos (ADR 0064), un
- * llamado a la vez. Tiene la forma de la sesión de un conector de la familia SQL, así el motor de
- * consultas la usa como a cualquier otra (ADR 0033).
+ * The read session of the store in Postgres: a connection of the isolated role of a file connection
+ * (ADR 0064), one call at a time. It has the shape of the session of a connector of the SQL family,
+ * so the query engine uses it like any other (ADR 0033).
  *
- * - Cada consulta corre en una transacción de solo lectura que fija todo lo que la sesión
- *   necesita (`set local`): el plazo, el esquema de la conexión como único lugar donde buscar las
- *   tablas, la zona UTC y las formas de salida que la conversión espera. Nada se fija al conectar:
- *   así la sesión funciona igual a través de un intermediario de conexiones que reparte una
- *   conexión distinta por transacción.
- * - La consulta va dentro de un cursor de la base (`declare … cursor for`), así que solo puede ser
- *   una lectura: lo demás (`set`, `do`, `commit`, `prepare`, `listen`, `copy`) ni siquiera corre.
- *   El resultado se pide por tandas (`fetch`): no se carga entero en memoria.
- * - Los dos plazos los puede cambiar la propia consulta (`set_config`) mientras entrega filas.
- *   La base cuenta el de cada sentencia de nuevo en cada tanda: la sesión lo fija antes de cada
- *   una, con el tiempo que queda, y ninguna tanda corre sin plazo. El de la transacción ociosa
- *   se cuenta cuando la tanda termina: la sesión lo fija de nuevo justo después de cada una, en el
- *   mismo pedido, así lo que la consulta haya hecho con él no llega a la espera.
- * - Cancelar suelta la conexión, y el pool le pide al servidor que corte lo que corría (ADR
- *   0069). Si ese pedido no llega, lo que corría termina, a más tardar, con su plazo.
- * - Los textos llegan siempre en UTF-8, que es como los lee la librería, y los decimales de punto
- *   flotante llegan completos. La consulta puede cambiar los dos ajustes de los que eso depende
- *   (`client_encoding` y `extra_float_digits`, con `set_config` o con una función que lo haga), y
- *   el servidor escribe las filas de un `fetch` recién cuando lo terminó, con los valores que haya
- *   entonces. Por eso cada tanda los fija antes del `fetch` y los lee después, en el mismo pedido:
- *   si alguno quedó cambiado, la tanda no se entrega y el llamado falla (ADR 0080).
+ * - Each query runs in a read-only transaction that sets everything the session needs
+ *   (`set local`): the deadline, the connection's schema as the only place to look for tables, the
+ *   UTC zone and the output formats that the conversion expects. Nothing is set on connecting: that
+ *   way the session works the same through a connection broker that hands out a different
+ *   connection per transaction.
+ * - The query goes inside a database cursor (`declare … cursor for`), so it can only be a read: the
+ *   rest (`set`, `do`, `commit`, `prepare`, `listen`, `copy`) does not even run. The result is
+ *   asked for in batches (`fetch`): it is not loaded whole into memory.
+ * - The two deadlines can be changed by the query itself (`set_config`) while it delivers rows. The
+ *   database counts that of each statement anew on each batch: the session sets it before each one,
+ *   with the time left, and no batch runs without a deadline. That of the idle transaction is
+ *   counted when the batch ends: the session sets it again right after each one, in the same
+ *   request, so that what the query has done with it does not reach the wait.
+ * - Cancelling releases the connection, and the pool asks the server to cancel what was running
+ *   (ADR 0069). If that request does not arrive, what was running ends, at the latest, with its
+ *   deadline.
+ * - Texts always arrive in UTF-8, which is how the library reads them, and floating point decimals
+ *   arrive complete. The query can change the two settings this depends on (`client_encoding` and
+ *   `extra_float_digits`, with `set_config` or with a function that does it), and the server writes
+ *   the rows of a `fetch` only when it has finished it, with whatever values there are then. That
+ *   is why each batch sets them before the `fetch` and reads them afterwards, in the same request:
+ *   if either was left changed, the batch is not delivered and the call fails (ADR 0080).
  *
- * El aislamiento no depende de esta sesión: lo da el rol con que se conecta. La transacción de
- * solo lectura y el esquema fijo hacen que una consulta correcta funcione; ninguna consulta, por
- * armada que venga, llega más allá de lo que el rol puede leer.
+ * Isolation does not depend on this session: it is given by the role it connects with. The
+ * read-only transaction and the fixed schema make a correct query work; no query, however it is put
+ * together, reaches beyond what the role can read.
  */
 import {
   assertExecutionLimits,
@@ -53,80 +53,81 @@ import {
 } from "./postgres-values";
 import type { StoreSession } from "./types";
 
-/** Cuánto se espera a que el servidor suelte lo que tenía antes de dar la conexión por perdida. */
+/**
+ * How long to wait for the server to release what it had before giving the connection up for lost.
+ */
 const RELEASE_TIMEOUT_MS = 5000;
-/** El plazo de una lectura del catálogo. */
+/** The deadline of a catalog read. */
 const INTROSPECT_TIMEOUT_MS = 30_000;
-/** El plazo más largo que el servidor acepta, en milisegundos (casi 25 días). */
+/** The longest deadline the server accepts, in milliseconds (almost 25 days). */
 const MAX_STATEMENT_TIMEOUT_MS = 2_147_483_647;
-/** La codificación con que se piden y se leen todos los textos: la que la librería decodifica. */
+/** The encoding with which all texts are asked for and read: the one the library decodes. */
 const READ_ENCODING = "UTF8";
 /**
- * Con cuántos dígitos de más escribe el servidor un decimal de punto flotante
- * (`extra_float_digits`). Con este valor lo escribe completo: leído de vuelta es el mismo número.
- * De 0 para abajo lo redondea.
+ * With how many extra digits the server writes a floating point decimal (`extra_float_digits`).
+ * With this value it writes it complete: read back it is the same number. From 0 down it rounds it.
  */
 const FLOAT_DIGITS = 3;
 
 type Text = string | null;
 
-/** Un nombre citado: dentro de las comillas dobles solo se repite la comilla. */
+/** A quoted name: inside the double quotes only the quote is repeated. */
 export function quoteIdent(name: string): string {
   return `"${name.replaceAll('"', '""')}"`;
 }
 
-/** El plazo como lo acepta el servidor: un entero de milisegundos, de 1 al tope. */
+/** The deadline as the server accepts it: an integer of milliseconds, from 1 to the cap. */
 function serverTimeout(timeoutMs: number): number {
   if (!Number.isFinite(timeoutMs)) return 1;
   return Math.min(MAX_STATEMENT_TIMEOUT_MS, Math.max(1, Math.floor(timeoutMs)));
 }
 
 /**
- * Cuánto puede quedar la transacción abierta sin hacer nada: si quien lee desaparece sin cerrar,
- * la base la cierra sola y suelta sus tablas.
+ * How long the transaction may stay open doing nothing: if whoever reads disappears without
+ * closing, the database closes it on its own and releases its tables.
  */
 function setIdleTimeout(timeoutMs: number): string {
   return `set local idle_in_transaction_session_timeout = ${serverTimeout(timeoutMs)}`;
 }
 
-/** Cuánto puede correr una sentencia de la transacción. */
+/** How long a statement of the transaction may run. */
 function setStatementTimeout(timeoutMs: number): string {
   return `set local statement_timeout = ${serverTimeout(timeoutMs)}`;
 }
 
 /**
- * Fija lo que le queda a la transacción: cuánto puede correr una sentencia y cuánto puede
- * quedar la transacción abierta sin hacer nada.
+ * Sets what the transaction has left: how long a statement may run and how long the transaction may
+ * stay open doing nothing.
  */
 function setTimeouts(timeoutMs: number): string {
   return `${setStatementTimeout(timeoutMs)}; ${setIdleTimeout(timeoutMs)}`;
 }
 
 /**
- * Un ajuste de la sesión del que depende cómo escribe el servidor los valores de una fila, y que
- * la consulta puede cambiar mientras corre.
+ * A session setting on which depends how the server writes the values of a row, and that the query
+ * can change while it runs.
  */
 interface PinnedSetting {
   readonly name: string;
-  /** El valor que fija la sesión, escrito como lo dice el servidor en un `show`. */
+  /** The value the session sets, written as the server says it in a `show`. */
   readonly value: string;
-  /** Qué le pasaría al resultado con otro valor. Va en el mensaje de la fuente. */
+  /** What would happen to the result with another value. It goes in the source message. */
   readonly harm: string;
 }
 
 /**
- * Los ajustes que cada tanda fija antes del `fetch` y lee después. Son los que, cambiados,
- * entregan un valor distinto del que hay en la base sin dar error:
+ * The settings that each batch sets before the `fetch` and reads afterwards. They are those that,
+ * if changed, deliver a value different from the one in the database without giving an error:
  *
- * - `client_encoding`: la librería lee siempre UTF-8, y con otra codificación el texto llega mal
- *   decodificado (como otro cambio en el conector de Postgres).
- * - `extra_float_digits`: de 0 para abajo el servidor redondea los decimales de punto flotante al
- *   escribirlos (`123456.789` sale como `100000`).
+ * - `client_encoding`: the library always reads UTF-8, and with another encoding the text arrives
+ *   badly decoded (like another change in the Postgres connector).
+ * - `extra_float_digits`: from 0 down the server rounds floating point decimals when writing them
+ *   (`123456.789` comes out as `100000`).
  *
- * Lo demás que `beginRead` fija (`DateStyle`, `IntervalStyle`, `bytea_output`) o falla en el
- * conversor si la consulta lo cambia, o no cambia el valor que llega: ver el ADR 0080.
+ * The rest that `beginRead` sets (`DateStyle`, `IntervalStyle`, `bytea_output`) either fails in the
+ * converter if the query changes it, or does not change the value that arrives: see ADR 0080.
  *
- * El orden importa solo para leer lo que contesta el pedido (`FetchPlan.reads`).
+ * The order matters only for reading what the request answers (`FetchPlan.reads`).
  */
 const PINNED_SETTINGS: readonly PinnedSetting[] = [
   { name: "client_encoding", value: READ_ENCODING, harm: "its text would be read wrongly" },
@@ -141,23 +142,23 @@ const pinSetting = (setting: PinnedSetting): string =>
   `set local ${setting.name} = '${setting.value}'`;
 
 /**
- * Es `show` y no `current_setting(…)`: un `show` no resuelve ningún nombre, y la consulta puede
- * cambiar el `search_path` de la transacción y poner primera una función suya con ese nombre.
+ * It is `show` and not `current_setting(…)`: a `show` resolves no name, and the query can change
+ * the transaction's `search_path` and put first a function of its own with that name.
  */
 const showSetting = (setting: PinnedSetting): string => `show ${setting.name}`;
 
 /**
- * Abre la transacción de solo lectura de una consulta. El `select 1` del final fija la
- * transacción en solo lectura: antes de la primera consulta, el servidor deja pasar un
- * `set transaction read write`, y la consulta de una persona no debe poder hacerlo.
+ * Opens the read-only transaction of a query. The `select 1` at the end fixes the transaction in
+ * read-only: before the first query, the server lets a `set transaction read write` through, and a
+ * person's query must not be able to do that.
  *
- * Siempre lleva plazo. Uno más largo que el que el servidor acepta se recorta a ese tope.
+ * It always carries a deadline. One longer than the server accepts is trimmed to that cap.
  */
 export function beginRead(schema: string, timeoutMs: number): string {
   return [
     "begin read only",
-    // Los dos ajustes de `PINNED_SETTINGS` van ya aquí: el texto de la consulta se lee, al
-    // declararla, con la codificación de la sesión, y no con la que haya dejado quien la usó antes.
+    // The two settings of `PINNED_SETTINGS` already go here: the query text is read, when declaring
+    // it, with the session encoding, and not with whatever whoever used it before may have left.
     ...PINNED_SETTINGS.map(pinSetting),
     setTimeouts(timeoutMs),
     `set local search_path = ${quoteIdent(schema)}`,
@@ -165,30 +166,30 @@ export function beginRead(schema: string, timeoutMs: number): string {
     "set local DateStyle = 'ISO, YMD'",
     "set local IntervalStyle = 'postgres'",
     "set local bytea_output = 'hex'",
-    // En un texto entre comillas simples la barra invertida es un carácter más, como declara el
-    // dialecto del almacén (`stringEscape: "doubled"`, ADR 0066). Una base puede traerlo al
-    // revés: fijarlo aquí hace que el analizador y el filtro de solo lectura lean los textos
-    // igual que el servidor, esté como esté configurado.
+    // In a single-quoted text the backslash is one more character, as the store dialect declares
+    // (`stringEscape: "doubled"`, ADR 0066). A database may have it the other way round: setting it
+    // here makes the parser and the read-only filter read texts the same as the server, however it
+    // is configured.
     "set local standard_conforming_strings = on",
-    // Un cursor se planifica, por defecto, para entregar rápido las primeras filas. Aquí se
-    // leen todas las que se piden: se planifica como una consulta cualquiera.
+    // A cursor is planned, by default, to deliver the first rows fast. Here all the requested ones
+    // are read: it is planned like any query.
     "set local cursor_tuple_fraction = 1",
     "select 1",
   ].join("; ");
 }
 
-/** El cursor con que la sesión lee una consulta. Vive lo que su transacción. */
+/** The cursor with which the session reads a query. It lives as long as its transaction. */
 const READ_CURSOR = '"mixto_read"';
 
-/** Una consulta que la librería manda siempre como sentencia preparada: una sola sentencia. */
+/** A query that the library always sends as a prepared statement: a single statement. */
 interface PreparedStatement extends QueryConfig<Text[]> {
   readonly queryMode: "extended";
 }
 
 /**
- * Deja la consulta dentro de un cursor de la base, sin correrla todavía. Va como sentencia
- * preparada aunque no traiga valores: así el servidor rechaza un texto con más de una sentencia,
- * y lo que sigue a `for` solo puede ser una lectura.
+ * Leaves the query inside a database cursor, without running it yet. It goes as a prepared
+ * statement even if it brings no values: that way the server rejects a text with more than one
+ * statement, and what follows `for` can only be a read.
  */
 export function declareRead(sql: string, values: Text[]): PreparedStatement {
   return {
@@ -201,45 +202,47 @@ export function declareRead(sql: string, values: Text[]): PreparedStatement {
 type Fetched = QueryArrayResult<Text[]>;
 
 /**
- * El pedido de una tanda: sus sentencias en orden y cuáles son las que importan. El resto fija
- * plazos y ajustes y no entrega nada.
+ * The request of a batch: its statements in order and which are the ones that matter. The rest set
+ * deadlines and settings and deliver nothing.
  */
 export interface FetchPlan {
   readonly text: string;
   readonly statements: number;
-  /** La posición del `fetch`, la única sentencia que entrega filas. */
+  /** The position of the `fetch`, the only statement that delivers rows. */
   readonly fetch: number;
-  /** La posición de la sentencia que lee cada ajuste, en el orden de `PINNED_SETTINGS`. */
+  /** The position of the statement that reads each setting, in the order of `PINNED_SETTINGS`. */
   readonly reads: readonly number[];
 }
 
 /**
- * Pide la tanda siguiente. Todo va en un solo pedido, en este orden:
+ * Asks for the next batch. Everything goes in a single request, in this order:
  *
- * 1. Los plazos (`setTimeouts`), con el tiempo que queda: el servidor arma el de la sentencia al
- *    empezar a leer cada una, así que va antes.
- * 2. Los ajustes de `PINNED_SETTINGS`, fijados otra vez: lo que la consulta haya dejado en la
- *    tanda anterior, o al planificarse, no llega a esta.
- * 3. El `fetch`. La consulta corre solo aquí dentro.
- * 4. Cada ajuste, leído con `show`. El servidor corre el `fetch` entero y recién entonces escribe
- *    sus filas (pasa cada valor a texto y lo convierte a la codificación del cliente), así que
- *    todas las filas de la tanda salen con los valores que estas lecturas dicen. Nada de la
- *    consulta corre entre el `fetch` y ellas, y no dependen del aviso que manda el servidor
- *    (`ParameterStatus`), que no dice un cambio y su vuelta dentro de un mismo pedido.
- * 5. El plazo de la transacción ociosa, de nuevo: el servidor lo cuenta cuando la tanda termina,
- *    y la consulta lo pudo cambiar. Va último, así entre la tanda y este plazo no hay un momento
- *    en que la transacción espere sin él.
+ * 1. The deadlines (`setTimeouts`), with the time left: the server arms the statement one on
+ *    starting to read each, so it goes before.
+ * 2. The settings of `PINNED_SETTINGS`, set again: what the query left in the previous batch, or on
+ *    being planned, does not reach this one.
+ * 3. The `fetch`. The query runs only inside here.
+ * 4. Each setting, read with `show`. The server runs the whole `fetch` and only then writes its
+ *    rows (it turns each value into text and converts it to the client encoding), so all the rows
+ *    of the batch come out with the values these reads say. Nothing of the query runs between the
+ *    `fetch` and them, and they do not depend on the notice the server sends (`ParameterStatus`),
+ *    which does not say a change and its reversal within one same request.
+ * 5. The idle transaction deadline, again: the server counts it when the batch ends, and the query
+ *    could have changed it. It goes last, so between the batch and this deadline there is no moment
+ *    in which the transaction waits without it.
  *
- * El pedido es de la sesión: no lleva texto de quien escribe la consulta (esa va en el `declare`,
- * como sentencia preparada), así que corre por el protocolo simple y todo su texto es ASCII.
+ * The request belongs to the session: it carries no text of whoever writes the query (that goes in
+ * the `declare`, as a prepared statement), so it runs over the simple protocol and all its text is
+ * ASCII.
  *
- * Si la tanda falla, lo que viene después no corre: la transacción queda abortada, sin el cursor
- * ni sus tablas (la base las suelta al abortar), y la sesión la deshace en seguida.
+ * If the batch fails, what comes after does not run: the transaction is left aborted, without the
+ * cursor or its tables (the database releases them on aborting), and the session undoes it right
+ * away.
  */
 export function fetchPlan(count: number, timeoutMs: number): FetchPlan {
   const rows = Number.isFinite(count) ? Math.max(1, Math.floor(count)) : 1;
   const statements = [
-    // Las dos sentencias de `setTimeouts`, una por una: el pedido cuenta sus sentencias.
+    // The two statements of `setTimeouts`, one by one: the request counts its statements.
     setStatementTimeout(timeoutMs),
     setIdleTimeout(timeoutMs),
     ...PINNED_SETTINGS.map(pinSetting),
@@ -256,19 +259,19 @@ export function fetchPlan(count: number, timeoutMs: number): FetchPlan {
   };
 }
 
-/** Lo que entrega una tanda: sus filas, y lo que dijo el servidor de cada ajuste. */
+/** What a batch delivers: its rows, and what the server said of each setting. */
 interface Batch {
   readonly result: Fetched;
-  /** En el orden de `PINNED_SETTINGS`: los valores con que el servidor escribió las filas. */
+  /** In the order of `PINNED_SETTINGS`: the values with which the server wrote the rows. */
   readonly settings: readonly string[];
 }
 
 /**
- * Lo que contestó el servidor al pedido de una tanda. La librería entrega un resultado por
- * sentencia, en orden. Falla cerrado: solo cuenta como tanda si el pedido llegó hasta el final,
- * el `fetch` contestó un `FETCH` y cada lectura un `SHOW` con una sola fila de un solo texto.
- * Cualquier otra cosa (`undefined`) es una conexión que no contestó lo que se pidió: tomarla por
- * una tanda vacía terminaría la lectura corta y sin error.
+ * What the server answered to the request of a batch. The library delivers one result per
+ * statement, in order. It fails closed: it only counts as a batch if the request got to the end,
+ * the `fetch` answered a `FETCH` and each read a `SHOW` with a single row of a single text.
+ * Anything else (`undefined`) is a connection that did not answer what was asked: taking it for an
+ * empty batch would end the read short and without error.
  */
 export function batchOf(answer: Fetched | Fetched[], plan: FetchPlan): Batch | undefined {
   if (!Array.isArray(answer) || answer.length !== plan.statements) return undefined;
@@ -287,9 +290,9 @@ export function batchOf(answer: Fetched | Fetched[], plan: FetchPlan): Batch | u
 }
 
 /**
- * La consulta dejó cambiado un ajuste con el que el servidor escribe las filas: lo que llegó no es
- * lo que hay en la base. El mensaje nombra el ajuste y su valor, que son de la sesión: nada de la
- * consulta ni de sus filas.
+ * The query left changed a setting with which the server writes the rows: what arrived is not what
+ * is in the database. The message names the setting and its value, which belong to the session:
+ * nothing of the query or its rows.
  */
 function settingChanged(setting: PinnedSetting): SourceError {
   return new SourceError("syntax", "The store could not run the query", {
@@ -310,7 +313,7 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   ]);
 }
 
-/** Las tablas del esquema de la conexión que el rol puede leer. */
+/** The tables of the connection's schema that the role can read. */
 const TABLES_SQL = `
 select c.relname, c.reltuples::float8::text, c.oid::text
 from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -326,7 +329,7 @@ where a.attrelid = any($1::text[]::oid[]) and a.attnum > 0 and not a.attisdroppe
   and has_column_privilege(a.attrelid, a.attnum, 'SELECT')
 order by a.attrelid, a.attnum`;
 
-/** Una sesión sobre una conexión de la base ya abierta con el rol de lectura de la conexión. */
+/** A session over a database connection already opened with the connection's read role. */
 export function createStoreSession(
   client: ClientBase,
   schema: string,
@@ -335,9 +338,9 @@ export function createStoreSession(
   let closed = false;
   let busy = false;
   let broken = false;
-  /** La conexión ya volvió al pool (o se descartó). */
+  /** The connection already went back to the pool (or was discarded). */
   let returned = false;
-  /** Lo que hay que soltar cuando se cierra la sesión con un resultado abierto. */
+  /** What has to be released when the session is closed with an open result. */
   let releaseOpenResult: (() => Promise<void>) | undefined;
 
   const onError = () => {
@@ -345,7 +348,9 @@ export function createStoreSession(
   };
   client.on("error", onError);
 
-  /** Devuelve la conexión al pool, una sola vez. Con un error, el pool la cierra y la descarta. */
+  /**
+   * Returns the connection to the pool, only once. With an error, the pool closes and discards it.
+   */
   const giveBack = (error?: Error): void => {
     if (returned) return;
     returned = true;
@@ -362,8 +367,8 @@ export function createStoreSession(
   };
 
   /**
-   * Da la conexión por perdida: el pool la cierra en vez de guardarla, y lo que esperaba
-   * respuesta se rechaza.
+   * Gives the connection up for lost: the pool closes it instead of keeping it, and what was
+   * waiting for an answer is rejected.
    */
   const lose = (): void => {
     broken = true;
@@ -371,8 +376,8 @@ export function createStoreSession(
   };
 
   /**
-   * Corre algo contra el servidor. Si se cancela mientras corre, suelta la conexión y deja de
-   * esperar: el pool le pide al servidor que corte lo que corría (ADR 0069).
+   * Runs something against the server. If it is cancelled while running, it releases the connection
+   * and stops waiting: the pool asks the server to cancel what was running (ADR 0069).
    */
   const guarded = async <T>(call: CallOptions, work: () => Promise<T>): Promise<T> => {
     let onAbort: (() => void) | undefined;
@@ -468,7 +473,7 @@ export function createStoreSession(
         released = true;
         releaseOpenResult = undefined;
         try {
-          // Deshacer la transacción cierra su cursor y todo lo que la consulta fijó en ella.
+          // Undoing the transaction closes its cursor and everything the query set in it.
           if (!broken) await withTimeout(client.query("rollback"), RELEASE_TIMEOUT_MS);
         } catch {
           lose();
@@ -494,17 +499,17 @@ export function createStoreSession(
               });
               const batch = batchOf(answer, plan);
               if (batch === undefined) throw lostConnection();
-              // Las filas salieron con los ajustes que dice el servidor ahora: con otra
-              // codificación vendrían mal decodificadas, y con menos dígitos, redondeadas. Las dos,
-              // sin error.
+              // The rows came out with the settings the server says now: with another encoding they
+              // would come badly decoded, and with fewer digits, rounded. Both, without error.
               PINNED_SETTINGS.forEach((setting, index) => {
                 if (batch.settings[index] !== setting.value) throw settingChanged(setting);
               });
               return batch.result;
             });
           } catch (error) {
-            // Una tanda que falla deja la transacción abortada y sin el plazo ocioso de la sesión
-            // (vuelve al de la base): se deshace ahora, sin esperar a que cierren el cursor.
+            // A batch that fails leaves the transaction aborted and without the session's idle
+            // deadline (it goes back to the database's): it is undone now, without waiting for the
+            // cursor to be closed.
             await release();
             throw error;
           }
@@ -525,7 +530,7 @@ export function createStoreSession(
             if (rows.length === 0) return;
             delivered += rows.length;
             yield rows.map(convert);
-            // Menos filas que las pedidas: no hay más.
+            // Fewer rows than requested: there are no more.
             if (delivered >= limits.maxRows || rows.length < asked) return;
             call.signal.throwIfAborted();
             asked = wanted();
@@ -547,18 +552,18 @@ export function createStoreSession(
       if (releaseOpenResult) {
         await releaseOpenResult();
       } else if (busy) {
-        // Un llamado sigue en curso: su conexión no vuelve al pool, donde otra sesión la
-        // tomaría con esa transacción todavía abierta.
+        // A call is still in progress: its connection does not go back to the pool, where another
+        // session would take it with that transaction still open.
         lose();
       }
-      // Una consulta puede tomar candados de la base que duran más que su transacción
-      // (`pg_advisory_lock`). `discard all` los suelta, junto con cualquier otra cosa que la
-      // sesión guarde, antes de devolver la conexión al pool. Dentro de una transacción falla:
-      // si alguna quedó abierta, la conexión se descarta en vez de volver.
+      // A query can take database locks that last longer than its transaction (`pg_advisory_lock`).
+      // `discard all` releases them, along with anything else the session holds, before returning
+      // the connection to the pool. Inside a transaction it fails: if one was left open, the
+      // connection is discarded instead of returned.
       if (!broken) {
         await withTimeout(client.query("discard all"), RELEASE_TIMEOUT_MS).catch(lose);
       }
-      // Una conexión perdida no vuelve al pool: se descarta.
+      // A lost connection does not go back to the pool: it is discarded.
       giveBack(broken ? new Error("The connection to the store was lost") : undefined);
     },
   };

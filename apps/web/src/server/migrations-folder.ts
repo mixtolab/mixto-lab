@@ -1,15 +1,15 @@
 /**
- * Dónde están, junto a esta app, las migraciones que trae su versión (ADR 0065). `@mixto/db` sabe
- * dónde están en el código fuente, pero dentro de la construcción de la app esa ruta ya no existe:
- * `next.config.ts` hace viajar la carpeta con la salida y aquí se busca a partir del directorio de
- * trabajo, que es `apps/web` tanto en la salida `standalone` (su `server.js` se mueve ahí) como
- * en el repositorio. Si no está en ninguno de los dos lugares, devuelve `undefined` y la app no
- * arranca: nunca se compara contra otra cosa.
+ * Where, next to this app, the migrations its version brings are (ADR 0065). `@mixto/db` knows
+ * where they are in the source code, but inside the app build that path no longer exists:
+ * `next.config.ts` makes the folder travel with the output and here it is searched from the working
+ * directory, which is `apps/web` both in the `standalone` output (its `server.js` moves there) and
+ * in the repository. If it is in neither of the two places, it returns `undefined` and the app does
+ * not start: it is never compared against something else.
  */
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-/** Los lugares donde puede estar, relativos a `apps/web`: en la salida y en el repositorio. */
+/** The places where it may be, relative to `apps/web`: in the output and in the repository. */
 const CANDIDATES = [join("..", "..", "packages", "db", "drizzle")];
 
 export function migrationsFolder(cwd: string = process.cwd()): string | undefined {

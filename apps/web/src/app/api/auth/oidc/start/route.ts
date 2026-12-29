@@ -1,23 +1,24 @@
 /**
- * Empieza la entrada con el proveedor de identidad: deja la cookie del flujo y manda a la persona
- * al proveedor. Sin proveedor configurado responde 404, como cualquier ruta que no existe.
+ * Starts the sign-in with the identity provider: leaves the flow cookie and sends the person to the
+ * provider. Without a configured provider it answers 404, like any route that does not exist.
  *
- * Es una ruta y no una acción del servidor, y responde una página y no una redirección (ADR 0058,
- * cambios de la revisión). Se llega con un formulario normal, igual con la página lista, antes de
- * que carguen sus scripts o sin JavaScript. La política de contenido (`form-action`) rige también
- * las redirecciones que siguen a un envío, así que una redirección al proveedor solo pasaría si la
- * política nombrara cada origen por el que el proveedor pasa. La respuesta es una página de la
- * app con la cabecera `Refresh`: de ahí en adelante es una navegación nueva.
+ * It is a route and not a server action, and answers a page and not a redirect (ADR 0058, review
+ * changes). One arrives with a normal form, the same with the page ready, before its scripts load
+ * or without JavaScript. The content policy (`form-action`) also rules the redirects that follow a
+ * submission, so a redirect to the provider would only get through if the policy named each origin
+ * the provider passes through. The response is a page of the app with the `Refresh` header: from
+ * there on it is a new navigation.
  *
- * `proxy.ts` rechaza el envío si viene de otro sitio, como cualquier otro que cambia algo.
+ * `proxy.ts` rejects the submission if it comes from another site, like any other that changes
+ * something.
  *
- * Con `purpose=reauth` el flujo es para volver a identificarse desde la cuenta (ADR 0117): hace
- * falta una sesión, y la persona y esa sesión van selladas en la cookie del flujo. La vuelta marca
- * esa misma sesión; no abre otra.
+ * With `purpose=reauth` the flow is for identifying again from the account (ADR 0117): a session is
+ * needed, and the person and that session go sealed in the flow cookie. The return marks that same
+ * session; it does not open another.
  *
- * Cada inicio se cuenta por la dirección de quien pide (ADR 0133): pasado el tope de inicios que no
- * terminaron en entrada, la persona vuelve a la pantalla de entrada con el aviso de siempre y no se
- * le pregunta nada al proveedor.
+ * Each start is counted by the address of whoever asks (ADR 0133): past the cap of starts that did
+ * not end in a sign-in, the person goes back to the sign-in screen with the usual notice and
+ * nothing is asked of the provider.
  */
 import { createLogger } from "@mixto/core";
 import { cookies } from "next/headers";
@@ -42,17 +43,17 @@ import { NO_STORE } from "@/server/security-headers";
 
 export const dynamic = "force-dynamic";
 
-/** Lo más que pesa el formulario: trae la ruta a la que volver y para qué. */
+/** The most the form weighs: it brings the route to return to and what for. */
 const FORM_MAX_BYTES = 16 * 1024;
 
-/** Como envían el formulario las pantallas: sin `enctype`, es este. */
+/** How the screens submit the form: without `enctype`, it is this one. */
 const FORM_TYPE = "application/x-www-form-urlencoded";
 
 /**
- * Los campos del formulario. Se lee con su tope y sin `request.formData()`: llega sin sesión, y con
- * muchos campos esa lectura crece con el cuadrado y deja el proceso sin atender a nadie (2 MiB de
- * `a&a&…` eran 11 segundos, ADR 0231). Un cuerpo que no es un formulario, o que no cabe, se trata
- * como uno vacío.
+ * The form fields. It is read with its cap and without `request.formData()`: it arrives without a
+ * session, and with many fields that read grows with the square and leaves the process without
+ * serving anyone (2 MiB of `a&a&…` were 11 seconds, ADR 0231). A body that is not a form, or does
+ * not fit, is treated as an empty one.
  */
 async function formOf(request: Request): Promise<URLSearchParams> {
   const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
@@ -80,7 +81,7 @@ export async function POST(request: NextRequest): Promise<Response> {
 
   let reauth: ReauthRequest | undefined;
   if (form.get("purpose") === "reauth") {
-    // Volver a identificarse es de una sesión: sin ella, a entrar, y después a la cuenta.
+    // Identifying again belongs to a session: without it, to sign in, and then to the account.
     const current = await getSession();
     if (!current) return goTo(`${LOGIN_PATH}?next=${encodeURIComponent(ACCOUNT_PATH)}`);
     reauth = { userId: current.user.id, sessionId: current.session.id };
@@ -96,10 +97,11 @@ export async function POST(request: NextRequest): Promise<Response> {
     });
   } catch (error) {
     if (error instanceof OidcRateLimitedError) {
-      // Lo anotó el registro de seguridad; la persona ve el aviso del límite.
+      // The security log noted it; the person sees the limit notice.
       return goTo(reauth ? REAUTH_FAILED_PATH : loginPathWithError("oidc_rate_limited", next));
     }
-    // El proveedor no responde o su descripción no sirve: lo sabe quien opera, no la persona.
+    // The provider does not answer or its description does not serve: whoever operates knows it,
+    // not the person.
     logger.error("auth.oidc.unavailable", { error });
     return failed();
   }

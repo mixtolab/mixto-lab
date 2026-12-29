@@ -12,12 +12,12 @@ import { type PercentBarsModel, readPercentBars } from "./model";
 import { readOptions } from "./options";
 
 /**
- * El clic en las barras al 100 % (ADR 0205). Un tramo de una sola fila se elige y emite su fila y,
- * como valor, el campo de su medida: sin la ranura de series, cada serie es una medida; con ella,
- * todas suman la primera. Una categoría entera (`series: null`) solo se elige sin la ranura de
- * series, cuando la capa encuentra que todos sus tramos son la misma fila. Con la ranura cada
- * tramo es otra fila, y un tramo sin fila (varias filas, o «Otros») no dice de cuál: la capa
- * entregaría la fila del único tramo que la declara, la de una serie que nadie tocó.
+ * The click on the 100 % bars (ADR 0205). A segment of a single row is chosen and emits its row
+ * and, as value, the field of its measure: without the series slot, each series is a measure; with
+ * it, all add the first. A whole category (`series: null`) is chosen only without the series slot,
+ * when the layer finds that all its segments are the same row. With the slot each segment is
+ * another row, and a segment without a row (several rows, or «Otros») does not say which: the layer
+ * would deliver the row of the only segment that declares it, that of a series nobody touched.
  */
 export function percentBarsPicks(
   model: PercentBarsModel | null,
@@ -35,10 +35,10 @@ export function percentBarsPicks(
 }
 
 /**
- * Las barras al 100 % (ADR 0193): cada barra es una categoría y sus tramos, la parte de cada serie.
- * Un valor negativo no compone: no entra a ninguna barra y se dice. Los estados los dibuja el
- * visor; todo texto sale de las claves de idioma, todo número de la función de formato y todo
- * color del tema (ADR 0173 y 0194).
+ * The 100 % bars (ADR 0193): each bar is a category and its segments, the share of each series. A
+ * negative value does not compose: it enters no bar and it is said. States are drawn by the viewer;
+ * every text comes from the language keys, every number from the format function and every color
+ * from the theme (ADR 0173 and 0194).
  */
 export default function PercentBars({
   data,
@@ -59,8 +59,8 @@ export default function PercentBars({
   const seriesNames = useMemo(() => {
     if (!model) return [];
     const writeSeries = write.of(model.seriesColumn);
-    // Una serie que es una medida se llama como su columna para quien mira; sin rótulo, por su
-    // lugar, nunca con el nombre técnico (ADR 0193).
+    // A series that is a measure is called like its column for whoever looks; without a label, by
+    // its place, never by the technical name (ADR 0193).
     return model.series.map((series, index) =>
       series.rest
         ? others
@@ -78,13 +78,13 @@ export default function PercentBars({
     return percentBarsOption(model, categories, seriesNames, chosen.orientation, chosen.showLabels);
   }, [model, write, others, seriesNames, chosen.orientation, chosen.showLabels]);
   const selection = pointSelection(interactions);
-  // Sin dimensión de series, cada serie es una medida: en monedas o unidades distintas no hacen un
-  // todo, y ninguna parte se puede decir.
+  // Without a series dimension, each series is a measure: in different currencies or units they do
+  // not make a whole, and no share can be said.
   const mixed =
     model !== null &&
     !write.comparable(...model.series.filter((s) => s.fromMeasure).map((s) => s.column));
-  // El gráfico dice en su nombre accesible que se elige con un clic o un toque, no con el
-  // teclado (ADR 0205): el lector de pantalla lo lee al llegar.
+  // The chart says in its accessible name that it is chosen with a click or a tap, not with the
+  // keyboard (ADR 0205): the screen reader reads it on arriving.
   const chartLabel = (chart: string) => (selection ? shared("pickByPointer", { chart }) : chart);
   const onPick = percentBarsPicks(model, data?.main.slots.values ?? [], selection);
   if (!model || !option) return null;

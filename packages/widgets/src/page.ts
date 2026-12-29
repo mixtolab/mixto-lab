@@ -1,14 +1,14 @@
 /**
- * El documento de página revisado contra los tipos de widget del registro (ADR 0157). Es la
- * segunda vuelta de `validatePage`: corre solo si la página pasó entera, igual que las reglas
- * cruzadas, y responde en el mismo formato (`{ path, reason, params }`, JSON Pointer sobre el
- * documento como llegó, tope de 100 problemas).
+ * The page document checked against the widget types of the registry (ADR 0157). It is the second
+ * pass of `validatePage`: it runs only if the page passed whole, like the crossed rules, and
+ * answers in the same format (`{ path, reason, params }`, JSON Pointer over the document as it
+ * arrived, cap of 100 problems).
  *
- * Por cada widget:
- * - el tipo tiene que estar en el registro, y su versión no puede ser más nueva que la del tipo;
- * - se revisa contra la declaración de su propia versión, con las rutas de su forma;
- * - si su versión es anterior, se convierte hasta la actual y la página convertida se revisa de
- *   nuevo entera. La página guardada no cambia: quien guarda decide (tarea 5).
+ * For each widget:
+ * - the type has to be in the registry, and its version cannot be newer than the type's;
+ * - it is checked against the declaration of its own version, with the paths of its shape;
+ * - if its version is earlier, it is converted up to the current one and the converted page is
+ *   checked whole again. The saved page does not change: whoever saves decides (task 5).
  */
 import {
   type DocumentProblem,
@@ -33,33 +33,38 @@ import {
 } from "./manifest";
 import type { WidgetOptionsParse, WidgetRegistry } from "./registry";
 
-/** Razones propias de esta revisión. Las demás son las del documento de página. */
+/** Reasons of this check itself. The others are those of the page document. */
 export const WIDGET_PAGE_PROBLEM_REASONS = [
-  /** El tipo no está en el registro. `params.type`. */
+  /** The type is not in the registry. `params.type`. */
   "unknown_widget_type",
-  /** La versión del widget es más nueva que la del tipo. `params.typeVersion`, `currentVersion`. */
+  /** The widget version is newer than the type's. `params.typeVersion`, `currentVersion`. */
   "newer_type_version",
-  /** El tipo no lleva datos y el widget trae `data`. */
+  /** The type carries no data and the widget brings `data`. */
   "data_not_allowed",
-  /** El tipo no tiene esa ranura. `params.allowed`. */
+  /** The type does not have that slot. `params.allowed`. */
   "unknown_slot",
-  /** El campo tiene otro papel que el que pide la ranura. `params.expected`, `params.actual`. */
+  /**
+   * The field has another role than the one the slot asks for. `params.expected`, `params.actual`.
+   */
   "wrong_role",
-  /** El tipo no acepta esa forma adicional. `params.allowed`. */
+  /** The type does not accept that additional shape. `params.allowed`. */
   "unknown_extra",
-  /** El tipo (o esa forma adicional) no admite comparación. */
+  /** The type (or that additional shape) does not admit comparison. */
   "compare_not_allowed",
-  /** El tipo no emite ese evento. `params.allowed`. */
+  /** The type does not emit that event. `params.allowed`. */
   "unknown_event",
-  /** El punto elegido se usa en un evento que no lo trae. `params.event`. */
+  /** The chosen point is used in an event that does not bring it. `params.event`. */
   "event_without_point",
-  /** `set_variable` sin `from` en un evento que no trae valor. `params.event`. */
+  /** `set_variable` without `from` in an event that brings no value. `params.event`. */
   "event_without_value",
-  /** El widget de `layout.parent` no es un contenedor. `params.type`. */
+  /** The widget of `layout.parent` is not a container. `params.type`. */
   "not_a_container",
-  /** El contenedor no tiene esa área. `params.allowed`. */
+  /** The container does not have that area. `params.allowed`. */
   "unknown_area",
-  /** La conversión a la versión actual del tipo falló: es un error del tipo, no del documento. */
+  /**
+   * The conversion to the current version of the type failed: it is an error of the type, not of
+   * the document.
+   */
   "type_upgrade_failed",
 ] as const;
 export type WidgetPageProblemReason = (typeof WIDGET_PAGE_PROBLEM_REASONS)[number];
@@ -88,10 +93,10 @@ export interface UpgradedWidget {
 export type PageWidgetsValidation =
   | {
       readonly ok: true;
-      /** La página con cada widget en la versión actual de su tipo. */
+      /** The page with each widget in the current version of its type. */
       readonly page: Page;
       readonly upgradedFrom: number | null;
-      /** Los widgets que venían en una versión anterior de su tipo. */
+      /** The widgets that came in an earlier version of their type. */
       readonly upgradedWidgets: readonly UpgradedWidget[];
       readonly warnings: readonly PageProblem[];
     }
@@ -101,16 +106,16 @@ interface Resolved {
   readonly definition: WidgetDefinition;
   readonly version: WidgetVersion;
   readonly typeVersion: number;
-  /** Las opciones ya validadas, con sus valores por defecto; null si no pasaron. */
+  /** The already validated options, with their default values; null if they did not pass. */
   options: unknown;
 }
 
-/** Tope de problemas de Zod que se traducen por widget: con más, se dice que son demasiados. */
+/** Cap of Zod problems translated per widget: with more, it is said there are too many. */
 const MAX_OPTION_ISSUES = MAX_DOCUMENT_PROBLEMS + 1;
 
 /**
- * Las opciones de un widget contra el esquema de su versión, el que el registro armó desde la copia
- * congelada. Nunca lanza por demasiados problemas.
+ * The options of a widget against the schema of its version, the one the registry built from the
+ * frozen copy. It never throws because of too many problems.
  */
 function optionProblems(
   registry: WidgetRegistry,
@@ -123,14 +128,15 @@ function optionProblems(
   try {
     parsed = registry.parseOptions(widget.type, widget.typeVersion, widget.options);
   } catch (error) {
-    // Zod junta los problemas de una parte con `push(...lista)`: con más de unos 125.000 pasa el
-    // tope de argumentos (ADR 0151, «Segunda revisión»). El esquema lo escribe el autor del tipo;
-    // el contrato no confía en que esté acotado: la página se rechaza y la revisión no cae.
+    // Zod gathers the problems of a part with `push(...list)`: with more than about 125,000 it goes
+    // past the argument limit (ADR 0151, «Segunda revisión»). The schema is written by the type's
+    // author; the contract does not trust it to be bounded: the page is rejected and the check does
+    // not crash.
     if (!(error instanceof RangeError)) throw error;
     out.push(problem([...at, "options"], "too_many_problems", { shown: 0 }));
     return { ok: false };
   }
-  // El tipo y la versión ya se revisaron: el registro tiene su esquema.
+  // The type and the version were already checked: the registry has its schema.
   if (!parsed) throw new Error(`${widget.type} ${widget.typeVersion}: no options schema`);
   if (parsed.success) return { ok: true, value: parsed.data };
   const issues = parsed.error.issues;
@@ -142,7 +148,7 @@ function optionProblems(
   return { ok: false };
 }
 
-/** Las referencias dentro de `options`: `{ kind: "field", field }` y `{ kind: "variable", name }`. */
+/** The references inside `options`: `{ kind: "field", field }` and `{ kind: "variable", name }`. */
 function optionReferences(
   widget: PageWidget,
   page: Page,
@@ -257,7 +263,7 @@ function dataProblems(
       [...modelAt, "slots"],
       out,
     );
-    // Lo de un modelo trae un solo resultado: un tipo que exige otra forma no lo puede usar.
+    // That of a model brings a single result: a type that demands another shape cannot use it.
     for (const [name, decl] of Object.entries(declared.extra)) {
       if (decl.required) out.push(problem([...modelAt, "extra", name], "required"));
     }
@@ -313,7 +319,7 @@ function interactionProblems(
 ): void {
   widget.interactions?.forEach((action, k) => {
     const actionAt = [...at, "interactions", k];
-    // Con `hasOwn`: un nombre como `constructor` no puede encontrar lo heredado.
+    // With `hasOwn`: a name like `constructor` cannot find what is inherited.
     const event = Object.hasOwn(version.events, action.on) ? version.events[action.on] : undefined;
     if (!event) {
       out.push(
@@ -355,7 +361,7 @@ function interactionProblems(
   });
 }
 
-/** Las áreas: el padre es un contenedor con esa área, y un contenedor no repite un área. */
+/** The areas: the parent is a container with that area, and a container does not repeat an area. */
 function areaProblems(
   page: Page,
   resolved: readonly (Resolved | null)[],
@@ -393,9 +399,9 @@ function areaProblems(
 }
 
 /**
- * Revisa los widgets de una página ya validada. `raw` es el documento como llegó. Con `onError`,
- * lo que lance la revisión de un widget no cae sobre los demás: se le avisa a quien llama, y ese
- * widget queda sin resolver (lo usa el visor, `view.ts`). Sin él, se lanza.
+ * Checks the widgets of an already validated page. `raw` is the document as it arrived. With
+ * `onError`, what the check of a widget throws does not fall on the others: the caller is told, and
+ * that widget is left unresolved (the viewer uses it, `view.ts`). Without it, it is thrown.
  */
 export function checkWidgets(
   page: Page,
@@ -446,14 +452,14 @@ export function checkWidgets(
   return { problems: out, resolved };
 }
 
-/** El enlace de datos de un widget ya convertido, en el lugar de donde salió. */
+/** The data binding of an already converted widget, in the place it came from. */
 function boundData(
   widget: PageWidget,
   converted: PageWidget["data"],
 ): Pick<PageWidget, "data" | "modelData"> {
   const { modelData } = widget;
   if (modelData === undefined) return converted ? { data: converted } : {};
-  // Con los dos, la página no vale: se deja como está para que su revisión lo diga.
+  // With both, the page is not valid: it is left as it is so that its check says so.
   if (widget.data) return { ...(converted ? { data: converted } : {}), modelData };
   if (converted === undefined) return { modelData };
   const slots = Object.fromEntries(
@@ -465,10 +471,10 @@ function boundData(
   return { modelData: { ...modelData, slots } };
 }
 
-/** Convierte las partes de un widget hasta la versión actual de su tipo. */
+/** Converts the parts of a widget up to the current version of its type. */
 export function upgradeWidget(widget: PageWidget, definition: WidgetDefinition): PageWidget {
-  // El tipo convierte las ranuras también de un enlace con un modelo: se le presentan como las de
-  // un enlace con datos, y de lo que devuelva se toman las ranuras.
+  // The type converts the slots also of a binding with a model: they are presented to it as those
+  // of a binding with data, and from what it returns the slots are taken.
   const { modelData } = widget;
   const data =
     widget.data ??
@@ -494,13 +500,13 @@ export function upgradeWidget(widget: PageWidget, definition: WidgetDefinition):
 }
 
 /**
- * A qué widgets convertidos se le debe cada problema de la página convertida. Una conversión solo
- * cambia las partes de su widget (`options`, `data`, `interactions`), nunca su disposición:
- * - un hijo que pierde su lugar (`layout.parent`) es de la conversión de su padre, que cambió sus
- *   áreas, aunque el hijo también haya subido;
- * - otro problema dentro de un widget convertido es de su conversión;
- * - lo demás no tiene dueño claro (un tope del documento entero, por ejemplo) y se le debe a todos
- *   los convertidos.
+ * To which converted widgets each problem of the converted page is owed. A conversion only changes
+ * the parts of its widget (`options`, `data`, `interactions`), never its layout:
+ * - a child that loses its place (`layout.parent`) is due to the conversion of its parent, which
+ *   changed its areas, even if the child was also upgraded;
+ * - another problem inside a converted widget is due to its conversion;
+ * - the rest has no clear owner (a cap of the whole document, for example) and is owed to all the
+ *   converted ones.
  */
 export function culprits(
   problems: readonly { readonly path: string }[],
@@ -522,9 +528,9 @@ export function culprits(
 }
 
 /**
- * Valida un documento de página contra el documento (`validatePage`) y contra los tipos del
- * registro, cada widget en su propia versión, sin convertir. Lo usa la suite: la conversión se
- * prueba aparte, contra el par de cada ejemplo.
+ * Validates a page document against the document (`validatePage`) and against the types of the
+ * registry, each widget in its own version, without converting. The suite uses it: the conversion
+ * is tested apart, against the pair of each example.
  */
 export function validatePageWidgetsInVersion(
   raw: unknown,
@@ -539,9 +545,9 @@ export function validatePageWidgetsInVersion(
 }
 
 /**
- * Valida un documento de página contra el documento (`validatePage`) y contra los tipos del
- * registro. Responde con todos los problemas, o con la página con cada widget en la versión
- * actual de su tipo. No llama a la carga de ningún componente.
+ * Validates a page document against the document (`validatePage`) and against the types of the
+ * registry. It answers with all the problems, or with the page with each widget in the current
+ * version of its type. It calls the load of no component.
  */
 export function validatePageWidgets(raw: unknown, registry: WidgetRegistry): PageWidgetsValidation {
   const base = validatePage(raw);
@@ -590,7 +596,7 @@ export function validatePageWidgets(raw: unknown, registry: WidgetRegistry): Pag
     };
   }
   if (failed.length === 0) {
-    // La página convertida se revisa de nuevo entera: una conversión no puede dejarla inválida.
+    // The converted page is checked whole again: a conversion cannot leave it invalid.
     const converted = { schemaVersion: pageDocument.currentVersion, ...base.page, widgets };
     const again = validatePage(converted);
     let found: readonly { readonly path: string }[] = again.ok ? [] : again.problems;
@@ -610,16 +616,16 @@ export function validatePageWidgets(raw: unknown, registry: WidgetRegistry): Pag
         };
       }
     }
-    // La disposición no la toca ninguna conversión: la de la página como llegó sirve para saber
-    // quién es el padre de quién.
+    // No conversion touches the layout: that of the page as it arrived serves to know who is whose
+    // parent.
     for (const i of culprits(found, base.page, upgraded)) failedAt(i);
   }
   return { ok: false, problems: finishProblems(failed) };
 }
 
 /**
- * Las opciones de un widget ya validado, con los valores por defecto de su tipo. Es lo que recibe
- * el componente. null si el tipo o la versión no están, o si las opciones no pasan.
+ * The options of an already validated widget, with the default values of its type. It is what the
+ * component receives. null if the type or the version are not there, or if the options do not pass.
  */
 export function resolveWidgetOptions(registry: WidgetRegistry, widget: PageWidget): unknown {
   try {

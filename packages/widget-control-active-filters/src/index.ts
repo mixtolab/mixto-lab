@@ -1,8 +1,8 @@
 /**
- * Las etiquetas de filtros activos (tarea 17 de F2, ADR 0195): una etiqueta por cada variable que
- * no está en el valor de la página, con su valor y un botón para quitarla, y «Restablecer». Muestra
- * las variables que nombra la interacción `clear_variables` de su evento `clear`: quitar una emite
- * ese evento solo con ella (`only`), y restablecer, con todas.
+ * The active filter tags (task 17 of F2, ADR 0195): one tag per variable that is not at the page
+ * value, with its value and a button to remove it, and «Restablecer». It shows the variables named
+ * by the `clear_variables` interaction of its `clear` event: removing one emits that event with
+ * only it (`only`), and resetting, with all of them.
  */
 import type { LocalizedText, WidgetDefinition } from "@mixto/widgets";
 import { z } from "zod";

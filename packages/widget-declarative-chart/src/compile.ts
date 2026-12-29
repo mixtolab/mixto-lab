@@ -1,9 +1,10 @@
 /**
- * De la especificación al gráfico (ADR 0210). Lo que el esquema no puede ver sin datos se revisa
- * aquí, antes de dibujar: que haya una capa por columna, que cada anotación nombre una capa y que
- * una pila junte capas de una sola clase. Después, la especificación se vuelve un `SeriesPlan` y la
- * opción sale de `seriesOption`, la pieza de los widgets de series; la misma revisión que hace la
- * capa al dibujar (`checkChartOption`) corre aquí, para que la celda diga qué rechazó.
+ * From the specification to the chart (ADR 0210). What the schema cannot see without data is
+ * checked here, before drawing: that there is one layer per column, that each annotation names a
+ * layer and that a stack joins layers of a single kind. After that, the specification becomes a
+ * `SeriesPlan` and the option comes from `seriesOption`, the piece of the series widgets; the same
+ * check the layer makes on drawing (`checkChartOption`) runs here, so that the cell says what it
+ * rejected.
  */
 import { type ChartOption, ChartOptionError, checkChartOption } from "@mixto/charts";
 import type { WidgetResult } from "@mixto/widgets";
@@ -11,25 +12,25 @@ import { option as optionAt } from "@mixto/widgets-kit/choices";
 import { type SeriesPart, type SeriesPlan, seriesOption } from "@mixto/widgets-kit/series";
 import type { DeclarativeOptions, Layer } from "./options";
 
-/** La ranura de las columnas que dibujan las capas. */
+/** The slot of the columns the layers draw. */
 export const VALUES_SLOT = "values";
 
-/** Por qué no se dibuja una especificación. Cada razón tiene su clave de idioma. */
+/** Why a specification is not drawn. Each reason has its language key. */
 export const SPEC_PROBLEMS = [
-  /** Las capas no son una por columna de la ranura. */
+  /** The layers are not one per column of the slot. */
   "layers_mismatch",
-  /** Una anotación nombra una capa que no existe. */
+  /** An annotation names a layer that does not exist. */
   "unknown_series",
-  /** Una pila junta capas de clases distintas. */
+  /** A stack joins layers of different kinds. */
   "mixed_stack",
-  /** La capa de gráficos rechazó la opción compilada: un defecto de este widget. */
+  /** The chart layer rejected the compiled option: a defect of this widget. */
   "layer_rejected",
 ] as const;
 export type SpecProblemReason = (typeof SPEC_PROBLEMS)[number];
 
 export interface SpecProblem {
   readonly reason: SpecProblemReason;
-  /** El campo de la especificación, en JSON Pointer desde sus opciones (`/annotations/1/series`). */
+  /** The field of the specification, in JSON Pointer from its options (`/annotations/1/series`). */
   readonly field: string;
   readonly params: Readonly<Record<string, string | number>>;
 }
@@ -38,7 +39,7 @@ export type Compiled =
   | { readonly ok: true; readonly plan: SeriesPlan; readonly option: ChartOption }
   | { readonly ok: false; readonly problem: SpecProblem };
 
-/** Las reglas que piden varias opciones o las columnas que llegaron. La primera que falla. */
+/** The rules that ask for several options or the columns that arrived. The first that fails. */
 function specProblem(
   result: WidgetResult,
   chosen: DeclarativeOptions,
@@ -49,8 +50,8 @@ function specProblem(
   if (layers !== columns) {
     return { reason: "layers_mismatch", field: "/layers", params: { layers, columns } };
   }
-  // Se lee de lo que trae la especificación, no de `readMarks`: esa lectura salta lo que no
-  // entiende y correría los lugares.
+  // It is read from what the specification brings, not from `readMarks`: that reading skips what it
+  // does not understand and would shift the places.
   const notes = optionAt(raw, "annotations");
   if (Array.isArray(notes)) {
     for (const [index, note] of notes.entries()) {
@@ -88,7 +89,7 @@ export function compileSpec(
 ): Compiled {
   const problem = specProblem(result, chosen, raw);
   if (problem) return { ok: false, problem };
-  // Una parte por capa: la cuenta ya se comparó con la de las columnas de la ranura.
+  // One part per layer: the count was already compared with that of the slot's columns.
   const series: SeriesPart[] = chosen.layers.map((layer, position) => ({
     type: layer.kind === "bar" ? "bar" : "line",
     name: layer.name || (result.slots[VALUES_SLOT]?.[position] ?? ""),

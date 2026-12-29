@@ -1,18 +1,18 @@
 /**
- * Leer un resultado entero por lotes y pasárselo a quien lo guarda, sin juntarlo en memoria: el
- * refresco de un dataset guardado (F4 tarea 3, ADR 0269).
+ * Reading a whole result in batches and passing it to whoever saves it, without gathering it in
+ * memory: the refresh of a saved dataset (F4 task 3, ADR 0269).
  *
- * Habla con la fuente igual que `executeQuery`: estima antes si el conector sabe, pide confirmar
- * una lectura grande, hace cumplir el tiempo y los bytes aunque el conector no los respete, y
- * comprueba cada valor. Cambia en dos cosas:
- * - No trunca. Un resultado a medias guardado como si fuera entero daría otra cifra, así que
- *   pasarse de filas es un error.
- * - No aplica ninguna decisión de acceso y por eso **no devuelve filas**: se las entrega solo a
- *   `consume`, y lo que devuelve son cuentas. Quien llama guarda lo que lee y aplica el acceso de
- *   cada persona al leer lo guardado.
+ * It talks to the source the same as `executeQuery`: it estimates first if the connector knows how,
+ * asks to confirm a large read, enforces the time and the bytes even if the connector does not
+ * respect them, and checks each value. It differs in two things:
+ * - It does not truncate. A half result saved as if it were whole would give another figure, so
+ *   going over the rows is an error.
+ * - It applies no access decision and therefore **returns no rows**: it delivers them only to
+ *   `consume`, and what it returns are counts. The caller saves what it reads and applies each
+ *   person's access on reading what was saved.
  *
- * El tiempo es uno solo para estimar, ejecutar, leer y guardar: `consume` recibe la señal y deja
- * de escribir cuando se activa.
+ * The time is a single one to estimate, run, read and save: `consume` receives the signal and stops
+ * writing when it is activated.
  */
 import type {
   Capability,
@@ -43,40 +43,40 @@ import {
 } from "./source-reading";
 
 export interface StreamOptions {
-  /** La sesión abierta. Quien llama la cierra. */
+  /** The open session. The caller closes it. */
   readonly session: ConnectorSession;
-  /** Lo que el manifiesto del conector declara. */
+  /** What the connector's manifest declares. */
   readonly capabilities: readonly Capability[];
   readonly query: CompiledQuery;
-  /** Los límites. El tamaño lo mide quien guarda, que sabe cuánto ocupa de verdad. */
+  /** The limits. The size is measured by whoever saves, who knows how much it really takes up. */
   readonly limits: Omit<QueryLimits, "maxResultBytes">;
-  /** El umbral de aviso de la conexión y lo que quien pide aceptó (ADR 0090). */
+  /** The warning threshold of the connection and what whoever asks accepted (ADR 0090). */
   readonly readConfirmation?: ReadConfirmation | undefined;
-  /** Se activa cuando quien pidió deja de esperar. */
+  /** Activated when whoever asked stops waiting. */
   readonly signal?: AbortSignal | undefined;
-  /** Lo que ya se usó del tiempo antes de llamar, en milisegundos. */
+  /** What was already used of the time before calling, in milliseconds. */
   readonly elapsedMs?: number | undefined;
-  /** El reloj, en milisegundos. Para las pruebas. */
+  /** The clock, in milliseconds. For tests. */
   readonly now?: (() => number) | undefined;
 }
 
-/** Lo que recibe quien guarda. */
+/** What whoever saves receives. */
 export interface ResultStream {
   readonly columns: readonly ColumnInfo[];
-  /** Las filas, ya comprobadas, en el orden de la fuente. Se recorre una sola vez. */
+  /** The rows, already checked, in the order of the source. It is walked only once. */
   readonly batches: AsyncIterable<readonly Row[]>;
-  /** Se activa al cumplirse el tiempo o cuando quien pidió deja de esperar. */
+  /** Activated when the time is up or when whoever asked stops waiting. */
   readonly signal: AbortSignal;
 }
 
 export interface StreamStats {
   readonly rows: number;
-  /** Lo que la fuente dijo que leyó, si lo dijo. */
+  /** What the source said it read, if it said so. */
   readonly bytesRead: number | null;
   readonly estimatedBytesRead: number | null;
 }
 
-/** El resultado tiene más filas que las que se dejan guardar. */
+/** The result has more rows than those allowed to be saved. */
 export function tooManyRowsError(maxRows: number): AppError {
   return new AppError("validation_failed", "The result has more rows than allowed", {
     details: { reason: "too_many_rows", maxRows },
@@ -84,9 +84,9 @@ export function tooManyRowsError(maxRows: number): AppError {
 }
 
 /**
- * Estima, ejecuta y le pasa el resultado a `consume`. Devuelve lo que devolvió `consume` y las
- * cuentas de la lectura. Si `consume` termina, la ejecución terminó bien aunque el tiempo se
- * cumpla en ese instante: lo guardado ya está guardado.
+ * Estimates, runs and passes the result to `consume`. It returns what `consume` returned and the
+ * read counts. If `consume` ends, the run ended well even if the time is up at that instant: what
+ * was saved is already saved.
  */
 export async function streamQuery<T>(
   options: StreamOptions,
@@ -130,7 +130,7 @@ export async function streamQuery<T>(
       passReadConfirmation(options.readConfirmation, estimatedBytesRead, false);
     }
 
-    // Una fila de más, para saber que se pasó: un conector que corta en el tope no lo dice.
+    // One more row, to know it went over: a connector that cuts at the cap does not say so.
     const sourceRows = limits.maxRows + 1;
     opening = execute.call(
       session,
@@ -169,7 +169,7 @@ export async function streamQuery<T>(
       finished = true;
     })();
     const value = await consume({ columns: reading.columns, batches, signal });
-    // Guardar solo una parte y darla por entera sería otra cifra.
+    // Saving only a part and giving it as whole would be another figure.
     if (!finished) {
       throw new AppError("internal", "The result was not read to its end", {
         details: { reason: "partial_read" },

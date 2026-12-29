@@ -1,6 +1,6 @@
 "use client";
 
-/** Las páginas borradas, para restaurarlas cuando ya se cerró el aviso de borrado (ADR 0252). */
+/** The deleted pages, to restore them when the deletion notice was already closed (ADR 0252). */
 import { Button } from "@mixto/ui";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";

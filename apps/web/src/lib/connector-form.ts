@@ -1,11 +1,11 @@
 /**
- * El formulario de una conexión, armado solo con lo que declara el manifiesto del conector. Aquí
- * no hay una línea sobre un conector en particular: los campos, sus textos, qué es secreto y
- * cuándo aparece cada uno salen de la declaración.
+ * The form of a connection, built only with what the connector manifest declares. There is not a
+ * line here about any particular connector: the fields, their texts, what is secret and when each
+ * one appears come from the declaration.
  *
- * Es lógica pura, sin pantalla, para que corra igual en el servidor y en el navegador y se
- * pruebe sin ninguno de los dos. No importa nada de tiempo de ejecución de `@mixto/connectors`
- * (solo tipos): la pantalla del navegador no se lleva el contrato entero.
+ * It is pure logic, without a screen, so that it runs the same on the server and in the browser and
+ * is tested without either. It imports nothing at runtime from `@mixto/connectors` (only types):
+ * the browser screen does not take the whole contract.
  */
 import type { TestReport, TestStep, TestStepResult } from "@mixto/connectors";
 import { type SourceHelp, sourceHelpSchema } from "./source-help";
@@ -13,7 +13,7 @@ import { type SourceHelp, sourceHelpSchema } from "./source-help";
 export type FormFieldKind = "text" | "secret" | "integer" | "boolean" | "select";
 export type FormValue = string | number | boolean;
 
-/** Un campo ya en el idioma de la persona. Todo lo que trae se puede enviar al navegador. */
+/** A field already in the person's language. Everything it brings can be sent to the browser. */
 export interface FormField {
   key: string;
   kind: FormFieldKind;
@@ -28,7 +28,7 @@ export interface FormField {
   min?: number;
   max?: number;
   default?: FormValue;
-  /** `unencrypted`: con esa opción, los datos y la credencial viajan sin cifrar. */
+  /** `unencrypted`: with that option, the data and the credential travel unencrypted. */
   options: { value: string; label: string; unencrypted?: true }[];
 }
 
@@ -36,20 +36,20 @@ export interface FormDefinition {
   connectorId: string;
   name: string;
   description?: string;
-  /** El dibujo SVG del conector, como texto. Solo se muestra como imagen. */
+  /** The connector's SVG drawing, as text. It is only shown as an image. */
   icon?: string;
   fields: FormField[];
 }
 
-/** Lo que escribe la persona. Los enteros y los secretos viajan como texto hasta enviarse. */
+/** What the person types. Integers and secrets travel as text until sent. */
 export type FormValues = Record<string, string | boolean>;
 
 const sameValue = (a: unknown, b: unknown): boolean => String(a) === String(b);
 
 /**
- * El valor que el servidor le daría a un campo con lo que hay escrito: un texto sin espacios en
- * los bordes, un entero como número, y un campo vacío con su valor por defecto. Sin valor ni
- * valor por defecto, nada.
+ * The value the server would give a field with what is typed: a text without spaces at the edges,
+ * an integer as a number, and an empty field with its default value. Without value or default
+ * value, nothing.
  */
 function effectiveValue(
   field: FormField,
@@ -59,7 +59,7 @@ function effectiveValue(
   const fallback = withDefault ? field.default : undefined;
   if (field.kind === "boolean") return raw === true;
   if (typeof raw !== "string") return fallback;
-  // Un secreto se toma tal cual lo escribió la persona; el resto, sin espacios en los bordes.
+  // A secret is taken just as the person typed it; the rest, without spaces at the edges.
   const text = field.kind === "secret" || field.multiline ? raw : raw.trim();
   if (text.trim() === "") return fallback;
   if (field.kind !== "integer") return text;
@@ -68,10 +68,10 @@ function effectiveValue(
 }
 
 /**
- * Recorre los campos en orden y decide cuáles aplican, igual que el servidor al validar
- * (`parseFieldValues`): la condición de un campo se mira contra los valores de los campos que
- * sí aplican, así que un campo oculto no deja a la vista a los que dependen de él, y uno vacío
- * cuenta con su valor por defecto.
+ * Goes through the fields in order and decides which apply, the same as the server on validating
+ * (`parseFieldValues`): a field's condition is checked against the values of the fields that do
+ * apply, so a hidden field does not leave in view those that depend on it, and an empty one counts
+ * with its default value.
  */
 function applicable(
   fields: readonly FormField[],
@@ -94,12 +94,12 @@ function applicable(
   return out;
 }
 
-/** Los campos que se muestran con los valores de hoy, en el orden del conector. */
+/** The fields shown with today's values, in the connector's order. */
 export function visibleFields(fields: readonly FormField[], values: FormValues): FormField[] {
   return applicable(fields, values).map((entry) => entry.field);
 }
 
-/** Los campos visibles, separados en los de siempre y los avanzados (plegados). */
+/** The visible fields, split into the usual ones and the advanced (folded) ones. */
 export function groupFields(
   fields: readonly FormField[],
   values: FormValues,
@@ -112,8 +112,8 @@ export function groupFields(
 }
 
 /**
- * Los valores con que parte el formulario: los guardados si los hay, si no los valores por
- * defecto. Un secreto parte siempre vacío: ninguna ruta devuelve uno.
+ * The values the form starts with: the saved ones if any, otherwise the default values. A secret
+ * always starts empty: no route returns one.
  */
 export function initialValues(
   fields: readonly FormField[],
@@ -134,9 +134,9 @@ export function initialValues(
 }
 
 /**
- * Lo que se envía al servidor: los campos visibles y con valor. Un texto vacío cuenta como
- * ausente; un entero se manda como número (si no es un número, se manda tal cual y el servidor
- * lo marca). Un campo que la condición oculta no se manda.
+ * What is sent to the server: the visible fields with a value. An empty text counts as absent; an
+ * integer is sent as a number (if it is not a number, it is sent as is and the server marks it). A
+ * field the condition hides is not sent.
  */
 export function toConfig(
   fields: readonly FormField[],
@@ -146,7 +146,7 @@ export function toConfig(
   const config: Record<string, FormValue> = {};
   for (const { field } of applicable(fields, values)) {
     if (field.kind === "secret" && !options.secrets) continue;
-    // Lo vacío no se manda: el servidor le pone su valor por defecto.
+    // The empty is not sent: the server gives it its default value.
     const written = effectiveValue(field, values[field.key], false);
     if (written !== undefined) config[field.key] = written;
   }
@@ -154,9 +154,9 @@ export function toConfig(
 }
 
 /**
- * Los datos legibles como los guardaría el servidor: sin los secretos, y con el valor por
- * defecto en lo que quedó vacío. Sirve para saber si algo cambió de verdad: vaciar un campo
- * que vuelve a su valor por defecto no es un cambio.
+ * The readable data as the server would save it: without the secrets, and with the default value in
+ * what was left empty. It serves to know whether something really changed: emptying a field that
+ * goes back to its default value is not a change.
  */
 export function legibleConfig(
   fields: readonly FormField[],
@@ -179,10 +179,10 @@ function sameConfig(a: Record<string, FormValue>, b: Record<string, FormValue>):
 }
 
 /**
- * Los secretos guardados que hay que escribir de nuevo. Si cambia un dato legible, el servidor
- * no reutiliza ningún secreto guardado (ADR 0024): cada uno se escribe otra vez o, si es
- * optativo, se borra. Si los datos legibles quedan iguales, no hay que escribir ninguno. Si lo
- * guardado no se pudo leer entero (`unreadable`), hay que escribirlos todos, cambie algo o no.
+ * The saved secrets that have to be typed again. If a readable value changes, the server reuses no
+ * saved secret (ADR 0024): each one is typed again or, if it is optional, deleted. If the readable
+ * data stays the same, none has to be typed. If what is saved could not be read whole
+ * (`unreadable`), all have to be typed, whether something changes or not.
  */
 export function secretsToRewrite(
   fields: readonly FormField[],
@@ -199,30 +199,33 @@ export function secretsToRewrite(
   return stored.filter((key) => secretKeys.has(key));
 }
 
-// ── Problemas que devuelve el servidor ─────────────────────────────────────────────────
+// ── Problems the server returns ─────────────────────────────────────────────────
 
 export type FieldProblem = { field: string; problem: string };
 
-/** Lo que la pantalla sabe decirle a la persona de una respuesta que no salió bien. */
+/** What the screen knows how to tell the person about a response that did not go well. */
 export type ApiProblem =
   | { kind: "secrets_required"; fields: string[] }
   | { kind: "newer_version" }
-  /** El conector de la conexión no sabe listar sus recursos. */
+  /** The connection's connector does not know how to list its resources. */
   | { kind: "no_catalog" }
   | { kind: "fields"; problems: FieldProblem[] }
   /**
-   * Falló la fuente de datos (código 424). `errorClass` es una de las siete clases, y `help`, qué
-   * hacer, si el conector lo dice.
+   * The data source failed (code 424). `errorClass` is one of the seven classes, and `help`, what
+   * to do, if the connector says so.
    */
   | { kind: "source"; errorClass: string; help?: SourceHelp }
   | { kind: "name_taken" }
-  /** Una tabla de la conexión se está cargando: se espera a que termine. */
+  /** A table of the connection is loading: one waits for it to finish. */
   | { kind: "loading" }
-  /** No se puede eliminar: la usan datasets. `datasets` es cuántos, o `null` si no se contó. */
+  /** It cannot be deleted: datasets use it. `datasets` is how many, or `null` if not counted. */
   | { kind: "in_use"; datasets: number | null }
-  /** El límite de pruebas de conexión (ADR 0125). `retryAfterSeconds`: cuándo vuelve a caber. */
+  /** The connection test limit (ADR 0125). `retryAfterSeconds`: when it fits again. */
   | { kind: "rate_limited"; retryAfterSeconds: number }
-  /** El mismo límite, al guardar: se cambió demasiadas veces el destino o la clave (ADR 0244). */
+  /**
+   * The same limit, on saving: the destination or the password was changed too many times (ADR
+   * 0244).
+   */
   | { kind: "change_limited"; retryAfterSeconds: number }
   | { kind: "forbidden" }
   | { kind: "not_found" }
@@ -242,7 +245,7 @@ function problemsOf(value: unknown): FieldProblem[] {
   );
 }
 
-/** Traduce el cuerpo de error de la API (`{ error: { code, details } }`) a algo que se muestra. */
+/** Translates the API error body (`{ error: { code, details } }`) into something that is shown. */
 export function parseApiProblem(body: unknown): ApiProblem {
   const error = isRecord(body) && isRecord(body.error) ? body.error : null;
   if (!error) return { kind: "other" };
@@ -277,7 +280,7 @@ export function parseApiProblem(body: unknown): ApiProblem {
           }
         : { kind: "name_taken" };
     case "rate_limited":
-      // Sin el plazo no se puede decir cuánto esperar: se muestra el aviso general.
+      // Without the term one cannot say how long to wait: the general notice is shown.
       return typeof details.retryAfterSeconds === "number" && details.retryAfterSeconds > 0
         ? {
             kind: details.reason === "connection_change_limit" ? "change_limited" : "rate_limited",
@@ -295,12 +298,12 @@ export function parseApiProblem(body: unknown): ApiProblem {
   }
 }
 
-/** Minutos que se le dicen a la persona: hacia arriba, y al menos uno. */
+/** Minutes told to the person: rounded up, and at least one. */
 export function minutesToWait(retryAfterSeconds: number): number {
   return Math.max(1, Math.ceil(retryAfterSeconds / 60));
 }
 
-/** La clave de `forms.errors` que corresponde al motivo de un campo. */
+/** The `forms.errors` key that corresponds to the reason of a field. */
 export function fieldErrorKey(problem: string): string {
   switch (problem) {
     case "required":
@@ -330,7 +333,7 @@ export function fieldErrorKey(problem: string): string {
   }
 }
 
-/** Los errores por campo (`clave → clave de idioma`) de una lista de problemas. */
+/** The errors per field (`key → language key`) of a list of problems. */
 export function errorsByField(problems: readonly FieldProblem[]): Record<string, string> {
   const errors: Record<string, string> = {};
   for (const { field, problem } of problems) {
@@ -339,9 +342,9 @@ export function errorsByField(problems: readonly FieldProblem[]): Record<string,
   return errors;
 }
 
-// ── El diagnóstico por pasos ───────────────────────────────────────────────────────────
+// ── The step-by-step diagnosis ───────────────────────────────────────────────────────────
 
-/** ¿Lo elegido en este campo deja la conexión sin cifrar? */
+/** Does what is chosen in this field leave the connection unencrypted? */
 export function leavesUnencrypted(field: FormField, values: FormValues): boolean {
   const raw = Object.hasOwn(values, field.key) ? values[field.key] : undefined;
   const chosen = effectiveValue(field, raw);
@@ -349,25 +352,25 @@ export function leavesUnencrypted(field: FormField, values: FormValues): boolean
 }
 
 /**
- * El diagnóstico como lo entrega la aplicación. `queriesRefused`: la prueba pasó, pero el conector no
- * va a consultar con esa credencial. Lo decide el servidor, que conoce el manifiesto.
+ * The diagnosis as the application delivers it. `queriesRefused`: the test passed, but the connector
+ * is not going to query with that credential. The server decides it, which knows the manifest.
  */
 export type ConnectionTestReport = TestReport & { readonly queriesRefused?: true };
 
-/** Una línea del diagnóstico, lista para mostrar. */
+/** A line of the diagnosis, ready to show. */
 export interface StepView {
   step: TestStep;
   status: TestStepResult["status"];
   errorClass?: string;
-  /** El mensaje de la fuente: para quien administra la conexión. */
+  /** The source message: for whoever administers the connection. */
   sourceMessage?: string;
-  /** Qué hacer ante el error. Reemplaza al texto general de su clase. */
+  /** What to do about the error. It replaces the general text of its class. */
   help?: SourceHelp;
 }
 
 /**
- * Los pasos de un diagnóstico, en el orden en que se hicieron. Después de un paso que falló, los
- * que el conector no informó no se inventan: la pantalla muestra lo que hay.
+ * The steps of a diagnosis, in the order they were done. After a step that failed, those the
+ * connector did not report are not invented: the screen shows what there is.
  */
 export function stepViews(report: TestReport): StepView[] {
   return report.steps.map((s) => ({
@@ -393,8 +396,9 @@ function isStep(value: unknown): boolean {
 }
 
 /**
- * ¿Es un diagnóstico entero? Lo que llega por la red no se da por bueno sin mirarlo: la pantalla
- * elige textos y estilos con el estado de cada paso y con si la credencial puede escribir.
+ * Is it a whole diagnosis? What arrives over the network is not taken for granted without looking:
+ * the screen chooses texts and styles with the state of each step and with whether the credential
+ * can write.
  */
 export function isTestReport(value: unknown): value is ConnectionTestReport {
   if (!isRecord(value) || typeof value.ok !== "boolean" || !Array.isArray(value.steps))

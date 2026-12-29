@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * Elegir una sola cosa de una lista, con el aspecto de la app y no el del navegador: un botón que
- * dice lo elegido y abre un menú. Se recorre con las flechas, se cierra con Escape y devuelve el
- * foco. Sirve donde antes iba un `<select>` en una barra de herramientas.
+ * Choosing a single thing from a list, with the look of the app and not the browser's: a button
+ * that says what is chosen and opens a menu. It is walked with the arrows, closes with Escape and
+ * returns focus. It serves where a `<select>` used to go in a toolbar.
  */
 import * as Radix from "@radix-ui/react-dropdown-menu";
 import { chipClass, menuContentClass, menuItemClass } from "./classes";
@@ -21,12 +21,15 @@ export function ChoiceMenu({
   onChange,
   showLabel = false,
 }: {
-  /** Qué se elige, ya traducido: va en el nombre del botón. */
+  /** What is chosen, already translated: it goes in the button's name. */
   label: string;
   value: string;
   options: readonly Choice[];
   onChange: (value: string) => void;
-  /** El botón dice también qué se elige, cuando lo elegido solo no lo cuenta (el orden). */
+  /**
+   * The button also says what is being chosen, when what is chosen does not tell it alone (the
+   * order).
+   */
   showLabel?: boolean;
 }) {
   const chosen = options.find((option) => option.value === value);

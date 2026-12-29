@@ -20,15 +20,15 @@ export interface CatalogLabels {
     radiusBase: string;
     radiusLarge: string;
     radiusPill: string;
-    /** Cifras de muestra, ya con el formato del idioma, para ver que se alinean. */
+    /** Sample figures, already with the language format, to see that they line up. */
     figures: string;
   };
 }
 
 /**
- * Todos los tokens del tema, en claro y en oscuro a la vez: cada panel fija su modo con
- * `data-mx-scope`, sea cual sea el modo de la persona. Es un componente sin estado ni pedidos,
- * para poder dibujarlo entero en una prueba.
+ * All the theme tokens, in light and in dark at once: each panel fixes its mode with
+ * `data-mx-scope`, whatever the person's mode. It is a component without state or requests, so that
+ * it can be drawn whole in a test.
  */
 export function TokenCatalog({ tokens, labels }: { tokens: ThemeTokens; labels: CatalogLabels }) {
   return (
@@ -95,7 +95,7 @@ function Row({
   );
 }
 
-/** Piezas dibujadas con las clases que usan los componentes, para ver los tokens aplicados. */
+/** Pieces drawn with the classes the components use, to see the tokens applied. */
 function Sample({ labels }: { labels: CatalogLabels["sample"] }) {
   const box = "flex min-h-control items-center justify-center border px-3 py-2 text-body";
   return (

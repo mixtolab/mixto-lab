@@ -1,26 +1,26 @@
 /**
- * Arma la consulta para la fuente. Del texto ya analizado, los parámetros declarados y sus
- * valores revisados, sale el texto final con una marca del dialecto por valor (`$1`, `?`,
- * `@p1`) y la lista de valores, en el orden de sus marcas. El valor nunca se pega en el texto,
- * salvo en una fuente sin parámetros (`inline`): ahí lo escribe `literal`, la función de escape
- * del conector.
+ * Builds the query for the source. From the already analyzed text, the declared parameters and
+ * their checked values, comes the final text with a dialect placeholder per value (`$1`, `?`,
+ * `@p1`) and the list of values, in the order of their placeholders. The value is never pasted into
+ * the text, except in a source without parameters (`inline`): there it is written by `literal`, the
+ * connector's escape function.
  *
- * Si el dialecto dice cómo se llama cada tipo en su fuente (`parameterTypes`), la marca va con
- * el suyo: `CAST($1 AS bigint)`. Así un parámetro es del tipo que se declaró aunque no tenga al
- * lado una columna que se lo dé (`{{a}} < {{b}}`), y nadie escribe la conversión a mano. El
- * texto va siempre con la marca sola, y una lista también: va junto a una columna, que le da
- * tipo (`id in ({{ids}})`).
+ * If the dialect says how each type is called in its source (`parameterTypes`), the placeholder
+ * goes with its own: `CAST($1 AS bigint)`. That way a parameter is of the type that was declared
+ * even if it has no column next to it to give it one (`{{a}} < {{b}}`), and no one writes the
+ * conversion by hand. The text always goes with the bare placeholder, and a list too: it goes next
+ * to a column, which gives it a type (`id in ({{ids}})`).
  *
- * Reglas del armado:
- * - Un bloque opcional entra solo si todos sus parámetros tienen valor. Si no, queda fuera
- *   entero.
- * - Un parámetro sin valor fuera de un bloque va como un nulo de su tipo.
- * - Una lista va como varios valores separados por comas: `in ({{ids}})`. Sin valor, un nulo.
- * - `{{user.groups}}` va como lista; si la persona no tiene grupos, un nulo de texto.
- * - Cada valor, cada `[[`, cada `]]` y cada bloque que no entra quedan separados por un espacio
- *   de lo que tienen al lado. Así nada de lo que el motor pone o quita se pega al texto vecino
- *   y forma otra cosa: dos guiones que abren un comentario, una `E` que cambia cómo se lee el
- *   texto que sigue, dos `$` que abren un texto.
+ * Building rules:
+ * - An optional block goes in only if all its parameters have a value. If not, it is left out
+ *   whole.
+ * - A parameter without a value outside a block goes as a null of its type.
+ * - A list goes as several values separated by commas: `in ({{ids}})`. Without a value, a null.
+ * - `{{user.groups}}` goes as a list; if the person has no groups, a text null.
+ * - Each value, each `[[`, each `]]` and each block that does not go in is separated by a space
+ *   from what it has next to it. That way nothing the engine puts in or takes out sticks to the
+ *   neighboring text and forms something else: two hyphens that open a comment, an `E` that changes
+ *   how the following text is read, two `$` that open a text.
  */
 import {
   type JsonValue,
@@ -56,14 +56,16 @@ import {
   templateError,
 } from "./template";
 
-/** Cuántos valores puede llevar una consulta armada, contando cada elemento de una lista. */
+/** How many values a built query can carry, counting each element of a list. */
 export const COMPILED_MAX_PARAMS = 10_000;
 
-/** Cuántos valores puede llevar una consulta en esta fuente: los del motor, o menos si admite menos. */
+/**
+ * How many values a query can carry in this source: those of the engine, or fewer if it admits fewer.
+ */
 export const maxParamsOf = ({ maxParameters }: Pick<SqlDialect, "maxParameters">): number =>
   Math.min(COMPILED_MAX_PARAMS, maxParameters ?? COMPILED_MAX_PARAMS);
 
-/** Corta antes de que la fuente rechace la consulta: `count` son los valores que ya lleva. */
+/** Cuts before the source rejects the query: `count` is the values it already carries. */
 export function assertParamCount(dialect: SqlDialect, count: number): void {
   const max = maxParamsOf(dialect);
   if (count > max) {
@@ -73,21 +75,21 @@ export function assertParamCount(dialect: SqlDialect, count: number): void {
   }
 }
 
-/** La función de escape de una fuente sin parámetros. */
+/** The escape function of a source without parameters. */
 export type LiteralWriter = (param: QueryParam) => string;
 
-/** Si una consulta no se mandó por llevar más valores de los que caben. */
+/** Whether a query was not sent for carrying more values than fit. */
 export const hasTooManyValues = (error: unknown): boolean =>
   isAppError(error) && error.details.reason === "too_many_values";
 
 export interface CompiledQuery {
-  /** El texto para la fuente. */
+  /** The text for the source. */
   readonly sql: string;
-  /** Los valores, en el orden de sus marcas. Vacío en una fuente `inline`. */
+  /** The values, in the order of their placeholders. Empty in an `inline` source. */
   readonly params: readonly QueryParam[];
 }
 
-// ── Revisar el texto contra lo declarado ───────────────────────────────────────────────
+// ── Checking the text against what is declared ───────────────────────────────────────────────
 
 function eachReference(parts: readonly TemplatePart[], visit: (part: ReferencePart) => void): void {
   const one = (part: TextPart | ReferencePart) => {
@@ -100,8 +102,8 @@ function eachReference(parts: readonly TemplatePart[], visit: (part: ReferencePa
 }
 
 /**
- * Revisa que cada parámetro que nombra el texto esté declarado y se use como corresponde a su
- * tipo. Un parámetro declarado que el texto no usa no es un error.
+ * Checks that each parameter the text names is declared and used as corresponds to its type. A
+ * declared parameter the text does not use is not an error.
  */
 export function checkTemplate(
   template: ParsedTemplate,
@@ -123,9 +125,9 @@ export function checkTemplate(
   if (problems.length > 0) throw templateError(problems);
 }
 
-// ── Valores de cada marca ──────────────────────────────────────────────────────────────
+// ── Values of each placeholder ──────────────────────────────────────────────────────────────
 
-/** El nulo que corresponde a un parámetro sin valor, con el tipo que tendría su valor. */
+/** The null that corresponds to a parameter without a value, with the type its value would have. */
 function nullOf(declaration: QueryParameter): TypedValue {
   switch (declaration.type) {
     case "text":
@@ -143,22 +145,23 @@ function nullOf(declaration: QueryParameter): TypedValue {
   }
 }
 
-/** Un parámetro declarado cuya marca va, en esta fuente, con el nombre de su tipo. */
+/** A declared parameter whose placeholder goes, in this source, with the name of its type. */
 export interface TypedParameter {
-  /** El nombre con que se declaró. */
+  /** The name it was declared with. */
   readonly parameter: string;
-  /** Con qué tipo viaja. */
+  /** Which type it travels with. */
   readonly type: ParameterTypeKey;
 }
 
 /**
- * Los parámetros que viajaron a la fuente con su tipo escrito en la marca (`CAST($1 AS bigint)`),
- * en el orden en que aparecen. El texto y las listas no están nunca, ni el parámetro de un bloque
- * opcional que no entró a la consulta; y en una fuente que no declara `parameterTypes`, ninguno.
+ * The parameters that travelled to the source with their type written in the placeholder
+ * (`CAST($1 AS bigint)`), in the order they appear. Text and lists are never there, nor the
+ * parameter of an optional block that did not go into the query; and in a source that does not
+ * declare `parameterTypes`, none.
  *
- * Sirve para decirle a quien escribe la consulta qué declaró, cuando la fuente la rechaza: con
- * el tipo en la marca, un número ya no se compara con una columna de texto, y donde la fuente
- * pide un entero hay que declararlo entero. No trae ningún valor.
+ * It serves to tell whoever writes the query what they declared, when the source rejects it: with
+ * the type in the placeholder, a number is no longer compared with a text column, and where the
+ * source asks for an integer it has to be declared as an integer. It brings no value.
  */
 export function typedParameters(
   query: { readonly template: ParsedTemplate; readonly values: ResolvedParameters },
@@ -170,9 +173,9 @@ export function typedParameters(
   const note = (part: TextPart | ReferencePart): void => {
     if (part.kind !== "reference" || part.reference.kind !== "parameter") return;
     const declaration = byName.get(part.reference.name);
-    // Una lista va sin tipo: no está entre los que viajan con él.
+    // A list goes without type: it is not among those that travel with it.
     if (declaration === undefined || declaration.type === "list") return;
-    // El tipo con que viaja es el de su nulo: el mismo para cualquier valor.
+    // The type it travels with is that of its null: the same for any value.
     const key = parameterTypeKey(nullOf(declaration).type, null);
     if (key !== undefined && dialect.parameterTypes?.[key] !== undefined) {
       typed.set(declaration.name, key);
@@ -180,7 +183,7 @@ export function typedParameters(
   };
   for (const part of query.template.parts) {
     if (part.kind !== "block") note(part);
-    // Un bloque entra solo si todos sus parámetros tienen valor: si no, nada suyo viajó.
+    // A block goes in only if all its parameters have a value: if not, nothing of it travelled.
     else if (part.parameters.every((name) => hasValue(query.values, name)))
       part.parts.forEach(note);
   }
@@ -188,11 +191,11 @@ export function typedParameters(
 }
 
 /**
- * La referencia es a una lista. Una lista va siempre sin tipo en la marca, también en una
- * fuente que declara `parameterTypes`, y también su nulo: se usa junto a una columna
- * (`id in ({{ids}})`), que es la que le da tipo. Con tipo, una lista de números viajaría como
- * decimal (la declaración de una lista no tiene "entero"): contra una columna entera la base no
- * usaría su índice, y contra una de texto fallaría (ADR 0066).
+ * The reference is to a list. A list always goes without type in the placeholder, also in a source
+ * that declares `parameterTypes`, and also its null: it is used next to a column
+ * (`id in ({{ids}})`), which is what gives it a type. With a type, a list of numbers would travel
+ * as decimal (the declaration of a list has no "integer"): against an integer column the database
+ * would not use its index, and against a text one it would fail (ADR 0066).
  */
 function isList(declarations: ReadonlyMap<string, QueryParameter>, reference: Reference): boolean {
   return reference.kind === "parameter" && declarations.get(reference.name)?.type === "list";
@@ -202,16 +205,16 @@ function hasValue(values: ResolvedParameters, name: string): boolean {
   return (values.get(name) ?? null) !== null;
 }
 
-// ── El texto final ─────────────────────────────────────────────────────────────────────
+// ── The final text ─────────────────────────────────────────────────────────────────────
 
 /**
- * Con qué termina un trozo para que lo siguiente no se le pegue, y con qué empieza un trozo
- * para no pegarse a lo anterior: espacios, y los signos que no forman nada con su vecino.
+ * What a piece ends with so that what follows does not stick to it, and what a piece starts with so
+ * as not to stick to what precedes: spaces, and the signs that form nothing with their neighbor.
  */
 const ENDS_APART = /[ \t\n(,]/;
 const STARTS_APART = /[ \t\n,);]/;
 
-/** Escribe el texto final y junta los valores. */
+/** Writes the final text and gathers the values. */
 class QueryWriter {
   private sql = "";
   private spaceDue = false;
@@ -226,7 +229,7 @@ class QueryWriter {
     this.count = first - 1;
   }
 
-  /** Texto de quien escribió la consulta, tal cual. */
+  /** Text of whoever wrote the query, as is. */
   text(text: string): void {
     if (text === "") return;
     if (this.spaceDue && !STARTS_APART.test(text[0] ?? "")) this.sql += " ";
@@ -234,14 +237,15 @@ class QueryWriter {
     this.sql += text;
   }
 
-  /** Un corte: lo que venga después no se pega a lo que hay antes. */
+  /** A cut: what comes after does not stick to what is before. */
   cut(): void {
     if (this.sql !== "" && !ENDS_APART.test(this.sql.at(-1) ?? "")) this.spaceDue = true;
   }
 
   /**
-   * Uno o más valores, separados por comas, en el lugar de una marca. `typed` dice si la marca
-   * lleva el nombre de su tipo, donde el dialecto lo declara. Los de una lista no lo llevan.
+   * One or more values, separated by commas, in the place of a placeholder. `typed` says whether
+   * the placeholder carries the name of its type, where the dialect declares it. Those of a list do
+   * not carry it.
    */
   values(values: readonly TypedValue[], typed: boolean): void {
     const pieces = values.map((value) => this.one(value, typed));
@@ -257,14 +261,14 @@ class QueryWriter {
     const param: QueryParam = { name: `p${this.count}`, ...value };
     if (this.dialect.parameters.style !== "inline") {
       this.params.push(param);
-      // Con el nombre de su tipo, si el dialecto lo declara: `CAST($1 AS bigint)`.
+      // With the name of its type, if the dialect declares it: `CAST($1 AS bigint)`.
       return placeholder(this.dialect, this.count, param, { typed });
     }
     if (this.literal === undefined) {
       throw new AppError("internal", "A source without parameters needs its literal function");
     }
     const written = this.literal(param);
-    // La función es del conector: lo que devuelva se revisa antes de ponerlo en el texto.
+    // The function is the connector's: what it returns is checked before putting it in the text.
     if (typeof written !== "string" || written === "" || brokenTextAt(written) !== -1) {
       throw new AppError("internal", "The connector wrote a value that cannot go in the query");
     }
@@ -279,28 +283,29 @@ class QueryWriter {
 export interface CompileRequest {
   readonly template: ParsedTemplate;
   readonly declarations: readonly QueryParameter[];
-  /** Los valores ya revisados, de `resolveParameters`. */
+  /** The already checked values, from `resolveParameters`. */
   readonly values: ResolvedParameters;
   readonly context: QueryContext;
   readonly dialect: SqlDialect;
-  /** La función de escape del conector. Solo con un dialecto `inline`, y ahí es obligatoria. */
+  /** The connector's escape function. Only with an `inline` dialect, and there it is mandatory. */
   readonly literal?: LiteralWriter | undefined;
   /**
-   * El número de la primera marca, desde 1. Lo pide quien mete la consulta dentro de otra que ya
-   * lleva valores (un modelo une varios datasets en una sentencia, ADR 0237).
+   * The number of the first placeholder, from 1. It is asked for by whoever puts the query inside
+   * another that already carries values (a model joins several datasets in one statement, ADR
+   * 0237).
    */
   readonly firstParameter?: number | undefined;
 }
 
-/** Arma el texto final y sus valores. */
+/** Builds the final text and its values. */
 export function compileQuery(request: CompileRequest): CompiledQuery {
   return compileWithApplied(request).compiled;
 }
 
 /**
- * Arma el texto final y dice qué parámetros entraron en él. Lo decide el mismo recorrido que
- * escribe el texto: un parámetro que no se nombra, o que va en un bloque que quedó fuera porque
- * otro de sus parámetros no tiene valor, no entra.
+ * Builds the final text and says which parameters went into it. The same walk that writes the text
+ * decides it: a parameter that is not named, or that goes in a block that was left out because
+ * another of its parameters has no value, does not go in.
  */
 function compileWithApplied(request: CompileRequest): {
   compiled: CompiledQuery;
@@ -359,13 +364,13 @@ function compileWithApplied(request: CompileRequest): {
   return { compiled: writer.result(), applied };
 }
 
-// ── Todo junto ─────────────────────────────────────────────────────────────────────────
+// ── All together ─────────────────────────────────────────────────────────────────────────
 
 export interface PrepareRequest {
-  /** El texto de la consulta, con sus `{{...}}` y `[[...]]`. */
+  /** The query text, with its `{{...}}` and `[[...]]`. */
   readonly text: string;
   readonly declarations: readonly QueryParameter[];
-  /** Los valores que manda quien pregunta, sin revisar. */
+  /** The values sent by whoever asks, unchecked. */
   readonly input: unknown;
   readonly context: QueryContext;
   readonly dialect: SqlDialect;
@@ -375,27 +380,28 @@ export interface PrepareRequest {
 export interface PreparedQuery extends CompiledQuery {
   readonly template: ParsedTemplate;
   readonly values: ResolvedParameters;
-  /** Los valores en forma estable, para la llave de caché y la huella del historial. */
+  /** The values in stable form, for the cache key and the history fingerprint. */
   readonly normalized: JsonValue;
-  /** Las variables de contexto que usa, con su valor. Entran a la llave de caché. */
+  /** The context variables it uses, with their value. They go into the cache key. */
   readonly context: JsonValue;
   /**
-   * El texto final con cada valor cambiado por un `0`: lo mismo que va a la fuente, sin
-   * ningún valor adentro. Es lo que mira el filtro de solo lectura, para que un valor no
-   * cambie lo que el filtro ve ni salga en su mensaje.
+   * The final text with each value changed for a `0`: the same that goes to the source, without any
+   * value inside. It is what the read-only filter looks at, so that a value does not change what
+   * the filter sees or come out in its message.
    */
   readonly skeleton: string;
   /**
-   * Los parámetros que entraron al texto final. Uno declarado que la consulta no nombra, o que va
-   * en un bloque que quedó fuera, no está: su valor no llega a la fuente (ADR 0162).
+   * The parameters that went into the final text. A declared one the query does not name, or that
+   * goes in a block that was left out, is not there: its value does not reach the source (ADR
+   * 0162).
    */
   readonly applied: ReadonlySet<string>;
 }
 
-/** El valor que ocupa el lugar de cada valor en el esqueleto de una fuente sin parámetros. */
+/** The value that takes the place of each value in the skeleton of a source without parameters. */
 const NEUTRAL_LITERAL: LiteralWriter = () => "0";
 
-/** Los valores de las variables de contexto que usa el texto, en forma estable. */
+/** The values of the context variables the text uses, in stable form. */
 export function usedContext(template: ParsedTemplate, context: QueryContext): JsonValue {
   const out: Record<string, JsonValue> = {};
   const variables: ContextVariable[] = [...template.contextVariables].sort();
@@ -406,8 +412,8 @@ export function usedContext(template: ParsedTemplate, context: QueryContext): Js
 }
 
 /**
- * Los pasos del analizador en orden: lee el texto, lo revisa contra lo declarado, revisa los
- * valores y arma la consulta. Cada paso corta con su propio error.
+ * The steps of the analyzer in order: it reads the text, checks it against what is declared, checks
+ * the values and builds the query. Each step cuts with its own error.
  */
 export function prepareQuery(request: PrepareRequest): PreparedQuery {
   const template = parseTemplate(request.text, request.dialect);

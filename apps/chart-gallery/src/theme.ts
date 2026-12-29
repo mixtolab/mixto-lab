@@ -1,6 +1,6 @@
 /**
- * El tema de la galería. La construcción lo toma del tema de fábrica de `@mixto/core` y lo deja
- * en el paquete; las comprobaciones pueden entregar otro antes de que cargue la página.
+ * The gallery theme. The build takes it from the factory theme of `@mixto/core` and leaves it in
+ * the package; the checks can hand another before the page loads.
  */
 import type { ThemeTokens } from "@mixto/core";
 

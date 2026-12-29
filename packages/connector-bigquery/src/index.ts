@@ -1,6 +1,7 @@
 /**
- * Conector de la bodega en la nube con costo por lectura, la referencia de esa familia (tarea 15
- * de F1, ADR 0035). La app lo descubre sola: su `package.json` dice en `mixto.factory` que `createBigQueryConnector()` lo crea (ADR 0081).
+ * Connector of the cloud warehouse with cost per read, the reference of that family (F1 task 15, ADR 0035).
+ * The app discovers it on its own: its `package.json` says in `mixto.factory` that
+ * `createBigQueryConnector()` creates it (ADR 0081).
  */
 export { createBigQueryConnector } from "./connector";
 export {

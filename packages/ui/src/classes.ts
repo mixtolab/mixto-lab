@@ -1,20 +1,20 @@
 /**
- * Las clases de las piezas. Viven sin `"use client"` para que las usen también las pantallas que
- * se arman en el servidor: lo que un archivo de cliente exporta no se puede leer desde el
- * servidor. Solo clases que salen del tema (ADR 0141): ningún color, tamaño ni capa a mano.
+ * The classes of the pieces. They live without `"use client"` so that screens built on the server
+ * also use them: what a client file exports cannot be read from the server. Only classes that come
+ * from the theme (ADR 0141): no color, size or layer by hand.
  */
 import type { BadgeTone, ButtonVariant } from "./catalog";
 import { cn } from "./cn";
 
 /**
- * El tamaño de un control (ADR 0292): `default` es el de un formulario o una acción, y `small` el
- * de una barra de herramientas (un filtro, un selector de vista, «Nuevo»). Las alturas y la letra
- * son las de la muestra aprobada; en teléfono los dos miden lo que se toca con el dedo.
+ * The size of a control (ADR 0292): `default` is that of a form or an action, and `small` that of a
+ * toolbar (a filter, a view picker, «Nuevo»). The heights and font are those of the approved
+ * sample; on a phone both measure what is touched with a finger.
  */
 export type ControlSize = "default" | "small";
 
-// Sin `whitespace-nowrap`: un texto largo (un nombre que viene de los datos) se parte antes que
-// salirse del botón y de la pantalla.
+// Without `whitespace-nowrap`: a long text (a name coming from the data) breaks rather than stick
+// out of the button and the screen.
 const buttonBase =
   "inline-flex items-center justify-center gap-1.5 rounded-theme font-emphasis disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
@@ -43,12 +43,12 @@ export function buttonClass(
   );
 }
 
-/** Un botón de solo ícono: cuadrado, del alto de un control. */
+/** An icon-only button: square, as tall as a control. */
 export function iconButtonClass(
   variant: ButtonVariant = "ghost",
   size: ControlSize = "default",
 ): string {
-  // Sin relleno de lado: con él, el ícono no cabe en el cuadrado y queda sin ancho.
+  // Without side padding: with it, the icon does not fit in the square and is left with no width.
   return cn(
     buttonBase,
     buttonSizes[size],
@@ -64,8 +64,8 @@ const control =
 export const inputClass = cn("h-control", control);
 export const textAreaClass = cn("min-h-control py-2", control);
 /**
- * El botón de un selector o de una fecha propios (`SelectInput`, `DateInput`): tiene el aspecto de
- * un campo, con lo elegido a la izquierda y su ícono a la derecha.
+ * The button of our own picker or date (`SelectInput`, `DateInput`): it looks like a field, with
+ * what is chosen on the left and its icon on the right.
  */
 export const selectClass = cn(
   "flex h-control min-w-0 items-center justify-between gap-2 text-left data-[placeholder=true]:text-muted-foreground",
@@ -73,9 +73,9 @@ export const selectClass = cn(
 );
 
 /**
- * Un botón liviano que abre algo: un filtro o un selector. `active` lo marca con algo elegido. En
- * una barra de herramientas es un control chico; en la fila de filtros de una página, del tamaño
- * de un campo (ADR 0292).
+ * A light button that opens something: a filter or a picker. `active` marks it with something
+ * chosen. In a toolbar it is a small control; in a page's filter row, the size of a field (ADR
+ * 0292).
  */
 export function chipClass(active = false, size: ControlSize = "small"): string {
   return cn(
@@ -88,10 +88,9 @@ export function chipClass(active = false, size: ControlSize = "small"): string {
 }
 
 /**
- * Las opciones de una vista juntas en una sola pieza, como en la muestra: un carril con el
- * velo de lo agrupado y la elegida del color de una tarjeta, con su filo y levantada: así en claro
- * es más clara que el carril y en oscuro, más honda. `segmentClass` es el de
- * cada opción.
+ * The options of a view together in a single piece, as in the sample: a rail with the veil of what
+ * is grouped and the chosen one the color of a card, with its edge and raised: that way in light it
+ * is lighter than the rail and in dark, deeper. `segmentClass` is that of each option.
  */
 export function segmentedClass(size: ControlSize = "small"): string {
   return cn(
@@ -110,13 +109,13 @@ export function segmentClass(active: boolean, size: ControlSize = "small"): stri
 }
 
 /**
- * El cuadro que abre un botón. Mide a lo más el alto que queda en la pantalla (lo da Radix) y se
- * desplaza por dentro: en un teléfono, lo de abajo (un «Aplicar») siempre se alcanza (ADR 0292).
+ * The box a button opens. It measures at most the height left on the screen (Radix gives it) and
+ * scrolls inside: on a phone, what is at the bottom (an «Aplicar») is always reached (ADR 0292).
  */
 const popover =
   "layer-popover max-h-(--radix-popover-content-available-height) max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-theme border bg-menu text-menu-foreground shadow-floating";
 export const popoverContentClass = cn(popover, "p-3");
-/** El de una lista de opciones: con el relleno de un menú, para que las filas lleguen al borde. */
+/** That of a list of options: with the padding of a menu, so that the rows reach the edge. */
 export const popoverMenuClass = cn(popover, "p-1");
 export const menuContentClass =
   "layer-popover min-w-56 max-w-[calc(100vw-2rem)] rounded-theme border bg-menu p-1 text-menu-foreground shadow-floating";
@@ -126,12 +125,12 @@ export const menuItemClass =
 export const menuSeparatorClass = "my-1 h-px bg-border";
 
 /**
- * Una pestaña de una barra horizontal, sea un botón o un enlace.
+ * A tab of a horizontal bar, be it a button or a link.
  *
- * - La raya de la elegida mide 2 px (`border-b-thick`) y se apoya sobre el borde inferior de la
- *   barra (`-mb-px`), sin recorte vertical en el contenedor.
- * - El contorno de foco va por dentro (`focus-visible:-outline-offset-2`) para que la caja con
- *   desplazamiento horizontal no lo recorte.
+ * - The stripe of the chosen one measures 2 px (`border-b-thick`) and rests on the bottom edge of
+ *   the bar (`-mb-px`), without vertical clipping in the container.
+ * - The focus outline goes inside (`focus-visible:-outline-offset-2`) so that the box with
+ *   horizontal scrolling does not clip it.
  */
 export function tabItemClass(active: boolean): string {
   return cn(

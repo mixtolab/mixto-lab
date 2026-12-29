@@ -4,7 +4,7 @@ import { handleApi, NO_STORE, readBody, respond } from "@/server/api";
 import { dataModelDtoOf, getDataModelDeps } from "@/server/data-model-api";
 import { deleteDataModel, getDataModel, updateDataModel } from "@/server/data-models";
 
-// Cada petición lee la base y la sesión: nunca se guarda una respuesta.
+// Each request reads the database and the session: a response is never saved.
 export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; modelId: string }> };
@@ -18,7 +18,7 @@ export async function GET(request: Request, { params }: Params) {
   });
 }
 
-/** Cambia el nombre o la descripción. */
+/** Changes the name or the description. */
 export async function PATCH(request: Request, { params }: Params) {
   const { slug, modelId } = await params;
   return handleApi(request, slug, async (ctx) => {

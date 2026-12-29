@@ -1,10 +1,10 @@
 /**
- * Los campos calculados de un widget, para escribirlos con el editor de fórmulas (F3 tarea 27). Lee y
- * cambia el documento de página como JSON llano, el mismo que tiene el editor: no lo valida, eso lo hace
- * la revisión del servidor, que dice después qué tiene mal cada fórmula y dónde.
+ * The calculated fields of a widget, to write them with the formula editor (F3 task 27). It reads and
+ * changes the page document as plain JSON, the same the editor has: it does not validate it, that is
+ * done by the server check, which then says what is wrong with each formula and where.
  *
- * Lo guardado con razón, participación o acumulado no se convierte (ADR 0274): se muestra con la fórmula
- * que equivale, y sigue guardado como estaba.
+ * What is saved with ratio, share or cumulative is not converted (ADR 0274): it is shown with the
+ * equivalent formula, and stays saved as it was.
  */
 import { FORMULA_VARIABLE_TYPES, formulaPieces, jsonPointer } from "@mixto/core";
 import { type FormulaNode, formulaNodeSchema, printFormula } from "@mixto/core/formula";
@@ -12,39 +12,42 @@ import type { FormulaCheck, FormulaName } from "@/lib/formula-editor/assist";
 import { isRecord } from "./document";
 import type { DocumentObject, EditorDataset } from "./model";
 
-/** Un widget que lee un dataset, con lo que su forma ya tiene. */
+/** A widget that reads a dataset, with what its shape already has. */
 export interface FormulaWidget {
-  /** Su lugar en `widgets`. */
+  /** Its place in `widgets`. */
   readonly index: number;
   readonly id: string;
   readonly title: string | null;
   readonly dataset: string;
-  /** Si la forma agrupa o resume: una fórmula lleva entonces resúmenes. */
+  /** Whether the shape groups or summarizes: a formula then carries summaries. */
   readonly aggregated: boolean;
   readonly measures: readonly string[];
-  /** Los calculados que se saben leer. Cada uno dice su lugar en la lista del documento. */
+  /** The calculated ones that can be read. Each one says its place in the document list. */
   readonly calculated: readonly CalculatedField[];
   /**
-   * El nombre de cada calculado del documento que tiene uno, se sepa leer o no (uno a medio escribir
-   * también ocupa su nombre y su lugar).
+   * The name of each calculated one of the document that has one, whether it can be read or not (a
+   * half-written one also takes its name and place).
    */
   readonly named: readonly { readonly index: number; readonly name: string }[];
-  /** Si el widget se compara con otro período: solo entonces valen `COMPARED` y `CHANGE`. */
+  /**
+   * Whether the widget is compared with another period: only then `COMPARED` and `CHANGE` are
+   * valid.
+   */
   readonly comparesPeriods: boolean;
 }
 
 export type CalculatedField = {
-  /** Su lugar en `calculated` del documento, contando también los que no se saben leer. */
+  /** Its place in the document's `calculated`, also counting those that cannot be read. */
   readonly index: number;
   readonly name: string;
   readonly text: string;
 } & (
   | { readonly op: "formula" }
-  /** Razón, participación o acumulado: no se edita aquí, y se muestra su fórmula equivalente. */
+  /** Ratio, share or cumulative: it is not edited here, and its equivalent formula is shown. */
   | { readonly op: "ratio" | "share" | "cumulative" }
 );
 
-/** El calculado que se abrió para escribirlo: su lugar y su nombre en ese momento. */
+/** The calculated one that was opened to write it: its place and name at that moment. */
 export interface OpenedField {
   readonly index: number;
   readonly name: string;
@@ -52,7 +55,7 @@ export interface OpenedField {
 
 const text = (value: unknown): string | null => (typeof value === "string" ? value : null);
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
-/** Un nombre escrito como lo escribe una fórmula: `[nombre]`, con `]` doblado. */
+/** A name written as a formula writes it: `[name]`, with `]` doubled. */
 export const bracket = (name: string) => `[${name.replaceAll("]", "]]")}]`;
 
 function fieldOf(raw: unknown, index: number): CalculatedField | null {
@@ -78,7 +81,7 @@ function fieldOf(raw: unknown, index: number): CalculatedField | null {
   return null;
 }
 
-/** Los widgets del documento que leen un dataset. Los que leen un modelo usan sus métricas. */
+/** The widgets of the document that read a dataset. Those that read a model use its metrics. */
 export function formulaWidgets(document: DocumentObject | null): FormulaWidget[] {
   if (document === null) return [];
   return list(document.widgets).flatMap((raw, index) => {
@@ -113,7 +116,7 @@ export function formulaWidgets(document: DocumentObject | null): FormulaWidget[]
   });
 }
 
-/** El dataset que lee el widget, por el alias de la página. */
+/** The dataset the widget reads, by the page alias. */
 export function datasetOfWidget(
   document: DocumentObject,
   widget: FormulaWidget,
@@ -125,9 +128,10 @@ export function datasetOfWidget(
 }
 
 /**
- * Dónde está ahora el calculado que se abrió, en el documento de ahora: en su lugar si ahí sigue su
- * nombre, o si no, el único con ese nombre. `null` si ya no está, si hay dos con su nombre o si dejó de
- * ser una fórmula que se sepa leer: entonces lo escrito no se puede aplicar a ningún campo.
+ * Where the calculated one that was opened is now, in today's document: at its place if its name is
+ * still there, or otherwise, the only one with that name. `null` if it is no longer there, if there are
+ * two with its name or if it stopped being a formula that can be read: then what was typed cannot be
+ * applied to any field.
  */
 export function placeOf(widget: FormulaWidget, opened: OpenedField): number | null {
   const isFormula = (index: number) =>
@@ -142,9 +146,9 @@ export function placeOf(widget: FormulaWidget, opened: OpenedField): number | nu
 }
 
 /**
- * Lo que puede nombrar el calculado del lugar `at` del documento (o uno nuevo, al final): las columnas
- * del dataset, las medidas y los calculados anteriores del widget, y las variables de un solo valor de
- * la página.
+ * What the calculated one at place `at` of the document can name (or a new one, at the end): the
+ * dataset columns, the widget's measures and earlier calculated ones, and the single-value variables
+ * of the page.
  */
 export function namesForField(
   document: DocumentObject,
@@ -175,17 +179,20 @@ export function namesForField(
   ];
 }
 
-/** Qué es un nombre suelto en esa fórmula: una medida o un calculado anterior, o si no, una columna. */
+/**
+ * What a loose name is in that formula: a measure or an earlier calculated one, or otherwise, a column.
+ */
 export function measuresForField(widget: FormulaWidget, at: number | null): ReadonlySet<string> {
   const before = at === null ? widget.named : widget.named.filter((one) => one.index < at);
   return new Set([...widget.measures, ...before.map((one) => one.name)]);
 }
 
 /**
- * El documento con la fórmula puesta en el calculado del lugar `at` del documento, o en uno nuevo al
- * final con ese nombre. Cambia solo ese calculado, y solo si en ese lugar del widget sigue una fórmula
- * con ese nombre: si no, devuelve `null` y nada cambia, para no escribir sobre otro campo. Dice también
- * en qué lugar quedó. No toca lo que recibe. `showFormula`, si estaba, se queda.
+ * The document with the formula put in the calculated one at place `at` of the document, or in a new
+ * one at the end with that name. It changes only that calculated one, and only if at that place of the
+ * widget there is still a formula with that name: otherwise, it returns `null` and nothing changes, so
+ * as not to write over another field. It also says at which place it ended up. It does not touch what
+ * it receives. `showFormula`, if it was there, stays.
  */
 export function withFormula(
   document: DocumentObject,
@@ -212,8 +219,8 @@ export function withFormula(
 }
 
 /**
- * Lo que dijo la revisión del servidor del calculado del lugar `at` del documento, con la ruta dentro de
- * su fórmula.
+ * What the server check said of the calculated one at place `at` of the document, with the path inside
+ * its formula.
  */
 export function reviewOfField(
   problems: readonly {
@@ -227,7 +234,8 @@ export function reviewOfField(
   const prefix = jsonPointer(["widgets", widget.index, "data", "shape", "calculated", at]);
   const formula = `${prefix}/formula`;
   return problems.flatMap((one) => {
-    // Un problema del calculado entero (su nombre, o la fórmula sin lugar) se dice sobre toda ella.
+    // A problem of the whole calculated one (its name, or the formula without a place) is said over
+    // all of it.
     const path =
       one.path === formula || one.path.startsWith(`${formula}/`)
         ? one.path.slice(formula.length)
@@ -239,8 +247,8 @@ export function reviewOfField(
 }
 
 /**
- * Lo que se sabe sin preguntarle al servidor: que cada nombre exista. Lo demás (tipos, niveles, monedas,
- * permisos) lo dice la revisión del servidor cuando la fórmula ya está en el documento.
+ * What is known without asking the server: that each name exists. The rest (types, levels, currencies,
+ * permissions) is said by the server check when the formula is already in the document.
  */
 export function namesCheck(
   names: readonly FormulaName[],

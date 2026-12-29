@@ -1,9 +1,9 @@
 /**
- * Familia de API: un servicio HTTP de solo lectura que entrega las tablas por páginas, como las
- * lee el conector de API (`GET /v1/tablas/<tabla>?page=1&limit=1000`, con los registros en
- * `datos`). La dirección base de la conexión termina en `/v1`.
- * Pide una ficha. Guarda en memoria las tablas que sirve, con un tope de filas: si lo pasan, no
- * parte. Las ventas de un tamaño grande se cargan en una base o en archivos.
+ * API family: a read-only HTTP service that delivers the tables by pages, as the API connector
+ * reads them (`GET /v1/tablas/<table>?page=1&limit=1000`, with the records in `datos`). The base
+ * address of the connection ends in `/v1`. It asks for a token. It keeps in memory the tables it
+ * serves, with a row cap: if they pass it, it does not start. The sales of a large size are loaded
+ * into a database or into files.
  */
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type Server } from "node:http";
@@ -14,7 +14,7 @@ import { type Row, TABLES, type TableName } from "./schema";
 export const DEFAULT_API_TABLES: readonly TableName[] = ["trafico", "dotacion", "presupuestos"];
 export const DEFAULT_API_MAX_ROWS = 600_000;
 const MAX_PAGE_SIZE = 10_000;
-/** Donde empieza el servicio: es parte de la dirección base de la conexión. */
+/** Where the service starts: it is part of the base address of the connection. */
 export const API_BASE_PATH = "/v1";
 
 export interface ApiServiceOptions {
@@ -96,7 +96,7 @@ export async function createApiService(
   return { manifest, handle };
 }
 
-/** Sirve por HTTP en este equipo. `host` es el de loopback salvo que se pida otro. */
+/** Serves over HTTP on this machine. `host` is the loopback one unless another is asked for. */
 export async function listen(
   service: ApiService,
   port: number,
@@ -122,7 +122,7 @@ export async function listen(
       outgoing.end(body);
     });
   });
-  // Una petición que no termina de llegar se corta.
+  // A request that does not finish arriving is cut.
   server.requestTimeout = 30_000;
   server.headersTimeout = 15_000;
   await new Promise<void>((ready, failed) => {

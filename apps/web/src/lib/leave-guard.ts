@@ -1,7 +1,7 @@
 /**
- * Saber si un clic en un enlace saca a la persona de la pantalla en que está, dentro de la misma
- * pestaña. Lo usa el editor para preguntar antes de perder cambios sin guardar: el aviso propio
- * del navegador solo salta al cerrar o recargar, no al cambiar de pantalla dentro de la app.
+ * Know whether a click on a link takes the person out of the screen they are on, within the same
+ * tab. The editor uses it to ask before losing unsaved changes: the browser's own notice only fires
+ * on closing or reloading, not on changing screens inside the app.
  */
 export interface ClickInfo {
   defaultPrevented: boolean;
@@ -14,15 +14,15 @@ export interface ClickInfo {
 
 export interface LinkInfo {
   href: string;
-  /** El atributo `target` del enlace; vacío si no tiene. */
+  /** The `target` attribute of the link; empty if it has none. */
   target: string;
-  /** El enlace descarga un archivo en vez de abrir una pantalla. */
+  /** The link downloads a file instead of opening a screen. */
   download: boolean;
 }
 
 export function leavesPage(click: ClickInfo, link: LinkInfo, currentHref: string): boolean {
   if (click.defaultPrevented || click.button !== 0) return false;
-  // Con una tecla de estas el navegador abre otra pestaña o ventana: esta pantalla sigue.
+  // With one of these keys the browser opens another tab or window: this screen stays.
   if (click.metaKey || click.ctrlKey || click.shiftKey || click.altKey) return false;
   if (link.download || (link.target !== "" && link.target !== "_self")) return false;
   let to: URL;
@@ -33,7 +33,7 @@ export function leavesPage(click: ClickInfo, link: LinkInfo, currentHref: string
   } catch {
     return false;
   }
-  // Salir a otro sitio recarga la página entera: de eso avisa el navegador.
+  // Going out to another site reloads the whole page: the browser warns about that.
   if (to.origin !== from.origin) return false;
   return to.pathname !== from.pathname || to.search !== from.search;
 }

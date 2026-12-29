@@ -1,36 +1,36 @@
 /**
- * Documentos guardados con versión de esquema. Todo lo que la app guarda como documento (el tema,
- * los datasets, las páginas y los que vengan) lleva `schemaVersion` en la raíz. Los problemas
- * con ruta y razón de cada uno salen de `documents-problems.ts` (ADR 0151).
+ * Saved documents with a schema version. Everything the app stores as a document (the theme, the
+ * datasets, the pages and whatever comes) carries `schemaVersion` at the root. The problems with
+ * the path and reason of each one come out of `documents-problems.ts` (ADR 0151).
  *
- * Reglas:
- * - Una versión publicada no cambia nunca. Para cambiar la forma se agrega una versión nueva
- *   con su conversión desde la anterior.
- * - Al leer, un documento de una versión anterior se convierte paso a paso hasta la actual, y
- *   cada paso se valida contra el esquema de la versión a la que llega.
- * - Un documento de una versión más nueva que la app se rechaza: no se adivina ni se recorta.
- *   Quien lo lee recibe el motivo `newer_version` y no debe guardar encima.
- * - `schemaVersion` es una clave reservada: ningún esquema de documento la declara.
+ * Rules:
+ * - A published version never changes. To change the shape, a new version is added with its
+ *   conversion from the previous one.
+ * - When reading, a document of an earlier version is converted step by step up to the current one,
+ *   and each step is validated against the schema of the version it arrives at.
+ * - A document of a version newer than the app is rejected: nothing is guessed or trimmed. Whoever
+ *   reads it receives the reason `newer_version` and must not save over it.
+ * - `schemaVersion` is a reserved key: no document schema declares it.
  *
- * La prueba `documents.contract.test.ts` hace cumplir las reglas con los esquemas congelados en
- * `packages/core/schemas` y los ejemplos de cada versión en `packages/core/fixtures`.
+ * The test `documents.contract.test.ts` enforces the rules with the frozen schemas in
+ * `packages/core/schemas` and the examples of each version in `packages/core/fixtures`.
  */
 import type { z } from "zod";
 import { AppError, isAppError } from "./errors";
 
-/** Clave reservada que lleva todo documento guardado en la raíz. */
+/** Reserved key that every saved document carries at the root. */
 export const SCHEMA_VERSION_KEY = "schemaVersion";
 
 /**
- * Por qué se rechazó un documento. Va en `details.reason` del error.
- * - `not_an_object`: lo guardado no es un objeto.
- * - `missing_version`: no trae `schemaVersion`, o no es un entero desde 1.
- * - `newer_version`: lo escribió una versión más nueva de la app. No es un documento dañado:
- *   se arregla actualizando la app, y mientras tanto no se guarda encima.
- * - `schema_mismatch`: no calza con el esquema de la versión que declara.
- * - `reserved_key`: al guardar, el valor trae la clave reservada `schemaVersion`.
- * - `upgrade_failed`: el documento era válido en su versión y la conversión falló. Es un error
- *   de la app, no del documento, y sale con código `internal`.
+ * Why a document was rejected. It goes in `details.reason` of the error.
+ * - `not_an_object`: what is stored is not an object.
+ * - `missing_version`: it does not carry `schemaVersion`, or it is not an integer from 1.
+ * - `newer_version`: a newer version of the app wrote it. It is not a damaged document: it is fixed
+ *   by updating the app, and meanwhile it is not saved over.
+ * - `schema_mismatch`: it does not fit the schema of the version it declares.
+ * - `reserved_key`: when saving, the value brings the reserved key `schemaVersion`.
+ * - `upgrade_failed`: the document was valid in its version and the conversion failed. It is an
+ *   error of the app, not of the document, and comes out with code `internal`.
  */
 export type DocumentErrorReason =
   | "not_an_object"
@@ -53,7 +53,7 @@ function isReason(value: unknown): value is DocumentErrorReason {
   return typeof value === "string" && REASONS.has(value);
 }
 
-/** El motivo por el que `parse` o `serialize` rechazó un documento, o null si es otro error. */
+/** The reason why `parse` or `serialize` rejected a document, or null if it is another error. */
 export function documentErrorReason(error: unknown): DocumentErrorReason | null {
   if (!isAppError(error)) return null;
   const reason = error.details.reason;
@@ -63,17 +63,17 @@ export function documentErrorReason(error: unknown): DocumentErrorReason | null 
 export type Upgrade = (previous: unknown) => unknown;
 
 export interface DocumentDefinition<T> {
-  /** Nombre estable del tipo de documento, por ejemplo "theme". */
+  /** Stable name of the document type, for example "theme". */
   readonly kind: string;
-  /** Versión actual: la más alta de `versions`. */
+  /** Current version: the highest of `versions`. */
   readonly currentVersion: number;
-  /** Esquema de cada versión publicada, desde la 1. */
+  /** Schema of each published version, from 1. */
   readonly versions: Readonly<Record<number, z.ZodType>>;
-  /** Conversión de la versión N a la N+1, para cada N menor que la actual. */
+  /** Conversion from version N to N+1, for each N lower than the current one. */
   readonly upgrades: Readonly<Record<number, Upgrade>>;
-  /** Lee un documento guardado de cualquier versión y lo devuelve en la versión actual. */
+  /** Reads a saved document of any version and returns it in the current version. */
   parse(raw: unknown): { value: T; upgradedFrom: number | null };
-  /** Valida un documento en la versión actual y le pone su número de versión. */
+  /** Validates a document in the current version and gives it its version number. */
   serialize(value: T): Record<string, unknown> & { schemaVersion: number };
 }
 
@@ -91,7 +91,7 @@ export function defineDocument<S extends z.ZodType<Record<string, unknown>>>(opt
   upgrades: Record<number, Upgrade>;
 }): DocumentDefinition<z.output<S>> {
   const { kind, current } = options;
-  // El tipo de documento da nombre a archivos (esquemas congelados y ejemplos).
+  // The document type names files (frozen schemas and examples).
   if (!KIND.test(kind)) {
     throw new Error(`${kind}: kind must be lowercase letters, digits and dashes`);
   }
@@ -112,7 +112,7 @@ export function defineDocument<S extends z.ZodType<Record<string, unknown>>>(opt
       throw new Error(`${kind}: missing upgrade from version ${n} to ${n + 1}`);
     }
   }
-  // Una conversión que no lleva a ninguna versión es un error al declarar, no algo que ignorar.
+  // A conversion that leads to no version is an error when declaring, not something to ignore.
   for (const key of Object.keys(upgrades)) {
     const n = Number(key);
     if (!VERSION_KEY.test(key) || n >= currentVersion) {
@@ -181,8 +181,8 @@ export function defineDocument<S extends z.ZodType<Record<string, unknown>>>(opt
         } catch (cause) {
           throw upgradeFailed(n, `upgrade from version ${n} to ${n + 1} threw`, cause);
         }
-        // El documento era válido en la versión n: si el resultado no calza con la n+1, la
-        // conversión está mal. No se culpa al documento.
+        // The document was valid in version n: if the result does not fit n+1, the conversion is
+        // wrong. The document is not blamed.
         const upgraded = schemaOf(n + 1).safeParse(next);
         if (!upgraded.success) {
           throw upgradeFailed(
@@ -194,7 +194,8 @@ export function defineDocument<S extends z.ZodType<Record<string, unknown>>>(opt
         data = upgraded.data;
       }
       return {
-        // `data` ya pasó por el esquema actual: lo leyó en esa versión o lo validó el último paso.
+        // `data` already went through the current schema: it was read in that version or the last
+        // step validated it.
         value: data as z.output<S>,
         upgradedFrom: schemaVersion < currentVersion ? schemaVersion : null,
       };

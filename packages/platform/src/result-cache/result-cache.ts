@@ -1,60 +1,62 @@
 /**
- * Caché de resultados de consultas (tarea 10 de F1, ADR 0041). Guarda un resultado ya calculado,
- * comprimido, en el adaptador de caché de la instalación (el del ADR 0012) y, si es grande, en el
- * almacenamiento de archivos con solo la referencia en la caché. Y pone a una sola instancia a
- * calcular un resultado que varias piden a la vez: las demás esperan lo que esa deje.
+ * Cache of query results (F1 task 10, ADR 0041). It stores an already computed result, compressed,
+ * in the installation's cache adapter (that of ADR 0012) and, if it is large, in the file storage
+ * with only the reference in the cache. And it puts a single instance to compute a result that
+ * several ask for at once: the others wait for what that one leaves.
  *
- * No sabe qué es un resultado: guarda un valor JSON bajo una llave que arma quien llama. La llave
- * (con la huella de la consulta y la decisión de acceso de quien pide) es de `apps/web`, que
- * es quien conoce el contrato de acceso a datos (ADR 0032). Aquí solo se garantiza lo que toca
- * al almacenamiento:
+ * It does not know what a result is: it stores a JSON value under a key that the caller builds. The
+ * key (with the fingerprint of the query and the access decision of whoever asks) belongs to
+ * `apps/web`, which is the one that knows the data access contract (ADR 0032). Here only what
+ * concerns storage is guaranteed:
  *
- * - **Se guarda lo que se entrega.** El valor que entra es el que sale; nada se recalcula ni se
- *   filtra después. Quien llama pone adentro todo lo que quiera servir.
- * - **Lo guardado se fecha al empezar a calcular, nunca al terminar** (ADR 0041), igual por
- *   `serve` que por `put`. Si al volver ya pasó su política o el tope de vida, se entrega a quien
- *   lo pidió pero no se guarda: la caché nunca sirve algo más viejo que su política.
- * - **Lo vencido se entrega solo si quien llama lo pide** (`staleMs`, tarea 31, ADR 0111): un
- *   resultado que venció hace menos que `staleMs` (y que no pasó el tope de vida) se devuelve
- *   marcado `stale`, sin calcular ni reclamar nada, y quien llama decide cómo refrescarlo
- *   (`refresh`). Sin `staleMs`, nada vencido se entrega nunca.
- * - **Lo vigente y lo vencido viven en claves distintas, y cada una vence en el adaptador** (ADR
- *   0111, "Cambios de la revisión"). La entrada de siempre vive lo que le queda a su política, ni
- *   un instante más: quien no pidió lo vencido no encuentra nada pasado de su política, tenga la
- *   hora que tenga el reloj de su proceso, porque ese plazo lo cuenta el servicio de caché (ADR
- *   0075 y 0097). Quien guarda con `keepStaleMs` (o `staleMs`, en `serve`) deja además una copia
- *   aparte, que vive `keepStaleMs` más; solo la lee quien pidió lo vencido, así que ese tope
- *   también lo cuenta el servicio. Lo que nace vencido no se guarda en ninguna de las dos.
- * - **Nada del almacenamiento falla una consulta.** Si leer, escribir o reclamar falla (la base
- *   de la caché, el almacén de archivos, un archivo dañado), se anota y se sigue como si no
- *   hubiera caché. Un resultado guardado que no se puede leer entero es un fallo de caché, no un
- *   dato: se vuelve a calcular.
- * - **Una consulta, aunque sean veinte.** Quien no encuentra el resultado reclama la llave con
- *   `setIfAbsent` (atómico en la base, entre instancias). El que gana calcula; los demás esperan
- *   mirando la caché cada pocos milisegundos, sin tomar una conexión ni abrir una transacción.
- *   Quien gana vuelve a mirar la caché antes de calcular (otro pudo terminar justo antes). El
- *   reclamo vence solo, y el que calcula lo renueva mientras vive: si su proceso muere, otro lo
- *   toma en segundos. El reclamo tiene dueño (un valor único por intento, que no se repite entre
- *   procesos ni entre reclamos) y se renueva y se suelta solo si sigue siendo de ese dueño: si
- *   el reclamo venció y otro lo tomó, quien vuelve tarde no lo renueva ni lo borra; si venció y
- *   nadie lo tomó, lo vuelve a reclamar con su mismo dueño (ADR 0075).
- *   Si el que calcula falla, no se guarda nada: los demás vuelven a reclamar,
- *   uno de ellos calcula y a quien no le toca sigue esperando, dentro de su propio plazo.
- * - **Los que esperan reciben el cálculo que esperaban** (ADR 0130). Quien calcula deja,
- *   antes de soltar el reclamo, una entrega bajo el dueño del reclamo (`qdeliver/…/<dueño>`),
- *   con lo mismo que él devuelve, también si nació vencido y no se guardó. Quien espera lee al
- *   dueño del reclamo vivo y toma la entrega de ese dueño: nunca la de otro cálculo. La entrega
- *   no es una entrada de la caché: nadie que no haya visto el reclamo vivo la encuentra, y una
- *   petición que llega después de que el cálculo terminó calcula de nuevo. Si se pierde (vence,
- *   la expulsan, su archivo no calza), el que esperaba calcula: una consulta de más.
- * - **Cada espera tiene su plazo y su señal.** Esperar a otro cuenta como esperar a la fuente: no
- *   dura más que el tiempo de la consulta, y se corta si quien pidió se fue.
- * - **Ninguna operación del almacenamiento se espera sin plazo** (ADR 0083, revisión). Cada
- *   llamada a la caché y a `keep` se espera `operationMs` como mucho, y cada llamada al almacén
- *   de archivos, `fileOperationMs`. Si no respondió, cuenta como fallida, igual que un error: se
- *   anota y se sigue como si no hubiera caché. El plazo lo lleva un reloj de este proceso, así
- *   que no depende de que nada responda. Lo que se dejó de esperar puede llegar igual, más
- *   tarde; qué pasa entonces está en cada llamada.
+ * - **What is delivered is stored.** The value that goes in is the one that comes out; nothing is
+ *   recalculated or filtered afterwards. The caller puts inside everything they want to serve.
+ * - **What is stored is dated on starting to compute, never on finishing** (ADR 0041), the same
+ *   through `serve` as through `put`. If on returning its policy or the life cap has already
+ *   passed, it is delivered to whoever asked but not stored: the cache never serves anything older
+ *   than its policy.
+ * - **The expired is delivered only if the caller asks** (`staleMs`, task 31, ADR 0111): a result
+ *   that expired less than `staleMs` ago (and that did not pass the life cap) is returned marked
+ *   `stale`, without computing or claiming anything, and the caller decides how to refresh it
+ *   (`refresh`). Without `staleMs`, nothing expired is ever delivered.
+ * - **The current and the expired live in different keys, and each one expires in the adapter**
+ *   (ADR 0111, "Cambios de la revisión"). The usual entry lives what its policy has left, not an
+ *   instant more: whoever did not ask for the expired finds nothing past its policy, whatever time
+ *   the clock of their process shows, because the cache service counts that term (ADR 0075 and
+ *   0097). Whoever stores with `keepStaleMs` (or `staleMs`, in `serve`) also leaves a separate
+ *   copy, which lives `keepStaleMs` more; only whoever asked for the expired reads it, so the
+ *   service also counts that cap. What is born expired is not stored in either of the two.
+ * - **Nothing in storage fails a query.** If reading, writing or claiming fails (the cache
+ *   database, the file store, a damaged file), it is noted and it carries on as if there were no
+ *   cache. A stored result that cannot be read whole is a cache failure, not a piece of data: it is
+ *   computed again.
+ * - **One query, even if they are twenty.** Whoever does not find the result claims the key with
+ *   `setIfAbsent` (atomic in the database, between instances). The winner computes; the others wait
+ *   looking at the cache every few milliseconds, without taking a connection or opening a
+ *   transaction. The winner looks at the cache again before computing (another may have finished
+ *   just before). The claim expires on its own, and whoever computes renews it while alive: if
+ *   their process dies, another takes it within seconds. The claim has an owner (a unique value per
+ *   attempt, which is not repeated between processes or between claims) and is renewed and released
+ *   only if it still belongs to that owner: if the claim expired and another took it, whoever comes
+ *   back late neither renews nor deletes it; if it expired and no one took it, they claim it again
+ *   with their same owner (ADR 0075). If whoever computes fails, nothing is stored: the others
+ *   claim again, one of them computes and whoever does not get it goes on waiting, within their own
+ *   deadline.
+ * - **Those waiting receive the computation they were waiting for** (ADR 0130). Whoever computes
+ *   leaves, before releasing the claim, a delivery under the claim's owner (`qdeliver/…/<owner>`),
+ *   with the same thing it returns, also if it was born expired and was not stored. Whoever waits
+ *   reads the owner of the live claim and takes that owner's delivery: never that of another
+ *   computation. The delivery is not a cache entry: no one who has not seen the live claim finds
+ *   it, and a request that arrives after the computation ended computes again. If it is lost
+ *   (expires, gets evicted, its file does not match), the one waiting computes: one extra query.
+ * - **Each wait has its deadline and its signal.** Waiting for another counts as waiting for the
+ *   source: it does not last longer than the query time, and it is cut if whoever asked left.
+ * - **No storage operation is awaited without a deadline** (ADR 0083, review). Each call to the
+ *   cache and to `keep` is awaited `operationMs` at most, and each call to the file store,
+ *   `fileOperationMs`. If it did not answer, it counts as failed, the same as an error: it is noted
+ *   and it carries on as if there were no cache. The deadline is carried by a clock of this
+ *   process, so it does not depend on anything answering. What stopped being awaited may arrive all
+ *   the same, later; what happens then is in each call.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
@@ -67,24 +69,27 @@ import type { FileStore } from "../files/types";
 const gzip = promisify(gzipCallback);
 const gunzip = promisify(gunzipCallback);
 
-/** El formato de lo guardado. Si cambia, lo viejo se lee como "no hay" y se vuelve a calcular. */
+/**
+ * The format of what is stored. If it changes, the old is read as "there is none" and computed
+ * again.
+ */
 const ENTRY_VERSION = 1;
-/** Carpeta de los resultados grandes en el almacén de archivos, y prefijo de sus entradas. */
+/** Folder of large results in the file store, and prefix of their entries. */
 export const RESULT_FOLDER = "qres";
 const FLIGHT_FOLDER = "qflight";
-/** Prefijo de la copia que se entrega vencida (ADR 0111): el mismo sobre, en otra clave. */
+/** Prefix of the copy that is delivered expired (ADR 0111): the same envelope, in another key. */
 const STALE_FOLDER = "qstale";
-/** Carpeta de las entregas a los que esperaban un cálculo (ADR 0130), una por dueño del reclamo. */
+/** Folder of the deliveries to those waiting for a computation (ADR 0130), one per claim owner. */
 export const DELIVERY_FOLDER = "qdeliver";
 /**
- * Cuánto vive una entrega, por defecto. Una espera mira cada `pollMs.max` (250 ms): 30 segundos
- * son más de cien vueltas de margen. Si el que esperaba llega después, calcula (ADR 0130).
+ * How long a delivery lives, by default. A wait looks every `pollMs.max` (250 ms): 30 seconds are
+ * more than a hundred rounds of margin. If the one waiting arrives later, it computes (ADR 0130).
  */
 const DEFAULT_DELIVERY_MS = 30_000;
 /**
- * Cuántas renovaciones de una misma petición pueden estar sin respuesta a la vez. Tres latidos
- * son un plazo entero del reclamo: si en todo ese rato ninguna respondió, lanzar más no lo
- * salva, y cada una ocupa una conexión de la caché mientras no responda.
+ * How many renewals of one same request can be unanswered at once. Three heartbeats are a whole
+ * claim term: if in all that time none answered, launching more does not save it, and each one
+ * takes up a cache connection while it does not answer.
  */
 const MAX_PENDING_RENEWALS = 3;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -93,56 +98,56 @@ const DIGEST = /^[0-9a-f]{64}$/;
 export interface ResultCacheOptions {
   cache: Cache;
   files: FileStore;
-  /** Desde cuántos bytes, ya comprimido, un resultado va al almacén de archivos. */
+  /** From how many bytes, already compressed, a result goes to the file store. */
   inlineMaxBytes: number;
-  /** Lo más que vive un resultado guardado, también si su política no vence. */
+  /** The most a stored result lives, also if its policy does not expire. */
   maxAgeMs: number;
   /**
-   * El reloj de la app: de él salen `storedAt` (cuándo empezó a calcularse lo guardado) y qué tan
-   * vigente está.
+   * The app's clock: from it come `storedAt` (when what is stored started being computed) and how
+   * current it is.
    */
   now?: Clock;
-  /** Cuánto dura el reclamo sin renovarse. Por defecto 15 segundos. */
+  /** How long the claim lasts without being renewed. By default 15 seconds. */
   leaseMs?: number;
-  /** Cada cuánto mira quien espera, de menos a más. Por defecto de 40 a 250 milisegundos. */
+  /** How often whoever waits looks, from less to more. By default from 40 to 250 milliseconds. */
   pollMs?: { min: number; max: number };
   /**
-   * El reloj con que se cuenta `waitMs`, en milisegundos de un reloj que no retrocede. Por defecto
-   * `performance.now`, el mismo con que el motor cuenta el tiempo de la consulta (ADR 0153). Sirve
-   * para que una prueba diga ella cuánto pasó, en vez de medir la máquina (ADR 0168).
+   * The clock with which `waitMs` is counted, in milliseconds of a clock that does not go back. By
+   * default `performance.now`, the same with which the engine counts the query time (ADR 0153). It
+   * serves for a test to say itself how much passed, instead of measuring the machine (ADR 0168).
    */
   waitClock?: () => number;
   /**
-   * Lo más que se espera a una operación de la caché y a `keep`. Pasado ese plazo la operación
-   * cuenta como fallida. Por defecto 5 segundos: son operaciones sobre una sola entrada, y lo
-   * que se espera antes de calcular sale del tiempo de la consulta.
+   * The most waited for a cache operation and for `keep`. Past that deadline the operation counts
+   * as failed. By default 5 seconds: they are operations on a single entry, and what is waited
+   * before computing comes out of the query time.
    */
   operationMs?: number;
   /**
-   * Lo más que se espera a una operación del almacén de archivos, que mueve resultados grandes.
-   * Por defecto 30 segundos, el plazo que ya tiene cada llamada al almacén en S3.
+   * The most waited for a file store operation, which moves large results. By default 30 seconds,
+   * the deadline each call to the store already has in S3.
    */
   fileOperationMs?: number;
   /**
-   * Cuánto vive en el adaptador lo que quien calculó entrega a los que esperaban (ADR 0130). Si
-   * el que esperaba no lo recoge dentro de este plazo, calcula. Por defecto 30 segundos.
+   * How long what whoever computed delivers to those waiting lives in the adapter (ADR 0130). If
+   * the one waiting does not pick it up within this term, it computes. By default 30 seconds.
    */
   deliveryMs?: number;
-  /** Cómo se anotan los fallos del almacenamiento. Sin esto se ignoran. */
+  /** How storage failures are noted. Without this they are ignored. */
   onError?: (event: string, error: unknown) => void;
 }
 
-/** Lo que se guarda en la caché: el valor comprimido, o dónde está. */
+/** What is stored in the cache: the compressed value, or where it is. */
 interface Envelope {
   v: number;
   storedAt: string;
-  /** Tamaño del JSON sin comprimir. */
+  /** Size of the uncompressed JSON. */
   size: number;
   body: { inline: string } | { file: string; bytes: number; sha256: string };
   [key: string]: JsonValue;
 }
 
-/** Un resultado leído de la caché. */
+/** A result read from the cache. */
 export interface StoredResult<T> {
   value: T;
   storedAt: Date;
@@ -150,89 +155,97 @@ export interface StoredResult<T> {
 
 export interface ServedResult<T> extends StoredResult<T> {
   /**
-   * `cache`: lo guardado, o lo que dejó otra petición que lo calculaba. `computed`: lo calculó
-   * esta; entonces `storedAt` es cuándo empezó a calcular, aunque ya no valga y no se haya guardado.
-   * `stale`: lo guardado, ya vencido, dentro de lo que quien llamó aceptó (`staleMs`); `expiresAt`
-   * está en el pasado y nadie lo está refrescando por esta llamada.
+   * `cache`: what was stored, or what another request that was computing it left. `computed`: this
+   * one computed it; then `storedAt` is when it started computing, even if it is no longer good and
+   * was not stored. `stale`: what was stored, already expired, within what the caller accepted
+   * (`staleMs`); `expiresAt` is in the past and no one is refreshing it through this call.
    */
   origin: "cache" | "computed" | "stale";
   /**
-   * Hasta cuándo vale. `null` si no vence (la política manual, dentro del tope de vida). En un
-   * resultado `computed` puede ser un instante ya pasado: se entregó, pero no se guardó.
+   * Until when it is good. `null` if it does not expire (the manual policy, within the life cap).
+   * In a `computed` result it may be an already past instant: it was delivered, but not stored.
    */
   expiresAt: Date | null;
 }
 
 export interface ResultKey {
-  /** Va en el nombre de las entradas y de los archivos: un identificador en minúsculas. */
+  /** It goes in the name of entries and files: a lowercase identifier. */
   workspaceId: string;
-  /** SHA-256 en hexadecimal de todo lo que hace distinta a una consulta. */
+  /** SHA-256 in hexadecimal of everything that makes a query different. */
   digest: string;
 }
 
 export interface ServeRequest<T extends JsonValue> extends ResultKey {
-  /** Hasta cuándo vale un resultado guardado en `storedAt`. `null` si no vence. */
+  /** Until when a result stored at `storedAt` is good. `null` if it does not expire. */
   expiresOf: (storedAt: Date) => Date | null;
   /**
-   * Cuánto después de vencido se acepta un resultado guardado (ADR 0111). Sin esto, o en cero,
-   * lo vencido nunca se entrega. Con esto, `serve` devuelve lo vencido (`origin: "stale"`) en vez
-   * de calcular, y lo que se guarda vive en el adaptador esta cantidad más que su política.
+   * How long after expiry a stored result is accepted (ADR 0111). Without this, or at zero, the
+   * expired is never delivered. With this, `serve` returns the expired one (`origin: "stale"`)
+   * instead of computing, and what is stored lives in the adapter this amount longer than its
+   * policy.
    */
   staleMs?: number | undefined;
   /**
-   * Cuánto después de su vencimiento vive en el adaptador lo que se guarde aquí. Sin esto, lo
-   * mismo que `staleMs`. Quien no entrega lo vencido (el precalentado, por ejemplo) pero guarda
-   * para quien sí lo entrega, lo pasa sin `staleMs`: guarda para otros, no lee para sí.
+   * How long after its expiry what is stored here lives in the adapter. Without this, the same as
+   * `staleMs`. Whoever does not deliver the expired (prewarming, for example) but stores for
+   * whoever does, passes it without `staleMs`: it stores for others, does not read for itself.
    */
   keepStaleMs?: number | undefined;
   /**
-   * Calcula el resultado. Solo lo llama quien gana el reclamo. Lo que devuelve se fecha desde que
-   * se llamó, no desde que terminó: la lectura de la fuente ocurre dentro.
+   * Computes the result. Only whoever wins the claim calls it. What it returns is dated from when
+   * it was called, not from when it finished: the source read happens inside.
    */
   compute: () => Promise<T>;
   /**
-   * Se pregunta después de calcular y antes de guardar: si da `false` (o falla), lo calculado se
-   * entrega a quien lo pidió pero no se guarda. Es para quien sabe que la llave pudo dejar de
-   * describir lo calculado mientras corría (lo cargado en el almacén cambió, por ejemplo).
+   * It is asked after computing and before storing: if it gives `false` (or fails), what was
+   * computed is delivered to whoever asked but not stored. It is for whoever knows that the key may
+   * have stopped describing what was computed while it ran (what is loaded in the store changed,
+   * for example).
    */
   keep?: () => Promise<boolean>;
-  /** Cuánto se espera, como máximo, a que otro lo termine. */
+  /** How long to wait, at most, for another to finish it. */
   waitMs: number;
   signal?: AbortSignal | undefined;
-  /** El error cuando `signal` se activa mientras se espera. */
+  /** The error when `signal` is triggered while waiting. */
   onAbort: () => Error;
-  /** El error cuando se acaba `waitMs` sin que nadie termine. */
+  /** The error when `waitMs` runs out without anyone finishing. */
   onTimeout: () => Error;
 }
 
 export interface ResultCache {
-  /** El resultado guardado, si hay uno entero y legible. Nunca lanza por un fallo del almacenamiento. */
+  /** The stored result, if there is a whole and readable one. It never throws for a storage failure. */
   read<T extends JsonValue>(key: ResultKey): Promise<StoredResult<T> | undefined>;
-  /** Lo entrega de la caché si está vigente; si no, lo calcula una sola instancia y lo guarda. */
+  /**
+   * Delivers it from the cache if it is current; if not, a single instance computes and stores it.
+   */
   serve<T extends JsonValue>(request: ServeRequest<T>): Promise<ServedResult<T>>;
   /**
-   * Guarda un resultado que ya se calculó, sin reclamar la llave ni esperar a nadie. Es para
-   * quien no puede sostener el reclamo mientras calcula (la cola de consultas largas, que se
-   * corta entre llamadas). Pisa lo que hubiera: la llave dice que es lo mismo. Nunca lanza por un
-   * fallo del almacenamiento: se anota y el resultado simplemente no queda guardado.
+   * Stores a result that was already computed, without claiming the key or waiting for anyone. It
+   * is for whoever cannot hold the claim while computing (the long query queue, which is cut
+   * between calls). It overwrites whatever there was: the key says it is the same. It never throws
+   * for a storage failure: it is noted and the result simply is not stored.
    */
   put(request: PutRequest, value: JsonValue): Promise<void>;
   /**
-   * Recalcula una llave sin que nadie la espere, para quien entregó lo vencido (ADR 0111). Toma el
-   * mismo reclamo con dueño que `serve` (ADR 0075): a lo más una instancia calcula una llave a la
-   * vez, sea un refresco o un lector que ya no podía recibir lo vencido. Si el reclamo es de otro
-   * no espera ni calcula (`busy`); si ya hay algo vigente no calcula (`fresh`); si falla el
-   * almacenamiento al reclamar tampoco (`unavailable`). Lo que calcula se guarda por `store`, con
-   * la misma regla de fechado. Si `compute` falla, no se guarda nada y el error sale.
+   * Recomputes a key without anyone waiting for it, for whoever delivered the expired one (ADR
+   * 0111). It takes the same owned claim as `serve` (ADR 0075): at most one instance computes a key
+   * at a time, be it a refresh or a reader that could no longer receive the expired one. If the
+   * claim belongs to another it neither waits nor computes (`busy`); if there is already something
+   * current it does not compute (`fresh`); if storage fails on claiming, neither (`unavailable`).
+   * What it computes is stored through `store`, with the same dating rule. If `compute` fails,
+   * nothing is stored and the error comes out.
    */
   refresh<T extends JsonValue>(request: RefreshRequest<T>): Promise<RefreshOutcome>;
-  /** Borra el resultado de una llave. */
+  /** Deletes the result of a key. */
   evict(key: ResultKey): Promise<void>;
 }
 
 export interface RefreshRequest<T extends JsonValue> extends ResultKey {
   expiresOf: (storedAt: Date) => Date | null;
-  /** Lo mismo que `keepStaleMs` en `ServeRequest`: lo que se guarda vive esto más en el adaptador. */
+  /**
+   * The same as `keepStaleMs` in `ServeRequest`: what is stored lives this much longer in the
+   * adapter.
+   */
   keepStaleMs?: number | undefined;
   compute: () => Promise<T>;
   keep?: () => Promise<boolean>;
@@ -240,29 +253,32 @@ export interface RefreshRequest<T extends JsonValue> extends ResultKey {
 
 export type RefreshOutcome =
   | { kind: "computed" }
-  /** Ya había un resultado vigente: nada que refrescar. */
+  /** There was already a current result: nothing to refresh. */
   | { kind: "fresh" }
-  /** Otro calcula esta llave ahora mismo. */
+  /** Another is computing this key right now. */
   | { kind: "busy" }
-  /** No se pudo reclamar (la caché no respondió): no se calculó nada. */
+  /** It could not be claimed (the cache did not answer): nothing was computed. */
   | { kind: "unavailable" };
 
 export interface PutRequest extends ResultKey {
-  /** Hasta cuándo vale un resultado guardado en `storedAt`. `null` si no vence. */
+  /** Until when a result stored at `storedAt` is good. `null` if it does not expire. */
   expiresOf: (storedAt: Date) => Date | null;
   /**
-   * Cuándo empezó el cálculo. Lo guardado vale desde ahí, no desde que terminó: una consulta
-   * larga leyó al empezar, y fechada al terminar quedaría como recién hecha (revisión de la
-   * integración con la cola, ADR 0041). El camino directo (`serve`) fecha igual.
+   * When the computation started. What is stored is good from then, not from when it finished: a
+   * long query read on starting, and dated on finishing it would look freshly made (review of the
+   * integration with the queue, ADR 0041). The direct path (`serve`) dates the same way.
    */
   startedAt: Date;
-  /** Lo mismo que `keepStaleMs` en `ServeRequest`: lo guardado vive esto más en el adaptador. */
+  /**
+   * The same as `keepStaleMs` in `ServeRequest`: what is stored lives this much longer in the
+   * adapter.
+   */
   keepStaleMs?: number | undefined;
 }
 
 /**
- * Los nombres que usa la caché para una llave: la entrada, el archivo, el reclamo y la copia que
- * se entrega vencida.
+ * The names the cache uses for a key: the entry, the file, the claim and the copy that is delivered
+ * expired.
  */
 export function resultNames(key: ResultKey): {
   entry: string;
@@ -270,7 +286,7 @@ export function resultNames(key: ResultKey): {
   flight: string;
   stale: string;
 } {
-  // Los nombres de archivo solo admiten minúsculas, dígitos y guiones: se revisa aquí.
+  // File names only admit lowercase, digits and hyphens: it is checked here.
   if (!UUID.test(key.workspaceId) || !DIGEST.test(key.digest)) {
     throw new AppError("internal", "The result cache key is not valid", {
       details: { reason: "invalid_result_key" },
@@ -286,9 +302,9 @@ export function resultNames(key: ResultKey): {
 }
 
 /**
- * Los nombres de la entrega de un cálculo: la entrada en la caché y, si el resultado es grande,
- * su archivo propio. Van bajo el dueño del reclamo que sostuvo ese cálculo, así que cada cálculo
- * tiene los suyos y el archivo nunca es el de una entrada de `qres/` (ADR 0130).
+ * The names of the delivery of a computation: the entry in the cache and, if the result is large,
+ * its own file. They go under the owner of the claim that held that computation, so each
+ * computation has its own and the file is never that of a `qres/` entry (ADR 0130).
  */
 export function deliveryNames(key: ResultKey, owner: string): { entry: string; file: string } {
   resultNames(key);
@@ -331,7 +347,7 @@ function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-/** Lo que hace falta para calcular y guardar una llave: `serve` y `refresh` lo comparten. */
+/** What is needed to compute and store a key: `serve` and `refresh` share it. */
 type Computing<T extends JsonValue> = Pick<
   ServeRequest<T>,
   "workspaceId" | "digest" | "expiresOf" | "keepStaleMs" | "compute" | "keep"
@@ -350,23 +366,24 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
     try {
       options.onError?.(event, error);
     } catch {
-      // Anotar un fallo no puede ser otro fallo.
+      // Noting a failure cannot be another failure.
     }
   };
 
   /**
-   * Espera una operación del almacenamiento, pero no más que su plazo (`operationMs`, o
-   * `fileOperationMs` para los archivos): si no respondió, la da por fallida. El plazo es un
-   * reloj de este proceso y no depende de que la operación ni nadie más responda. La operación
-   * no se cancela (el contrato no tiene cómo): puede llegar después, y quien llama dice qué pasa
-   * en ese caso.
+   * Awaits a storage operation, but no longer than its deadline (`operationMs`, or
+   * `fileOperationMs` for files): if it did not answer, it gives it up as failed. The deadline is a
+   * clock of this process and does not depend on the operation or anyone else answering. The
+   * operation is not cancelled (the contract has no way): it may arrive later, and the caller says
+   * what happens in that case.
    */
   const bounded = <T>(work: Promise<T>, limitMs: number = operationMs): Promise<T> =>
     withDeadline(work, limitMs);
 
   /**
-   * Suelta un reclamo que quedó a nombre de un dueño que ya nadie va a renovar ni soltar. Va de
-   * fondo, sin que nadie la espere, y con el dueño: nunca toca el reclamo de otro.
+   * Releases a claim left in the name of an owner that no one is going to renew or release any
+   * more. It runs in the background, without anyone waiting for it, and with the owner: it never
+   * touches someone else's claim.
    */
   const releaseOrphan = async (flight: string, owner: string): Promise<void> => {
     try {
@@ -377,8 +394,8 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
   };
 
   /**
-   * Abre un sobre: lo descomprime, trayendo su archivo (`file`, el único que esta llave puede
-   * seguir) si es grande. Lanza si el almacén falla.
+   * Opens an envelope: decompresses it, bringing its file (`file`, the only one this key may
+   * follow) if it is large. It throws if the store fails.
    */
   async function unpack<T extends JsonValue>(
     file: string,
@@ -390,14 +407,15 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
     if ("inline" in raw.body) {
       packed = Buffer.from(raw.body.inline, "base64");
     } else {
-      // Cada llave lee solo su propio archivo: una entrada que apunte a otro (de otra
-      // consulta o de otro espacio) no se sigue, aunque traiga su tamaño y su huella.
+      // Each key reads only its own file: an entry that points to another (of another query or of
+      // another workspace) is not followed, even if it brings its size and fingerprint.
       if (raw.body.file !== file) {
         note("result_cache.file_mismatch", new Error("The stored result points to another file"));
         return undefined;
       }
       const bytes = await bounded(files.get(file), fileOperationMs);
-      // Sin archivo (se limpió, o aún no termina de escribirse) no hay resultado.
+      // Without a file (it was cleaned, or it is not finished being written yet) there is no
+      // result.
       if (bytes === undefined) return undefined;
       if (bytes.length !== raw.body.bytes || sha256(bytes) !== raw.body.sha256) {
         note("result_cache.file_mismatch", new Error("The stored result file does not match"));
@@ -410,7 +428,7 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
     return { value: JSON.parse(json.toString("utf8")) as T, storedAt };
   }
 
-  /** La entrada de siempre: vive en el adaptador solo mientras su política la da por vigente. */
+  /** The usual entry: it lives in the adapter only while its policy takes it as current. */
   async function read<T extends JsonValue>(key: ResultKey): Promise<StoredResult<T> | undefined> {
     const names = resultNames(key);
     try {
@@ -423,7 +441,10 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
     }
   }
 
-  /** La copia para quien pidió lo vencido: vive en el adaptador hasta el tope con que se guardó. */
+  /**
+   * The copy for whoever asked for the expired one: it lives in the adapter up to the cap it was
+   * stored with.
+   */
   async function readStale<T extends JsonValue>(
     key: ResultKey,
   ): Promise<StoredResult<T> | undefined> {
@@ -438,7 +459,10 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
     }
   }
 
-  /** Un valor ya serializado y comprimido, para guardarlo y entregarlo sin comprimirlo dos veces. */
+  /**
+   * An already serialized and compressed value, to store and deliver it without compressing it
+   * twice.
+   */
   interface Packed {
     json: Buffer;
     packed: Buffer;
@@ -447,7 +471,7 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
     const json = Buffer.from(JSON.stringify(value), "utf8");
     return { json, packed: await gzip(json) };
   }
-  /** Comprime una sola vez el valor que una llamada guarda y entrega. */
+  /** Compresses only once the value that a call stores and delivers. */
   const packOnce = () => {
     let last: { value: JsonValue; done: Promise<Packed> } | undefined;
     return (value: JsonValue): Promise<Packed> => {
@@ -457,9 +481,9 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
   };
 
   /**
-   * El sobre de un valor: en línea si es chico; si es grande, su archivo (`file`) va primero y
-   * después la entrada, así una entrada siempre apunta a algo que existe. Si el archivo no
-   * respondió a tiempo y llega después, queda sin entrada: lo borra la limpieza
+   * The envelope of a value: inline if it is small; if it is large, its file (`file`) goes first
+   * and then the entry, so an entry always points to something that exists. If the file did not
+   * answer in time and arrives later, it is left without an entry: cleanup deletes it
    * (`pruneResultFiles`).
    */
   async function seal(file: string, value: Packed, storedAt: Date): Promise<Envelope> {
@@ -482,17 +506,18 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
   ) {
     const names = resultNames(key);
     const envelope = await seal(names.file, value, storedAt);
-    // Si la entrada no respondió a tiempo y llega después, queda guardada con el `storedAt` que
-    // ya traía: es el mismo resultado, más tarde. No se entrega más allá de su política, porque
-    // la vigencia se mide al leer, desde `storedAt`, no desde que la entrada llegó.
+    // If the entry did not answer in time and arrives later, it is stored with the `storedAt` it
+    // already brought: it is the same result, later. It is not delivered beyond its policy, because
+    // currency is measured on reading, from `storedAt`, not from when the entry arrived.
     await bounded(
       cache.set(names.entry, envelope, {
         ttlMs: Math.max(1, Math.min(Math.floor(ttlMs), options.maxAgeMs)),
       }),
     );
-    // La copia para quien pidió lo vencido va después de la entrada y siempre queda al día con
-    // ella: o es la de este mismo resultado, o no hay. Si quedara la de un resultado anterior, al
-    // vencer este se entregaría algo más viejo que lo último que se calculó.
+    // The copy for whoever asked for the expired one goes after the entry and always stays in step
+    // with it: either it is that of this same result, or there is none. If that of an earlier
+    // result stayed, when this one expired something older than the last computed would be
+    // delivered.
     if (staleTtlMs === undefined) {
       await bounded(cache.delete(names.stale));
       return;
@@ -505,16 +530,17 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
   }
 
   /**
-   * Lo guardado que se puede entregar ahora: vigente, o, si `staleMs` lo permite, vencido hace
-   * menos que eso. Nada más viejo que el tope de vida de la instalación se entrega, tampoco
-   * vencido: ese tope es absoluto.
+   * What is stored that can be delivered now: current, or, if `staleMs` allows it, expired less
+   * than that ago. Nothing older than the installation's life cap is delivered, not expired either:
+   * that cap is absolute.
    *
-   * Lo vigente sale de la entrada de siempre, que en el adaptador no vive más que su política.
-   * Lo vencido sale solo de la copia aparte, que en el adaptador no vive más que su política más
-   * el tope con que se guardó: los dos bordes (cuándo vence y hasta cuándo se entrega vencido)
-   * los cuenta el servicio de caché, igual para todas las instancias. El reloj de este proceso
-   * los vuelve a medir, con la política y el tope de hoy, y solo puede acortarlos: una copia que
-   * este reloj todavía no da por vencida no se entrega, ni como vigente ni como vencida.
+   * The current comes out of the usual entry, which in the adapter lives no longer than its policy.
+   * The expired comes out only of the separate copy, which in the adapter lives no longer than its
+   * policy plus the cap it was stored with: the two edges (when it expires and until when the
+   * expired is delivered) are counted by the cache service, the same for all instances. This
+   * process's clock measures them again, with today's policy and cap, and can only shorten them: a
+   * copy that this clock does not yet take as expired is not delivered, neither as current nor as
+   * expired.
    */
   async function lookup<T extends JsonValue>(
     request: { workspaceId: string; digest: string; expiresOf: (at: Date) => Date | null },
@@ -543,9 +569,9 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
   }
 
   /**
-   * Intenta reclamar la llave. Si la caché no responde, o responde tarde, no se sabe si el reclamo
-   * quedó puesto: cuando la operación conteste se suelta, con el dueño, para que nadie espere a
-   * que venza (ADR 0075). Si no contesta nunca, vence solo en `leaseMs`.
+   * Tries to claim the key. If the cache does not answer, or answers late, it is not known whether
+   * the claim was left set: when the operation answers it is released, with the owner, so that no
+   * one waits for it to expire (ADR 0075). If it never answers, it expires on its own in `leaseMs`.
    */
   async function claim(
     flight: string,
@@ -568,8 +594,9 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
   }
 
   /**
-   * El dueño del reclamo vivo de una llave, o `undefined` si no hay reclamo, no se pudo leer o el
-   * valor no es un dueño de los que arma esta caché. Es lo que dice a qué cálculo se espera.
+   * The owner of the live claim of a key, or `undefined` if there is no claim, it could not be read
+   * or the value is not an owner of those this cache builds. It is what says which computation is
+   * being waited for.
    */
   async function readOwner(flight: string): Promise<string | undefined> {
     try {
@@ -582,8 +609,9 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
   }
 
   /**
-   * Lo que el cálculo de `owner` dejó para los que lo esperaban, si sigue ahí y calza. Nunca
-   * lanza: lo que falte o no calce es "no hay", y quien esperaba calcula (ADR 0130).
+   * What the computation of `owner` left for those waiting for it, if it is still there and
+   * matches. It never throws: what is missing or does not match is "there is none", and whoever was
+   * waiting computes (ADR 0130).
    */
   async function readDelivery<T extends JsonValue>(
     key: ResultKey,
@@ -601,15 +629,16 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
   }
 
   /**
-   * Si el cálculo de `owner` ya publicó su entrega, mirando solo su entrada. Es la primera mirada
-   * de quien llega (ADR 0130, "Cambios de la revisión"), y tiene tres respuestas porque de ella
-   * depende que una petición nueva no reciba un cálculo que terminó antes de que llegara:
-   * - `yes`: la entrada está, se pueda abrir o no (un archivo que falta o no calza no la vuelve
-   *   "sin publicar": ese cálculo ya terminó igual).
-   * - `no`: la caché respondió que no está.
-   * - `unknown`: no se pudo saber (la caché falló o no respondió a tiempo). No es un "no": quien
-   *   llama no adopta a ese dueño y vuelve a mirar en la vuelta siguiente.
-   * No trae el archivo de un resultado grande: para saber si se publicó basta la entrada.
+   * Whether the computation of `owner` has already published its delivery, looking only at its
+   * entry. It is the first look of whoever arrives (ADR 0130, "Cambios de la revisión"), and it has
+   * three answers because on it depends that a new request does not receive a computation that
+   * ended before it arrived:
+   * - `yes`: the entry is there, whether it can be opened or not (a file that is missing or does
+   *   not match does not turn it "unpublished": that computation already ended all the same).
+   * - `no`: the cache answered that it is not there.
+   * - `unknown`: it could not be known (the cache failed or did not answer in time). It is not a
+   *   "no": the caller does not adopt that owner and looks again on the next round. It does not
+   *   bring the file of a large result: to know whether it was published the entry is enough.
    */
   async function published(key: ResultKey, owner: string): Promise<"yes" | "no" | "unknown"> {
     try {
@@ -622,10 +651,11 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
   }
 
   /**
-   * Deja lo que este cálculo devuelve para los que lo esperan, bajo su dueño. Va antes de soltar
-   * el reclamo, siempre (también lo que nació vencido y no se guardó, o lo que `keep` no dejó
-   * guardar): un resultado puede quedar con menos vida que una vuelta de espera, y la entrega no
-   * depende de la vida de la entrada. Nunca lanza: si no se pudo, los que esperaban calculan.
+   * Leaves what this computation returns for those waiting for it, under its owner. It goes before
+   * releasing the claim, always (also what was born expired and was not stored, or what `keep` did
+   * not let be stored): a result may be left with less life than one wait round, and the delivery
+   * does not depend on the life of the entry. It never throws: if it could not, those waiting
+   * compute.
    */
   async function deliver(
     key: ResultKey,
@@ -642,8 +672,9 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
       try {
         await bounded(attempt);
       } catch (error) {
-        // No se sabe si quedó escrita. Si llega después de soltar el reclamo, ya no corresponde
-        // a un reclamo vivo: se borra apenas conteste, como el reclamo de `claim` (ADR 0075).
+        // It is not known whether it was written. If it arrives after releasing the claim, it no
+        // longer corresponds to a live claim: it is deleted as soon as it answers, like the claim
+        // of `claim` (ADR 0075).
         attempt.then(
           () => cache.delete(names.entry).catch(() => undefined),
           () => undefined,
@@ -656,20 +687,20 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
   }
 
   /**
-   * Quien perdió el reclamo mira a quién espera. Devuelve lo que ya entregó el cálculo que
-   * esperaba, o el dueño al que sigue esperando (ADR 0130):
-   * - Una entrega solo se acepta si no estaba la primera vez que se miró al dueño, y esa mirada
-   *   es posterior a haberlo leído en el reclamo. Si ya estaba, ese cálculo terminó antes de que
-   *   esta petición llegara (el reclamo solo sigue puesto porque soltarlo falló): se suelta, con
-   *   el dueño, y esta petición calcula.
-   * - Si esa primera mirada no se pudo hacer (la caché falló o no respondió a tiempo), no se sabe
-   *   si la entrega ya estaba: no se adopta a ese dueño, y la vuelta siguiente mira de nuevo. Tomar
-   *   un fallo por "no estaba" dejaba que una petición nueva, con el reclamo de un cálculo ya
-   *   terminado todavía puesto, recibiera ese cálculo en la mirada siguiente. Lo peor que pasa
-   *   ahora es que quien sí esperaba encuentre la entrega ya publicada cuando por fin puede mirar,
-   *   y calcule: una consulta de más.
-   * - Si el dueño cambió (el reclamo venció y otro calcula), primero se mira la entrega del
-   *   anterior y después se pasa al nuevo.
+   * Whoever lost the claim looks at whom they are waiting for. Returns what the computation it was
+   * waiting for already delivered, or the owner it keeps waiting for (ADR 0130):
+   * - A delivery is only accepted if it was not there the first time the owner was looked at, and
+   *   that look is after having read it in the claim. If it was already there, that computation
+   *   ended before this request arrived (the claim is still set only because releasing it failed):
+   *   it is released, with the owner, and this request computes.
+   * - If that first look could not be done (the cache failed or did not answer in time), it is not
+   *   known whether the delivery was already there: that owner is not adopted, and the next round
+   *   looks again. Taking a failure for "it was not there" let a new request, with the claim of an
+   *   already ended computation still set, receive that computation on the next look. The worst
+   *   that happens now is that whoever was waiting finds the delivery already published when they
+   *   can finally look, and computes: one extra query.
+   * - If the owner changed (the claim expired and another computes), first the delivery of the
+   *   previous one is looked at and then it moves to the new one.
    */
   async function follow<T extends JsonValue>(
     request: ServeRequest<T>,
@@ -695,7 +726,10 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
     return { watching: current };
   }
 
-  /** La entrega de un dueño, como la recibe quien la esperaba: lo mismo que recibió el primero. */
+  /**
+   * The delivery of an owner, as whoever was waiting for it receives it: the same the first one
+   * received.
+   */
   async function delivered<T extends JsonValue>(
     request: Pick<ResultKey & ServeRequest<T>, "workspaceId" | "digest" | "expiresOf">,
     owner: string,
@@ -709,7 +743,7 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
     const names = resultNames(request);
     const staleMs = Math.max(0, request.staleMs ?? 0);
     const hit = () => lookup<T>(request, staleMs);
-    // Lo que se guarda aquí vive lo que dice `keepStaleMs`, o lo que este lector tolera.
+    // What is stored here lives what `keepStaleMs` says, or what this reader tolerates.
     const writer = { ...request, keepStaleMs: request.keepStaleMs ?? request.staleMs };
 
     const found = await hit();
@@ -717,11 +751,12 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
 
     const started = waitClock();
     let sleepFor = poll.min;
-    // El dueño del cálculo que esta petición espera, una vez que lo vio calcular sin entrega.
+    // The owner of the computation this request is waiting for, once it saw it computing without a
+    // delivery.
     let watching: string | undefined;
     for (;;) {
       const turn = await claim(names.flight);
-      // Sin poder coordinar, cada uno calcula lo suyo: más lento, no incorrecto.
+      // Without being able to coordinate, each one computes its own: slower, not wrong.
       if (turn.kind === "failed") return computeAndStore(writer, packOnce());
       if (turn.kind === "won") return leader(writer, names.flight, turn.owner, watching);
 
@@ -752,37 +787,36 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
     return { kind: served.origin === "computed" ? "computed" : "fresh" };
   }
 
-  /** Quien ganó el reclamo: mira de nuevo, calcula, guarda y suelta. */
+  /** Whoever won the claim: looks again, computes, stores and releases. */
   async function leader<T extends JsonValue>(
     request: Computing<T>,
     flight: string,
     owner: string,
     watching: string | undefined,
   ): Promise<ServedResult<T>> {
-    // Mientras calcula, renueva el reclamo, y solo si sigue siendo suyo. Si el proceso muere,
-    // deja de renovarse y vence. Si renovar dice que ya no es suyo, el reclamo venció sin que
-    // alcanzara a renovarlo, y hay dos casos:
-    // - Está libre: lo vuelve a reclamar con su mismo dueño (`setIfAbsent`, atómico) y sigue
-    //   renovando. Si lo dejara libre, el siguiente que llegue calcularía lo mismo a la par.
-    // - Otro lo tomó (ese `setIfAbsent` pierde): no lo toca. Lo anota y sigue calculando, porque
-    //   el resultado vale igual (la llave dice que es la misma consulta). Cada latido vuelve a
-    //   mirar: si el otro termina o muere y el reclamo queda libre, lo retoma.
-    // Nada de esto se decide una sola vez ni depende de cuánto tarde cada paso: cada latido
-    // pregunta de nuevo, y cada pregunta es una operación atómica del contrato.
-    // Las renovaciones no se esperan entre sí (una que no termina no frena a las siguientes,
-    // hasta el tope de más abajo), así que dos pueden volver tarde a la vez: una retoma el
-    // reclamo y la otra lo ve ocupado. Por eso, antes de darlo por ajeno, pregunta otra vez si
-    // es suyo.
-    // Un fallo al renovar no es perder el reclamo: se anota y se vuelve a intentar en el
-    // siguiente latido.
-    // Al terminar, quien calcula NO espera a las renovaciones en curso: una que nunca responde
-    // dejaría colgada a la petición que ya tiene su resultado. En vez de esperar, cierra el
-    // latido (`closed`) y suelta. Una renovación que quedó en vuelo y llega después de soltar
-    // mira `closed` antes de cada paso, y si alguno le devuelve el reclamo (lo retomó o lo
-    // renovó), lo suelta ella misma, con `releaseIfOwner`: solo si sigue siendo suyo, nunca el de
-    // otro, también si el paso falla después del cierre. Si una renovación llegó a la caché y su
-    // respuesta nunca vuelve, no puede soltar: el reclamo queda puesto hasta que venza
-    // (`leaseMs`, sin nadie que lo renueve), nunca para siempre y nunca con dos dueños.
+    // While computing, renews the claim, and only if it is still its own. If the process dies, it
+    // stops being renewed and expires. If renewing says it is no longer its own, the claim expired
+    // before it got to renew it, and there are two cases:
+    // - It is free: it claims it again with its same owner (`setIfAbsent`, atomic) and goes on
+    //   renewing. If it left it free, the next one to arrive would compute the same in parallel.
+    // - Another took it (that `setIfAbsent` loses): it does not touch it. It notes it and goes on
+    //   computing, because the result is good all the same (the key says it is the same query).
+    //   Each heartbeat looks again: if the other ends or dies and the claim is left free, it takes
+    //   it back. None of this is decided only once or depends on how long each step takes: each
+    //   heartbeat asks again, and each question is an atomic operation of the contract. Renewals
+    //   are not awaited among themselves (one that does not finish does not hold back the next
+    //   ones, up to the cap further below), so two can come back late at once: one takes the claim
+    //   back and the other sees it taken. That is why, before giving it up as someone else's, it
+    //   asks again whether it is its own. A failure on renewing is not losing the claim: it is
+    //   noted and tried again on the next heartbeat. On finishing, whoever computes does NOT wait
+    //   for the renewals in progress: one that never answers would leave hung the request that
+    //   already has its result. Instead of waiting, it closes the heartbeat (`closed`) and
+    //   releases. A renewal that was left in flight and arrives after releasing looks at `closed`
+    //   before each step, and if any gives it back the claim (took it back or renewed it), it
+    //   releases it itself, with `releaseIfOwner`: only if it is still its own, never another's,
+    //   also if the step fails after closing. If a renewal reached the cache and its answer never
+    //   comes back, it cannot release: the claim stays set until it expires (`leaseMs`, with no one
+    //   renewing it), never forever and never with two owners.
     let closed = false;
     let mine = true;
     const releaseLate = (): Promise<void> => releaseOrphan(flight, owner);
@@ -812,12 +846,13 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
       mine = false;
       note("result_cache.lease_lost", new Error("The claim is no longer this request's"));
     };
-    // Las renovaciones sin respuesta tienen tope: con `MAX_PENDING_RENEWALS` en el aire no se
-    // lanza otra. Sin tope, una caché que no contesta juntaría una renovación por latido mientras
-    // dure el cálculo, cada una con su conexión tomada. El tope cuenta respuestas, no tiempo: en
-    // cuanto una vuelve (bien, mal o tarde), el latido siguiente renueva otra vez. Mientras
-    // tanto el reclamo no se renueva y puede vencer: otro lo toma y calcula lo mismo a la par
-    // (una consulta de más, nunca un resultado ajeno), y esta petición sigue y entrega lo suyo.
+    // Unanswered renewals have a cap: with `MAX_PENDING_RENEWALS` in the air no other is launched.
+    // Without a cap, a cache that does not answer would pile up one renewal per heartbeat for as
+    // long as the computation lasts, each with its connection taken. The cap counts answers, not
+    // time: as soon as one comes back (good, bad or late), the next heartbeat renews again.
+    // Meanwhile the claim is not renewed and may expire: another takes it and computes the same in
+    // parallel (one extra query, never someone else's result), and this request goes on and
+    // delivers its own.
     let pending = 0;
     let stalled = false;
     const beat = setInterval(
@@ -840,9 +875,9 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
               note("result_cache.renew_failed", error);
               return;
             }
-            // Falló después del cierre: el paso pudo llegar a la caché y haber retomado el
-            // reclamo sin que nadie lo sepa. Se suelta por si acaso: con el dueño, no toca el de
-            // otro.
+            // It failed after closing: the step may have reached the cache and taken back the claim
+            // without anyone knowing. It is released just in case: with the owner, it does not
+            // touch another's.
             await releaseLate();
           })
           .finally(() => {
@@ -853,8 +888,9 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
     );
     beat.unref?.();
     try {
-      // Lo que entrega a los que esperan es lo mismo que devuelve (ADR 0130): lo que encontró
-      // vigente o lo que calculó, y va antes de soltar. Lo que recibió de una entrega ajena no.
+      // What it delivers to those waiting is the same thing it returns (ADR 0130): what it found
+      // current or what it computed, and it goes before releasing. What it received from someone
+      // else's delivery does not.
       const packOf = packOnce();
       const { served, relay } = await decide(request, watching, packOf);
       if (!relay) await deliver(request, owner, served, packOf);
@@ -862,9 +898,10 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
     } finally {
       clearInterval(beat);
       closed = true;
-      // Solo si sigue siendo suyo: si otro lo tomó, lo que dice la caché es de ese otro. Con
-      // plazo, como todo: si la suelta no responde, quien pidió recibe igual su resultado. Si
-      // llega después, suelta entonces; si no llega nunca, el reclamo vence solo en `leaseMs`.
+      // Only if it is still its own: if another took it, what the cache says belongs to that other.
+      // With a deadline, like everything: if the release does not answer, whoever asked receives
+      // their result all the same. If it arrives later, it releases then; if it never arrives, the
+      // claim expires on its own in `leaseMs`.
       try {
         await bounded(cache.releaseIfOwner(flight, owner));
       } catch (error) {
@@ -874,13 +911,14 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
   }
 
   /**
-   * Lo que devuelve quien ganó el reclamo. Otra petición pudo terminar justo antes de que esta
-   * reclamara: solo lo vigente cuenta, porque quien calcula está aquí por no haber nada que
-   * entregar, ni vencido. Y si esta petición esperaba el cálculo de otro dueño que terminó
-   * entre su última mirada y el reclamo, recibe la entrega de ese dueño en vez de calcular.
-   * `relay` dice que lo devuelto es esa entrega: no se vuelve a publicar bajo este dueño, porque
-   * ese cálculo ya terminó y una petición que llegara mientras esta tiene el reclamo recibiría un
-   * resultado de antes de que llegara. Los que esperaban a ese dueño ya miran su entrega.
+   * What whoever won the claim returns. Another request may have finished just before this one
+   * claimed: only the current counts, because whoever computes is here because there was nothing to
+   * deliver, not even expired. And if this request was waiting for the computation of another owner
+   * that ended between its last look and the claim, it receives that owner's delivery instead of
+   * computing. `relay` says that what is returned is that delivery: it is not published again under
+   * this owner, because that computation already ended and a request arriving while this one holds
+   * the claim would receive a result from before it arrived. Those waiting for that owner already
+   * look at its delivery.
    */
   async function decide<T extends JsonValue>(
     request: Computing<T>,
@@ -896,11 +934,11 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
     return { served: await computeAndStore(request, packOf), relay: false };
   }
 
-  /** Si lo calculado se guarda: sin `keep`, sí; si `keep` falla, no. */
+  /** Whether what was computed is stored: without `keep`, yes; if `keep` fails, no. */
   async function keeps(keep: (() => Promise<boolean>) | undefined): Promise<boolean> {
     if (keep === undefined) return true;
     try {
-      // `keep` es de quien llama y suele preguntar a una base: con plazo, como el almacenamiento.
+      // `keep` belongs to the caller and usually asks a database: with a deadline, like storage.
       return await bounded(keep());
     } catch (error) {
       note("result_cache.keep_failed", error);
@@ -909,13 +947,13 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
   }
 
   /**
-   * Cuánto vale lo que se empezó a calcular en `startedAt` y terminó ahora, o `undefined` si ya no
-   * vale y no debe guardarse. Es la única regla de fechado de la caché (la usan `put` y el camino
-   * directo, ADR 0041, decisión del equipo del 22-nov-2026): lo calculado tiene la edad del momento en
-   * que se empezó a leer la fuente, no la de cuando se terminó, y un resultado que ya pasó su
-   * política o el tope de vida de la instalación mientras se calculaba no se guarda. Fechado al
-   * terminar, un cálculo detenido más que la política dejaba lo que leyó al principio como si
-   * fuera de ahora. Nunca fecha desde el futuro: si el reloj retrocedió, vale desde ahora.
+   * How long what started being computed at `startedAt` and ended now is good, or `undefined` if it is
+   * no longer good and must not be stored. It is the only dating rule of the cache (used by `put` and
+   * the direct path, ADR 0041, the team's decision of 22 November 2026): what was computed has the age
+   * of the moment the source started being read, not that of when it finished, and a result that
+   * already passed its policy or the installation's life cap while being computed is not stored. Dated
+   * on finishing, a computation stopped longer than the policy left what it read at the beginning as
+   * if it were from now. It never dates from the future: if the clock went back, it is good from now.
    */
   const datingOf = (
     startedAt: Date,
@@ -925,7 +963,9 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
     storedAt: Date;
     expiresAt: Date | null;
     ttlMs: number | undefined;
-    /** Cuánto vive la copia para quien pidió lo vencido; `undefined` si no se guarda ninguna. */
+    /**
+     * How long the copy for whoever asked for the expired one lives; `undefined` if none is stored.
+     */
     staleTtlMs: number | undefined;
   } => {
     const at = now();
@@ -934,12 +974,12 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
     const expiresAt = expiresOf(storedAt);
     const untilExpiry = expiresAt === null ? Infinity : expiresAt.getTime() - at.getTime();
     const untilMaxAge = options.maxAgeMs - age;
-    // La entrada vive lo que le queda a su política, como siempre (ADR 0109): sin tiempo que
-    // quede (política vencida, o tope de vida cumplido), no hay qué guardar.
+    // The entry lives what its policy has left, as always (ADR 0109): with no time left (policy
+    // expired, or life cap reached), there is nothing to store.
     const left = Math.min(untilExpiry, untilMaxAge);
     if (!(left > 0)) return { storedAt, expiresAt, ttlMs: undefined, staleTtlMs: undefined };
-    // La copia vive `keepStaleMs` más que la política, nunca más que el tope de vida. Solo si la
-    // política vence: lo que no vence no tiene "vencido".
+    // The copy lives `keepStaleMs` longer than the policy, never longer than the life cap. Only if
+    // the policy expires: what does not expire has no "expired".
     const staleTtlMs =
       keepStaleMs > 0 && Number.isFinite(untilExpiry)
         ? Math.min(untilExpiry + keepStaleMs, untilMaxAge)
@@ -948,9 +988,9 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
   };
 
   /**
-   * Guarda lo calculado si todavía vale, fechado desde `startedAt`. `keep`, si hay, se pregunta
-   * solo cuando lo calculado aún vale, y la vigencia se vuelve a medir después de preguntar: la
-   * pregunta puede tardar. Nunca lanza por un fallo del almacenamiento.
+   * Stores what was computed if it is still good, dated from `startedAt`. `keep`, if there is one,
+   * is asked only when what was computed is still good, and the currency is measured again after
+   * asking: the question may take a while. It never throws for a storage failure.
    */
   async function store(
     key: ResultKey,
@@ -976,7 +1016,7 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
     request: Computing<T>,
     packOf: (value: JsonValue) => Promise<Packed>,
   ): Promise<ServedResult<T>> {
-    // Se fecha al empezar a calcular, como `put`: lo que `compute` lee es de este momento.
+    // It is dated on starting to compute, like `put`: what `compute` reads is from this moment.
     const startedAt = now();
     const value = await request.compute();
     await store(
@@ -1021,10 +1061,10 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
 }
 
 /**
- * Borra los archivos de resultados grandes que ya no tienen su entrada en la caché ni su copia
- * para quien pidió lo vencido (vencieron o se invalidaron). Los llama la limpieza horaria. Un archivo recién escrito, cuya entrada
- * aún no se guardó, puede borrarse por error: pasa en una ventana de milisegundos y el resultado
- * simplemente se vuelve a calcular.
+ * Deletes the files of large results that no longer have their entry in the cache or their copy for whoever
+ * asked for the expired one (they expired or were invalidated). The hourly cleanup calls it. A freshly
+ * written file, whose entry has not been stored yet, may be deleted by mistake: it happens in a window of
+ * milliseconds and the result is simply computed again.
  */
 export async function pruneResultFiles(
   cache: Cache,
@@ -1054,10 +1094,10 @@ export async function pruneResultFiles(
 }
 
 /**
- * Borra los archivos de las entregas (`qdeliver/`) cuya entrega ya no está en la caché: vencieron
- * o nunca llegaron a escribirse (ADR 0130). Un archivo escrito antes que su entrada tiene la
- * misma gracia que los de resultados: si se borra en esa ventana de milisegundos, quien esperaba
- * no encuentra la entrega y calcula. No cuenta en lo que devuelve `pruneResultFiles`.
+ * Deletes the files of the deliveries (`qdeliver/`) whose delivery is no longer in the cache: they
+ * expired or never got written (ADR 0130). A file written before its entry has the same grace as
+ * those of results: if it is deleted in that window of milliseconds, whoever was waiting does not
+ * find the delivery and computes. It does not count in what `pruneResultFiles` returns.
  */
 async function pruneDeliveryFiles(
   cache: Cache,

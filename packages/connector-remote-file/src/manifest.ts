@@ -1,15 +1,14 @@
 /**
- * Lo que el conector de archivo remoto declara de sí mismo. Del manifiesto salen el formulario de la
- * conexión, el de cada archivo, la validación y qué campo se guarda cifrado: este conector no trae
- * pantalla propia.
+ * What the remote file connector declares about itself. From the manifest come the connection form,
+ * that of each file, the validation and which field is stored encrypted: this connector brings no
+ * screen of its own.
  *
- * Una conexión es un lugar de donde se leen archivos, ante un proveedor: un enlace, un almacén de
- * objetos con su contenedor y su carpeta, o una carpeta en la nube compartida con una cuenta de
- * servicio. La persona elige ese lugar al crear la conexión, y el
- * conector no lee nada fuera de él. Qué archivo se lee y cómo lo dicen las opciones del recurso:
- * su nombre dentro del lugar, su formato y las mismas opciones de lectura que un archivo subido
- * (`@mixto/source-kit/file-options`). No tiene catálogo, así que la pantalla de recursos de la tarea
- * 28 sirve tal cual (ADR 0091).
+ * A connection is a place files are read from, with a provider: a link, an object store with its
+ * bucket and folder, or a cloud folder shared with a service account. The person chooses that place
+ * on creating the connection, and the connector reads nothing outside it. Which file is read and how
+ * is said by the resource options: its name within the place, its format and the same reading
+ * options as an uploaded file (`@mixto/source-kit/file-options`). It has no catalog, so the
+ * resources screen of task 28 works as is (ADR 0091).
  */
 import type { ConnectorField, ConnectorManifest, ResourceField } from "@mixto/connectors";
 import { FILE_READ_FIELDS } from "@mixto/source-kit/file-options";
@@ -19,7 +18,7 @@ import { S3_FIELDS, S3_ID } from "./providers/s3";
 
 export const REMOTE_FILE_CONNECTOR_ID = "remote-file";
 
-/** Los formatos que se leen. `auto` lo decide por la extensión del nombre. */
+/** The formats that are read. `auto` decides it by the name's extension. */
 export const FILE_FORMATS = ["auto", "text", "excel", "json", "jsonl"] as const;
 export type FileFormat = (typeof FILE_FORMATS)[number];
 
@@ -106,7 +105,7 @@ export const REMOTE_FILE_RESOURCE_FIELDS = [
   ...FILE_READ_FIELDS,
 ] as const satisfies readonly ResourceField[];
 
-/** El dibujo del conector. La app lo muestra solo como imagen. */
+/** The drawing of the connector. The app shows it only as an image. */
 const ICON =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4"/><path d="M13 3v5h5v3"/><path d="M15 17a3 3 0 0 1 5.7-1.3A2.5 2.5 0 0 1 20.5 21H15.5a2.5 2.5 0 0 1-.5-4z"/></svg>';
 
@@ -124,8 +123,8 @@ export const REMOTE_FILE_MANIFEST = {
   settingsVersion: 4,
   config: { fields: REMOTE_FILE_CONNECTION_FIELDS },
   resource: { fields: REMOTE_FILE_RESOURCE_FIELDS },
-  // Sin `catalog`: el archivo se escribe, y la pantalla de recursos de la tarea 28 sirve tal cual.
-  // Entrega el archivo por lotes a medida que llega, y cancelar corta la descarga en curso.
+  // Without `catalog`: the file is written, and the resources screen of task 28 works as is. It
+  // delivers the file in batches as it arrives, and cancelling cuts the download in progress.
   capabilities: ["streaming", "cancel"],
   requirements: ["outbound_network"],
 } as const satisfies ConnectorManifest;

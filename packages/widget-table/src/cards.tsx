@@ -1,8 +1,8 @@
 /**
- * La tabla en teléfono, de fábrica (D4, ADR 0191): una tarjeta por fila. La primera columna es el
- * título de la tarjeta y las demás van como pares de nombre y valor, que se parten en renglones si
- * no caben: ninguna columna se pierde ni se corta. Las tarjetas van por páginas, no en una zona
- * con desplazamiento propio: en un teléfono la página ya se desplaza.
+ * The table on a phone, from factory (D4, ADR 0191): one card per row. The first column is the card
+ * title and the rest go as name and value pairs, which break into lines if they do not fit: no
+ * column is lost or cut. The cards go by pages, not in an area with its own scrolling: on a phone
+ * the page already scrolls.
  */
 
 import { PART_NAME } from "@mixto/widgets-kit/name";
@@ -52,7 +52,7 @@ export function Cards({
   label: string;
   cols: readonly TableColumn[];
   rows: readonly (readonly unknown[])[];
-  /** Lo que se dibuja en esta página: filas y encabezados de grupo. */
+  /** What is drawn on this page: rows and group headers. */
   entries: ArrayLike<number>;
   groupView: GroupView | null;
   totals: readonly TotalRow[];

@@ -14,7 +14,7 @@ import { found, idInput } from "../../agent-door/reading";
 import type { AgentToolServices } from "../../agent-door/services";
 import { getPageVersion, listPageVersions, savePageVersion } from "../../pages";
 
-/** La inversa va en la respuesta solo si cabe holgada: la página siempre se puede leer de nuevo. */
+/** The inverse goes in the reply only if it fits comfortably: the page can always be read again. */
 const INVERSE_MAX_BYTES = 50_000;
 
 export const tool = defineTool<AgentToolServices>()({
@@ -92,7 +92,7 @@ export const tool = defineTool<AgentToolServices>()({
         sources: [{ kind: "page" as const, id: page }],
       };
     } catch (error) {
-      // Alguien guardó entre la lectura y el candado: no se pisa nada.
+      // Someone saved between the read and the lock: nothing is overwritten.
       if (reasonOf(error) === "stale_page") throw staleError(null);
       throw error;
     }

@@ -1,10 +1,10 @@
 /**
- * Las opciones de un recurso en la forma en que las usa el conector. Llegan ya validadas y con sus
- * valores por defecto: lo hace el contrato antes de llamar a `read` (ADR 0066). Aquí se leen de
- * nuevo para tener cada valor con su tipo.
+ * The options of a resource in the form the connector uses them. They arrive already validated and
+ * with their default values: the contract does it before calling `read` (ADR 0066). Here they are
+ * read again to have each value with its type.
  *
- * El formato `auto` se decide por la extensión del nombre del archivo; uno que no se reconoce no se
- * adivina: la persona elige el formato.
+ * The `auto` format is decided by the extension of the file name; one that is not recognized is not
+ * guessed: the person chooses the format.
  */
 import { parseFieldValues, SourceError } from "@mixto/connectors";
 import {
@@ -18,11 +18,11 @@ import {
 } from "@mixto/source-kit/file-options";
 import { FILE_FORMATS, type FileFormat, REMOTE_FILE_RESOURCE_FIELDS } from "./manifest";
 
-/** Cómo se lee un archivo, ya decidido. */
+/** How a file is read, already decided. */
 export type ReadFormat = Exclude<FileFormat, "auto">;
 
 export interface ResourceSettings {
-  /** El nombre dentro del lugar de la conexión. Vacío si la conexión es un enlace a un archivo. */
+  /** The name within the connection's place. Empty if the connection is a link to a file. */
   readonly file: string;
   readonly format: FileFormat;
   readonly fileOptions: FileOptions;
@@ -40,7 +40,7 @@ export function resourceSettingsOf(options: unknown): ResourceSettings {
   };
 }
 
-/** Las extensiones que se reconocen en automático. */
+/** The extensions recognized in automatic. */
 const KNOWN_EXTENSIONS = [
   ...TEXT_FILE_EXTENSIONS,
   ...WORKBOOK_FILE_EXTENSIONS,
@@ -48,7 +48,7 @@ const KNOWN_EXTENSIONS = [
   ...JSON_LINES_FILE_EXTENSIONS,
 ];
 
-/** El formato con que se lee el archivo `name`. */
+/** The format with which the file `name` is read. */
 export function readFormatOf(format: FileFormat, name: string): ReadFormat {
   if (format !== "auto") return format;
   const kind = fileKindOf(name);

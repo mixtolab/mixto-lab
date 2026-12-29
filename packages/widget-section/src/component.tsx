@@ -1,7 +1,7 @@
 import type { WidgetViewProps } from "@mixto/widgets";
 import type { ReactNode } from "react";
 
-/** El área de la sección: lo que va adentro ya lo dibujó el visor, con su grilla (ADR 0166). */
+/** The section area: what goes inside was already drawn by the viewer, with its grid (ADR 0166). */
 export const BODY = "body";
 
 /**

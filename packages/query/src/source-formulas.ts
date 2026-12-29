@@ -1,8 +1,8 @@
 /**
- * Lo que las fórmulas de un widget le piden a la fuente cuando el resultado no cabe (ADR 0274): una
- * columna por fórmula de fila y un resumen más por cada uno que pide la cuenta final. La consulta se
- * envuelve con `sourceWithFormulas`, que aplica los permisos antes de calcular nada, y se agrupa,
- * filtra y corta por el mismo camino de siempre (`compilePushdown`).
+ * What the formulas of a widget ask of the source when the result does not fit (ADR 0274): one
+ * column per row formula and one more summary for each one the final calculation asks for. The query
+ * is wrapped with `sourceWithFormulas`, which applies the permissions before calculating anything,
+ * and it is grouped, filtered and cut through the usual path (`compilePushdown`).
  */
 import type { CommonValue, SqlDialect } from "@mixto/connectors";
 import { type AccessDecision, AppError, isAppError, zoneClock } from "@mixto/core";
@@ -26,14 +26,14 @@ import {
 } from "./pushdown";
 import type { DatetimeKind } from "./source-shape";
 
-/** Las fórmulas de una consulta. Es solo datos: entra en la llave de la caché tal como está. */
+/** The formulas of a query. It is only data: it goes into the cache key as is. */
 export interface PushdownFormulas {
-  /** Una columna más por fila, después de `fields`: para ordenar por ella. */
+  /** One more column per row, after `fields`: to order by it. */
   readonly calculated: readonly FormulaColumn[];
-  /** Un resumen más por grupo, después de `measures`. Un `AVERAGE` trae su suma y su cuenta. */
+  /** One more summary per group, after `measures`. An `AVERAGE` brings its sum and its count. */
   readonly summaries: readonly FormulaCallNode[];
   readonly datetimes: Readonly<Record<string, DatetimeKind>>;
-  /** Las variables que nombran, con el valor elegido. */
+  /** The variables they name, with the chosen value. */
   readonly variables: Readonly<
     Record<string, { readonly type: FormulaType; readonly value: CommonValue }>
   >;
@@ -54,7 +54,7 @@ const columnsIn = (condition: SourceCondition): readonly string[] => {
   }
 };
 
-/** Las columnas del dataset que la consulta usa tal cual, sin contar las de sus fórmulas. */
+/** The dataset columns the query uses as is, not counting those of its formulas. */
 function plainColumns({ filters, select, exclude }: PushdownQuery): readonly string[] {
   const outputs =
     select.kind === "rows"
@@ -69,9 +69,9 @@ function plainColumns({ filters, select, exclude }: PushdownQuery): readonly str
 }
 
 /**
- * El SQL de una consulta de `shapeInSource`, tenga fórmulas o no. `columns` son todas las columnas que de
- * verdad entrega la consulta del dataset, también las ocultas, con el tipo que dijo la fuente: con ellas
- * se decide si la política de acceso se puede aplicar (`openAccessGate`).
+ * The SQL of a `shapeInSource` query, with or without formulas. `columns` are all the columns the dataset
+ * query really delivers, also the hidden ones, with the type the source said: with them it is decided
+ * whether the access policy can be applied (`openAccessGate`).
  */
 export function compileShapeQuery(
   query: PushdownQuery,
@@ -101,7 +101,8 @@ export function compileShapeQuery(
       table: () => false,
       variable: (name) => (Object.hasOwn(variables, name) ? (variables[name] ?? null) : null),
     });
-    // Ya se revisó con las columnas de quien pide: solo falla si la fuente cambió entremedio.
+    // It was already checked with the columns of whoever asks: it only fails if the source changed
+    // in between.
     if (!checked.ok) {
       throw new AppError("validation_failed", "A formula does not fit the columns of the source", {
         details: { reason: checked.problems[0]?.reason ?? "syntax" },

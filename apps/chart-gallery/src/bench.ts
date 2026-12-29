@@ -1,4 +1,7 @@
-/** Mide cuánto tarda un dibujo: desde que se pide hasta el cuadro siguiente al aviso de término. */
+/**
+ * Measures how long a drawing takes: from when it is asked until the frame following the done
+ * notice.
+ */
 import { type ChartId, type Library, modeFor, type Renderer } from "./charts";
 import { datasets } from "./data";
 import { MESSAGES } from "./i18n";
@@ -25,7 +28,7 @@ async function draw(library: Library, chart: ChartId, renderer: Renderer, extras
   await nextFrame();
   const start = performance.now();
   await mountChart(library, element, chart, context, renderer, extras);
-  // Leer un píxel obliga a terminar lo que el lienzo tenía pendiente.
+  // Reading a pixel forces finishing what the canvas had pending.
   element.querySelector("canvas")?.getContext("2d")?.getImageData(0, 0, 1, 1);
   await nextFrame();
   return performance.now() - start;

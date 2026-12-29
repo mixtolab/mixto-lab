@@ -1,11 +1,11 @@
 /**
- * El paso 5 del motor (ADR 0031): buscar en la caché, y si no hay, que una sola instancia vaya a
- * la fuente. Es el único lugar donde `runQuery` toca la caché de resultados; la llave y la
- * política están en `query-cache.ts` y el almacenamiento y la espera, en `@mixto/platform`.
+ * Step 5 of the engine (ADR 0031): look in the cache, and if there is nothing, let a single
+ * instance go to the source. It is the only place where `runQuery` touches the result cache; the
+ * key and the policy are in `query-cache.ts` and the storage and the wait, in `@mixto/platform`.
  *
- * Nada de aquí le quita un permiso a nadie: se llega con la decisión de acceso ya tomada (la
- * huella la trae) y con `query.edit` ya comprobado. Cada petición, también la que se queda con lo
- * que dejó otra, anota su propia ejecución en el historial y revisa el esquema (ADR 0038).
+ * Nothing here takes a permission from anyone: it is reached with the access decision already taken
+ * (the fingerprint brings it) and with `query.edit` already checked. Each request, also the one
+ * that takes what another left, notes its own run in the history and checks the schema (ADR 0038).
  */
 import { type Actor, AppError, type Logger } from "@mixto/core";
 import type { Database, QueryOrigin } from "@mixto/db";
@@ -23,20 +23,23 @@ import {
 import { QueryRefreshSkipped } from "./query-refresh-skipped";
 
 /**
- * Quien refresca lo vencido ("servir y refrescar", ADR 0111). Sin esto no se entrega lo vencido:
- * nadie lo refrescaría, y servirlo sin refrescarlo sería servir datos viejos hasta su tope.
+ * Who refreshes what expired ("serve and refresh", ADR 0111). Without this the expired is not
+ * delivered: nobody would refresh it, and serving it without refreshing it would be serving old
+ * data up to their cap.
  */
 export interface RefreshQueue {
   /**
-   * Pide que se vuelva a calcular una llave cuyo resultado se entregó vencido, a nombre de quien lo
-   * recibió y con los mismos valores y límites. Nunca lanza: lo que salga mal es `unavailable`.
+   * Asks for a key whose result was delivered expired to be calculated again, in the name of
+   * whoever received it and with the same values and limits. It never throws: whatever goes wrong
+   * is `unavailable`.
    */
   submit(input: RefreshInput): Promise<RefreshState>;
   /**
-   * Si lo que refresca una fuente que lanza trabajos (`async_jobs`) llega a guardarse: solo en modo
-   * servidor, donde la cola espera en el mismo proceso. En serverless la cola mira la caché en la
-   * llamada que lanza el trabajo y nunca guarda (ADR 0041, "Integración con las tareas 11 y 17"):
-   * ahí el refresco cobraría en la fuente sin refrescar nada, y lo vencido no se entrega.
+   * Whether what a source that launches jobs (`async_jobs`) refreshes gets to be saved: only in
+   * server mode, where the queue waits in the same process. In serverless the queue looks at the
+   * cache in the call that launches the job and never saves (ADR 0041, "Integración con las tareas
+   * 11 y 17"): there the refresh would be charged in the source without refreshing anything, and
+   * the expired is not delivered.
    */
   asyncSourcesStore: boolean;
 }
@@ -45,24 +48,24 @@ export interface RefreshInput {
   actor: Actor;
   workspaceId: string;
   datasetId: string;
-  /** La llave de la caché (su resumen) a refrescar. Identifica al refresco: uno por llave. */
+  /** The cache key (its digest) to refresh. It identifies the refresh: one per key. */
   key: string;
-  /** Los valores que se pidieron, sin revisar, tal como llegaron. */
+  /** The values that were asked for, unchecked, as they arrived. */
   params: unknown;
-  /** Los límites con que corrió quien recibió lo vencido: son los de la llave. */
+  /** The limits whoever received the expired ran with: they are those of the key. */
   limits: QueryLimits;
   origin: QueryOrigin;
   /**
-   * La página publicada por la que recibió lo vencido quien solo ve (ADR 0183): el refresco se
-   * autoriza por ella, como su lectura. Sin ella, el refresco pide `query.edit`.
+   * The published page through which whoever only sees received the expired (ADR 0183): the refresh
+   * is authorized through it, like their read. Without it, the refresh asks for `query.edit`.
    */
   page?: { pageId: string } | undefined;
 }
 
 /**
- * Qué pasó con el refresco al entregar lo vencido: lo lanzó esta petición (`started`), ya había
- * uno en cola o corriendo (`pending`), o no se pudo (`unavailable`: la cola no lo aceptó, o terminó
- * otro hace menos de un minuto).
+ * What happened with the refresh on delivering the expired: this request launched it (`started`),
+ * there was already one queued or running (`pending`), or it could not be done (`unavailable`: the
+ * queue did not accept it, or another ended less than a minute ago).
  */
 export type RefreshState = "started" | "pending" | "unavailable";
 
@@ -71,22 +74,22 @@ export interface CachePlan {
   key: { workspaceId: string; digest: string };
   expiresOf: (storedAt: Date) => Date | null;
   /**
-   * Cuánto después de vencido se entrega lo guardado, y lo que más vive en la caché lo que se
-   * guarde (ADR 0111). Cero: lo vencido no se entrega ni se guarda más tiempo.
+   * How long after expiring what was saved is delivered, and the most that what is saved lives in
+   * the cache (ADR 0111). Zero: the expired is neither delivered nor kept longer.
    */
   staleMs: number;
   logger: Logger;
   /**
-   * Si lo recién calculado se puede guardar bajo esta llave. Solo en las conexiones de archivos:
-   * lo cargado en el espacio no cambió mientras se calculaba (la huella del almacén es la misma
-   * que entró en la llave). `null`: siempre se puede.
+   * Whether what was just calculated can be saved under this key. Only on file connections: what is
+   * loaded in the workspace did not change while it was being calculated (the store fingerprint is
+   * the same as the one that entered the key). `null`: it can always be done.
    */
   keep: (() => Promise<boolean>) | null;
 }
 
 /**
- * Decide si esta ejecución pasa por la caché y con qué llave. `null`: no pasa (sin caché
- * configurada, o la política que rige es "sin caché"), y corre como antes de la tarea 10.
+ * Decides whether this run goes through the cache and with what key. `null`: it does not (without a
+ * configured cache, or the ruling policy is "without cache"), and it runs as before task 10.
  */
 export async function planCache(
   deps: {
@@ -100,23 +103,23 @@ export async function planCache(
     connectionId: string;
     datasetId: string;
     version: number;
-    /** La huella de la consulta, con la decisión de acceso de quien pide adentro. */
+    /** The fingerprint of the query, with the access decision of whoever asks inside. */
     fingerprint: string;
     limits: QueryLimits;
     /**
-     * La huella de los secretos de la conexión (la da la bóveda, `sealedSecretsStamp`): otra
-     * credencial, otra llave. Se pide solo si la política guarda algo.
+     * The fingerprint of the connection secrets (the vault gives it, `sealedSecretsStamp`): another
+     * credential, another key. It is asked for only if the policy saves something.
      */
     secretsStamp: () => Promise<string | null>;
     /**
-     * Solo para una conexión que corre sobre el almacén de materialización (archivos): qué tiene
-     * cargado esa conexión. Otro dato cargado, otra llave. Si da `null` (hay una carga en curso en
-     * la conexión), no se usa la caché. `null` en las demás conexiones.
+     * Only for a connection that runs over the materialization store (files): what that connection
+     * has loaded. Other loaded data, another key. If it gives `null` (there is a load in course in
+     * the connection), the cache is not used. `null` in the other connections.
      */
     storeStamp: (() => Promise<string | null>) | null;
     /**
-     * Si lo vencido se puede entregar con esta fuente: la que lanza trabajos y corre en serverless
-     * no (ver `RefreshQueue.asyncSourcesStore`).
+     * Whether the expired can be delivered with this source: one that launches jobs and runs in
+     * serverless cannot (see `RefreshQueue.asyncSourcesStore`).
      */
     staleAllowed: boolean;
   },
@@ -138,7 +141,7 @@ export async function planCache(
       datasetId: run.datasetId,
     });
   } catch (error) {
-    // Sin saber la generación no se puede armar la llave: la caché no se usa, la consulta sí.
+    // Without knowing the generation the key cannot be built: the cache is not used, the query is.
     deps.logger.warn("query.cache.unavailable", { error });
     return null;
   }
@@ -149,16 +152,19 @@ export async function planCache(
     try {
       store = await readStore();
     } catch (error) {
-      // Sin saber qué hay cargado no se puede armar la llave: la caché no se usa, la consulta sí.
+      // Without knowing what is loaded the key cannot be built: the cache is not used, the query
+      // is.
       deps.logger.warn("query.cache.unavailable", { error });
       return null;
     }
-    // Una carga en curso en la conexión: lo que se calcule puede ser la tabla vieja o la nueva, y
-    // no hay huella que lo separe. Ni se lee ni se guarda hasta que la fila cambie.
+    // A load in course in the connection: what is calculated may be the old table or the new one,
+    // and there is no fingerprint that separates them. It is neither read nor saved until the row
+    // changes.
     if (store === null) return null;
-    // La huella se lee antes que los datos. Si entre las dos lecturas se carga o se quita una
-    // tabla, lo calculado no es de esta huella; y quitar una tabla puede volver a armarla (la
-    // fila desaparece). Así que se guarda solo si la huella sigue igual al terminar.
+    // The fingerprint is read before the data. If between the two reads a table is loaded or
+    // removed, what was calculated is not of this fingerprint; and removing a table can build it
+    // again (the row disappears). So it is only saved if the fingerprint is still the same on
+    // finishing.
     const before = store;
     keep = async () => {
       try {
@@ -184,7 +190,8 @@ export async function planCache(
     deps: cache,
     key: { workspaceId, digest },
     expiresOf: expiryOf(context),
-    // Sin quien refresque, o con una fuente cuyo refresco no guardaría, lo vencido no se entrega.
+    // Without someone to refresh, or with a source whose refresh would not save, the expired is not
+    // delivered.
     staleMs: deps.refresh !== undefined && run.staleAllowed ? context.staleMs : 0,
     logger: deps.logger,
     keep,
@@ -193,13 +200,16 @@ export async function planCache(
 
 export interface ServedQuery {
   result: QueryResult;
-  /** Si salió de la caché: su edad y hasta cuándo vale. `null` si lo calculó esta petición. */
+  /**
+   * If it came out of the cache: its age and until when it holds. `null` if this request calculated
+   * it.
+   */
   cached: { ageSeconds: number; expiresAt: Date | null } | null;
-  /** Lo que salió de la caché ya había vencido (`expiresAt` está en el pasado): ADR 0111. */
+  /** What came out of the cache had already expired (`expiresAt` is in the past): ADR 0111. */
   stale: boolean;
 }
 
-/** El tiempo de la consulta se acabó esperando a otra que calculaba lo mismo. */
+/** The query time ran out waiting for another that was calculating the same thing. */
 function waitTimeout(limits: QueryLimits): AppError {
   return new AppError("source_error", "The query did not finish within the time limit", {
     details: { errorClass: "timeout", limit: "time", max: limits.timeoutMs },
@@ -207,8 +217,8 @@ function waitTimeout(limits: QueryLimits): AppError {
 }
 
 /**
- * Entrega el resultado de la caché si está vigente. Si no, esta petición o la que ganó el
- * reclamo (puede ser de otra instancia) va a la fuente con `fromSource`, y el resto espera.
+ * Delivers the cache result if it is current. If not, this request or the one that won the claim
+ * (it may be from another instance) goes to the source with `fromSource`, and the rest wait.
  */
 export async function serveFromCache(
   plan: CachePlan,
@@ -216,7 +226,9 @@ export async function serveFromCache(
   options: {
     limits: QueryLimits;
     signal: AbortSignal | undefined;
-    /** `false`: no entregar lo vencido aunque el dataset lo pida (el precalentado, ADR 0043). */
+    /**
+     * `false`: do not deliver the expired even if the dataset asks for it (prewarming, ADR 0043).
+     */
     deliverStale?: boolean;
   },
 ): Promise<ServedQuery> {
@@ -226,7 +238,8 @@ export async function serveFromCache(
     expiresOf: plan.expiresOf,
     waitMs: options.limits.timeoutMs,
     signal: options.signal,
-    // Entregar lo vencido es de quien lo pidió; guardar para quien sí lo entrega, de todos.
+    // Delivering the expired belongs to whoever asked for it; saving for whoever does deliver it,
+    // to all.
     ...(plan.staleMs > 0 && options.deliverStale !== false ? { staleMs: plan.staleMs } : {}),
     ...(plan.staleMs > 0 ? { keepStaleMs: plan.staleMs } : {}),
     onAbort: () => cancelledError(),
@@ -240,7 +253,8 @@ export async function serveFromCache(
   if (computed !== undefined) return { result: computed, cached: null, stale: false };
   const result = fromStored(served.value);
   if (result === null) {
-    // Lo guardado no tiene la forma esperada (otra versión de la app lo escribió): se ignora.
+    // What was saved does not have the expected shape (another version of the app wrote it): it is
+    // ignored.
     plan.logger.warn("query.cache.unreadable", { digest: plan.key.digest });
     return { result: await fromSource(), cached: null, stale: false };
   }
@@ -253,10 +267,11 @@ export async function serveFromCache(
 }
 
 /**
- * El refresco de lo vencido, ya dentro de la cola (ADR 0111): recalcula la llave del plan si nadie
- * más lo hace y no hay algo vigente, y lo guarda (con la regla de fechado de siempre). No espera a
- * nadie: si otro calcula esta llave, o ya hay algo vigente, no calcula y lo dice. Quien lo corre ya
- * tiene su lugar en la conexión, así que esperar a otro con un lugar tomado podría trabarlo.
+ * The refresh of what expired, already inside the queue (ADR 0111): it recalculates the key of the
+ * plan if nobody else does it and there is nothing current, and saves it (with the usual dating
+ * rule). It waits for nobody: if another calculates this key, or there is already something
+ * current, it does not calculate and says so. Whoever runs it already has its slot in the
+ * connection, so waiting for another with a slot taken could jam it.
  */
 export async function refreshInCache(
   plan: CachePlan,
@@ -280,10 +295,10 @@ export async function refreshInCache(
 }
 
 /**
- * Lo que dejó antes otra ejecución con esta misma llave, si sigue vigente. No espera a nadie ni
- * reclama la llave: es lo que usa la cola de consultas largas (ADR 0041, "Integración con las
- * tareas 11 y 17"). Vigente es lo mismo que para `serveFromCache`: la política de hoy y el tope de
- * vida de la instalación.
+ * What another run left before with this same key, if it is still current. It waits for nobody and
+ * does not claim the key: it is what the long query queue uses (ADR 0041, "Integración con las
+ * tareas 11 y 17"). Current is the same as for `serveFromCache`: today's policy and the life cap of
+ * the installation.
  */
 export async function peekCache(plan: CachePlan): Promise<
   | (Omit<ServedQuery, "cached"> & {
@@ -307,9 +322,9 @@ export async function peekCache(plan: CachePlan): Promise<
 }
 
 /**
- * Guarda un resultado que esta ejecución calculó, bajo la llave del plan. `startedAt` es cuándo
- * empezó a calcularlo (con el reloj de la caché, `plan.deps.now`): lo guardado vale desde ahí.
- * Si lo cargado en el espacio cambió mientras se calculaba (`plan.keep`), no se guarda.
+ * Saves a result this run calculated, under the key of the plan. `startedAt` is when it started to
+ * calculate it (with the cache clock, `plan.deps.now`): what is saved holds from there. If what is
+ * loaded in the workspace changed while it was being calculated (`plan.keep`), it is not saved.
  */
 export async function storeInCache(
   plan: CachePlan,

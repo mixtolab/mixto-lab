@@ -1,12 +1,12 @@
 /**
- * Zod, la primera vez que valida un objeto, prueba si puede armar con `Function` un validador más
- * rápido. La política de contenido no lo deja (ADR 0058). Con `jitless` no lo prueba.
+ * Zod, the first time it validates an object, tries whether it can build a faster validator with
+ * `Function`. The content policy does not let it (ADR 0058). With `jitless` it does not try.
  *
- * Se escribe en la configuración global de Zod sin importarlo: si el armazón lo importara, toda
- * pantalla lo descargaría, también el visor, que no lo usa (ADR 0166, el peso del visor). Zod usa
- * el objeto que ya esté en `globalThis.__zod_globalConfig`, o crea uno. Vale se cargue antes o
- * después. Es un detalle de la librería, en la versión fija del `package.json`:
- * `zod-jitless.test.ts` lo comprueba contra la librería instalada.
+ * It is written in Zod's global configuration without importing it: if the shell imported it, every
+ * screen would download it, also the viewer, which does not use it (ADR 0166, the viewer weight).
+ * Zod uses the object already in `globalThis.__zod_globalConfig`, or creates one. It works whether
+ * it loads before or after. It is a detail of the library, in the fixed version of `package.json`:
+ * `zod-jitless.test.ts` checks it against the installed library.
  */
 export function setZodJitless(scope: object = globalThis): void {
   const holder = scope as { __zod_globalConfig?: { jitless?: boolean } };

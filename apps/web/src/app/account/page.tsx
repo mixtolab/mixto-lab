@@ -33,16 +33,19 @@ export async function generateMetadata() {
   return { title: t("title") };
 }
 
-/** Lo que el navegador dijo de sí mismo al abrir la sesión. Es texto ajeno: se acorta. */
+/**
+ * What the browser said about itself on opening the session. It is someone else's text: it is
+ * shortened.
+ */
 const USER_AGENT_MAX = 200;
 
 /**
- * La cuenta de quien tiene sesión (ADR 0060): sus datos, el idioma de la interfaz, cambiar la
- * contraseña y sus sesiones abiertas. Todo es de la persona que pide y de nadie más.
+ * The account of whoever has a session (ADR 0060): their data, the interface language, changing the
+ * password and their open sessions. Everything belongs to the person asking and nobody else.
  *
- * Las sesiones se ven y se cierran solo si esta sesión volvió a identificarse hace poco (SA-15,
- * ADR 0117). Lo decide la base, dentro de `listOwnSessions`, y la acción de cerrar lo vuelve a
- * mirar. Si no, la sección muestra cómo volver a identificarse y nada de las sesiones.
+ * Sessions are seen and closed only if this session identified again recently (SA-15, ADR 0117).
+ * The database decides it, inside `listOwnSessions`, and the close action looks at it again. If
+ * not, the section shows how to identify again and nothing of the sessions.
  */
 export default async function AccountPage({
   searchParams,
@@ -53,7 +56,7 @@ export default async function AccountPage({
   if (!presented) redirect(`${LOGIN_PATH}?next=${encodeURIComponent(ACCOUNT_PATH)}`);
   const { current } = presented;
   const { from, reauth } = await searchParams;
-  // Vuelve al espacio desde el que se llegó; solo a una ruta de esta misma app.
+  // Goes back to the workspace one came from; only to a route of this same app.
   const back = safeReturnPath(typeof from === "string" ? from : undefined);
   const db = getDb();
   const now = new Date();
@@ -64,14 +67,15 @@ export default async function AccountPage({
     getAppFormat(null),
     listOwnSessions(
       db,
-      // Con el token de la cookie de esta petición: la lista es para la sesión que lo sigue teniendo.
+      // With the token of this request's cookie: the list is for the session that still has it.
       { userId: current.user.id, sessionId: current.session.id, sessionToken: presented.token },
       now,
       sessionLimitsFrom(getConfig()),
     ),
     identificationOptions(db, current.user.id, oidc !== null),
   ]);
-  // Tiempo relativo: no depende de la zona horaria, que fuera de un espacio no hay de dónde sacar.
+  // Relative time: it does not depend on the time zone, which outside a workspace there is nowhere
+  // to take from.
   const when = (date: Date) => format.relative(date, now);
   const hasPassword = can.password;
   const minutes = REAUTH_WINDOW_MS / 60_000;
@@ -82,7 +86,7 @@ export default async function AccountPage({
         back={{ href: back, label: t("back") }}
         title={t("title")}
         actions={
-          // Salir es un envío normal a una ruta (ADR 0058).
+          // Signing out is a normal submission to a route (ADR 0058).
           <form method="post" action={SIGN_OUT_PATH}>
             <button type="submit" className={buttonSecondary}>
               {tAuth("signOut")}
@@ -181,8 +185,9 @@ export default async function AccountPage({
             ) : null}
             {hasPassword ? <IdentifyForm action={identifyAction} /> : null}
             {can.provider && oidc ? (
-              // Un envío normal a la ruta que empieza la entrada con el proveedor (ADR 0058). Le
-              // pide al proveedor una identificación nueva y vuelve aquí, con esta misma sesión.
+              // A normal submission to the route that starts the sign-in with the provider (ADR
+              // 0058). It asks the provider for a new identification and comes back here, with this
+              // same session.
               <form method="post" action={OIDC_START_PATH}>
                 <input type="hidden" name="purpose" value="reauth" />
                 <input type="hidden" name="next" value={ACCOUNT_PATH} />

@@ -1,14 +1,14 @@
 "use client";
 
 /**
- * La hoja de un mes, propia y no la del navegador (ADR 0292). Sirve para elegir un día o los dos
- * extremos de un rango: quien la usa decide qué hace cada día elegido. Cada día es un botón que dice
- * la fecha entera y si está elegido. Se recorre como el selector de fechas de las pautas de ARIA:
- * flechas de a un día o una semana, Inicio y Fin de la semana,
- * Re Pág y Av Pág de a un mes (con Mayúsculas, de a un año), Enter o Espacio para elegir.
+ * The sheet of a month, our own and not the browser's (ADR 0292). It serves to choose a day or the
+ * two ends of a range: whoever uses it decides what each chosen day does. Each day is a button that
+ * says the whole date and whether it is chosen. It is walked like the date picker of the ARIA
+ * patterns: arrows one day or one week at a time, Home and End of the week, Page Up and Page Down
+ * one month at a time (with Shift, one year), Enter or Space to choose.
  *
- * No trae textos ni formato propios: el idioma y el día en que empieza la semana son los del
- * espacio, y los nombres de los botones llegan ya traducidos.
+ * It brings no texts or format of its own: the language and the day the week starts are the
+ * workspace's, and the button names arrive already translated.
  */
 import { calendarWriter } from "@mixto/core/format";
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -32,24 +32,27 @@ export interface CalendarLabels {
 }
 
 export interface CalendarProps {
-  /** Cómo se escriben el mes y los días: el formato del espacio (ADR 0229). */
+  /** How the month and days are written: the workspace format (ADR 0229). */
   readonly locale: string;
-  /** El día en que empieza la semana, de 1 (lunes) a 7 (domingo). */
+  /** The day the week starts, from 1 (Monday) to 7 (Sunday). */
   readonly weekStart: number;
   readonly labels: CalendarLabels;
-  /** Lo elegido: un día (`from` igual a `to`) o un rango. Vacío, nada. */
+  /** What is chosen: a day (`from` equal to `to`) or a range. Empty, nothing. */
   readonly from: string;
   readonly to: string;
-  /** Hoy en la zona del espacio, para marcarlo. Sin él, no se marca ningún día. */
+  /** Today in the workspace zone, to mark it. Without it, no day is marked. */
   readonly today?: string | undefined;
   readonly min?: string | undefined;
   readonly max?: string | undefined;
   readonly onPick: (day: string) => void;
-  /** Lleva el foco al día elegido (o a hoy) al aparecer: así se usa dentro de un cuadro que se abre. */
+  /**
+   * Takes focus to the chosen day (or today) on appearing: that is how it is used inside a box that
+   * opens.
+   */
   readonly autoFocus?: boolean;
 }
 
-/** El día al que lleva una tecla desde `focus`, o `null` si la tecla no mueve. */
+/** The day a key leads to from `focus`, or `null` if the key does not move. */
 function moveFrom(focus: string, key: string, shift: boolean, weekStart: number): string | null {
   switch (key) {
     case "ArrowLeft":
@@ -73,7 +76,10 @@ function moveFrom(focus: string, key: string, shift: boolean, weekStart: number)
   }
 }
 
-/** Hoy según el reloj de quien mira, solo para saber qué mes abrir cuando no hay nada elegido. */
+/**
+ * Today according to the clock of whoever looks, only to know which month to open when nothing is
+ * chosen.
+ */
 function localToday(): string {
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -95,7 +101,8 @@ export function Calendar({
   const start = isDay(from) ? from : today && isDay(today) ? today : localToday();
   const [focus, setFocus] = useState(() => clampDay(start, min, max));
   const [month, setMonth] = useState(() => monthStart(focus));
-  // El foco se mueve con el teclado solo cuando ya estaba en la hoja (o se pidió al abrir).
+  // Focus moves with the keyboard only when it was already on the sheet (or it was asked on
+  // opening).
   const moveFocus = useRef(autoFocus);
   const grid = useRef<HTMLTableElement>(null);
   const title = useId();
@@ -126,7 +133,7 @@ export function Calendar({
   const showMonth = (count: number) => {
     const next = addMonths(month, count);
     setMonth(next);
-    // El día con foco pasa al mes que se ve, para que Tab llegue a la hoja que se está mirando.
+    // The focused day moves to the month being seen, so that Tab reaches the sheet being looked at.
     moveFocus.current = false;
     setFocus(clampDay(addMonths(focus, count), min, max));
   };

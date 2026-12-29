@@ -15,7 +15,7 @@ import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo, useState } from "react";
 import { fixedRange, readOptions, todayIn } from "./options";
 
-/** Las dos fechas de un rango fijo, para llenar la hoja; vacías si no lo es. */
+/** The two dates of a fixed range, to fill the sheet; empty if it is not one. */
 function fixedDays(value: unknown): { from: string; to: string } {
   if (typeof value !== "object" || value === null || Array.isArray(value))
     return { from: "", to: "" };
@@ -32,12 +32,12 @@ const OPTION =
   "flex min-h-control w-full cursor-pointer items-center gap-2 rounded-theme px-2 text-left text-body text-foreground hover:bg-accent hover:text-accent-foreground aria-pressed:font-emphasis max-md:min-h-touch";
 
 /**
- * El rango de fechas (ADR 0292): una ficha con el período elegido que abre un cuadro con los
- * atajos a la izquierda y, si se ofrecen «Otras fechas», la hoja del mes propia a la derecha. En
- * la hoja, el primer día elegido es el inicio y el segundo el término (si va antes, se dan
- * vuelta), y «Aplicar» los usa. Un rango que no es de los ofrecidos (otro relativo, desde el
- * documento o la dirección) se muestra igual en la ficha. Un atajo emite su rango relativo: lo
- * resuelve el servidor en la zona del espacio (ADR 0187).
+ * The date range (ADR 0292): a chip with the chosen period that opens a box with the shortcuts on
+ * the left and, if «Otras fechas» are offered, our own month sheet on the right. On the sheet, the
+ * first chosen day is the start and the second the end (if it comes before, they are swapped), and
+ * «Aplicar» uses them. A range that is not among those offered (another relative one, from the
+ * document or the address) is shown on the chip all the same. A shortcut emits its relative range:
+ * the server resolves it in the workspace zone (ADR 0187).
  */
 export default function ControlDateRange(props: WidgetViewProps<ReactNode>) {
   const { format, options, interactions } = props;
@@ -81,9 +81,9 @@ export default function ControlDateRange(props: WidgetViewProps<ReactNode>) {
 }
 
 /**
- * Lo que tiene el cuadro del rango: los atajos y, si se ofrecen «Otras fechas», la hoja del mes.
- * Se arma al abrir el cuadro: la hoja parte con el rango fijo que se está viendo, si lo es.
- * `onPicked` avisa cuando algo se eligió, para cerrarlo.
+ * What the range box holds: the shortcuts and, if «Otras fechas» are offered, the month sheet. It
+ * is built on opening the box: the sheet starts with the fixed range being seen, if it is one.
+ * `onPicked` reports when something was chosen, to close it.
  */
 export function RangePanel({
   format,
@@ -103,11 +103,12 @@ export function RangePanel({
   if (variable === null || !writesType(variable, ["date_range"])) return null;
   const current = shortcutOf(variable.value);
   const offered = RANGE_SHORTCUTS.filter((s) => chosen.shortcuts.includes(s));
-  // El lugar del visto bueno se guarda solo si un atajo lo lleva: así las opciones quedan
-  // alineadas entre sí, y sin ninguno elegido (un rango fijo) no quedan corridas a la derecha.
+  // The place of the check mark is kept only if a shortcut carries it: that way the options stay
+  // aligned with each other, and with none chosen (a fixed range) they are not left shifted to the
+  // right.
   const marked = current !== null && offered.includes(current);
   const range = fixedRange(days.from, days.to);
-  // Lo que ya está aplicado no se vuelve a aplicar.
+  // What is already applied is not applied again.
   const applied = fixedDays(variable.value);
   const same = range !== null && applied.from === range.from && applied.to === range.to;
   const pickDay = (day: string) => {
@@ -170,7 +171,7 @@ export function RangePanel({
                 ? t("range.pickFrom")
                 : isDay(days.to)
                   ? rangeText({ kind: "fixed", from: days.from, to: days.to }, t, write.of)
-                  : // Con un solo día elegido falta el último: se dice, y no se muestra un rango.
+                  : // With only one day chosen the last one is missing: it is said, and no range is shown.
                     t("range.pickTo", { from: dayText(days.from, write.of) })}
             </p>
             <button

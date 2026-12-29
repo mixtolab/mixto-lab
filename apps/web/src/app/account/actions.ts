@@ -1,10 +1,10 @@
 "use server";
 
 /**
- * Acciones de la cuenta (ADR 0060). Cada una vuelve a leer la sesión de la cookie: la persona y
- * su sesión salen de ahí, nunca del formulario. Sin sesión, a entrar. Ver y cerrar sesiones pide
- * haber vuelto a identificarse hace poco (ADR 0117): con la contraseña aquí (`identifyAction`) o
- * con el proveedor, por la ruta que empieza su entrada.
+ * Account actions (ADR 0060). Each one reads the session from the cookie again: the person and
+ * their session come from there, never from the form. Without a session, to sign in. Seeing and
+ * closing sessions asks for having identified again recently (ADR 0117): with the password here
+ * (`identifyAction`) or with the provider, through the route that starts its sign-in.
  */
 import { createLogger, isAppError } from "@mixto/core";
 import { revalidatePath } from "next/cache";
@@ -57,9 +57,9 @@ function text(form: FormData, key: string): string {
 }
 
 /**
- * La sesión de quien pide, con el token que trajo su cookie: ver, cerrar y la marca comprueban que
- * la sesión siga teniendo ese token (ADR 0117). Si ya no tiene sesión, vuelve a entrar y después
- * llega aquí de nuevo.
+ * The session of whoever asks, with the token its cookie brought: seeing, closing and the mark
+ * check that the session still has that token (ADR 0117). If it no longer has a session, it signs
+ * in again and then arrives here again.
  */
 async function sessionOrSignIn(): Promise<SessionRef> {
   const presented = await getPresentedSession();
@@ -74,8 +74,9 @@ async function sessionOrSignIn(): Promise<SessionRef> {
 const signInAgain = (): never => redirect(`${LOGIN_PATH}?next=${encodeURIComponent(ACCOUNT_PATH)}`);
 
 /**
- * Cambia la contraseña de quien pide, con la actual. Deja abierta esta sesión, con un token nuevo
- * y su cookie en la respuesta, y cierra las demás. Con correo configurado, avisa a la casilla de la cuenta por si no fue su dueño.
+ * Changes the password of whoever asks, with the current one. Leaves this session open, with a new token and
+ * its cookie in the response, and closes the others. With mail configured, it notifies the account's mailbox
+ * in case it was not its owner.
  */
 export async function changePasswordAction(
   _previous: PasswordState,
@@ -128,7 +129,8 @@ export async function changePasswordAction(
 
   const mailer = getMailer();
   if (mailer) {
-    // Aviso a la casilla de la cuenta, por si no fue su dueño. Si falla, el cambio ya quedó.
+    // Notice to the account's mailbox, in case it was not its owner. If it fails, the change is
+    // already done.
     const notice = { to: result.email, name: result.name, locale: result.locale };
     after(async () => {
       try {
@@ -143,9 +145,9 @@ export async function changePasswordAction(
 }
 
 /**
- * Vuelve a identificarse con la contraseña, para ver y cerrar las sesiones por unos minutos (SA-15,
- * ADR 0117). Esta sesión estrena token: la cookie nueva va en la respuesta. Los fallos cuentan en
- * esta sesión, junto con los del cambio de contraseña.
+ * Identify again with the password, to see and close the sessions for a few minutes (SA-15, ADR
+ * 0117). This session gets a new token: the new cookie goes in the response. Failures count on this
+ * session, together with those of the password change.
  */
 export async function identifyAction(
   _previous: IdentifyState,
@@ -178,15 +180,15 @@ export async function identifyAction(
         return signInAgain();
     }
   }
-  // La pantalla se vuelve a armar, ya con la lista: lee la cookie nueva (ADR 0112, punto 3).
+  // The screen is rebuilt, now with the list: it reads the new cookie (ADR 0112, point 3).
   revalidatePath(ACCOUNT_PATH);
   return { errors: {} };
 }
 
 /**
- * Cierra una de las demás sesiones de quien pide (`only`) o todas las demás (`others`). La
- * propia no: para eso está salir. Antes esta sesión tiene que haber vuelto a identificarse hace
- * poco (SA-15, ADR 0117); si no, no cierra nada y la pantalla vuelve a pedirlo.
+ * Closes one of the other sessions of whoever asks (`only`) or all the others (`others`). Not one's
+ * own: for that there is signing out. Before that this session has to have identified again
+ * recently (SA-15, ADR 0117); if not, it closes nothing and the screen asks for it again.
  */
 export async function closeSessionsAction(
   _previous: SessionsState,
@@ -194,7 +196,7 @@ export async function closeSessionsAction(
 ): Promise<SessionsState> {
   const current = await sessionOrSignIn();
   const only = text(form, "only");
-  // El envío no trae ninguno de los botones de cierre: no se cierra nada.
+  // The submission brings none of the close buttons: nothing is closed.
   if (only === "" && text(form, "others") === "") return { errors: {} };
   const config = getConfig();
   const logger = createLogger({ level: config.LOG_LEVEL });
@@ -214,12 +216,13 @@ export async function closeSessionsAction(
   }
   if (!result.ok) {
     switch (result.reason) {
-      // La sesión que pidió ya estaba cerrada, o su cookie ya no es la de la sesión: no cerró
-      // nada. Va a entrar; si su navegador ya tiene la cookie nueva, de ahí vuelve a la cuenta.
+      // The session that asked was already closed, or its cookie is no longer that of the session:
+      // it closed nothing. It goes to sign in; if its browser already has the new cookie, from
+      // there it goes back to the account.
       case "session_closed":
         return signInAgain();
       case "identify_first":
-        // Pasó el plazo: la pantalla se vuelve a armar y pide volver a identificarse.
+        // The term ran out: the screen is rebuilt and asks to identify again.
         revalidatePath(ACCOUNT_PATH);
         return { errors: {} };
     }

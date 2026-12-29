@@ -1,18 +1,19 @@
 /**
- * Datasets guardados (F4 tarea 3, ADR 0269): elegir si un dataset se consulta en vivo o desde una
- * copia en el almacén, con qué límites y cada cuánto se espera que esté al día; refrescarla a mano;
- * y quitar del almacén las que ya no se usan.
+ * Saved datasets (F4 task 3, ADR 0269): choosing whether a dataset is queried live or from a copy
+ * in the store, with which limits and how often it is expected to be up to date; refreshing it by
+ * hand; and removing from the store those no longer used.
  *
- * El cambio es de una vez. Cada refresco escribe una tabla nueva y, solo cuando está entera, la
- * pone como la copia del dataset en la misma transacción en que queda a la vista. Si falla en
- * cualquier punto antes de eso (la fuente, un límite, el proceso que se cae), nada cambió: la copia
- * de antes sigue siendo la que se lee, y el dataset queda con el motivo de la falla a la vista.
+ * The change is at once. Each refresh writes a new table and, only when it is whole, puts it as the
+ * dataset copy in the same transaction in which it comes into view. If it fails at any point before
+ * that (the source, a limit, the process crashing), nothing changed: the previous copy is still the
+ * one read, and the dataset is left with the reason of the failure in view.
  *
- * Quien refresca es quien llegó primero: el turno (`load_id`) se toma al empezar y se vuelve a
- * comprobar al poner la copia. Un refresco al que se le pasó su turno no pisa al que siguió.
+ * Whoever refreshes is whoever arrived first: the turn (`load_id`) is taken on starting and checked
+ * again on putting the copy. A refresh whose turn was passed does not overwrite the one that
+ * followed.
  *
- * Nada de aquí abre la fuente: eso lo hace el motor (`copyDataset` en `query-run.ts`), con su
- * permiso, sus límites y su historial.
+ * Nothing here opens the source: the engine does that (`copyDataset` in `query-run.ts`), with its
+ * permission, its limits and its history.
  */
 import { type ColumnInfo, sourceErrorClass } from "@mixto/connectors";
 import {
@@ -79,20 +80,20 @@ import {
   sourcesState,
 } from "./saved-copy";
 
-/** Lo que la instalación deja guardar: ningún dataset pide más. */
+/** What the installation lets be saved: no dataset asks for more. */
 export interface SavedCeilings {
   /** `SAVED_DATASET_MAX_ROWS` */
   readonly maxRows: number;
-  /** `SAVED_DATASET_MAX_MB`, en bytes. */
+  /** `SAVED_DATASET_MAX_MB`, in bytes. */
   readonly maxBytes: number;
-  /** `SAVED_DATASETS_WORKSPACE_MAX_MB`, en bytes: todas las copias de un espacio juntas. */
+  /** `SAVED_DATASETS_WORKSPACE_MAX_MB`, in bytes: all the copies of a workspace together. */
   readonly workspaceBytes: number;
 }
 
 export interface SavedDatasetDeps extends QueryRunDeps {
   store: MaterializationStore;
   ceilings: SavedCeilings;
-  /** El plazo de un refresco entero. */
+  /** The deadline of a whole refresh. */
   refreshTimeoutMs: number;
 }
 
@@ -101,13 +102,13 @@ interface Target {
   datasetId: string;
 }
 
-/** Lo que elige quien edita el dataset. */
+/** What whoever edits the dataset chooses. */
 export interface SavedSettings {
   readonly enabled: boolean;
-  /** `null`: el tope de la instalación. */
+  /** `null`: the installation cap. */
   readonly maxRows: number | null;
   readonly maxBytes: number | null;
-  /** `null`: no se declara, y nunca se marca atrasado. */
+  /** `null`: it is not declared, and it is never marked late. */
   readonly expectedSeconds: number | null;
   readonly fallback: SavedDatasetFallback;
 }
@@ -120,12 +121,12 @@ export const DEFAULT_SAVED: SavedSettings = {
   fallback: "source",
 };
 
-/** Por qué falló el último refresco, sin el mensaje de la fuente. */
+/** Why the last refresh failed, without the source message. */
 export interface SavedFailure {
   readonly code: string;
   readonly reason: string | null;
   readonly errorClass: string | null;
-  /** Qué límite del motor lo cortó (`time`, `bytes_read`), si fue uno. */
+  /** Which engine limit cut it (`time`, `bytes_read`), if it was one. */
   readonly limit: string | null;
 }
 
@@ -133,34 +134,37 @@ export interface SavedDatasetView {
   readonly settings: SavedSettings;
   readonly ceilings: SavedCeilings;
   /**
-   * Lo que ocupan hoy las copias en uso del espacio, contando la de este dataset. `null` si alguna
-   * tiene filas que quien pide no recibe: el total diría cuánto hay de lo que no ve.
+   * What the copies in use of the workspace take up today, counting that of this dataset. `null` if
+   * some has rows whoever asks does not receive: the total would say how much there is of what they
+   * do not see.
    */
   readonly workspaceBytesUsed: number | null;
-  /** Si quien pide puede cambiar el modo y refrescar: tiene que ver toda la conexión. */
+  /**
+   * Whether whoever asks can change the mode and refresh: they have to see the whole connection.
+   */
   readonly mayChange: boolean;
-  /** Si hay una versión publicada: es lo único que se guarda. */
+  /** Whether there is a published version: it is the only thing saved. */
   readonly published: boolean;
-  /** Lo que le impide guardarse a la versión publicada. */
+  /** What keeps the published version from being saved. */
   readonly blockers: CopyBlockers;
   readonly copy: {
     readonly version: number;
     readonly readAt: Date;
     /**
-     * Lo que tiene la copia entera, `null` para quien no recibe todas las filas del dataset
-     * (`rowsHeldBack`): `sizesWithheld` lo dice, para que nadie lea un vacío como un cero.
+     * What the whole copy has, `null` for whoever does not receive all the rows of the dataset
+     * (`rowsHeldBack`): `sizesWithheld` says so, so that nobody reads an empty as a zero.
      */
     readonly rowCount: number | null;
     readonly bytes: number | null;
     readonly sizesWithheld: boolean;
     /**
-     * Por qué ya no vale: se publicó otra versión (`version`) o cambió la conexión, sus claves o la
-     * zona horaria del espacio (`source`). `null`: es la que se lee.
+     * Why it no longer holds: another version was published (`version`) or the connection, its keys
+     * or the workspace time zone changed (`source`). `null`: it is the one read.
      */
     readonly outdated: "version" | "source" | null;
-    /** Pasó de su frescura, o la de algo de lo que salió. */
+    /** It went past its freshness, or that of something it came from. */
     readonly late: boolean;
-    /** Alguna de las copias de las que salió ya tiene una más nueva. */
+    /** Some of the copies it came from already has a newer one. */
     readonly behindSources: boolean;
   } | null;
   readonly refreshing: { readonly startedAt: Date } | null;
@@ -194,7 +198,7 @@ const settingsOf = (
         fallback: row.fallback,
       };
 
-// ── Lo que se va a guardar ─────────────────────────────────────────────────────────────
+// ── What is going to be saved ─────────────────────────────────────────────────────────────
 
 const blockersOf = (query: PublishedQuery): CopyBlockers =>
   copyBlockers(query.definition?.parameters ?? [], query.template ?? { contextVariables: [] });
@@ -202,7 +206,7 @@ const blockersOf = (query: PublishedQuery): CopyBlockers =>
 const isBlocked = (blockers: CopyBlockers): boolean =>
   blockers.parameters.length > 0 || blockers.variables.length > 0;
 
-/** Lo que ocupan las copias en uso de un espacio. Las retiradas ya se están quitando. */
+/** What the copies in use of a workspace take up. The retired ones are already being removed. */
 async function bytesInUse(
   db: DatabaseExecutor,
   workspaceId: string,
@@ -222,14 +226,17 @@ async function bytesInUse(
   return Number(row?.bytes ?? 0);
 }
 
-/** Las fuentes de lo publicado, si el dataset lee de otros; `null` si consulta una conexión. */
+/**
+ * The sources of what is published, if the dataset reads from others; `null` if it queries a
+ * connection.
+ */
 const sourcesOf = (query: PublishedQuery) =>
   query.connectionId === null ? (query.definition?.references ?? []) : null;
 
 /**
- * Lo que pide cambiar cómo se guarda o refrescar: ver todo lo que se copia. En un dataset de una
- * conexión, la conexión entera; en uno que lee de otros, enteros sus orígenes y él mismo, como
- * para publicarlo o borrarlo.
+ * What changing how it is saved or refreshing asks for: seeing everything that is copied. In a
+ * dataset of one connection, the whole connection; in one that reads from others, its origins and
+ * itself whole, as for publishing or deleting it.
  */
 async function assertSeesAll(
   db: DatabaseExecutor,
@@ -249,7 +256,9 @@ async function assertSeesAll(
   await assertSeesWhole(db, actor, target);
 }
 
-/** Lo mismo como pregunta, para decir en pantalla si puede cambiarlo sin que sea un rechazo. */
+/**
+ * The same as a question, to say on screen whether they can change it without it being a rejection.
+ */
 async function seesAll(
   db: DatabaseExecutor,
   actor: Actor,
@@ -267,8 +276,8 @@ async function seesAll(
 }
 
 /**
- * Si quien pide recibe hoy menos filas que las que tiene el dataset, o no ve enteros los orígenes
- * de uno que lee de otros. Si no se puede saber, sí.
+ * Whether whoever asks receives today fewer rows than the dataset has, or does not see whole the
+ * origins of one that reads from others. If it cannot be known, yes.
  */
 async function heldBack(
   deps: ChainDeps & { db: Database },
@@ -285,7 +294,7 @@ async function heldBack(
   }
 }
 
-/** Si alguna copia en uso del espacio tiene filas que quien pide no recibe. */
+/** Whether some copy in use of the workspace has rows whoever asks does not receive. */
 async function someCopyHeldBack(
   deps: ChainDeps & { db: Database },
   actor: Actor,
@@ -301,7 +310,7 @@ async function someCopyHeldBack(
       and(
         eq(datasetCopy.workspaceId, workspaceId),
         isNull(datasetCopy.retiredAt),
-        // Los de una conexión con política de filas, y los que leen de otros.
+        // Those of a connection with a row policy, and those that read from others.
         or(inArray(datasetCopy.datasetId, restricted), isNull(dataset.connectionId)),
       ),
     );
@@ -312,9 +321,11 @@ async function someCopyHeldBack(
   return false;
 }
 
-// ── Leer y elegir ──────────────────────────────────────────────────────────────────────
+// ── Read and choose ──────────────────────────────────────────────────────────────────────
 
-/** El último error guardado, si se entiende: es un dato para mostrar, nunca un motivo para fallar. */
+/**
+ * The last saved error, if it is understood: it is a piece of data to show, never a reason to fail.
+ */
 function readFailure(error: unknown): SavedFailure {
   const text = (value: unknown) => (typeof value === "string" ? value : null);
   const found = (typeof error === "object" && error !== null ? error : {}) as Record<
@@ -329,7 +340,9 @@ function readFailure(error: unknown): SavedFailure {
   };
 }
 
-/** Cómo se guarda el dataset, la copia que tiene y cómo va su refresco. Pide `query.edit`. */
+/**
+ * How the dataset is saved, the copy it has and how its refresh is going. It asks for `query.edit`.
+ */
 export async function getSavedDataset(
   deps: SavedDatasetDeps,
   actor: Actor,
@@ -407,10 +420,10 @@ function checkSettings(input: SavedSettings, ceilings: SavedCeilings): SavedSett
       details: { reason: "invalid_saved_limit", field, ...(max === undefined ? {} : { max }) },
     });
   };
-  // Más que la instalación no se puede pedir: se dice ahora, no cuando falle un refresco.
+  // More than the installation cannot be asked for: it is said now, not when a refresh fails.
   whole("maxRows", input.maxRows, ceilings.maxRows);
   whole("maxBytes", input.maxBytes, ceilings.maxBytes);
-  // Cada cuánto se espera al día lo decide quien edita: no tiene tope.
+  // How often it is expected up to date is decided by whoever edits: it has no cap.
   whole("expectedSeconds", input.expectedSeconds);
   if (!SAVED_DATASET_FALLBACKS.includes(input.fallback)) {
     throw new AppError("validation_failed", "The saved mode is not valid", {
@@ -427,13 +440,14 @@ function checkSettings(input: SavedSettings, ceilings: SavedCeilings): SavedSett
 }
 
 /**
- * Cambia cómo se guarda el dataset. Pide `query.edit` y ver toda la conexión, como publicar o
- * borrar: cambia lo que reciben todos, y quien no puede refrescar no podría deshacerlo.
+ * Changes how the dataset is saved. It asks for `query.edit` and seeing the whole connection, like
+ * publishing or deleting: it changes what everyone receives, and whoever cannot refresh could not
+ * undo it.
  *
- * Encenderlo con una consulta que no puede guardarse se rechaza (`saved_not_possible`). Publicar
- * después una que no puede no se bloquea: la copia deja de valer, la pantalla dice por qué y rige
- * lo que se eligió para cuando no hay copia. Apagarlo deja de usar la copia y corta el refresco en
- * curso; los límites elegidos quedan para la próxima vez.
+ * Turning it on with a query that cannot be saved is rejected (`saved_not_possible`). Later
+ * publishing one that cannot is not blocked: the copy stops holding, the screen says why and what
+ * was chosen for when there is no copy applies. Turning it off stops using the copy and cuts the
+ * refresh in progress; the chosen limits stay for next time.
  */
 export async function setSavedDataset(
   deps: SavedDatasetDeps,
@@ -444,7 +458,7 @@ export async function setSavedDataset(
   const settings = checkSettings(input, deps.ceilings);
   const retired = await deps.db.transaction(async (tx) => {
     const current = await assertEditor(tx, actor, target);
-    // Primero el dataset y después lo suyo: el mismo orden que quien pone una copia.
+    // First the dataset and then what is its own: the same order as whoever puts a copy.
     const [row] = await tx
       .select({ id: dataset.id })
       .from(dataset)
@@ -496,34 +510,36 @@ export async function setSavedDataset(
   return getSavedDataset(deps, actor, target);
 }
 
-// ── Refrescar ──────────────────────────────────────────────────────────────────────────
+// ── Refresh ──────────────────────────────────────────────────────────────────────────
 
 export interface SavedProgress {
-  /** `waiting`: todavía no llega nada de la fuente. `copying`: se está guardando. */
+  /** `waiting`: nothing has arrived from the source yet. `copying`: it is being saved. */
   readonly phase: "waiting" | "copying";
   readonly rows: number;
 }
 
 export interface RefreshRequest extends Target {
-  /** Lo que quien pide aceptó leer, si la conexión tiene umbral de aviso (ADR 0090). */
+  /** What whoever asks accepted to read, if the connection has a warning threshold (ADR 0090). */
   confirmRead?: { bytesRead: number | null } | undefined;
   signal?: AbortSignal | undefined;
   onProgress?: ((progress: SavedProgress) => void) | undefined;
 }
 
-/** El refresco perdió su turno: apagaron el modo guardado, borraron el dataset u otro lo tomó. */
+/**
+ * The refresh lost its turn: saved mode was turned off, the dataset was deleted or another took it.
+ */
 const superseded = () =>
   new AppError("conflict", "Another change took over this refresh", {
     details: { reason: "refresh_superseded" },
   });
 
-/** Lo que se copió ya no es lo que se correría hoy: cambió mientras se copiaba. */
+/** What was copied is no longer what would be run today: it changed while it was being copied. */
 const outdatedRefresh = () =>
   new AppError("conflict", "What was being copied changed during the refresh", {
     details: { reason: "refresh_outdated" },
   });
 
-/** Las copias del espacio no caben en lo que la instalación les deja. */
+/** The copies of the workspace do not fit in what the installation leaves them. */
 const workspaceFull = (maxBytes: number) =>
   new AppError(
     "validation_failed",
@@ -537,8 +553,9 @@ const hasReason = (error: unknown, reason: string): boolean =>
   isAppError(error) && error.details.reason === reason;
 
 /**
- * Hace una copia nueva del dataset y la pone en lugar de la anterior. Pide `query.edit` y ver toda
- * la conexión: copia todas las filas, y su error puede decir qué trajo la fuente.
+ * Makes a new copy of the dataset and puts it in place of the previous one. It asks for
+ * `query.edit` and seeing the whole connection: it copies all the rows, and its error may say what
+ * the source brought.
  */
 export async function refreshSavedDataset(
   deps: SavedDatasetDeps,
@@ -584,14 +601,14 @@ export async function refreshSavedDataset(
   return getSavedDataset(deps, actor, target);
 }
 
-/** Toma el turno. Si hay un refresco vivo, no se hace otro encima. */
+/** Takes the turn. If there is a live refresh, another is not made on top. */
 async function claimRefresh(
   deps: SavedDatasetDeps,
   target: Target,
 ): Promise<{ loadId: string; settings: SavedSettings }> {
-  // Un refresco que se cayó sin avisar no deja al dataset sin poder refrescarse para siempre. El
-  // plazo solo decide cuándo se puede empezar otro: si el primero seguía vivo, al terminar ve que
-  // perdió su turno y no pone nada.
+  // A refresh that crashed without warning does not leave the dataset unable to refresh forever.
+  // The deadline only decides when another can start: if the first was still alive, on finishing it
+  // sees it lost its turn and puts nothing.
   const seconds = Math.ceil(
     (deps.refreshTimeoutMs + deps.concurrency.maxWaitMs + SLOT_MARGIN_MS) / 1000 + 60,
   );
@@ -632,14 +649,15 @@ async function claimRefresh(
   });
 }
 
-/** Suelta el turno, si todavía es de este refresco, y deja anotado por qué falló. */
+/** Releases the turn, if it is still of this refresh, and leaves noted why it failed. */
 async function releaseRefresh(
   deps: SavedDatasetDeps,
   target: Target,
   loadId: string,
   error: unknown,
 ): Promise<void> {
-  // Falta confirmar la lectura, o la persona lo cortó: no es una falla que haya que revisar.
+  // The read confirmation is missing, or the person cut it: it is not a failure that has to be
+  // looked at.
   const quiet = isReadConfirmationRequired(error) || hasReason(error, "cancelled");
   const { reason, limit } = isAppError(error) ? error.details : {};
   const failure: SavedFailure = {
@@ -659,7 +677,7 @@ async function releaseRefresh(
       })
       .where(and(eq(datasetSaved.datasetId, target.datasetId), eq(datasetSaved.loadId, loadId)));
   } catch (releaseError) {
-    // El turno vence solo; la copia de antes sigue puesta.
+    // The turn expires on its own; the previous copy stays in place.
     deps.logger.error("dataset.saved.release_failed", {
       datasetId: target.datasetId,
       error: releaseError,
@@ -668,8 +686,8 @@ async function releaseRefresh(
 }
 
 /**
- * Escribe la tabla de la copia y la pone, todo o nada. Devuelve la copia que quedó fuera, para
- * quitarla del almacén.
+ * Writes the table of the copy and puts it, all or nothing. Returns the copy that was left out, to
+ * remove it from the store.
  */
 async function writeCopy(
   deps: SavedDatasetDeps,
@@ -687,8 +705,9 @@ async function writeCopy(
   const { workspaceId, datasetId } = target;
   const { workspaceBytes } = deps.ceilings;
   const own = Math.min(settings.maxBytes ?? deps.ceilings.maxBytes, deps.ceilings.maxBytes);
-  // Lo que queda en el espacio sin contar la copia que esta reemplaza. Se mira ahora para no
-  // escribir gigabytes que no van a caber, y otra vez al poner la copia, que es donde se decide.
+  // What remains in the workspace without counting the copy this one replaces. It is looked at now
+  // so as not to write gigabytes that are not going to fit, and again on putting the copy, which is
+  // where it is decided.
   const [mine] = await deps.db
     .select({ copyId: datasetSaved.copyId })
     .from(datasetSaved)
@@ -740,12 +759,12 @@ async function writeCopy(
 }
 
 /**
- * El cambio: corre en la transacción en que la tabla nueva queda a la vista, con el candado del
- * lugar del espacio. Las dos cosas se confirman juntas o ninguna.
+ * The change: it runs in the transaction in which the new table comes into view, with the lock of
+ * the workspace slot. The two things are committed together or neither.
  *
- * Antes de ponerla se vuelve a armar la huella: si mientras se copiaba publicaron otra versión o
- * cambió la conexión o el espacio, esta copia ya no vale y la de antes puede valer. No se cambia una
- * por la otra: el refresco falla y lo dice.
+ * Before putting it the fingerprint is built again: if while it was being copied another version was
+ * published or the connection or the workspace changed, this copy no longer holds and the previous
+ * one may hold. One is not changed for the other: the refresh fails and says so.
  */
 async function putCopy(
   deps: Pick<SavedDatasetDeps, "ceilings" | "registry" | "store" | "now">,
@@ -761,14 +780,15 @@ async function putCopy(
   },
 ): Promise<string | null> {
   const { workspaceId, datasetId } = target;
-  // Se toma lo que entra en la huella, para que nada de eso cambie hasta confirmar. De afuera hacia
-  // adentro, el mismo orden en que se borra un espacio o una conexión.
+  // What enters the fingerprint is taken, so that none of that changes until committing. From the
+  // outside in, the same order in which a workspace or a connection is deleted.
   await tx
     .select({ id: workspace.id })
     .from(workspace)
     .where(eq(workspace.id, workspaceId))
     .for("share");
-  // En un dataset que lee de otros, los de arriba y sus conexiones: lo que entra en la huella.
+  // In a dataset that reads from others, those above and their connections: what enters the
+  // fingerprint.
   const upstream =
     copy.source.connectionId === null
       ? upstreamOf(await publishedDependencies(tx, workspaceId), datasetId)
@@ -859,13 +879,14 @@ async function putCopy(
     action: "dataset.saved_refreshed",
     entityType: "dataset",
     entityId: datasetId,
-    // Sin cuántas filas ni cuánto ocupa: la auditoría la lee también quien no las recibe todas.
+    // Without how many rows or how much it takes up: the audit is also read by whoever does not
+    // receive them all.
     after: { version: copy.source.version },
   });
   return saved.copyId;
 }
 
-// ── Quitar lo que ya no se usa ─────────────────────────────────────────────────────────
+// ── Remove what is no longer used ─────────────────────────────────────────────────────────
 
 const retireCopy = (tx: DatabaseExecutor, copyId: string) =>
   tx.update(datasetCopy).set({ retiredAt: sql`now()` }).where(eq(datasetCopy.id, copyId));
@@ -873,9 +894,10 @@ const retireCopy = (tx: DatabaseExecutor, copyId: string) =>
 type CleanupDeps = Pick<SavedDatasetDeps, "db" | "store" | "logger">;
 
 /**
- * Quita del almacén una copia retirada, y su fila con ella. Si alguien la está leyendo no la
- * espera (el almacén dice `table_busy`): la limpieza la vuelve a intentar. Nunca lanza: la copia
- * nueva ya está puesta, y que la vieja siga ocupando lugar no es una falla de quien refrescó.
+ * Removes from the store a retired copy, and its row with it. If someone is reading it, it does not
+ * wait for them (the store says `table_busy`): the cleanup tries again. It never throws: the new
+ * copy is already in place, and that the old one goes on taking up space is not a failure of
+ * whoever refreshed.
  */
 async function dropCopy(
   deps: CleanupDeps,
@@ -896,12 +918,12 @@ async function dropCopy(
   }
 }
 
-/** Cuántas copias quita una pasada de la limpieza. */
+/** How many copies one pass of the cleanup removes. */
 const SWEEP_LIMIT = 200;
 
 /**
- * La limpieza: las copias retiradas que nadie alcanzó a quitar y las de datasets borrados. Las toma
- * al azar: así unas que no se pueden quitar no dejan sin turno a las demás.
+ * The cleanup: the retired copies nobody managed to remove and those of deleted datasets. It takes
+ * them at random: that way some that cannot be removed do not leave the others without a turn.
  */
 export async function sweepSavedCopies(
   deps: { db: Database; store: MaterializationStore; logger: Logger },
@@ -925,8 +947,9 @@ export async function sweepSavedCopies(
 }
 
 /**
- * Las credenciales con que se lee un dataset encadenado (ADR 0275): las de datasets borrados y las
- * que ya no leen nada. `false`: no se pudo, y se intenta en la pasada siguiente.
+ * The credentials with which a chained dataset is read (ADR 0275): those of deleted datasets and
+ * those that no longer read anything. `false`: it could not be done, and it is tried on the next
+ * pass.
  */
 async function sweepReadings(deps: {
   db: Database;

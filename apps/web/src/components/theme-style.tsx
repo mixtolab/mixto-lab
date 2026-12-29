@@ -4,9 +4,9 @@ import { NONCE_HEADER } from "@/server/security-headers";
 import { ThemeStyleTag } from "./theme-style-tag";
 
 /**
- * Escribe el tema compilado como variables CSS, dentro de la respuesta de la pantalla. Cada
- * pantalla emite uno solo. Lleva el nonce de la política de contenido (ADR 0058): sin él, el
- * navegador no aplica un estilo en línea.
+ * Writes the compiled theme as CSS variables, inside the screen response. Each screen emits a
+ * single one. It carries the nonce of the content policy (ADR 0058): without it, the browser does
+ * not apply an inline style.
  */
 export async function ThemeStyle({ theme }: { theme: CompiledTheme }) {
   const nonce = (await headers()).get(NONCE_HEADER) ?? undefined;

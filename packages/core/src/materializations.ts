@@ -1,38 +1,39 @@
 /**
- * Materializaciones: las filas de una fuente que no ejecuta consultas (un archivo, una planilla,
- * una API) copiadas a una tabla del almacén propio, donde sí se consultan con SQL (ADR 0033).
+ * Materializations: the rows of a source that does not run queries (a file, a spreadsheet, an API)
+ * copied to a table of our own store, where they can be queried with SQL (ADR 0033).
  *
- * Aquí van los topes y el documento que guarda las columnas de lo que quedó cargado. Es un
- * documento guardado, con su versión de esquema (ADR 0005). Los esquemas son llanos: lo que un
- * esquema llano no puede decir (nombres que no se repiten, el largo en bytes) lo revisa el
- * almacén al cargar.
+ * Here go the caps and the document that stores the columns of what was left loaded. It is a saved
+ * document, with its schema version (ADR 0005). The schemas are plain: what a plain schema cannot
+ * say (names that do not repeat, the length in bytes) is checked by the store when loading.
  */
 import { z } from "zod";
 import { DATASET_COLUMN_TYPES } from "./datasets";
 import { defineDocument } from "./documents";
 
 /**
- * Largo máximo, en bytes UTF-8, del nombre de una tabla o de una columna del almacén. Es el de
- * la base: un nombre más largo lo recortaría ella sin avisar, y dos nombres distintos podrían
- * terminar siendo el mismo.
+ * Maximum length, in UTF-8 bytes, of the name of a table or column of the store. It is that of the
+ * database: it would trim a longer name without warning, and two different names could end up being
+ * the same.
  */
 export const MATERIALIZATION_NAME_MAX_BYTES = 63;
 
-/** Columnas de una tabla materializada, como máximo. */
+/** Columns of a materialized table, at most. */
 export const MATERIALIZATION_MAX_COLUMNS = 1000;
 
-/** Largo máximo de la huella del origen (por ejemplo, el resumen del archivo cargado). */
+/** Maximum length of the origin's fingerprint (for example, the digest of the loaded file). */
 export const MATERIALIZATION_FINGERPRINT_MAX_LENGTH = 200;
 
-/** Largo máximo del nombre del tipo en el almacén, que se guarda solo para mostrar. */
+/** Maximum length of the type name in the store, which is stored only to display. */
 const SOURCE_TYPE_MAX_LENGTH = 100;
 
 export const materializationColumnSchema = z.strictObject({
-  /** El nombre con que se escribe en la consulta. */
+  /** The name it is written with in the query. */
   name: z.string().min(1).max(MATERIALIZATION_NAME_MAX_BYTES),
-  /** Uno de los diez tipos comunes. */
+  /** One of the ten common types. */
   type: z.enum(DATASET_COLUMN_TYPES),
-  /** El tipo con que quedó en el almacén, solo para mostrar: `bigint`, `timestamp with time zone`. */
+  /**
+   * The type it was left with in the store, only to display: `bigint`, `timestamp with time zone`.
+   */
   sourceType: z.string().min(1).max(SOURCE_TYPE_MAX_LENGTH),
 });
 export type MaterializationColumn = z.output<typeof materializationColumnSchema>;
@@ -42,7 +43,7 @@ export const materializationColumnsV1Schema = z.strictObject({
 });
 export type MaterializationColumns = z.output<typeof materializationColumnsV1Schema>;
 
-/** Las columnas de lo que quedó cargado en una materialización. */
+/** The columns of what was left loaded in a materialization. */
 export const materializationColumnsDocument = defineDocument({
   kind: "materialization-columns",
   versions: { 1: materializationColumnsV1Schema },
@@ -50,15 +51,15 @@ export const materializationColumnsDocument = defineDocument({
   upgrades: {},
 });
 
-/** Un valor de un campo de las opciones de un recurso. */
+/** A value of a field of a resource's options. */
 const resourceOptionValueSchema = z.union([z.string().max(1000), z.number(), z.boolean()]);
 
 export const resourceLoadV1Schema = z.strictObject({
-  /** La versión de lo guardado del conector con la que se escribieron las opciones. */
+  /** The version of the connector's saved data with which the options were written. */
   settingsVersion: z.number().int().min(1),
-  /** Las opciones del recurso (ruta, paginación…), como las validó el conector. */
+  /** The resource options (path, pagination…), as the connector validated them. */
   options: z.record(z.string().min(1).max(40), resourceOptionValueSchema),
-  /** El tipo que la persona confirmó para cada columna, por nombre. */
+  /** The type the person confirmed for each column, by name. */
   typeOverrides: z.record(
     z.string().min(1).max(MATERIALIZATION_NAME_MAX_BYTES),
     z.enum(DATASET_COLUMN_TYPES),
@@ -67,9 +68,9 @@ export const resourceLoadV1Schema = z.strictObject({
 export type ResourceLoad = z.output<typeof resourceLoadV1Schema>;
 
 /**
- * Cómo se leyó de su fuente la tabla que quedó cargada, para volver a leerla igual al refrescar
- * (ADR 0091): lo que se pidió al conector y los tipos confirmados. Una tabla de archivos no lo
- * tiene: su origen es el archivo subido (`file-load`).
+ * How the table that was left loaded was read from its source, to read it again the same way when
+ * refreshing (ADR 0091): what was asked of the connector and the confirmed types. A table from
+ * files does not have it: its origin is the uploaded file (`file-load`).
  */
 export const resourceLoadDocument = defineDocument({
   kind: "resource-load",

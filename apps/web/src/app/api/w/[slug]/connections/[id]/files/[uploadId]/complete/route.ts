@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; id: string; uploadId: string }> };
 
-/** Cierra la subida: comprueba que estén todos los trozos y que el tamaño calce. */
+/** Closes the upload: checks that all the chunks are there and that the size fits. */
 export async function POST(request: Request, { params }: Params) {
   const { slug, id, uploadId } = await params;
   return handleApi(request, slug, async (ctx) =>

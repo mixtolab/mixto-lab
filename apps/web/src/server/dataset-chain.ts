@@ -1,17 +1,16 @@
 /**
- * Datasets que leen de otros datasets guardados (F4 tarea 4, ADR 0275): qué leen, quién puede
- * verlo, de qué depende que una copia suya siga valiendo y cómo se escribe su consulta sobre las
- * copias.
+ * Datasets that read from other saved datasets (F4 task 4, ADR 0275): what they read, who can see
+ * it, what a copy of theirs depends on to stay valid and how their query is written over the
+ * copies.
  *
- * Reglas que no cambian:
+ * Rules that do not change:
  *
- * - Cerrado por defecto: quien lee uno tiene que ver enteros (todas las filas, ninguna columna
- *   vacía) todos sus orígenes, directos e indirectos. Se comprueba en cada lectura, no al
- *   refrescar.
- * - La columna oculta de un origen no se lee: no entra en la consulta ni en los permisos de la
- *   credencial con que se corre.
- * - La base de datos lo hace cumplir: la consulta corre con una credencial que solo lee esas
- *   columnas de esas copias.
+ * - Closed by default: whoever reads one has to see whole (all rows, no empty column) all its
+ *   origins, direct and indirect. It is checked on each read, not on refreshing.
+ * - The hidden column of an origin is not read: it does not enter the query or the permissions of
+ *   the credential it runs with.
+ * - The database enforces it: the query runs with a credential that reads only those columns of
+ *   those copies.
  */
 import { createHash } from "node:crypto";
 import type { ColumnInfo, ConnectorRegistry, SqlDialect } from "@mixto/connectors";
@@ -58,7 +57,7 @@ import {
 export interface ChainDeps {
   readonly registry: ConnectorRegistry;
   readonly store?: MaterializationStore | undefined;
-  /** El reloj. Para las pruebas. */
+  /** The clock. For tests. */
   readonly now?: (() => Date) | undefined;
 }
 
@@ -69,20 +68,22 @@ export interface ChainTarget {
 
 const notFound = () => new AppError("not_found", "Dataset not found");
 
-// ── Lo publicado ───────────────────────────────────────────────────────────────────────
+// ── What is published ───────────────────────────────────────────────────────────────────────
 
-/** La versión publicada de un dataset, leída para saber qué correría hoy. */
+/** The published version of a dataset, read to know what would run today. */
 export interface PublishedQuery {
-  /** `null` si el dataset lee de otros. */
+  /** `null` if the dataset reads from others. */
   readonly connectionId: string | null;
   readonly versionId: string | null;
   readonly number: number | null;
-  /** `null` si no hay versión publicada o su texto no se puede leer con el conector de hoy. */
+  /** `null` if there is no published version or its text cannot be read with today's connector. */
   readonly template: ParsedTemplate | null;
   readonly definition: DatasetDefinition | null;
 }
 
-/** El dialecto en que está escrita la consulta: el de su conector o, si copia filas, el del almacén. */
+/**
+ * The dialect the query is written in: that of its connector or, if it copies rows, that of the store.
+ */
 function dialectOf(deps: ChainDeps, connectorId: string | null): SqlDialect | null {
   if (connectorId === null) return deps.store?.dialect ?? null;
   const manifest = deps.registry.get(connectorId)?.manifest;
@@ -119,15 +120,16 @@ export async function publishedQuery(
   try {
     if (dialect !== null) template = parseTemplate(text, dialect);
   } catch (error) {
-    // El texto no se lee con el conector de hoy: correrla lo va a decir con su propio error.
+    // The text cannot be read with today's connector: running it is going to say so with its own
+    // error.
     if (!isAppError(error)) throw error;
   }
   return { connectionId, versionId, number, template, definition };
 }
 
-// ── El mapa ────────────────────────────────────────────────────────────────────────────
+// ── The map ────────────────────────────────────────────────────────────────────────────
 
-/** Qué lee la versión publicada de cada dataset del espacio. */
+/** What the published version of each workspace dataset reads. */
 export async function publishedDependencies(
   db: DatabaseExecutor,
   workspaceId: string,
@@ -139,7 +141,7 @@ export async function publishedDependencies(
     .where(
       and(
         eq(dataset.workspaceId, workspaceId),
-        // Solo un dataset sin conexión lee de otros: los demás no se abren.
+        // Only a dataset without a connection reads from others: the others are not opened.
         sql`${dataset.connectionId} is null`,
         isNotNull(dataset.publishedVersionId),
       ),
@@ -153,8 +155,8 @@ export async function publishedDependencies(
 }
 
 /**
- * Rechaza publicar lo que cerraría un ciclo. El camino va con los nombres de los datasets, que
- * quien edita ya ve.
+ * Rejects publishing what would close a cycle. The path goes with the names of the datasets, which
+ * whoever edits already sees.
  */
 export async function assertNoCycle(
   db: DatabaseExecutor,
@@ -178,7 +180,7 @@ export async function assertNoCycle(
   });
 }
 
-/** Los datasets que leen de este, en su versión publicada o en la última guardada. */
+/** The datasets that read from this one, in their published version or in the last saved one. */
 export const chainDatasetUsages: DatasetUsageProvider = async (db, target) => {
   const latest = sql`${datasetVersion.number} = (select max(v.number) from dataset_version v where v.dataset_id = ${dataset.id})`;
   const wanted = JSON.stringify([{ datasetId: target.datasetId.toLowerCase() }]);
@@ -203,13 +205,15 @@ export const chainDatasetUsages: DatasetUsageProvider = async (db, target) => {
   });
 };
 
-// ── Quién puede verlo ──────────────────────────────────────────────────────────────────
+// ── Who can see it ──────────────────────────────────────────────────────────────────
 
-/** Lo que quien pide ve de los orígenes de un dataset, directos e indirectos. */
+/** What whoever asks sees of the origins of a dataset, direct and indirect. */
 export interface SourcesSight {
-  /** `all`: enteros. `restricted`: alguno no. `missing`: alguno ya no está o no está publicado. */
+  /**
+   * `all`: whole. `restricted`: some not. `missing`: some is no longer there or is not published.
+   */
   sees: "all" | "restricted" | "missing";
-  /** Si hay una política de por medio en alguno de los que se revisaron. */
+  /** Whether there is a policy involved in some of those checked. */
   governed: boolean;
 }
 
@@ -244,8 +248,8 @@ export async function sourcesSight(
 }
 
 /**
- * Exige ver enteros todos los orígenes, directos e indirectos. No dice cuáles son los que no: a
- * quien no puede verlos tampoco se le cuenta su nombre.
+ * Demands seeing whole all the origins, direct and indirect. It does not say which are the ones
+ * not: whoever cannot see them is not told their name either.
  */
 export async function assertSeesSources(
   db: DatabaseExecutor,
@@ -264,7 +268,10 @@ export async function assertSeesSources(
   return { governed };
 }
 
-/** Si quien pide recibe entero lo publicado de un dataset, y si hay una política de por medio. */
+/**
+ * Whether whoever asks receives whole what is published of a dataset, and whether there is a policy
+ * involved.
+ */
 export async function sourceAccess(
   db: DatabaseExecutor,
   actor: Actor,
@@ -272,20 +279,23 @@ export async function sourceAccess(
   definition: DatasetDefinition,
   reader: DataReader = "person",
 ): Promise<{ whole: boolean; governed: boolean }> {
-  // La decisión primero: es la que dice si hay política, y con ella, si las columnas sirven.
+  // The decision first: it is the one that says whether there is a policy, and with it, whether the
+  // columns serve.
   const access = await datasetAccessDecision(db, actor, target, reader);
   if (access === null) return { whole: true, governed: false };
   if (access.rows.kind !== "all" || access.masked.length > 0) {
     return { whole: false, governed: true };
   }
-  // Sin columnas medidas no hay contra qué comparar aquí: se compara al leer la copia.
+  // Without measured columns there is nothing to compare against here: it is compared on reading
+  // the copy.
   const fits = definition.columns.length === 0 || policyFits(access, definition.columns);
   return { whole: fits, governed: true };
 }
 
 /**
- * Una política que no calza con su resultado no deja pasar nada, tampoco por aquí: una columna
- * oculta que cambió de nombre volvería a verse. No se dice cuál: nombraría columnas del origen.
+ * A policy that does not fit its result lets nothing through, not through here either: a hidden
+ * column that changed name would be seen again. It is not said which: it would name columns of the
+ * origin.
  */
 function policyFits(
   access: AccessDecision,
@@ -305,7 +315,7 @@ const restricted = () =>
     details: { reason: "source_access_restricted" },
   });
 
-/** Las columnas que la política de un origen deja fuera para todos. */
+/** The columns the policy of an origin leaves out for everyone. */
 export async function hiddenColumns(
   db: DatabaseExecutor,
   actor: Actor,
@@ -318,26 +328,29 @@ export async function hiddenColumns(
     .sort();
 }
 
-// ── De qué depende una copia ───────────────────────────────────────────────────────────
+// ── What a copy depends on ───────────────────────────────────────────────────────────
 
-/** Lo que un origen pone en la huella de quien lo lee. */
+/** What an origin puts into the fingerprint of whoever reads it. */
 interface SourceStamp {
   readonly datasetId: string;
-  /** De qué sale su copia (`copyFingerprint`). */
+  /** What its copy comes from (`copyFingerprint`). */
   readonly fingerprint: string;
-  /** Sus columnas ocultas, en orden. */
+  /** Its hidden columns, in order. */
   readonly hidden: readonly string[];
 }
 
 /**
- * Lo que ya se averiguó de cada dataset en un mismo recorrido; `null` si no tiene huella. Dos
- * caminos que llegan al mismo dataset lo averiguan una vez: sin esto, una cadena en capas cuesta el
- * doble por cada capa. Vale para una sola respuesta y no se guarda: lo que decide si una copia se
- * pone se vuelve a leer con sus candados (`putCopy`).
+ * What was already found out about each dataset in one same walk; `null` if it has no fingerprint.
+ * Two paths that reach the same dataset find it out once: without this, a layered chain costs
+ * double for each layer. It holds for a single answer and is not saved: what decides whether a copy
+ * is put is read again with its locks (`putCopy`).
  */
 export type KnownStamps = Map<string, SourceStamp | null>;
 
-/** La huella de unas fuentes, una vez cada una y sin que importe en qué orden se nombraron. */
+/**
+ * The fingerprint of some sources, once each and without it mattering in what order they were
+ * named.
+ */
 function stampOf(sources: readonly SourceStamp[]): string {
   const each = new Map(sources.map((source) => [source.datasetId, source]));
   const ordered = [...each.keys()].sort().flatMap((id) => each.get(id) ?? []);
@@ -353,8 +366,9 @@ function stampOf(sources: readonly SourceStamp[]): string {
 }
 
 /**
- * La huella que tendría hoy una copia de lo publicado, o `null` si no hay nada que guardar o algo
- * de lo que lee ya no está. Es con lo que se compara la de una copia para saber si vale.
+ * The fingerprint a copy of what is published would have today, or `null` if there is nothing to
+ * save or something it reads is no longer there. It is what that of a copy is compared with to know
+ * whether it holds.
  */
 export async function fingerprintToday(
   deps: ChainDeps,
@@ -388,12 +402,12 @@ export async function fingerprintToday(
 }
 
 /**
- * Lo que cambia la copia de un dataset que lee de otros: qué se publicó en cada fuente, de dónde
- * lee ella y qué columnas suyas quedaron ocultas. No entra qué copia se leyó: una fuente
- * refrescada deja atrás a quien la usa, no lo invalida.
+ * What changes the copy of a dataset that reads from others: what was published in each source,
+ * where it reads from and which of its columns were left hidden. Which copy was read does not
+ * enter: a refreshed source leaves whoever uses it behind, it does not invalidate it.
  *
- * Es la de hoy, para comparar. La que se anota en una copia nueva no sale de aquí sino de lo que
- * esa copia leyó (`chainReading`): averiguarla aparte anotaría un cambio que la lectura no vio.
+ * It is today's, to compare. The one noted in a new copy does not come from here but from what that
+ * copy read (`chainReading`): finding it out apart would note a change the read did not see.
  */
 export async function chainStamp(
   deps: ChainDeps,
@@ -406,8 +420,8 @@ export async function chainStamp(
 ): Promise<string | null> {
   const sources: SourceStamp[] = [];
   for (const { datasetId } of references) {
-    // Un ciclo no debería existir; si existe, no hay huella y no hay copia que valga. Todo el que
-    // llega a un ciclo queda sin huella, por cualquier camino: también eso se puede recordar.
+    // A cycle should not exist; if it does, there is no fingerprint and no copy holds. Everyone who
+    // reaches a cycle is left without a fingerprint, by any path: that too can be remembered.
     if (reading.has(datasetId)) return null;
     let source = known.get(datasetId);
     if (source === undefined) {
@@ -420,7 +434,10 @@ export async function chainStamp(
   return stampOf(sources);
 }
 
-/** Lo que un origen pone hoy en la huella de quien lo lee, o `null` si no hay huella que darle. */
+/**
+ * What an origin puts today into the fingerprint of whoever reads it, or `null` if there is no
+ * fingerprint to give it.
+ */
 async function sourceStamp(
   deps: ChainDeps,
   db: DatabaseExecutor,
@@ -442,9 +459,9 @@ async function sourceStamp(
   return { datasetId, fingerprint, hidden: await hiddenColumns(db, actor, target) };
 }
 
-// ── Publicar, mover y borrar ───────────────────────────────────────────────────────────
+// ── Publish, move and delete ───────────────────────────────────────────────────────────
 
-/** Si quien pide recibe todas las filas y ninguna columna vacía del dataset mismo. */
+/** Whether whoever asks receives all the rows and no empty column of the dataset itself. */
 export async function assertSeesWhole(
   db: DatabaseExecutor,
   actor: Actor,
@@ -459,9 +476,9 @@ export async function assertSeesWhole(
 }
 
 /**
- * Lo que un dataset que lee de otros tiene que cumplir para publicarse: nombra al menos un origen,
- * cada uno existe, está publicado y en modo guardado, ninguno cierra un ciclo y quien publica los
- * ve enteros.
+ * What a dataset that reads from others has to meet to be published: it names at least one origin,
+ * each exists, is published and in saved mode, none closes a cycle and whoever publishes sees them
+ * whole.
  */
 export async function assertPublishableChain(
   db: DatabaseExecutor,
@@ -506,8 +523,8 @@ const DATES: readonly DatasetColumnType[] = ["date", "datetime"];
 const ORDERED: readonly DatasetColumnType[] = [...NUMERIC, ...DATES, "time"];
 
 /**
- * Lo que un resumen dice del detalle calza con las columnas publicadas de ese detalle. Lo que se
- * puede revisar sin leer datos: que cada columna exista y su tipo admita lo que se declaró.
+ * What a summary says of the detail fits the published columns of that detail. What can be checked
+ * without reading data: that each column exists and its type admits what was declared.
  */
 export async function assertSummaryMatches(
   db: DatabaseExecutor,
@@ -568,13 +585,13 @@ export async function assertSummaryMatches(
   }
 }
 
-// ── Qué recibe un agente ───────────────────────────────────────────────────────────────
+// ── What an agent receives ───────────────────────────────────────────────────────────────
 
 /**
- * Lo que un agente puede recibir de un dataset que lee de otros (ADR 0271 y 0275): lo más estricto
- * entre todas las conexiones de las que salen sus datos, directas e indirectas, como estén hoy. El
- * nivel es el más cerrado; con «Solo cifras resumidas», el mínimo de filas es el más alto y el
- * menor y el mayor, lo menos que alguna dé. Si algún origen no se puede determinar, nada.
+ * What an agent can receive of a dataset that reads from others (ADR 0271 and 0275): the strictest
+ * among all the connections its data comes from, direct and indirect, as they are today. The level
+ * is the most closed; with «Solo cifras resumidas», the minimum of rows is the highest and the
+ * lowest and the highest, the least any gives. If some origin cannot be determined, nothing.
  */
 export async function chainAgentPolicy(
   db: DatabaseExecutor,
@@ -585,7 +602,8 @@ export async function chainAgentPolicy(
   const unknown: AgentOutputPolicy = { level: "structure", ...AGENT_SUMMARY_INITIAL };
   if (references.length === 0) return unknown;
   let level: AgentOutputLevel = "rows";
-  // Las reglas de las que piden cifras resumidas: las de una que da filas no están en uso.
+  // The rules of those that ask for summarized figures: those of one that gives rows are not in
+  // use.
   const rules: AgentSummaryRule[] = [];
   const seen = new Set<string>();
   const pending = references.map((reference) => reference.datasetId);
@@ -630,9 +648,9 @@ export async function chainAgentPolicy(
   };
 }
 
-// ── Leer las copias ────────────────────────────────────────────────────────────────────
+// ── Reading the copies ────────────────────────────────────────────────────────────────────
 
-/** Una fuente lista para leerse: su copia de hoy y las columnas que se le dejan ver. */
+/** A source ready to be read: its copy of today and the columns it is let see. */
 export interface ChainSource {
   readonly name: string;
   readonly datasetId: string;
@@ -644,16 +662,16 @@ export interface ChainReading {
   readonly owner: SavedReadingOwner;
   readonly sources: readonly ChainSource[];
   /**
-   * La huella de lo que se lee: de cada origen, la de la copia elegida y las columnas ocultas que se
-   * dejaron fuera. Es la que se anota en una copia que salga de aquí. Si algo cambió después de
-   * elegir, no calza con la de hoy (`chainStamp`) y esa copia no se pone.
+   * The fingerprint of what is read: of each origin, that of the chosen copy and the hidden columns
+   * that were left out. It is the one noted in a copy that comes out of here. If something changed
+   * after choosing, it does not match today's (`chainStamp`) and that copy is not put.
    */
   readonly stamp: string;
 }
 
 /**
- * Las copias de hoy de lo que lee un dataset. Cada origen tiene que estar en modo guardado con una
- * copia que valga: se lee lo guardado, no la fuente. Quien llama ya comprobó el acceso.
+ * Today's copies of what a dataset reads. Each origin has to be in saved mode with a copy that
+ * holds: what is saved is read, not the source. The caller already checked access.
  */
 export async function chainReading(
   deps: ChainDeps,
@@ -670,8 +688,8 @@ export async function chainReading(
       details: { reason: "no_sources" },
     });
   }
-  // Cada origen se elige una vez, aunque la consulta lo nombre con dos nombres: lo que se lee y lo
-  // que se anota como leído tienen que ser lo mismo.
+  // Each origin is chosen once, even if the query names it with two names: what is read and what is
+  // noted as read have to be the same.
   const chosen = new Map<string, Omit<ChainSource, "name"> & { stamp: SourceStamp }>();
   const known: KnownStamps = new Map();
   for (const { name, datasetId } of references) {
@@ -759,9 +777,8 @@ export async function chainReading(
 }
 
 /**
- * La consulta sobre las copias: cada origen es una tabla con su nombre, con solo las columnas que
- * se dejan ver, y el texto del dataset va entero dentro de unos paréntesis, con su propio `with` y
- * su orden.
+ * The query over the copies: each origin is a table with its name, with only the columns let see,
+ * and the dataset text goes whole inside parentheses, with its own `with` and its order.
  */
 export function chainStatement(
   sql: string,

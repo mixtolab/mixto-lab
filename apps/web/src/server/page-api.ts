@@ -1,6 +1,6 @@
 /**
- * Lo que necesitan las rutas de páginas además del servicio: sus dependencias y el paso de las
- * fechas a texto. Las rutas quedan en unas pocas líneas, como las de datasets.
+ * What the page routes need besides the service: their dependencies and the turning of dates into
+ * text. The routes stay in a few lines, like the dataset ones.
  */
 import { getDb } from "./db";
 import type { PageDeps, PageVersionSummary } from "./pages";
@@ -12,9 +12,9 @@ export function getPageDeps(): PageDeps {
 }
 
 /**
- * Las dependencias con una base, unos tipos de widget y, si hay, un grupo de hilos que ya tiene
- * quien llama (la puerta de los agentes, las pruebas). Sin grupo, el del proceso, y solo cuando una
- * revisión lo necesita: una página sin datos en sus widgets no lo arranca.
+ * The dependencies with a database, some widget types and, if there is one, a thread group the
+ * caller already has (the agents' door, the tests). Without a group, that of the process, and only
+ * when a check needs it: a page without data in its widgets does not start it.
  */
 export function pageDepsFor(
   input: Pick<PageDeps, "db" | "widgets"> & { runner?: ShapeRunner | undefined },

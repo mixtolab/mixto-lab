@@ -1,13 +1,13 @@
 /**
- * Lo que el conector de planilla en línea declara de sí mismo. Del manifiesto salen el formulario
- * de la conexión, el de las opciones de cada hoja, la validación y qué campo se guarda cifrado:
- * este conector no trae pantalla propia.
+ * What the online spreadsheet connector declares about itself. From the manifest come the
+ * connection form, that of each sheet's options, the validation and which field is stored
+ * encrypted: this connector brings no screen of its own.
  *
- * Una conexión es una cuenta ante un proveedor. Qué se lee de ella lo dicen las opciones del
- * recurso: la planilla, la hoja, el rango y si la primera fila trae los encabezados. No tiene
- * catálogo a propósito: listar las planillas de una cuenta pide un permiso más ancho que leer la
- * que la persona eligió (ADR 0095), y con las opciones la pantalla de recursos de la tarea 28
- * sirve tal cual (ADR 0091).
+ * A connection is an account with a provider. What is read from it is said by the resource options:
+ * the spreadsheet, the sheet, the range and whether the first row brings the headers. It has no
+ * catalog on purpose: listing the spreadsheets of an account asks for a wider permission than
+ * reading the one the person chose (ADR 0095), and with the options the resources screen of task 28
+ * works as is (ADR 0091).
  */
 import type { ConnectorField, ConnectorManifest, ResourceField } from "@mixto/connectors";
 import { GOOGLE_SHEETS_FIELDS, GOOGLE_SHEETS_ID } from "./providers/google-sheets";
@@ -15,23 +15,23 @@ import { GOOGLE_SHEETS_FIELDS, GOOGLE_SHEETS_ID } from "./providers/google-sheet
 export const ONLINE_SPREADSHEET_CONNECTOR_ID = "online-spreadsheet";
 
 /**
- * Cuánto dura, como mucho, la revisión de permisos de la prueba de conexión (por defecto; el campo
- * `writeCheckMaxSeconds` de la conexión lo cambia). Es un plazo aparte del de la prueba: una cuenta
- * con muchas planillas o un proveedor lento dejan la revisión en `unknown`, no una prueba que falla.
+ * How long, at most, the permission check of the connection test lasts (by default; the connection's
+ * `writeCheckMaxSeconds` field changes it). It is a deadline apart from that of the test: an account
+ * with many spreadsheets or a slow provider leave the check at `unknown`, not a test that fails.
  */
 export const WRITE_CHECK_MAX_SECONDS = 10;
 /**
- * Lo más que acepta ese campo. La revisión va al final de la prueba de conexión, y quien la pide
- * tiene su propio plazo para la prueba entera: con un valor más largo que ese plazo, una API de
- * archivos que no responde haría fallar la prueba entera en vez de dejar la revisión en `unknown`.
- * El conector no conoce ese plazo (no va en el contexto del contrato), así que el tope está escrito
- * aquí, y una prueba de la app lo ata al suyo: tiene que caber con un tercio de margen para los
- * pasos de antes (`resource-load-spreadsheet.test.ts`).
+ * The most that field accepts. The check goes at the end of the connection test, and whoever asks
+ * for it has their own deadline for the whole test: with a value longer than that deadline, a files
+ * API that does not answer would make the whole test fail instead of leaving the check at
+ * `unknown`. The connector does not know that deadline (it does not go in the contract context), so
+ * the cap is written here, and an app test ties it to its own: it has to fit with a third of margin
+ * for the steps before (`resource-load-spreadsheet.test.ts`).
  */
 export const WRITE_CHECK_SECONDS_CEILING = 20;
 /**
- * Cuántas planillas, como mucho, mira la revisión de permisos (por defecto; el campo
- * `writeCheckMaxFiles` de la conexión lo cambia). Con más, `unknown`.
+ * How many spreadsheets, at most, the permission check looks at (by default; the connection's
+ * `writeCheckMaxFiles` field changes it). With more, `unknown`.
  */
 export const WRITE_CHECK_MAX_FILES = 500;
 
@@ -151,8 +151,9 @@ export const ONLINE_SPREADSHEET_MANIFEST = {
   settingsVersion: 2,
   config: { fields: ONLINE_SPREADSHEET_CONNECTION_FIELDS },
   resource: { fields: ONLINE_SPREADSHEET_RESOURCE_FIELDS },
-  // Sin `catalog`. Cancelar corta la petición en curso. No declara `streaming`: el proveedor
-  // entrega el rango entero en una sola respuesta y el conector lo tiene en memoria.
+  // Without `catalog`. Cancelling cuts the request in progress. It does not declare `streaming`:
+  // the provider delivers the whole range in a single response and the connector holds it in
+  // memory.
   capabilities: ["cancel"],
   requirements: ["outbound_network"],
 } as const satisfies ConnectorManifest;

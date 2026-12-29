@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * Una celda de la grilla: el marco de un widget y sus estados. El componente del tipo solo dibuja
- * cuando hay algo que dibujar; todo estado (cargando, sin datos, error, sin permiso, incompleto,
- * atrasado) sale del catálogo común (D5). Aquí no se nombra ningún tipo.
+ * A cell of the grid: the frame of a widget and its states. The component of the type only draws
+ * when there is something to draw; every state (loading, no data, error, no permission, incomplete,
+ * late) comes from the common catalog (D5). No type is named here.
  */
 import type { ChartSurface } from "@mixto/core";
 import type { DataModelNoticeCode } from "@mixto/core/data-model";
@@ -39,7 +39,7 @@ import { DATA_SHAPE_CAUSES, type WidgetFormula } from "@/lib/viewer/protocol";
 import { useNearViewport } from "./use-near-viewport";
 import { WidgetBoundary } from "./widget-boundary";
 
-/** Los avisos de las cifras que tienen texto. `truncated` sale como los demás datos. */
+/** The notices of the figures that have a text. `truncated` comes out like the other data. */
 const DATA_NOTICES = [
   "restricted",
   "measure_not_available",
@@ -51,7 +51,7 @@ const DATA_NOTICES = [
   "photo_missing",
   "source_freshness",
   "empty_operands",
-  // Una fórmula con `COMPARED` o `CHANGE` en un widget que no se compara con nada (ADR 0283).
+  // A formula with `COMPARED` or `CHANGE` in a widget that is compared with nothing (ADR 0283).
   "comparison_required",
 ] as const satisfies readonly (DataModelNoticeCode | "comparison_required")[];
 
@@ -62,14 +62,14 @@ type Loaded =
   | { readonly kind: "ready"; readonly component: ViewComponent }
   | { readonly kind: "failed" };
 
-/** El componente del tipo, desde que la celda se acerca. `retry` vuelve a pedirlo. */
+/** The component of the type, from when the cell gets near. `retry` asks for it again. */
 function useWidgetComponent(
   loader: ComponentLoader<ViewComponent>,
   type: string,
   wanted: boolean,
 ): { loaded: Loaded; retry: () => void } {
   const [loaded, setLoaded] = useState<Loaded>({ kind: "loading" });
-  // Se pide mientras esté «cargando»: reintentar es volver a ese estado.
+  // It is asked for while it is «cargando»: retrying is going back to that state.
   const pending = wanted && loaded.kind === "loading";
   useEffect(() => {
     if (!pending) return;
@@ -92,45 +92,46 @@ function useWidgetComponent(
 
 export interface WidgetCellProps {
   readonly widget: ViewWidget;
-  /** En qué van sus datos; sin datos, `undefined`. */
+  /** How its data are going; without data, `undefined`. */
   readonly data: WidgetDataState | undefined;
   readonly loader: ComponentLoader<ViewComponent>;
-  /** Cómo escribe sus valores: los ajustes del espacio. */
+  /** How it writes its values: the workspace settings. */
   readonly format: WidgetFormat;
   readonly onRetryData: (id: string) => void;
-  /** Las variables de la página: el widget solo ve las que nombran sus interacciones. */
+  /** The page variables: the widget only sees those its interactions name. */
   readonly variables: readonly ViewVariable[];
-  /** Un evento del widget, con la forma principal que tenía a la vista (ADR 0195). */
+  /** An event of the widget, with the main shape it had in view (ADR 0195). */
   readonly onEmit: (
     widget: ViewWidget,
     event: string,
     detail: WidgetEventDetail,
     result: WidgetResult | null,
   ) => void;
-  /** Lo que va en cada área de un contenedor. */
+  /** What goes in each area of a container. */
   readonly areas: Readonly<Record<string, ReactNode>>;
-  /** Los hijos de un contenedor que no se puede dibujar: se muestran igual, debajo. */
+  /** The children of a container that cannot be drawn: they are shown all the same, below. */
   readonly orphans: ReactNode;
-  /** La dirección del propio origen de una imagen de un widget (ADR 0212). */
+  /** The address of the own origin of an image of a widget (ADR 0212). */
   readonly imageSource?: ((widget: string, image: string, row?: number) => string) | undefined;
   /** The dates the page is showing (ADR 0297). */
   readonly period?: WidgetPeriod | null | undefined;
 }
 
 /**
- * El fondo de la celda y la superficie que declara a sus gráficos, juntos: un gráfico se dibuja en
- * lienzo y no ve la clase, así que hay que decirle sobre qué fondo va (ADR 0194). Si la celda
- * cambia de fondo, cambian los dos; `widget-cell.test.tsx` mira que digan lo mismo.
+ * The background of the cell and the surface it declares to its charts, together: a chart is drawn
+ * on a canvas and does not see the class, so it has to be told on which background it goes (ADR
+ * 0194). If the cell changes background, both change; `widget-cell.test.tsx` checks that they say
+ * the same.
  */
 export const CELL_SURFACE = "card" satisfies ChartSurface;
-/** `break-words` lo heredan los widgets: una cifra larga sin espacios se parte y no se sale. */
+/** Widgets inherit `break-words`: a long figure without spaces breaks and does not overflow. */
 export const CELL_CLASS =
   "flex min-w-0 flex-col gap-3 break-words rounded-theme-large border bg-card p-card text-card-foreground";
 
 /**
- * La celda sin tarjeta (ADR 0292): la de un control, que va en la fila de filtros bajo el título,
- * del alto de lo que tiene y sobre la hoja. Su título sigue nombrando la región para el lector de
- * pantalla; a la vista lo dice la ficha del control.
+ * The cell without a card (ADR 0292): that of a control, which goes in the filter row under the
+ * title, as tall as what it has and over the sheet. Its title still names the region for the screen
+ * reader; by sight the control's chip says it.
  */
 export const BARE_CELL_CLASS = "flex min-w-0 flex-col gap-1 break-words";
 export const BARE_CELL_SURFACE = "page" satisfies ChartSurface;
@@ -209,17 +210,17 @@ function WidgetBody({
         : { src: (image, row) => imageSource(widget.id, image, row) },
     [imageSource, widget.id],
   );
-  // El estado ocupa la celda que la grilla le da, no su propio alto (ADR 0182). Con los hijos de un
-  // contenedor roto debajo, la celda crece con ellos y el estado vuelve a pedir su alto.
-  // En una celda sin tarjeta (un control, ADR 0292) la grilla no le da alto: un estado que no es
-  // «cargando» pide el suyo y va en tarjeta, con el nombre del control a la vista, para que se lea
-  // de qué filtro es y su botón se pueda tocar.
+  // The state takes up the cell the grid gives it, not its own height (ADR 0182). With the children
+  // of a broken container below, the cell grows with them and the state asks for its height again.
+  // In a cell without a card (a control, ADR 0292) the grid gives it no height: a state that is not
+  // «cargando» asks for its own and goes in a card, with the control name in view, so that it is
+  // read which filter it is about and its button can be touched.
   const bare = widget.frame === "bare";
   const fill = orphans === null && !bare;
-  // Mientras carga, un control ocupa el alto de su ficha: la página no baja para volver a subir
-  // cuando llegan los datos (ADR 0182).
-  // A narrow filter cannot show the sentence: its shape, and the words for screen readers. The
-  // shape takes a width of its own: in the filter bar a cell is as wide as what it holds.
+  // While loading, a control takes up the height of its chip: the page does not go down to go back
+  // up when the data arrive (ADR 0182). A narrow filter cannot show the sentence: its shape, and
+  // the words for screen readers. The shape takes a width of its own: in the filter bar a cell is
+  // as wide as what it holds.
   const loading = bare ? (
     <div role="status" aria-busy className="flex h-control min-w-24">
       <span className="sr-only">{states("loading.title")}</span>
@@ -232,7 +233,7 @@ function WidgetBody({
     bare ? (
       <div className={CELL_CLASS}>
         {widget.title === null ? null : (
-          // El título ya lo lee el lector de pantalla en la cabecera de la región.
+          // The title is already read by the screen reader in the region header.
           <p aria-hidden="true" className="m-0 text-body font-strong">
             {widget.title}
           </p>
@@ -243,7 +244,7 @@ function WidgetBody({
       state
     );
 
-  // Lo que falla del widget mismo no es una falla de sus datos: no lleva ese título.
+  // What fails of the widget itself is not a failure of its data: it does not carry that title.
   const broken = (body: string, onRetry?: () => void) => (
     <AppDataState
       kind="error"
@@ -254,7 +255,7 @@ function WidgetBody({
     />
   );
 
-  // Lo que una cifra tiene de particular (ADR 0246 y 0274) se dice junto a ella.
+  // What a figure has in particular (ADR 0246 and 0274) is said next to it.
   const notices = DATA_NOTICES.filter((code) => view?.notices?.includes(code));
   const beside = [
     ...(view?.beside.map((kind) => <AppDataState key={kind} kind={kind} />) ?? []),
@@ -276,7 +277,7 @@ function WidgetBody({
       : []),
   ];
 
-  // Un contenedor que no se puede dibujar no se lleva a sus hijos.
+  // A container that cannot be drawn does not take its children with it.
   const withOrphans = (state: ReactNode) => (
     <>
       {framed(state)}
@@ -289,10 +290,11 @@ function WidgetBody({
   }
   if (view?.instead === "error" && data?.kind === "error") {
     const stale = data.reason === "stale_page";
-    // Volver a pedir lo mismo daría lo mismo: se ofrece cambiar lo pedido, no reintentar.
+    // Asking for the same again would give the same: changing what was asked is offered, not
+    // retrying.
     const tooMuch =
       data.reason === "too_much_data" ||
-      // Lo que cambió mientras se leía sí puede salir bien la próxima vez.
+      // What changed while it was being read may well come out right next time.
       (data.reason !== "source_changed" &&
         DATA_SHAPE_CAUSES.some((cause) => cause === data.reason));
     return withOrphans(
@@ -317,7 +319,8 @@ function WidgetBody({
     );
   }
   if (view?.instead === "loading" && bare) {
-    // Los datos todavía no llegan: el control ocupa el alto de su ficha, como al cargar su código.
+    // The data have not arrived yet: the control takes up the height of its chip, as on loading its
+    // code.
     return (
       <>
         {beside}
@@ -348,8 +351,9 @@ function WidgetBody({
         resetKey={view?.data ?? null}
         fallback={(again) => withOrphans(broken(t("crashed"), again))}
       >
-        {/* Un componente que se suspende (una carga suya, un dato que espera) queda cargando en su
-            celda: sin este límite, React busca el de la ruta y la página entera vuelve a cargando. */}
+        {/* A component that suspends (a load of its own, a piece of data it waits for) stays loading
+            in its cell: without this boundary, React looks for that of the route and the whole page
+            goes back to loading. */}
         <Suspense fallback={loading}>
           <Drawn
             id={widget.id}
@@ -370,7 +374,7 @@ function WidgetBody({
   );
 }
 
-/** Las fórmulas del widget, cerradas hasta que alguien las quiere leer (ADR 0274). */
+/** The widget formulas, closed until someone wants to read them (ADR 0274). */
 export function WidgetFormulas({ formulas }: { readonly formulas: readonly WidgetFormula[] }) {
   const t = useTranslations("viewer");
   return (

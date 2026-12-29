@@ -8,11 +8,12 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ slug: string; id: string; uploadId: string }> };
 
 /**
- * La vista previa del archivo con las opciones que se pidan: las columnas con el tipo que infiere
- * el conector, mirando todo el archivo, y las primeras filas. No carga nada.
+ * The preview of the file with the options asked for: the columns with the type the connector
+ * infers, looking at the whole file, and the first rows. It loads nothing.
  *
- * Un archivo que no se lee lleva, además del código, lo que dijo el conector (en qué línea o en qué
- * columna está la falla), como la última línea de una carga: quien pide ya puede ver el archivo.
+ * A file that cannot be read carries, besides the code, what the connector said (on which line or
+ * in which column the failure is), like the last line of a load: whoever asks can already see the
+ * file.
  */
 export async function POST(request: Request, { params }: Params) {
   const { slug, id, uploadId } = await params;

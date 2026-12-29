@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * El buscador de «Buscar o ir a…» visto desde el armazón: lo abren el botón del encabezado, el de
- * la barra del teléfono y el atajo (⌘ K en Mac, Ctrl K en el resto). Hay uno solo, y su código no
- * viaja en la carga inicial (ADR 0166).
+ * The «Buscar o ir a…» search box seen from the shell: the header button, that of the phone bar and
+ * the shortcut (⌘ K on Mac, Ctrl K elsewhere) open it. There is only one, and its code does not
+ * travel in the initial load (ADR 0166).
  */
 import { useTranslations } from "next-intl";
 import { type ComponentType, type ReactNode, useCallback, useEffect, useState } from "react";
@@ -52,9 +52,9 @@ export function useCommandPalette({
     const apple = /mac|iphone|ipad/i.test(navigator.platform);
     setMac(apple);
     function onKey(event: KeyboardEvent) {
-      // Un editor que ya usa la combinación la marca como atendida: no se le quita.
+      // An editor that already uses the combination marks it as handled: it is not taken from it.
       if (event.defaultPrevented || event.altKey || event.shiftKey) return;
-      // En Mac, Control K borra hasta el final de la línea en un campo de texto: ahí solo es ⌘ K.
+      // On Mac, Control K deletes to the end of the line in a text field: there it is only ⌘ K.
       const modifier = apple ? event.metaKey : event.ctrlKey;
       if (!modifier || event.key.toLowerCase() !== "k") return;
       event.preventDefault();

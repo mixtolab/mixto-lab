@@ -1,29 +1,31 @@
 /**
- * ¿Puede escribir la cuenta? Este servidor no abre sesiones de solo lectura: lo que garantiza que
- * no se escribe son los permisos de la cuenta, así que con una que pueda escribir no corre ninguna
- * consulta (propuesta, ADR 0253). Quien lo hace cumplir es el servidor.
+ * Can the account write? This server does not open read-only sessions: what guarantees that nothing
+ * is written are the account's permissions, so with one that can write no query runs (proposal, ADR
+ * 0253). The one that enforces it is the server.
  *
- * Se mira lo que la cuenta puede hacer, venga del rol que venga: en el servidor y en cada base a la
- * que entra, también las del sistema. Cuenta como escritura todo permiso que no esté en la lista de
- * los que solo leen, y ser dueña de algo: quien es dueña puede al menos borrarlo, y eso no queda
- * anotado como permiso.
+ * What the account can do is looked at, whatever role it comes from: on the server and in each
+ * database it gets into, also the system ones. Every permission that is not in the list of read-only
+ * ones counts as writing, and owning something: the owner can at least delete it, and that is not
+ * noted as a permission.
  *
- * El examen no recorre los objetos de la base: lee los permisos concedidos y los roles, y pregunta
- * por los dueños en el catálogo. Solo recorre cada objeto si la cuenta está en un rol fijo que
- * escribe.
+ * The check does not walk the database objects: it reads the granted permissions and the roles, and
+ * asks the catalog about owners. It only walks each object if the account is in a fixed role that
+ * writes.
  *
- * El servidor le esconde a una cuenta sus propios permisos, o lo que es suyo, si quien administra se
- * lo negó, y contesta como si no hubiera nada. Por eso el examen comprueba también que alcanza a
- * verlo todo; si no, no la da por buena (ADR 0285).
+ * The server hides from an account its own permissions, or what is its own, if whoever administers
+ * denied it, and answers as if there were nothing. That is why the check also verifies that it gets
+ * to see everything; if not, it does not take it as good (ADR 0285).
  *
- * Los permisos no alcanzan para un caso: un servidor enlazado puede llevar a la cuenta a otro
- * servidor con otra clave, y la cuenta no ve todos sus enlaces. Por eso, habiendo enlaces, no se
- * consulta salvo que quien administra la conexión lo permita.
+ * Permissions are not enough for one case: a linked server can take the account to another server
+ * with another password, and the account does not see all its links. That is why, with links, no
+ * query is made unless whoever administers the connection allows it.
  */
 import { SourceError } from "@mixto/connectors";
 import { type OwnedKind, PLACED_BY_HAND } from "./owned";
 
-/** Los permisos, además de los que empiezan con `VIEW`, que no dejan cambiar nada guardado. */
+/**
+ * The permissions, besides those starting with `VIEW`, that do not let anything stored be changed.
+ */
 const READ_PERMISSIONS = new Set([
   "CONNECT",
   "CONNECT SQL",
@@ -40,17 +42,17 @@ export function isReadPermission(permission: string): boolean {
   return name.startsWith("VIEW ") || READ_PERMISSIONS.has(name);
 }
 
-/** Lo que contesta la consulta de objetos cuando hay uno en que la cuenta escribe. */
+/** What the objects query answers when there is one the account writes to. */
 export const WRITABLE_OBJECT = "WRITABLE OBJECT";
 
 /**
- * Lo concedido a la cuenta o a alguno de sus roles, sea sobre lo que sea. Un permiso de ejecutar
- * sobre una función de T-SQL no cuenta: esas no pueden cambiar nada guardado. Tampoco lo que el
- * servidor le da a todos (`public`, cuyo número es 0) sobre lo que él mismo trae, que tiene número
- * negativo o viene marcado como suyo: eso revisa por su cuenta quién lo llama.
+ * What was granted to the account or to any of its roles, on whatever it is. An execute permission
+ * on a T-SQL function does not count: those cannot change anything stored. Neither does what the
+ * server gives to everyone (`public`, whose number is 0) on what it brings itself, which has a
+ * negative number or comes marked as its own: that checks on its own who calls it.
  *
- * Los objetos se miran con `EXISTS`, uno por permiso: unidos con un `join`, el servidor a veces
- * los recorre todos.
+ * The objects are looked at with `EXISTS`, one per permission: joined with a `join`, the server
+ * sometimes walks all of them.
  */
 const DATABASE_GRANTS_SQL = `
 SELECT p.permission_name COLLATE DATABASE_DEFAULT
@@ -63,39 +65,41 @@ WHERE p.state IN ('G', 'W')
     SELECT 1 FROM sys.all_objects a WHERE a.object_id = p.major_id AND a.type IN ('FN', 'IF', 'TF')))`;
 
 /**
- * Lo que contesta la consulta cuando la cuenta es dueña de algo: la marca, la vista que lo anota,
- * su esquema, su nombre y a quién pasarlo, si hay que decirlo.
+ * What the query answers when the account owns something: the mark, the view that notes it, its
+ * schema, its name and to whom to pass it, if it has to be said.
  */
 export const OWNS = "OWNS";
 
 /**
- * Lo que contesta la consulta cuando a la cuenta se le esconde algo del examen: la marca y, si es
- * por una negación que alcanza a ver, qué permiso se negó, sobre qué clase de cosa y a quién.
+ * What the query answers when something of the check is hidden from the account: the mark and, if
+ * it is through a denial it gets to see, which permission was denied, on what kind of thing and to
+ * whom.
  */
 export const HIDDEN = "HIDDEN";
 
 /**
- * Las identidades de la sesión (la cuenta y sus roles) de las que el servidor no deja ver la ficha.
- * Las identidades de `token` no se pueden esconder; la ficha se esconde junto con los permisos, así
- * que si falta una, faltan sus permisos (medido en SQL Server 2019 y 2022, ADR 0285).
+ * The session identities (the account and its roles) whose record the server does not let be seen.
+ * The `token` identities cannot be hidden; the record is hidden along with the permissions, so if
+ * one is missing, its permissions are missing (measured in SQL Server 2019 and 2022, ADR 0285).
  *
- * El número 0 no es de nadie que tenga permisos escondidos: es `public`, o un grupo sin ficha.
+ * Number 0 belongs to no one with hidden permissions: it is `public`, or a group without a record.
  */
 const unseenIn = (token: string, principals: string) => `FROM ${token} t
   WHERE t.principal_id > 0
     AND NOT EXISTS (SELECT 1 FROM ${principals} r WHERE r.principal_id = t.principal_id)`;
 
-/** ¿Le esconde la base a la cuenta sus propios permisos, o los de uno de sus roles? */
+/** Does the database hide from the account its own permissions, or those of one of its roles? */
 export const HIDDEN_PERMISSIONS = `EXISTS (
   SELECT 1 ${unseenIn("sys.user_token", "sys.database_principals")})`;
 
 /**
- * ¿Ve la cuenta todo lo que el examen necesita? Son dos preguntas, iguales en el servidor y en cada
- * base (ADR 0285):
+ * Does the account see everything the check needs? They are two questions, the same on the server and
+ * in each database (ADR 0285):
  *
- * - Si se le negó ver sus permisos en la base o el servidor enteros, falta su ficha (`unseenIn`).
- * - Si se le negó sobre una sola cosa (un esquema, una tabla, un rol), la negación se ve pero la cosa
- *   no, así que tampoco se ve si es suya. Negar `CONTROL` niega también eso.
+ * - If it was denied seeing its permissions on the whole database or server, its record is missing
+ *   (`unseenIn`).
+ * - If it was denied on a single thing (a schema, a table, a role), the denial is visible but the
+ *   thing is not, so whether it is its own is not visible either. Denying `CONTROL` denies that too.
  */
 const hiddenRows = (unseen: string, token: string, permissions: string) => `
 SELECT TOP (1) N'${HIDDEN}' ${unseen};
@@ -119,34 +123,34 @@ INSERT @unseen SELECT principal_id FROM sys.login_token WHERE principal_id > 0;
 DELETE @unseen WHERE principal_id IN (SELECT principal_id FROM sys.server_principals)`;
 const STILL_UNSEEN = "FROM @unseen u JOIN sys.login_token t ON t.principal_id = u.principal_id";
 
-/** Sobre la base o el servidor enteros: lo que se esconde son los permisos, no una cosa. */
+/** On the whole database or server: what is hidden are the permissions, not a thing. */
 const EVERYTHING = new Set(["DATABASE", "SERVER"]);
 
 /**
- * Sin este permiso la cuenta no ve en la lista las otras bases, aunque pueda entrar a alguna y
- * escribir en ella. Lo da el servidor a todos. Se pregunta por lo que vale de verdad: que se lo hayan
- * dado a todos no quita que se lo hayan negado a ella.
+ * Without this permission the account does not see the other databases in the list, even if it can
+ * get into some and write in it. The server gives it to everyone. What is asked is what really holds:
+ * that it was given to everyone does not prevent it having been denied to this one.
  *
- * Una cuenta que vive solo en la base, sin entrada en el servidor, no lo tiene ni se le puede dar; y
- * entra igual a las bases abiertas a invitados.
+ * An account that lives only in the database, without a login on the server, does not have it and
+ * cannot be given it; and it gets all the same into the databases open to guests.
  */
 const SEE_DATABASES = "VIEW ANY DATABASE";
 const HIDDEN_DATABASES_SQL = `
 SELECT N'${HIDDEN}', N'${SEE_DATABASES}', IIF(SUSER_ID() IS NULL, 'USER', 'LOGIN') WHERE NOT EXISTS (
   SELECT 1 FROM sys.fn_my_permissions(NULL, 'SERVER') WHERE permission_name = '${SEE_DATABASES}')`;
 
-/** Cuántas cosas de cada clase se nombran en el aviso. */
+/** How many things of each kind are named in the warning. */
 const NAMED = 10;
 
-/** El nombre de la cuenta `sa`, aunque le hayan puesto otro. */
+/** The name of the `sa` account, even if it was given another. */
 const ADMINISTRATOR = "SUSER_SNAME(0x01)";
 
 const ownedRows = (view: string, name: string, from: string, owner = "NULL", schema = "NULL") =>
   `SELECT TOP (${NAMED}) N'${OWNS}', N'${view}', ${schema}, ${name}, ${owner} ${from}`;
 
 /**
- * Los permisos de la cuenta sobre el servidor y los que le concedieron; y aparte, los roles, puntos
- * de entrada, bases, grupos de disponibilidad y avisos de eventos que son suyos.
+ * The account's permissions on the server and those it granted; and apart, the roles, endpoints,
+ * databases, availability groups and event notifications that are its own.
  */
 export const SERVER_PERMISSIONS_SQL = `
 SELECT permission_name COLLATE DATABASE_DEFAULT FROM sys.fn_my_permissions(NULL, 'SERVER')
@@ -188,16 +192,22 @@ ${UNSEEN_LOGIN_IDENTITIES};
 ${hiddenRows(STILL_UNSEEN, "sys.login_token", "sys.server_permissions")};
 ${HIDDEN_DATABASES_SQL};`;
 
-/** Con esto en vez de la vista contesta un esquema que viene con la base y tiene algo dentro. */
+/**
+ * With this instead of the view, a schema that comes with the database and has something inside
+ * answers.
+ */
 const BUILT_IN = "BUILT IN SCHEMA";
 
-/** Los esquemas que vienen con la base y no se pueden borrar: los de los roles fijos y `guest`. */
+/**
+ * The schemas that come with the database and cannot be deleted: those of the fixed roles and
+ * `guest`.
+ */
 const BUILT_IN_SCHEMA = `(s.name = N'guest' OR s.name IN (
   SELECT name FROM sys.database_principals WHERE is_fixed_role = 1))`;
 
 /**
- * Lo que vive dentro de un esquema. Los objetos que el servidor marca como suyos no cuentan, como
- * en la revisión objeto por objeto.
+ * What lives inside a schema. The objects the server marks as its own do not count, as in the
+ * object-by-object check.
  */
 const SCHEMA_CONTENTS = [
   "sys.objects WHERE is_ms_shipped = 0 AND",
@@ -209,12 +219,12 @@ const OWN_SCHEMAS =
   "FROM sys.schemas s JOIN sys.user_token t ON t.principal_id = s.principal_id WHERE";
 
 /**
- * ¿Es dueña la cuenta, o uno de sus roles, de algo que pueda cambiar o borrar? Va en sentencias
- * separadas: juntas en una, el servidor recorre los objetos de la base y tarda según cuántos haya.
+ * Does the account, or one of its roles, own something it can change or delete? It goes in separate
+ * statements: joined in one, the server walks the database objects and takes as long as there are.
  *
- * Un esquema propio cuenta aunque esté vacío, porque se puede borrar; uno de los que vienen con la
- * base, solo si tiene algo dentro. Una vista del catálogo que no exista en esa versión se salta:
- * ahí no hay nada de qué ser dueña.
+ * A schema of its own counts even if empty, because it can be deleted; one of those that come with
+ * the database, only if it has something inside. A catalog view that does not exist in that version
+ * is skipped: there is nothing to own there.
  */
 const OWNERSHIP_SQL = `
 ${ownedRows("schemas", "s.name", `${OWN_SCHEMAS} NOT ${BUILT_IN_SCHEMA}`)};
@@ -246,13 +256,13 @@ ${Object.entries<OwnedKind>(PLACED_BY_HAND)
   })
   .join("\n")}`;
 
-/** Lo que contesta la consulta cuando hay que mirar además objeto por objeto. */
+/** What the query answers when it also has to be looked at object by object. */
 export const CHECK_OBJECTS = "CHECK OBJECTS";
 
 /**
- * Los permisos sobre la base donde corre, los concedidos en ella y lo que es de la cuenta. Y una
- * fila más si está en un rol fijo que no es de solo leer: eso le da permisos que no quedan
- * anotados.
+ * The permissions on the database where it runs, those granted in it and what is the account's. And
+ * one more row if it is in a fixed role that is not read-only: that gives it permissions that are
+ * not noted.
  */
 export const DATABASE_PERMISSIONS_SQL = `
 SELECT permission_name COLLATE DATABASE_DEFAULT FROM sys.fn_my_permissions(NULL, 'DATABASE')
@@ -269,9 +279,9 @@ ${OWNERSHIP_SQL}`;
 const can = (permission: string) => `HAS_PERMS_BY_NAME(n.name, 'OBJECT', '${permission}') = 1`;
 
 /**
- * Nombra un objeto que la cuenta puede cambiar, si lo hay: una tabla o vista (entera o una columna),
- * una secuencia, una cola de mensajes de la que puede sacar, o un procedimiento que puede ejecutar
- * (puede escribir lo que la cuenta no puede).
+ * Names an object the account can change, if there is one: a table or view (whole or a column), a
+ * sequence, a message queue it can take from, or a procedure it can run (it can write what the
+ * account cannot).
  */
 export const WRITABLE_OBJECTS_SQL = `
 SELECT TOP (1) N'${WRITABLE_OBJECT}', s.name, o.name
@@ -290,32 +300,32 @@ SELECT TOP (1) N'${WRITABLE_OBJECT}', s.name, o.name
     OR (o.type = 'SQ' AND ${can("RECEIVE")})
     OR (o.type IN ('P', 'PC', 'X') AND ${can("EXECUTE")}))`;
 
-/** Las otras bases a las que la cuenta puede entrar, también las del sistema. */
+/** The other databases the account can get into, also the system ones. */
 export const OTHER_DATABASES_SQL = `
 SELECT name FROM sys.databases
 WHERE name <> DB_NAME() AND state = 0 AND HAS_DBACCESS(name) = 1`;
 
 /**
- * Los otros servidores a los que este llega. Los ve cualquier cuenta; con qué clave la llevaría
- * cada uno, no: el enlace por defecto le queda oculto.
+ * The other servers this one reaches. Any account sees them; with which password it would take each
+ * one, not: the default link stays hidden from it.
  */
 export const LINKED_SERVERS_SQL = `
 SELECT COUNT(*) FROM sys.servers
 WHERE server_id <> 0 AND (is_data_access_enabled = 1 OR is_rpc_out_enabled = 1)`;
 
-/** Corre la consulta de permisos dentro de otra base. */
+/** Runs the permissions query inside another database. */
 export function inDatabase(database: string, sql: string): string {
   const name = `[${database.replaceAll("]", "]]")}]`;
   return `EXEC ${name}.sys.sp_executesql N'${sql.replaceAll("'", "''")}'`;
 }
 
-/** Cómo preguntar: una consulta propia del conector, con sus filas como listas. */
+/** How to ask: a query of the connector's own, with its rows as lists. */
 export type Ask = (sql: string) => Promise<readonly (readonly unknown[])[]>;
 
-/** El motor es el servicio administrado de una sola base, que no tiene permisos de servidor. */
+/** The engine is the single-database managed service, which has no server permissions. */
 export const SINGLE_DATABASE_ENGINE = 5;
 
-/** Una de las cosas por las que una cuenta puede escribir. */
+/** One of the things through which an account can write. */
 export type Reason =
   | { readonly permission: string }
   | { readonly writable: string }
@@ -324,21 +334,24 @@ export type Reason =
       readonly schema: string | null;
       readonly name: string;
       readonly newOwner: string | null;
-      /** Es un esquema de los que vienen con la base: cuenta solo porque tiene algo dentro. */
+      /**
+       * It is a schema of those that come with the database: it counts only because it has
+       * something inside.
+       */
       readonly builtIn?: true;
     };
 
-/** Lo que se encontró, y dónde: en una base, o en el servidor (`null`). */
+/** What was found, and where: in a database, or on the server (`null`). */
 export interface Writing {
   readonly database: string | null;
   readonly reasons: readonly Reason[];
 }
 
-/** Algo que la cuenta no alcanza a ver, así que no se sabe si escribe. */
+/** Something the account does not get to see, so it is not known whether it writes. */
 export type Unseen =
-  /** Sus permisos: no ve ni su propia ficha. */
+  /** Its permissions: it does not even see its own record. */
   | { readonly what: "permissions" }
-  /** Una cosa: se le negó verla. */
+  /** A thing: it was denied seeing it. */
   | {
       readonly what: "thing";
       readonly permission: string;
@@ -346,12 +359,12 @@ export type Unseen =
       readonly denied: string;
     }
   /**
-   * Las otras bases del servidor, a las que podría entrar: le falta el permiso, o vive solo en la base
-   * y no se le puede dar.
+   * The other databases of the server, which it could get into: it lacks the permission, or lives only
+   * in the database and cannot be given it.
    */
   | { readonly what: "databases" | "databasesWithoutLogin" };
 
-/** El examen no puede saber si la cuenta escribe: qué no alcanza a ver, y dónde. */
+/** The check cannot know whether the account writes: what it does not get to see, and where. */
 export interface Unverified {
   readonly database: string | null;
   readonly unseen: readonly Unseen[];
@@ -397,9 +410,10 @@ function unseenOf(rows: readonly (readonly unknown[])[]): Unseen[] {
 }
 
 /**
- * Por qué la cuenta puede escribir, en el primer lugar donde se encuentre: el servidor, la base de
- * la conexión o las otras a las que entra. Si no se encuentra nada pero en alguno de esos lugares no
- * se alcanzó a ver todo, qué faltó. `null` solo si se vio todo y la cuenta solo lee.
+ * Why the account can write, in the first place where it is found: the server, the connection's
+ * database or the others it gets into. If nothing is found but in some of those places not
+ * everything could be seen, what was missing. `null` only if everything was seen and the account
+ * only reads.
  */
 export async function findWriting(
   ask: Ask,
@@ -439,11 +453,11 @@ export async function findWriting(
   return unverified;
 }
 
-/** ¿El servidor llega a otros? El servicio de una sola base no tiene enlaces. */
+/** Does the server reach others? The single-database service has no links. */
 export async function reachesOtherServers(ask: Ask, engineEdition: number): Promise<boolean> {
   if (engineEdition === SINGLE_DATABASE_ENGINE) return false;
   const [row] = await ask(LINKED_SERVERS_SQL);
-  // Sin un cero claro, como si los hubiera.
+  // Without a clear zero, as if there were.
   return row?.[0] !== 0;
 }
 

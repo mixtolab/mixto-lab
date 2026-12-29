@@ -7,7 +7,10 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; datasetId: string }> };
 
-/** La política de caché de un dataset y la que rige hoy (la suya, la de su conexión o la de la instalación). */
+/**
+ * The cache policy of a dataset and the one that rules today (its own, that of its connection or that of the
+ * installation).
+ */
 export async function GET(request: Request, { params }: Params) {
   const { slug, datasetId } = await params;
   return handleApi(request, slug, async (ctx) =>
@@ -21,7 +24,7 @@ export async function GET(request: Request, { params }: Params) {
   );
 }
 
-/** Elige la política del dataset. `{"policy": null}` la quita y vuelve a heredar. */
+/** Chooses the dataset policy. `{"policy": null}` removes it and it inherits again. */
 export async function PUT(request: Request, { params }: Params) {
   const { slug, datasetId } = await params;
   return handleApi(request, slug, async (ctx) => {

@@ -1,9 +1,9 @@
 /**
- * Las direcciones que escribe la persona, revisadas sin tocar la red: `https`, o `http` solo si la
- * conexión lo permite, y sin usuario ni contraseña. A dónde llevan de verdad lo revisa después la
- * puerta a la red (tarea 4), en cada petición. Ningún error de aquí repite la dirección: puede ser
- * un secreto. (La puerta, al rechazar un destino, nombra el servidor; nunca la ruta ni los
- * parámetros.)
+ * The addresses the person writes, checked without touching the network: `https`, or `http` only if
+ * the connection allows it, and without user or password. Where they really lead is checked
+ * afterwards by the network gateway (task 4), on each request. No error here repeats the address:
+ * it may be a secret. (The gateway, on rejecting a destination, names the server; never the path or
+ * the parameters.)
  */
 import { type FieldValues, type NetworkTarget, SourceError } from "@mixto/connectors";
 
@@ -16,12 +16,12 @@ export function textOf(config: FieldValues, key: string): string | undefined {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
 }
 
-/** Si la conexión permite direcciones sin cifrado. */
+/** Whether the connection allows unencrypted addresses. */
 export function plainHttpAllowed(config: FieldValues): boolean {
   return config.allowPlainHttp === true;
 }
 
-/** Revisa el esquema y el usuario de una dirección ya leída. */
+/** Checks the scheme and the user of an already read address. */
 export function assertAddressAllowed(url: URL, what: string, allowPlainHttp: boolean): void {
   const secure = url.protocol === "https:";
   if (!secure && !(url.protocol === "http:" && allowPlainHttp)) {
@@ -32,7 +32,7 @@ export function assertAddressAllowed(url: URL, what: string, allowPlainHttp: boo
   }
 }
 
-/** Lee una dirección escrita y la revisa. `what` la nombra con palabras fijas del conector. */
+/** Reads a written address and checks it. `what` names it with fixed words of the connector. */
 export function addressOf(text: string, what: string, allowPlainHttp: boolean): URL {
   let url: URL;
   try {
@@ -45,7 +45,7 @@ export function addressOf(text: string, what: string, allowPlainHttp: boolean): 
   return url;
 }
 
-/** El servidor de una dirección, para que la puerta a la red lo revise. */
+/** The server of an address, for the network gateway to check it. */
 export function targetOfUrl(url: URL): NetworkTarget {
   const port = url.port === "" ? (url.protocol === "https:" ? 443 : 80) : Number(url.port);
   return { host: url.hostname, port };

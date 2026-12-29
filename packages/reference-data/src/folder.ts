@@ -1,8 +1,8 @@
 /**
- * La carpeta de un destino de archivos. Se escribe en una carpeta de trabajo propia, al lado de
- * la pedida, y recién al final toma su nombre. Una corrida cortada no deja una carpeta a medias
- * con el nombre bueno. Si dos corridas piden la misma carpeta, el sistema deja que la tome una
- * sola: la otra falla y borra lo suyo.
+ * The folder of a file destination. It is written in a working folder of its own, next to the
+ * requested one, and only at the end does it take its name. A cut run does not leave a half folder
+ * with the good name. If two runs ask for the same folder, the system lets only one take it: the
+ * other fails and deletes its own.
  */
 import { mkdir, mkdtemp, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
@@ -12,9 +12,9 @@ import { TABLE_NAMES, type TableName } from "./schema";
 export const MANIFEST_FILE = "manifest.json";
 
 export interface FolderOptions {
-  /** Las tablas que se escriben. Por omisión, todas. El manifiesto habla siempre de todas. */
+  /** The tables that are written. By default, all. The manifest always speaks of all. */
   readonly tables?: readonly TableName[];
-  /** Corre con la carpeta de trabajo ya creada y antes de generar. */
+  /** Runs with the working folder already created and before generating. */
   readonly onStart?: () => Promise<void>;
 }
 
@@ -27,7 +27,7 @@ async function isTaken(directory: string): Promise<boolean> {
   }
 }
 
-/** `fill` escribe los archivos en la carpeta de trabajo y devuelve el manifiesto. */
+/** `fill` writes the files in the working folder and returns the manifest. */
 export async function writeFolder(
   directory: string,
   options: FolderOptions,
@@ -51,7 +51,7 @@ export async function writeFolder(
     }
     return manifest;
   } finally {
-    // Después del cambio de nombre ya no existe, y no hay nada que borrar.
+    // After the rename it no longer exists, and there is nothing to delete.
     await rm(work, { recursive: true, force: true });
   }
 }

@@ -1,20 +1,20 @@
 /**
- * Acceso a datos por fila y columna (tarea 25 de F1, ADR 0032), del lado de la app.
+ * Data access by row and column (F1 task 25, ADR 0032), on the app side.
  *
- * Dos partes:
- * - Administrar: los atributos de usuario de un espacio, lo que cada persona o grupo tiene en
- *   cada uno, y la política de cada dataset (políticas de fila y clases de columna). Todo pide
- *   `data_access.manage` y deja su fila de auditoría en la misma transacción. Las clases de
- *   columna ya tienen su ruta y su pantalla (`data-access-api.ts`, ADR 0273); las de atributos y
- *   políticas de fila llegan en F4 (tarea 17).
- * - Decidir: lo que el motor de consultas pregunta en cada ejecución. `datasetAccessDecision`
- *   dice qué filas y columnas de un dataset recibe quien pide, y `assertFullAccess` dice si
- *   puede correr SQL libre contra una conexión. Las reglas están en `@mixto/core`
- *   (`data-access.ts`); este archivo solo trae los hechos de la base.
+ * Two parts:
+ * - Administer: the user attributes of a workspace, what each person or group has in each one, and
+ *   the policy of each dataset (row policies and column classes). Everything asks for
+ *   `data_access.manage` and leaves its audit row in the same transaction. The column classes
+ *   already have their route and screen (`data-access-api.ts`, ADR 0273); those of attributes and
+ *   row policies arrive in F4 (task 17).
+ * - Decide: what the query engine asks on each run. `datasetAccessDecision` says which rows and
+ *   columns of a dataset whoever asks receives, and `assertFullAccess` says whether they can run
+ *   free SQL against a connection. The rules are in `@mixto/core` (`data-access.ts`); this file
+ *   only brings the facts of the database.
  *
- * Los hechos de una decisión se leen con una sola consulta: la política y lo que la persona
- * tiene salen de la misma foto de la base. Un cambio de política a medio hacer no se mezcla
- * nunca con los valores de antes o de después.
+ * The facts of a decision are read with a single query: the policy and what the person has come
+ * from the same snapshot of the database. A half-done policy change is never mixed with the values
+ * from before or after.
  */
 import { createHash } from "node:crypto";
 import {
@@ -70,13 +70,13 @@ function invalid(field: string, problem: string, message: string): AppError {
   });
 }
 
-/** Vuelve a leer a quien pide y comprueba que puede administrar el acceso a datos. */
+/** Reads again whoever asks and checks that they can administer data access. */
 async function assertManager(db: DatabaseExecutor, actor: Actor, workspaceId: string) {
   const current = await findActor(db, { userId: actor.userId, workspaceId: actor.workspaceId });
   assertCan(current, "data_access.manage", { type: "workspace", workspaceId });
 }
 
-// ── Atributos de usuario ───────────────────────────────────────────────────────────────
+// ── User attributes ───────────────────────────────────────────────────────────────
 
 export interface UserAttributeSummary {
   id: string;
@@ -100,7 +100,7 @@ async function attributeRow(db: DatabaseExecutor, workspaceId: string, attribute
   return row;
 }
 
-/** Los atributos del espacio, por clave. */
+/** The workspace attributes, by key. */
 export async function listUserAttributes(
   deps: DataAccessDeps,
   actor: Actor,
@@ -115,7 +115,7 @@ export async function listUserAttributes(
   return rows.map(summaryOf);
 }
 
-/** Crea un atributo. La clave y el tipo no cambian después. */
+/** Creates an attribute. The key and the type do not change afterwards. */
 export async function createUserAttribute(
   deps: DataAccessDeps,
   actor: Actor,
@@ -156,8 +156,8 @@ export async function createUserAttribute(
 }
 
 /**
- * Borra un atributo con los valores que tenga dados. Si una política de fila lo usa, no se
- * borra: primero se quita la política. La base lo impide también.
+ * Deletes an attribute with the values it has given. If a row policy uses it, it is not deleted:
+ * the policy is removed first. The database prevents it too.
  */
 export async function deleteUserAttribute(
   deps: DataAccessDeps,
@@ -193,15 +193,15 @@ export async function deleteUserAttribute(
       });
     });
   } catch (error) {
-    // Alguien sumó una política con este atributo entre la revisión y el borrado.
+    // Someone added a policy with this attribute between the check and the deletion.
     if (violatesConstraint(error, "dataset_row_policy_attribute_fk")) throw inUse(1);
     throw error;
   }
 }
 
-// ── Lo que tiene cada persona o grupo ──────────────────────────────────────────────────
+// ── What each person or group has ──────────────────────────────────────────────────
 
-/** A quién se le da un valor: a una persona del espacio o a uno de sus grupos. */
+/** To whom a value is given: to a workspace person or to one of its groups. */
 export type GrantSubject = { userId: string } | { groupId: string };
 
 const subjectFilter = (subject: GrantSubject) =>
@@ -234,7 +234,7 @@ async function assertSubject(db: DatabaseExecutor, workspaceId: string, subject:
   if (rows.length === 0) throw missing();
 }
 
-/** Lo que cada persona y cada grupo tienen en un atributo. */
+/** What each person and each group have in an attribute. */
 export async function listAttributeGrants(
   deps: DataAccessDeps,
   actor: Actor,
@@ -268,11 +268,11 @@ export async function listAttributeGrants(
 }
 
 /**
- * Fija lo que una persona o un grupo tiene en un atributo, entero: el comodín, una lista de
- * valores, o nada (una lista vacía). Reemplaza lo que tenía.
+ * Sets what a person or a group has in an attribute, whole: the wildcard, a list of values, or
+ * nothing (an empty list). It replaces what they had.
  *
- * Quien administra el acceso a datos puede dar cualquier valor, también el comodín y también a
- * sí mismo: ese permiso es el de decidir quién ve qué. Queda en la auditoría.
+ * Whoever administers data access can give any value, also the wildcard and also to themselves:
+ * that permission is that of deciding who sees what. It stays in the audit.
  */
 export async function setAttributeGrant(
   deps: DataAccessDeps,
@@ -309,7 +309,7 @@ export async function setAttributeGrant(
       next = mergeGrants([{ all: false, values }]);
     }
 
-    // El candado del atributo ordena dos cambios simultáneos sobre el mismo sujeto.
+    // The attribute lock orders two simultaneous changes on the same subject.
     await tx
       .select({ id: userAttribute.id })
       .from(userAttribute)
@@ -346,7 +346,7 @@ export async function setAttributeGrant(
   });
 }
 
-// ── La política de un dataset ──────────────────────────────────────────────────────────
+// ── A dataset's policy ──────────────────────────────────────────────────────────
 
 export interface DatasetAccessTarget {
   workspaceId: string;
@@ -361,13 +361,13 @@ export interface DatasetRowPolicyView {
   operator: RowPolicyOperator;
 }
 
-/** La política de un dataset como se guarda y se muestra. */
+/** A dataset's policy as it is saved and shown. */
 export interface DatasetAccess {
   rows: DatasetRowPolicyView[];
   columns: { column: string; class: ProtectedColumnClass }[];
 }
 
-/** Lo que se manda para fijarla. Una columna con clase `normal` es una columna sin clase. */
+/** What is sent to set it. A column with class `normal` is a column without a class. */
 export interface DatasetAccessInput extends DatasetAccessTarget {
   rows: readonly { column: string; attributeId: string; operator?: RowPolicyOperator }[];
   columns: readonly { column: string; class: ColumnClass }[];
@@ -406,7 +406,7 @@ async function readDatasetAccess(db: DatabaseExecutor, datasetId: string): Promi
   return { rows, columns };
 }
 
-/** La política de un dataset. Vacía si no tiene ninguna. */
+/** The policy of a dataset. Empty if it has none. */
 export async function getDatasetAccess(
   deps: DataAccessDeps,
   actor: Actor,
@@ -420,9 +420,10 @@ export async function getDatasetAccess(
 const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
- * La huella de la política guardada de un dataset: dos políticas iguales dan la misma, sin
- * importar el orden en que se leyeron. Quien cambia la política desde una pantalla dice cuál vio
- * (`expectedRevision`); si entre medio alguien guardó otra, su cambio no entra y no pisa el ajeno.
+ * The fingerprint of the saved policy of a dataset: two equal policies give the same, regardless of
+ * the order in which they were read. Whoever changes the policy from a screen says which one they
+ * saw (`expectedRevision`); if in between someone saved another, their change does not get in and
+ * does not overwrite the other's.
  */
 export function datasetAccessRevision(access: DatasetAccess): string {
   const rows = access.rows
@@ -434,7 +435,7 @@ export function datasetAccessRevision(access: DatasetAccess): string {
   return createHash("sha256").update(JSON.stringify({ rows, columns })).digest("base64url");
 }
 
-/** Las clases que se guardan: una columna con clase `normal` es una columna sin clase. */
+/** The classes that are saved: a column with class `normal` is a column without a class. */
 function protectedClassRules(
   columns: readonly { column: string; class: ColumnClass }[],
 ): ColumnClassRule[] {
@@ -447,23 +448,26 @@ function protectedClassRules(
   });
 }
 
-/** Lo que se manda para fijar solo las clases de las columnas. */
+/** What is sent to set only the column classes. */
 export interface DatasetColumnClassesInput extends DatasetAccessTarget {
-  /** Todas las columnas con clase. Una que no viene, o viene `normal`, queda sin clase. */
+  /**
+   * All the columns with a class. One that does not come, or comes `normal`, is left without a
+   * class.
+   */
   columns: readonly { column: string; class: ColumnClass }[];
-  /** La huella de la política que vio quien manda el cambio (`datasetAccessRevision`). */
+  /** The fingerprint of the policy whoever sends the change saw (`datasetAccessRevision`). */
   expectedRevision: string;
 }
 
 /**
- * Fija las clases de las columnas de un dataset y deja sus políticas de fila como están: las
- * lee dentro de la misma transacción, con el candado del dataset, así que un cambio de clases
- * nunca se lleva una política de fila que otra persona acaba de guardar.
+ * Sets the column classes of a dataset and leaves its row policies as they are: it reads them
+ * inside the same transaction, with the dataset lock, so a change of classes never takes away a row
+ * policy another person just saved.
  *
- * El cambio entra solo si la política guardada es la que vio quien lo manda. Si otra persona la
- * cambió entre medio responde `conflict` (motivo `stale_access`) y no escribe nada: sin esto,
- * quien guarda con una lista vieja le quitaría la marca a una columna que el otro recién marcó.
- * Un cambio que deja todo igual no escribe ni anota nada.
+ * The change gets in only if the saved policy is the one whoever sends it saw. If another person
+ * changed it in between it answers `conflict` (reason `stale_access`) and writes nothing: without
+ * this, whoever saves with an old list would remove the mark from a column the other just marked. A
+ * change that leaves everything the same neither writes nor notes anything.
  */
 export async function setDatasetColumnClasses(
   deps: DataAccessDeps,
@@ -483,7 +487,7 @@ export async function setDatasetColumnClasses(
       });
     }
 
-    // Una columna nombrada dos veces no dice cuál de las dos clases vale, aunque una sea normal.
+    // A column named twice does not say which of the two classes holds, even if one is normal.
     const named = new Set<string>();
     input.columns.forEach((rule, index) => {
       if (named.has(rule.column)) {
@@ -497,7 +501,7 @@ export async function setDatasetColumnClasses(
       named.add(rule.column);
     });
     const classes = protectedClassRules(input.columns);
-    // Solo se revisa lo que cambia: las políticas de fila se quedan como están guardadas.
+    // Only what changes is checked: the row policies stay as saved.
     const problems = checkDataAccessPolicy({ rows: [], columns: classes });
     if (problems.length > 0) {
       throw new AppError("validation_failed", "The access policy is not valid", {
@@ -533,20 +537,20 @@ export async function setDatasetColumnClasses(
   });
 }
 
-/** Desde dónde sigue una página de `listOpenDatasets`: el último que trajo la anterior. */
+/** From where a page of `listOpenDatasets` goes on: the last one the previous one brought. */
 export interface OpenDatasetsCursor {
-  /** El nombre como lo ordena la base (`lower(name)`). */
+  /** The name as the database orders it (`lower(name)`). */
   key: string;
   id: string;
 }
 
-/** Una página de los datasets publicados de una conexión que no tienen ninguna política. */
+/** A page of the published datasets of a connection that have no policy. */
 export interface OpenDatasets {
-  /** Cuántos son en total, no solo los de esta página. */
+  /** How many there are in total, not only those of this page. */
   total: number;
-  /** Los de esta página, por nombre. */
+  /** Those of this page, by name. */
   datasets: { id: string; name: string }[];
-  /** Con qué pedir la página que sigue. `null` si no hay más. */
+  /** With what to ask for the next page. `null` if there are no more. */
   next: OpenDatasetsCursor | null;
 }
 
@@ -557,13 +561,14 @@ interface OpenDatasetsRow extends Record<string, unknown> {
 }
 
 /**
- * Los demás datasets publicados de la conexión de un dataset que no tienen política de fila ni
- * clase de columna. Siguen entregando todo lo que leen a quien pueda verlos, también si leen la
- * misma tabla que un dataset protegido (ADR 0032, "Lo que este contrato no cubre"): quien
- * administra el acceso los ve antes de dar por protegido un dato. Pide `data_access.manage`.
+ * The other published datasets of a dataset's connection that have neither a row policy nor a
+ * column class. They keep delivering everything they read to whoever can see them, also if they
+ * read the same table as a protected dataset (ADR 0032, "Lo que este contrato no cubre"): whoever
+ * administers access sees them before considering a piece of data protected. Asks for
+ * `data_access.manage`.
  *
- * Van por páginas, en orden de nombre, y cada página dice desde dónde sigue la otra: la lista se
- * puede leer entera por larga que sea. La cuenta y la página salen de una sola consulta.
+ * They go by pages, in name order, and each page says from where the other goes on: the list can be
+ * read whole however long it is. The count and the page come from a single query.
  */
 export async function listOpenDatasets(
   deps: DataAccessDeps,
@@ -622,9 +627,9 @@ export async function listOpenDatasets(
 }
 
 /**
- * Fija la política de un dataset, entera: sus políticas de fila y las clases de sus columnas.
- * Reemplaza la anterior; con las dos listas vacías, el dataset queda sin política. Vale para
- * todas las versiones del dataset, las que ya existen y las que vengan.
+ * Sets the policy of a dataset, whole: its row policies and its column classes. It replaces the
+ * previous one; with both lists empty, the dataset is left without a policy. It holds for all
+ * versions of the dataset, those that already exist and those to come.
  */
 export async function setDatasetAccess(
   deps: DataAccessDeps,
@@ -636,7 +641,7 @@ export async function setDatasetAccess(
   }
   return deps.db.transaction(async (tx) => {
     await assertManager(tx, actor, input.workspaceId);
-    // El candado del dataset ordena dos cambios de política simultáneos.
+    // The dataset lock orders two simultaneous policy changes.
     const row = await datasetRow(tx, input, true);
 
     const ids = [...new Set(input.rows.map((rule) => rule.attributeId))];
@@ -718,12 +723,12 @@ export async function setDatasetAccess(
   });
 }
 
-// ── Lo que pregunta el motor ───────────────────────────────────────────────────────────
+// ── What the engine asks ───────────────────────────────────────────────────────────
 
 /**
- * Quién va a leer lo que se decide: la persona, o un agente con los permisos de ella (ADR 0271). A
- * un agente las columnas sensibles le llegan siempre vacías, aunque la persona las vea: lo que él
- * lee sale de la app hacia un modelo.
+ * Who is going to read what is decided: the person, or an agent with their permissions (ADR 0271).
+ * To an agent the sensitive columns always arrive empty, even if the person sees them: what it
+ * reads leaves the app towards a model.
  */
 export type DataReader = "person" | "agent";
 
@@ -734,7 +739,7 @@ const seesSensitive = (
 ): boolean =>
   reader === "person" && can(actor, "sensitive_data.view", { type: "query", ...resource });
 
-/** Sobre qué datasets se pregunta: uno, o todos los de unas conexiones. */
+/** About which datasets it is asked: one, or all those of some connections. */
 type AccessScope = { datasetId: string } | { connectionIds: readonly string[] };
 
 interface AccessFacts {
@@ -753,9 +758,9 @@ interface FactRow extends Record<string, unknown> {
 }
 
 /**
- * Los hechos de una decisión, en una sola consulta y por eso de una sola foto de la base: las
- * políticas de fila y las clases de columna de los datasets pedidos, y lo que la persona tiene
- * en cada atributo, por sí misma y por sus grupos.
+ * The facts of a decision, in a single query and therefore from a single snapshot of the database:
+ * the row policies and column classes of the requested datasets, and what the person has in each
+ * attribute, on their own and through their groups.
  */
 async function accessFacts(
   db: DatabaseExecutor,
@@ -763,8 +768,8 @@ async function accessFacts(
   workspaceId: string,
   scope: AccessScope,
 ): Promise<AccessFacts> {
-  // Un actor de otro espacio no decide nada aquí: sin esto, sus hechos saldrían vacíos y un
-  // dataset con política parecería no tenerla.
+  // An actor from another workspace decides nothing here: without this, their facts would come out
+  // empty and a dataset with a policy would seem not to have one.
   if (actor.workspaceId !== workspaceId || !isUuid(actor.userId) || !isUuid(workspaceId)) {
     throw new AppError("forbidden", "Not a member of this workspace", {
       details: { reason: "other_workspace" },
@@ -807,7 +812,7 @@ async function accessFacts(
   const given = new Map<string, AttributeGrant[]>();
   for (const fact of result.rows) {
     if (fact.kind === "row") {
-      // Lo que no se reconoce no se descarta: una regla rota cierra el dataset entero.
+      // What is not recognized is not discarded: a broken rule closes the whole dataset.
       if (
         fact.column_name === null ||
         fact.attribute === null ||
@@ -843,10 +848,10 @@ async function accessFacts(
 }
 
 /**
- * Qué recibe quien pide de este dataset: qué filas, qué columnas vacías y cuáles no llegan.
- * `null` si el dataset no tiene política: se comporta como antes de este contrato.
+ * What whoever asks receives of this dataset: which rows, which columns empty and which do not
+ * arrive. `null` if the dataset has no policy: it behaves as before this contract.
  *
- * `actor` es el de la petición, ya vuelto a leer de la base.
+ * `actor` is that of the request, already read again from the database.
  */
 export async function datasetAccessDecision(
   db: DatabaseExecutor,
@@ -866,7 +871,7 @@ export async function datasetAccessDecision(
   return decideAccess(facts.policy, subject);
 }
 
-/** Los datasets del espacio con una política de filas: en los demás no se retiene ninguna fila. */
+/** The workspace datasets with a row policy: in the others no row is withheld. */
 export async function datasetsWithRowPolicy(
   db: DatabaseExecutor,
   workspaceId: string,
@@ -880,8 +885,8 @@ export async function datasetsWithRowPolicy(
 }
 
 /**
- * La política de un dataset y lo que quien pide tiene concedido, sin decidir: el motor del modelo
- * decide él, porque la política de una tabla limita a las que se relacionan con ella.
+ * A dataset's policy and what whoever asks has been granted, without deciding: the model engine
+ * decides it itself, because a table's policy limits those related to it.
  */
 export async function datasetAccessFacts(
   db: DatabaseExecutor,
@@ -903,17 +908,17 @@ export async function datasetAccessFacts(
   };
 }
 
-/** Lo que una conexión le exige a quien pide. */
+/** What a connection demands of whoever asks. */
 export interface ConnectionAccess {
-  /** Cierto si algún dataset de la conexión tiene una política de fila o una clase de columna. */
+  /** True if some dataset of the connection has a row policy or a column class. */
   readonly governed: boolean;
-  /** Cierto si quien pide ve todo lo que hay en la conexión. */
+  /** True if whoever asks sees everything there is in the connection. */
   readonly full: boolean;
 }
 
 /**
- * Qué protege una conexión y si quien pide lo ve todo. Una conexión cuyos datasets no tienen
- * política no restringe a nadie. Si no se puede saber, se responde lo más cerrado.
+ * What protects a connection and whether whoever asks sees it all. A connection whose datasets have
+ * no policy restricts nobody. If it cannot be known, the most closed is answered.
  */
 export async function connectionAccess(
   db: DatabaseExecutor,
@@ -923,8 +928,8 @@ export async function connectionAccess(
 ): Promise<ConnectionAccess> {
   if (!isUuid(target.connectionId)) return { governed: true, full: false };
   const facts = await accessFacts(db, actor, target.workspaceId, {
-    // Solo la conexión misma: una sesión sobre ella no llega a las tablas de ninguna otra, ni
-    // siquiera a las de otra conexión de archivos del espacio (ADR 0064).
+    // Only the connection itself: a session over it reaches no tables of any other, not even those
+    // of another file connection of the workspace (ADR 0064).
     connectionIds: [target.connectionId],
   });
   const governance: ConnectionGovernance = {
@@ -939,8 +944,8 @@ export async function connectionAccess(
 }
 
 /**
- * ¿Ve quien pide todo lo que hay en la conexión? Es lo que se exige para el SQL libre (una
- * consulta suelta, un borrador) y para publicar, mover o borrar un dataset.
+ * Does whoever asks see everything there is in the connection? It is what is demanded for free SQL
+ * (a loose query, a draft) and to publish, move or delete a dataset.
  */
 export async function hasFullConnectionAccess(
   db: DatabaseExecutor,
@@ -952,9 +957,9 @@ export async function hasFullConnectionAccess(
 }
 
 /**
- * Lanza `forbidden` (motivo `data_access_restricted`) si quien pide no ve toda la conexión.
- * Si la ve, devuelve lo que encontró: quien llama puede necesitar saber si la conexión tiene
- * políticas (el motor no guarda el mensaje de la fuente cuando las hay).
+ * Throws `forbidden` (reason `data_access_restricted`) if whoever asks does not see the whole
+ * connection. If they see it, it returns what it found: the caller may need to know whether the
+ * connection has policies (the engine does not save the source's message when there are any).
  */
 export async function assertFullConnectionAccess(
   db: DatabaseExecutor,

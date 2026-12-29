@@ -1,13 +1,13 @@
 /**
- * La opción del gráfico de la dona, armada con lo que leyó el modelo. Solo dice datos y
- * disposición: los colores, la letra y cómo se escribe cada valor los pone la capa (ADR 0194).
+ * The donut chart option, built with what the model read. It only says data and layout: colors,
+ * font and how each value is written are set by the layer (ADR 0194).
  */
 import type { ChartOption } from "@mixto/charts";
 import type { ValueFormat } from "@mixto/core/format";
 import type { DonutModel } from "./model";
 import type { Shape } from "./options";
 
-/** El hueco y el borde de fuera, en parte del lado menor del dibujo. */
+/** The hole and the outer edge, as a share of the shorter side of the drawing. */
 export const RADIUS: Readonly<Record<Shape, readonly [string, string]>> = {
   donut: ["66%", "88%"],
   pie: ["0%", "85%"],
@@ -29,7 +29,7 @@ export function donutOption(
         radius: [...RADIUS[shape]],
         label: { show: false },
         ...(valueFormat ? { valueFormat } : {}),
-        // Cada parte de una sola fila la declara (ADR 0205); «Otros» no tiene fila y no se elige.
+        // Each part of a single row declares it (ADR 0205); «Otros» has no row and is not chosen.
         data: model.slices.map((slice, index) => ({
           name: names[index] ?? "",
           value: slice.value,

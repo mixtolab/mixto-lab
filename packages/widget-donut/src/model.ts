@@ -1,25 +1,29 @@
 /**
- * Lo que la dona dibuja, leído del resultado: una parte por fila, en el orden en que llega. Solo
- * tiene tamaño lo mayor que cero: una fila sin valor, en cero o negativa no se dibuja y se cuenta
- * en `skipped`, para decirlo. Lo que pasa del tope de partes se junta en una sola, «Otros», junto
- * con la fila de «resto» que ya traiga el motor de forma.
+ * What the donut draws, read from the result: one part per row, in the order it arrives. Only what
+ * is greater than zero has size: a row without a value, at zero or negative is not drawn and is
+ * counted in `skipped`, to say it. What goes past the cap of parts is gathered into a single one,
+ * «Otros», together with the «rest» row the shape engine already brings.
  */
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { capParts, cell, positive, slotColumn } from "@mixto/widgets-kit/parts";
 
 export interface Slice {
-  /** El valor de la dimensión, como llegó; en la parte que junta a las demás no se usa. */
+  /** The dimension value, as it arrived; in the part that gathers the others it is not used. */
   readonly name: unknown;
   readonly value: number;
-  /** El valor como llegó, si la parte es una sola fila: se escribe sin pasar por `Number`. */
+  /**
+   * The value as it arrived, if the part is a single row: it is written without going through
+   * `Number`.
+   */
   readonly raw: unknown;
-  /** Su parte del total, de 0 a 1. */
+  /** Its share of the total, from 0 to 1. */
   readonly share: number;
-  /** Es «Otros»: lo que pasó del tope y el «resto» del motor de forma. */
+  /** It is «Otros»: what went past the cap and the «rest» of the shape engine. */
   readonly rest: boolean;
   /**
-   * La fila de `main.rows` que dibuja, si es una sola (ADR 0205): con ella se elige. «Otros» junta
-   * varias, o es el «resto» del motor, que no es un valor de la dimensión: no tiene fila.
+   * The row of `main.rows` it draws, if it is a single one (ADR 0205): with it, it is chosen.
+   * «Otros» gathers several, or is the engine's «rest», which is not a value of the dimension: it
+   * has no row.
    */
   readonly row: number | null;
 }
@@ -29,9 +33,9 @@ export interface DonutModel {
   readonly valueColumn: WidgetColumn | undefined;
   readonly slices: readonly Slice[];
   readonly total: number;
-  /** El total como llegó, cuando es una sola fila. */
+  /** The total as it arrived, when it is a single row. */
   readonly rawTotal: unknown;
-  /** Filas que no se dibujan: sin valor, en cero o negativas. */
+  /** Rows that are not drawn: without a value, at zero or negative. */
   readonly skipped: number;
 }
 
@@ -65,7 +69,7 @@ export function readDonut(main: WidgetResult, maxSlices: number): DonutModel {
     };
     (part.rest ? rest : own).push(part);
   });
-  // El «resto» del motor ocupa un lugar: lo propio se corta un lugar antes.
+  // The engine's «rest» takes a place: its own is cut one place earlier.
   const capped = capParts(own, maxSlices, rest.length > 0);
   const merged = [...capped.over, ...rest];
   const total = [...capped.kept, ...merged].reduce((sum, part) => sum + part.value, 0);

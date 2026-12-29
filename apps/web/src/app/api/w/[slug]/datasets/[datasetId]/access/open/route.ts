@@ -11,8 +11,8 @@ type Params = { params: Promise<{ slug: string; datasetId: string }> };
 const query = z.strictObject({ after: openDatasetsCursor });
 
 /**
- * Una página más de los demás datasets publicados de la conexión que no tienen ninguna política
- * (ADR 0273). La primera viene en la ficha del acceso; `after` es el `next` de la anterior.
+ * One more page of the other published datasets of the connection that have no policy (ADR 0273).
+ * The first one comes in the access sheet; `after` is the `next` of the previous one.
  */
 export async function GET(request: Request, { params }: Params) {
   const { slug, datasetId } = await params;

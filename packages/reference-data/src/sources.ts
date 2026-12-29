@@ -1,7 +1,7 @@
 /**
- * Las otras fuentes, cada una con su frescura y sus mañas: tráfico (llega al día siguiente, con
- * horas repetidas), dotación (llega una vez por semana, con las horas escritas como texto),
- * inventario (una foto al día) y presupuestos (una planilla mensual por cadena y marca).
+ * The other sources, each with its freshness and its quirks: traffic (arrives the next day, with
+ * repeated hours), staffing (arrives once a week, with the hours written as text), inventory (a
+ * snapshot a day) and budgets (a monthly spreadsheet by chain and brand).
  */
 import { holidayOn } from "./calendar";
 import { demandPercent } from "./demand";
@@ -34,7 +34,7 @@ const sellingHours = (): number[] =>
 
 export interface TrafficPartition {
   readonly rows: readonly Row[];
-  /** Las visitas contando una sola vez cada hora repetida. */
+  /** The visits counting each repeated hour only once. */
   readonly uniqueVisits: number;
 }
 
@@ -53,12 +53,12 @@ export function trafficDay(context: SalesContext, store: Store, day: number): Tr
   let uniqueVisits = 0;
   const rows: Row[] = sellingHours().map((hour) => {
     const expected = Math.trunc((daily * (STORE_HOURS[hour] ?? 0)) / total);
-    // A veces el contador falla y la hora llega sin dato.
+    // Sometimes the counter fails and the hour arrives without data.
     const visits = rng.chance(NULL_VISITS_PER_MIL) ? null : expected + rng.int(0, 3);
     uniqueVisits += visits ?? 0;
     return [trafficStoreName(store), formatDate(day), hour, visits, formatInstant(loadedAt)];
   });
-  // El envío repetido: las mismas horas otra vez, una hora después.
+  // The repeated send: the same hours again, an hour later.
   if (rng.chance(DUPLICATE_PER_MIL) && loadedAt + 60 <= resolved.cutoff) {
     const again = formatInstant(loadedAt + 60);
     rows.push(...rows.map((row): Row => [...row.slice(0, 4), again]));
@@ -74,7 +74,7 @@ export interface StaffingPartition {
 
 export function staffingDay(context: SalesContext, store: Store, day: number): StaffingPartition {
   const { resolved, clock } = context;
-  // Llega el lunes siguiente, toda la semana junta.
+  // Arrives the following Monday, the whole week together.
   const loadedAt = clock.dayStart(day + 7 - weekday(day)) + 9 * 60;
   if (!opensThatDay(store, day) || loadedAt > resolved.cutoff) {
     return { rows: [], personHours: 0, loadedAt };
@@ -89,7 +89,7 @@ export function staffingDay(context: SalesContext, store: Store, day: number): S
       : rng.chance(500)
         ? String(people)
         : `${people - 1},${rng.pick([25, 50, 75])}`;
-    // El código viene con prefijo, no como en la tabla de tiendas.
+    // The code comes with a prefix, not as in the stores table.
     return [`T-${store.code}`, formatDate(day), hour, people, worked, formatInstant(loadedAt)];
   });
   return { rows, personHours, loadedAt };
@@ -103,7 +103,7 @@ export interface InventoryPartition {
 export function inventoryDay(context: SalesContext, store: Store, day: number): InventoryPartition {
   const { resolved, clock, catalog } = context;
   const loadedAt = clock.dayStart(day + 1) + 5 * 60;
-  // La foto se toma también en un feriado y durante una remodelación no.
+  // The snapshot is also taken on a holiday and not during a remodeling.
   if (!isOpen(store, day) || loadedAt > resolved.cutoff) return { rows: [], units: 0 };
   const count = Math.min(resolved.config.size.stockedVariants, catalog.variants.length);
   const first = (store.id * 31) % catalog.variants.length;
@@ -116,7 +116,8 @@ export function inventoryDay(context: SalesContext, store: Store, day: number): 
     const perDay = base.int(1, 4);
     const cycle = (day + base.int(0, 13)) % 14;
     const noise = rngFor(resolved.config.seed, "inventario", store.id, variant, day).int(-2, 2);
-    // Baja cada día y se repone cada catorce. A veces queda en negativo, como en un sistema real.
+    // It goes down each day and is restocked every fourteen. Sometimes it goes negative, as in a
+    // real system.
     const stock = Math.max(-2, full - cycle * perDay + noise);
     units += stock;
     rows.push([formatDate(day), store.id, variant, stock, formatInstant(loadedAt)]);
@@ -126,17 +127,17 @@ export function inventoryDay(context: SalesContext, store: Store, day: number): 
 
 export interface BudgetMonth {
   readonly rows: readonly Row[];
-  /** En unidades mínimas de la moneda. */
+  /** In minimum units of the currency. */
   readonly amount: number;
 }
 
-/** El presupuesto de un mes: un importe por cadena y marca, sin detalle de días ni de tiendas. */
+/** The budget of a month: an amount by chain and brand, without detail of days or stores. */
 export function budgetMonth(context: SalesContext, year: number, month: number): BudgetMonth {
   const { resolved, clock, stores, catalog } = context;
   const { config } = resolved;
   const first = dayNumber(year, month, 1);
   const last = lastDayOfMonth(year, month);
-  // La planilla de un año se carga antes de que empiece.
+  // A year's spreadsheet is loaded before it starts.
   const loadedAt = clock.dayStart(dayNumber(year - 1, 12, 12)) + 12 * 60;
   if (loadedAt > resolved.cutoff) return { rows: [], amount: 0 };
   const averagePrice = Math.trunc(
@@ -156,7 +157,7 @@ export function budgetMonth(context: SalesContext, year: number, month: number):
     for (let brand = 1; brand <= BRANDS.length; brand += 1) {
       const rng = rngFor(config.seed, "presupuesto", year, month, chain, brand);
       const units = Math.trunc(
-        // Unas dos unidades por boleta, repartidas entre las marcas, con 90 a 115 % de meta.
+        // About two units per receipt, split among the brands, with a 90 to 115% target.
         (storeDays * config.size.ticketsPerStoreDay * 2 * rng.int(90, 115)) /
           (10_000 * BRANDS.length),
       );
@@ -175,7 +176,7 @@ export function budgetMonth(context: SalesContext, year: number, month: number):
   return { rows, amount: total };
 }
 
-/** Los meses con presupuesto: desde el primero de la historia hasta diciembre del año en curso. */
+/** The months with a budget: from the first of the history to December of the current year. */
 export function budgetMonths(firstDay: number, lastDay: number): { year: number; month: number }[] {
   const start = civilDate(firstDay);
   const months: { year: number; month: number }[] = [];

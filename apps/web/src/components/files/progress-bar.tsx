@@ -1,4 +1,6 @@
-/** Una barra de avance. Sin porcentaje, es una barra que solo dice que algo sigue pasando. */
+/**
+ * A progress bar. Without a percentage, it is a bar that only says something is still happening.
+ */
 export function ProgressBar({
   percent,
   label,

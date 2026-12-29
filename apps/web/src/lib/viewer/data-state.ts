@@ -1,4 +1,4 @@
-/** En qué va cada widget con datos, y de ahí qué estado de D5 se muestra (ADR 0166). */
+/** Where each widget with data is at, and from that which D5 state is shown (ADR 0166). */
 import type { WidgetData } from "@mixto/widgets";
 import type { DataFailure } from "./data-source";
 import type {
@@ -9,15 +9,15 @@ import type {
   WidgetFormula,
 } from "./protocol";
 
-/** Lo que se dice de las cifras junto al widget. */
+/** What is said of the figures next to the widget. */
 interface DataRemarks {
-  /** Los avisos de las cifras, por su código. */
+  /** The notices of the figures, by their code. */
   readonly notices?: readonly string[] | undefined;
   readonly formulas?: readonly WidgetFormula[] | undefined;
   readonly emptyVariables?: readonly string[] | undefined;
 }
 
-/** Solo las que vienen. */
+/** Only those that come. */
 const remarksOf = ({ notices, formulas, emptyVariables }: DataRemarks): DataRemarks => ({
   ...(notices === undefined ? {} : { notices }),
   ...(formulas === undefined ? {} : { formulas }),
@@ -44,7 +44,7 @@ export type PageDataState = Readonly<Record<string, WidgetDataState>>;
 
 const LOADING: WidgetDataState = { kind: "loading" };
 
-/** Los widgets `ids` en carga. Lo que había de ellos se reemplaza. */
+/** The `ids` widgets loading. What there was of them is replaced. */
 export function startLoading(state: PageDataState, ids: readonly string[]): PageDataState {
   return { ...state, ...Object.fromEntries(ids.map((id) => [id, LOADING])) };
 }
@@ -67,7 +67,7 @@ function fromPart(part: WidgetDataPart): WidgetDataState {
   };
 }
 
-/** Una parte que llega. Una parte de un widget que no se pidió se ignora. La última manda. */
+/** A part that arrives. A part of a widget that was not asked is ignored. The last one rules. */
 export function applyPart(
   state: PageDataState,
   requested: ReadonlySet<string>,
@@ -78,8 +78,9 @@ export function applyPart(
 }
 
 /**
- * La respuesta terminó. Lo pedido que siga en carga queda en error (o sin permiso); lo que solo
- * tenía el resultado anterior (`stale`) se queda con él, que se sigue mostrando como atrasado.
+ * The response ended. What was asked and is still loading is left in error (or without permission);
+ * what only had the previous result (`stale`) stays with it, which goes on being shown as out of
+ * date.
  */
 export function finishLoading(
   state: PageDataState,
@@ -97,11 +98,11 @@ export function finishLoading(
   return next;
 }
 
-/** Lo que se muestra de un widget con datos. `data` va solo si hay algo que dibujar. */
+/** What is shown of a widget with data. `data` goes only if there is something to draw. */
 export interface DataView extends DataRemarks {
-  /** El estado de D5 que ocupa el lugar del widget, o `null` si se dibuja. */
+  /** The D5 state that takes the widget's place, or `null` if it is drawn. */
   readonly instead: "loading" | "empty" | "error" | "forbidden" | null;
-  /** Los estados que acompañan al dato. */
+  /** The states that accompany the data. */
   readonly beside: readonly ("truncated" | "stale")[];
   readonly data: WidgetData | null;
 }

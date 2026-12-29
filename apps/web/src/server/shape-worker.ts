@@ -1,19 +1,20 @@
 /**
- * El hilo que aplica formas (ADR 0175). Lo arma `shape-runner.ts`. Recibe el resultado del dataset
- * y las formas que se le piden, y entrega una parte por forma, en orden: la forma aplicada o el
- * problema que tuvo. Si el grupo le pide el turno, vuelve después de la forma que está haciendo y
- * quien pidió sigue con las que faltan en otra vuelta.
+ * The thread that applies shapes (ADR 0175). `shape-runner.ts` builds it. It receives the dataset
+ * result and the shapes asked of it, and delivers one part per shape, in order: the applied shape or
+ * the problem it had. If the group asks it for the turn, it comes back after the shape it is doing
+ * and whoever asked goes on with the missing ones on another turn.
  *
- * Un `AppError` del motor cruza con su código y sus detalles: `shape_not_applicable` es el
- * resultado de esa forma, y cualquier otro (una zona o un idioma que no existen) es del pedido entero
- * (`fatal`), como cuando la forma corría en el hilo del proceso. Lo que no es `AppError` termina el
- * trabajo como caída.
+ * An engine `AppError` crosses with its code and details: `shape_not_applicable` is the result of
+ * that shape, and any other (a zone or a language that do not exist) belongs to the whole request
+ * (`fatal`), as when the shape ran in the process thread. What is not an `AppError` ends the job as a
+ * crash.
  *
- * Una forma que se compara (ADR 0264) sale con su alineado. Si no se puede comparar, sale igual sin
- * él y con la razón: la comparación nunca deja a una forma sin sus datos actuales.
+ * A shape that is compared (ADR 0264) comes out with its alignment. If it cannot be compared, it
+ * comes out all the same without it and with the reason: the comparison never leaves a shape without
+ * its current data.
  *
- * También corre la revisión de los datos de una página antes de publicarla (ADR 0177): una parte
- * por widget, con el mismo turno entre una y otra.
+ * It also runs the review of the data of a page before publishing it (ADR 0177): one part per widget,
+ * with the same turn between one and another.
  */
 import { type AppError, isAppError } from "@mixto/core";
 import { type ShapeRequest, shapePacked, shapeResult } from "@mixto/query";
@@ -41,7 +42,7 @@ serveJobs((request, emit, turnOver) => {
     return;
   }
   if (!isShapeJob(request)) throw new Error("The shape job is malformed");
-  // Las filas llegan en una tabla por columnas (`shape-runner.ts`); un pedido con filas, tal cual.
+  // The rows arrive in a column table (`shape-runner.ts`); a request with rows, as is.
   const apply = isPackedShapeJob(request)
     ? (shape: ShapeRequest) => shapePacked(request.input, shape, request.context)
     : (shape: ShapeRequest) => shapeResult(request.input, shape, request.context);

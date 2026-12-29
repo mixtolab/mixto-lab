@@ -80,20 +80,20 @@ type Tab = (typeof TABS)[number];
 type NoticeKey = keyof Messages["datasets"]["notices"];
 
 /**
- * Lo que dice la franja de avisos: un texto de `datasets.notices`, o un error del servidor, con
- * lo que el motor de consultas haya contado de él.
+ * What the notice strip says: a text of `datasets.notices`, or an error of the server, with what
+ * the query engine told about it.
  */
 type Notice =
   | { kind: "ok" | "error"; key: NoticeKey; values?: Record<string, string | number> }
   | { kind: "error"; error: ErrorKey; run?: RunFailureDetails };
 
-/** El aviso de un fallo, con los detalles del motor si los trae. */
+/** The notice of a failure, with the engine details if it brings them. */
 const failureNotice = (key: ErrorKey, failure: Pick<ApiFailure, "run">): Notice =>
   failure.run ? { kind: "error", error: key, run: failure.run } : { kind: "error", error: key };
 
 /**
- * La pestaña del acceso a datos (ADR 0273). No está en `TABS` porque no la ve todo el que edita:
- * solo quien administra el acceso. Va después de la de columnas, que es de lo que trata.
+ * The data access tab (ADR 0273). It is not in `TABS` because not everyone who edits sees it: only
+ * whoever administers access. It goes after the columns one, which is what it is about.
  */
 const ACCESS_TAB = "access";
 type EditorTab = Tab | typeof ACCESS_TAB;
@@ -110,11 +110,11 @@ export function DatasetEditor({
 }: {
   slug: string;
   initial: EditorDto;
-  /** Quien edita: el historial dice "por ti" en sus ejecuciones y filtra las suyas. */
+  /** Who edits: the history says "by you" on their runs and filters theirs. */
   currentUserId: string;
-  /** Con qué parte un corte de fecha nuevo en «Resumen de»: lo que dice el espacio. */
+  /** What a new date cutoff in «Resumen de» starts with: what the workspace says. */
   cutDefaults: CutDefaults;
-  /** Quien edita administra además el acceso a datos: ve la pestaña de las clases de columna. */
+  /** Whoever edits also administers data access: they see the column classes tab. */
   canManageAccess: boolean;
 }) {
   const t = useTranslations("datasets");
@@ -137,17 +137,17 @@ export function DatasetEditor({
     dirty: initial.draft.dirty,
     publishedChanged: initial.draft.publishedChanged,
   });
-  // Lee de otros datasets guardados y no de una conexión (ADR 0275).
+  // It reads from other saved datasets and not from a connection (ADR 0275).
   const derived = initial.dataset.connectionId === null;
   const [tab, setTab] = useState<EditorTab>(
     derived && initial.draft.definition.references.length === 0 ? "sources" : "results",
   );
-  /** Cuántas veces la persona eligió una pestaña (ver `resultsUnlessMoved`). */
+  /** How many times the person chose a tab (see `resultsUnlessMoved`). */
   const tabChoices = useRef(0);
   const tabs: readonly EditorTab[] = (canManageAccess ? TABS_WITH_ACCESS : TABS).filter((id) =>
     derived ? id !== "cache" : id !== "sources",
   );
-  /** Los datasets del espacio y qué lee cada uno. `null`: todavía no llega. */
+  /** The workspace datasets and what each one reads. `null`: not arrived yet. */
   const [chain, setChain] = useState<ChainDatasetDto[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -155,55 +155,58 @@ export function DatasetEditor({
   const [savingVersion, setSavingVersion] = useState(false);
   const [pendingRestore, setPendingRestore] = useState<VersionSummaryDto | null>(null);
   const [runSource, setRunSource] = useState<"draft" | "published">("draft");
-  /** Los parámetros de la versión publicada, que son los que valen al ejecutarla. */
+  /** The parameters of the published version, which are those that hold on running it. */
   const [publishedParameters, setPublishedParameters] = useState<{
     versionId: string;
     parameters: DatasetParameter[];
   } | null>(null);
   const [inputs, setInputs] = useState<RunInputs>({});
   const [running, setRunning] = useState(false);
-  /** Corre por la cola, no dentro de la petición, y su número cuando ya se aceptó. */
+  /** It runs through the queue, not inside the request, and its number once it was accepted. */
   const [background, setBackground] = useState<{ jobId: string | null } | null>(null);
   const [cancelling, setCancelling] = useState(false);
-  /** Corta la petición que espera la respuesta: la consulta se cancela en la fuente. */
+  /** Cuts the request waiting for the answer: the query is cancelled in the source. */
   const abortRun = useRef<AbortController | null>(null);
   const [last, setLast] = useState<RunResponseDto | null>(null);
-  /** Sube cuando termina una ejecución: el historial vuelve a pedirse desde el principio. */
+  /** It goes up when a run ends: the history is requested again from the start. */
   const [historyRefresh, setHistoryRefresh] = useState(0);
-  /** Lo que la fuente estima de la consulta, antes de ejecutarla (ADR 0090). */
+  /** What the source estimates of the query, before running it (ADR 0090). */
   const [estimate, setEstimate] = useState<EstimateState | null>(null);
   const abortEstimate = useRef<AbortController | null>(null);
   /**
-   * Lo que se pidió ejecutar y el motor detuvo hasta que se confirme (ADR 0090), con lo que dijo
-   * su rechazo: lo que la fuente estima y el umbral de la conexión.
+   * What was asked to run and the engine stopped until confirmed (ADR 0090), with what its
+   * rejection said: what the source estimates and the connection threshold.
    */
   const [pending, setPending] = useState<{
     mode: "direct" | "background";
     ask: ReadConfirmationAsk;
   } | null>(null);
-  /** Lo que consume el dataset, para decir qué afecta un cambio de esquema de la fuente. */
+  /** What consumes the dataset, to say what a schema change of the source affects. */
   const [affected, setAffected] = useState<{ kind: string; id: string; name: string }[]>([]);
-  /** Columnas de la última medición a las que se les cambió el nombre (vacío o demasiado largo). */
+  /** Columns of the last measurement whose name was changed (empty or too long). */
   const [renamedColumns, setRenamedColumns] = useState(0);
-  /** Hay una acción en curso (guardar, publicar, volver): otra no parte hasta que termine. */
+  /**
+   * There is an action in progress (save, publish, go back): another does not start until it
+   * finishes.
+   */
   const working = useRef(false);
-  /** El guardado del borrador que está en camino, si hay uno. */
+  /** The draft save that is on its way, if there is one. */
   const savingDraft = useRef<Promise<number | null> | null>(null);
   const cancelRestore = useRef<HTMLButtonElement | null>(null);
-  /** La caja que desplaza la barra de pestañas cuando no cabe a lo ancho. */
+  /** The box that scrolls the tab bar when it does not fit across. */
   const tabScroller = useRef<HTMLDivElement | null>(null);
 
   const localDirty = query !== saved.query || JSON.stringify(definition) !== saved.definition;
   /**
-   * Lo elegido en «Acceso» y todavía sin guardar. Vive aquí y no en la pestaña: cambiar de
-   * pestaña, o que ejecutar lleve a Resultados, no lo pierde.
+   * What was chosen in «Acceso» and not yet saved. It lives here and not in the tab: changing tab,
+   * or running leading to Results, does not lose it.
    */
   const [accessDraft, setAccessDraft] = useState<AccessDraft>(EMPTY_ACCESS_DRAFT);
   const accessUnsaved = useMemo(
     () => unsavedClasses(accessDraft, definition.columns),
     [accessDraft, definition.columns],
   );
-  /** Algo se perdería al irse de la página: del borrador o de las clases de columna. */
+  /** Something would be lost on leaving the page: of the draft or of the column classes. */
   const unsaved = localDirty || accessUnsaved > 0;
   const problems = useMemo(() => definitionProblems(definition), [definition]);
   const definitionValid = problems.length === 0;
@@ -211,9 +214,9 @@ export function DatasetEditor({
     () => undeclaredParameters(query, definition.parameters),
     [query, definition.parameters],
   );
-  // Las tablas y columnas de la conexión del dataset. Si la persona no ve toda la conexión, el
-  // servidor se niega y el editor no ofrece nombres (ADR 0111). Uno que lee de otros ofrece las
-  // tablas y columnas de los orígenes que nombra.
+  // The tables and columns of the dataset connection. If the person does not see the whole
+  // connection, the server refuses and the editor offers no names (ADR 0111). One that reads from
+  // others offers the tables and columns of the origins it names.
   const catalog = useMemo(
     () =>
       dataset.connectionId === null
@@ -221,12 +224,13 @@ export function DatasetEditor({
         : createCatalogLookup(slug, dataset.connectionId),
     [slug, dataset.connectionId, definition.references, chain],
   );
-  // Lo que se sabe de la cadena cambia al publicar, y se vuelve a pedir al abrir lo que lo usa.
+  // What is known of the chain changes on publishing, and is requested again on opening what uses
+  // it.
   const chainTab = tab === "sources" || tab === "summary" || tab === "saved" ? tab : null;
   const chainVersion = dataset.published?.id ?? null;
-  /** Cuántas veces se cambió desde aquí cómo se guarda este dataset. */
+  /** How many times how this dataset is saved was changed from here. */
   const [savedChanges, setSavedChanges] = useState(0);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: publicar, guardar el modo o cambiar de pestaña lo renueva.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: publishing, saving the mode or changing tab renews it.
   useEffect(() => {
     let live = true;
     void client.chain(datasetId).then((response) => {
@@ -244,8 +248,8 @@ export function DatasetEditor({
     [definition],
   );
 
-  // Con cambios sin guardar, salir pide confirmar: el navegador avisa al cerrar o recargar, y un
-  // enlace de la propia app (la barra lateral, «volver») pregunta antes de cambiar de pantalla.
+  // With unsaved changes, leaving asks to confirm: the browser warns on closing or reloading, and a
+  // link of the app itself (the sidebar, «volver») asks before changing screen.
   const leaveQuestion = t("leave.confirm");
   useEffect(() => {
     if (!unsaved) return;
@@ -271,13 +275,13 @@ export function DatasetEditor({
     };
   }, [unsaved, leaveQuestion]);
 
-  // La confirmación de reemplazar el borrador toma el foco al aparecer, en la opción que no pierde nada.
+  // The confirmation of replacing the draft takes focus on appearing, on the option that loses nothing.
   useEffect(() => {
     if (pendingRestore) cancelRestore.current?.focus();
   }, [pendingRestore]);
 
-  // La pestaña elegida queda a la vista dentro de la barra, la elija un clic, el teclado o el
-  // código (ejecutar pasa a Resultados). Solo se mueve la barra, de lado: la página no salta.
+  // The chosen tab stays in view inside the bar, whether a click, the keyboard or the code chooses
+  // it (running moves to Results). Only the bar moves, sideways: the page does not jump.
   useEffect(() => {
     const box = tabScroller.current;
     const selected = document.getElementById(`tab-${tab}`);
@@ -291,8 +295,8 @@ export function DatasetEditor({
     else if (item.right > end) box.scrollLeft += item.right - end;
   }, [tab]);
 
-  // Salir del editor corta lo que espera respuesta (la consulta se cancela en la fuente) y deja
-  // de preguntar por una consulta larga, que sigue en la cola (revisión).
+  // Leaving the editor cuts what is waiting for an answer (the query is cancelled in the source)
+  // and stops asking about a long query, which goes on in the queue (review).
   useEffect(
     () => () => {
       abortRun.current?.abort();
@@ -308,8 +312,9 @@ export function DatasetEditor({
   }, []);
 
   /**
-   * Los parámetros con que se ejecuta lo elegido: los del borrador, o los de la versión
-   * publicada, que se piden una vez por versión. `null` si no se pudieron leer (y lo dice).
+   * The values with which what was chosen is run: those of the draft, or those of the published
+   * version, which are requested once per version. `null` if they could not be read (and it says
+   * so).
    */
   const publishedId = dataset.published?.id ?? null;
   const loadPublishedParameters = useCallback(async (): Promise<DatasetParameter[] | null> => {
@@ -336,7 +341,9 @@ export function DatasetEditor({
         ? publishedParameters.parameters
         : [];
 
-  /** Pone al día la ficha, las versiones y el estado del borrador, sin tocar lo que se está escribiendo. */
+  /**
+   * Brings the sheet, the versions and the draft state up to date, without touching what is being written.
+   */
   const refresh = useCallback(async () => {
     const response = await client.load(datasetId);
     if (!response.ok) {
@@ -353,8 +360,8 @@ export function DatasetEditor({
   }, [client, datasetId, fail]);
 
   /**
-   * Guarda el borrador si cambió y devuelve su revisión. Devuelve `null` si no se pudo, y la
-   * pantalla dice por qué.
+   * Saves the draft if it changed and returns its revision. Returns `null` if it could not, and the
+   * screen says why.
    */
   const writeDraft = useCallback(async (): Promise<number | null> => {
     if (!localDirty) return revision;
@@ -385,9 +392,9 @@ export function DatasetEditor({
   }, [client, datasetId, definition, definitionValid, fail, localDirty, query, revision]);
 
   /**
-   * Guarda el borrador, de a uno. Si ya hay un guardado en camino (dos veces el atajo, o ejecutar
-   * mientras se guarda), no se manda otro con la misma revisión, que el servidor rechazaría como
-   * si el borrador hubiera cambiado en otra pestaña: se espera el que está en camino.
+   * Saves the draft, one at a time. If there is already a save on its way (the shortcut twice, or
+   * running while saving), another with the same revision is not sent, which the server would
+   * reject as if the draft had changed in another tab: the one on its way is waited for.
    */
   const saveDraft = useCallback((): Promise<number | null> => {
     if (savingDraft.current) return savingDraft.current;
@@ -398,7 +405,7 @@ export function DatasetEditor({
     return task;
   }, [writeDraft]);
 
-  /** Corre una acción que cambia algo. Mientras corre, otra acción no parte. */
+  /** Runs an action that changes something. While it runs, another action does not start. */
   const guarded = useCallback(async (work: () => Promise<void>) => {
     if (working.current) return;
     working.current = true;
@@ -412,15 +419,15 @@ export function DatasetEditor({
     }
   }, []);
 
-  /** La pestaña que elige la persona. */
+  /** The tab the person chooses. */
   const chooseTab = (next: EditorTab) => {
     tabChoices.current += 1;
     setTab(next);
   };
 
   /**
-   * Se llama al pedir algo que termina en Resultados. Lo que devuelve pasa a esa pestaña solo si
-   * la persona no eligió otra mientras el servidor respondía.
+   * It is called on asking for something that ends in Results. What it returns moves to that tab
+   * only if the person did not choose another while the server was responding.
    */
   const resultsUnlessMoved = () => {
     const chosenBefore = tabChoices.current;
@@ -508,7 +515,7 @@ export function DatasetEditor({
     window.location.reload();
   };
 
-  /** Vuelve a leer la ficha: el servidor deja ahí el aviso de cambio de esquema. */
+  /** Reads the sheet again: the server leaves the schema change notice there. */
   const refreshSchemaChange = async () => {
     const response = await client.load(datasetId);
     if (response.ok) {
@@ -520,7 +527,7 @@ export function DatasetEditor({
   const schemaChangeKey = dataset.schemaChange
     ? `${dataset.schemaChange.versionNumber}:${dataset.schemaChange.detectedAt}`
     : null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: leer de nuevo solo cuando cambia el aviso
+  // biome-ignore lint/correctness/useExhaustiveDependencies: read again only when the notice changes
   useEffect(() => {
     if (schemaChangeKey === null) {
       setAffected([]);
@@ -535,9 +542,9 @@ export function DatasetEditor({
     };
   }, [schemaChangeKey]);
 
-  // Una estimación es de lo que se ve cuando se pidió: si cambia el texto, los valores, qué se
-  // ejecuta o la conexión, deja de valer y se quita.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: lo que cambia es justo lo que invalida.
+  // An estimate is of what is seen when it was asked: if the text, the values, what is run or the
+  // connection change, it stops holding and is removed.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what changes is exactly what invalidates.
   useEffect(() => {
     abortEstimate.current?.abort();
     setEstimate(null);
@@ -545,10 +552,11 @@ export function DatasetEditor({
   }, [query, definition.parameters, inputs, runSource, dataset.connectionId]);
 
   /**
-   * Ejecuta. El umbral de aviso de la conexión lo hace cumplir el motor (ADR 0090): si lo que la
-   * fuente estima lo alcanza, la ejecución vuelve rechazada sin haber corrido, con lo estimado y
-   * el umbral, y aquí se pide confirmar (`pending`). `accepted` es lo que quien confirma aceptó
-   * leer: viaja con la petición, y el motor vuelve a pedir si lo que ahora estima es más.
+   * Run. The warning threshold of the connection is enforced by the engine (ADR 0090): if what the
+   * source estimates reaches it, the run comes back rejected without having run, with what was
+   * estimated and the threshold, and here confirmation is asked for (`pending`). `accepted` is what
+   * whoever confirms accepted to read: it travels with the request, and the engine asks again if
+   * what it now estimates is more.
    */
   const run = async (
     mode: "direct" | "background" = "direct",
@@ -597,9 +605,10 @@ export function DatasetEditor({
             })
           : await client.run(request, controller.signal);
       if (!response.ok) {
-        // El motor pide confirmar la lectura: nada se ejecutó. Se muestra lo que dijo y se espera.
+        // The engine asks to confirm the read: nothing ran. What it said is shown and it waits.
         if (response.confirm) return setPending({ mode, ask: response.confirm });
-        // Sin el motor de consultas (todavía) la ruta no existe: se dice aparte, no como un error.
+        // Without the query engine (yet) the route does not exist: it is said apart, not as an
+        // error.
         const unavailable = response.status === 404 || response.status === 501;
         const key: ErrorKey = unavailable ? "unavailable" : errorKey(response);
         setNotice(
@@ -609,10 +618,11 @@ export function DatasetEditor({
       }
       const result = response.value;
       setLast(result);
-      // Antes de esperar nada más: quien elija otra pestaña mientras tanto se queda en ella.
+      // Before waiting for anything else: whoever chooses another tab meanwhile stays on it.
       showResults();
-      // Las columnas del resultado pasan a ser las del dataset (se guardan con el borrador) y
-      // conservan sus ajustes. Si no caben (más columnas que el tope), la definición queda igual.
+      // The result columns become those of the dataset (they are saved with the draft) and keep
+      // their settings. If they do not fit (more columns than the cap), the definition stays the
+      // same.
       const measured =
         runSource === "draft" ? measuredColumns(result.columns, definition.columns) : null;
       if (measured) {
@@ -621,11 +631,11 @@ export function DatasetEditor({
           setDefinition((d) => ({ ...d, columns: measured.columns }));
         }
       }
-      // Ejecutar la publicada puede marcar (o desmarcar) el cambio de esquema en el servidor.
+      // Running the published one may mark (or unmark) the schema change on the server.
       if (runSource === "published") await refreshSchemaChange();
     } finally {
       abortRun.current = null;
-      // Terminó, bien o mal: lo que haya corrido ya está en el historial del servidor.
+      // It ended, well or badly: whatever ran is already in the server history.
       setHistoryRefresh((n) => n + 1);
       setRunning(false);
       setBackground(null);
@@ -634,9 +644,9 @@ export function DatasetEditor({
   };
 
   /**
-   * Estima lo que costaría ejecutar lo elegido, sin ejecutarlo (ADR 0090): pide los mismos
-   * valores que `run`, guarda antes el borrador (la fuente estima el texto que se guardó) y le
-   * pregunta a la fuente. La estimación no deja nada en el historial.
+   * Estimates what running what was chosen would cost, without running it (ADR 0090): it asks for
+   * the same values as `run`, saves the draft first (the source estimates the saved text) and asks
+   * the source. The estimate leaves nothing in the history.
    */
   const estimateCost = async () => {
     if (working.current) return;
@@ -669,7 +679,8 @@ export function DatasetEditor({
         { datasetId, source: runSource, params: built.params },
         controller.signal,
       );
-      // Pidió otra, o cambió la consulta mientras tanto: esta respuesta ya no es de lo que se ve.
+      // They asked for another, or changed the query meanwhile: this answer is no longer of what is
+      // seen.
       if (controller.signal.aborted) return;
       setEstimate(estimateStateOf(response, runSource === "published"));
     } finally {
@@ -677,14 +688,14 @@ export function DatasetEditor({
     }
   };
 
-  /** Cancela lo que corre: cortando la petición, o pidiéndolo a la cola si corre por ella. */
+  /** Cancels what is running: cutting the request, or asking the queue if it runs through it. */
   const cancelRun = () => {
     setCancelling(true);
     if (background?.jobId) void client.cancelJob(background.jobId);
     else abortRun.current?.abort();
   };
 
-  // Un error de la fuente con ayuda dice qué hacer: reemplaza al texto general de su clase.
+  // A source error with help says what to do: it replaces the general text of its class.
   const noticeText = (n: Notice): string => {
     if (!("error" in n)) return t(`notices.${n.key}`, n.values);
     return n.run?.help ? helpText(n.run.help, locale) : t(`errors.${n.error}`);
@@ -717,7 +728,7 @@ export function DatasetEditor({
                     : t("header.saved")}
               </StatusChip>
             </span>
-            {/* Aparte del borrador: las clases de columna se guardan en su pestaña. */}
+            {/* Apart from the draft: the column classes are saved in their tab. */}
             {accessUnsaved > 0 ? (
               <StatusChip tone="warning">{t("header.accessUnsaved")}</StatusChip>
             ) : null}
@@ -914,8 +925,8 @@ export function DatasetEditor({
                     const step =
                       event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
                     if (step === 0) return;
-                    // Sin esto la flecha, además de cambiar de pestaña, desplaza la barra y
-                    // deja cortada la pestaña que recibe el foco.
+                    // Without this the arrow, besides changing tab, scrolls the bar and leaves cut
+                    // off the tab that receives focus.
                     event.preventDefault();
                     const next = tabs[(tabs.indexOf(id) + step + tabs.length) % tabs.length];
                     if (next) {
@@ -927,7 +938,8 @@ export function DatasetEditor({
                 >
                   {id === ACCESS_TAB ? t("access.tab") : t(`tabs.${id}`)}
                   {id === ACCESS_TAB && accessUnsaved > 0 ? (
-                    // Se ve desde cualquier pestaña: lo elegido sigue ahí y falta guardarlo.
+                    // It is seen from any tab: what was chosen is still there and still has to be
+                    // saved.
                     <span className="ml-2">
                       <StatusChip tone="warning">{t("access.flags.unsaved")}</StatusChip>
                     </span>

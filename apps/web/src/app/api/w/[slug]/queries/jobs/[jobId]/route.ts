@@ -7,7 +7,9 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; jobId: string }> };
 
-/** El estado de una consulta larga y, si terminó bien, su resultado. Solo para quien la pidió. */
+/**
+ * The state of a long query and, if it finished well, its result. Only for whoever asked for it.
+ */
 export async function GET(request: Request, { params }: Params) {
   const { slug, jobId } = await params;
   return handleApi(request, slug, async (ctx) =>

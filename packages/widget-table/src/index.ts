@@ -1,7 +1,7 @@
 /**
- * La tabla (ADR 0191): una fila por fila del resultado, con orden, páginas, filas virtuales,
- * totales, grupos que se abren, barras, variaciones, enlaces, minigráfico y formato condicional.
- * En teléfono, una tarjeta por fila o la tabla con la primera columna fija (D4).
+ * The table (ADR 0191): one row per row of the result, with order, pages, virtual rows, totals,
+ * groups that open, bars, changes, links, sparkline and conditional formatting. On a phone, one
+ * card per row or the table with the first column fixed (D4).
  */
 import type {
   LocalizedText,
@@ -54,7 +54,7 @@ const dimension = (label: LocalizedText, types: SlotDeclaration["types"]): SlotD
   types,
 });
 
-/** Lo que se ajusta de cada columna en las versiones 1 y 2. */
+/** What is adjusted of each column in versions 1 and 2. */
 const columnV1 = z.strictObject({
   label: z.string().max(MAX_LABEL_LENGTH).default(""),
   format: z.enum(FORMATS).default("auto"),
@@ -85,15 +85,15 @@ const columnV1 = z.strictObject({
 
 const v1 = {
   size: {
-    // El alto es un mínimo (0166): la zona que se desplaza tiene su propio alto máximo
-    // (opción `height`), y con el de fábrica el contenido llena cinco filas de la grilla.
+    // The height is a minimum (0166): the scrolling area has its own maximum height (`height`
+    // option), and with the factory one the content fills five grid rows.
     phone: { min: { w: 12, h: 3 }, recommended: { w: 12, h: 5 } },
     tablet: { min: { w: 6, h: 3 }, recommended: { w: 12, h: 5 } },
     desktop: { min: { w: 4, h: 3 }, recommended: { w: 12, h: 5 } },
   },
   data: {
     required: true,
-    // La comparación de período es de la tarea 7: aquí se compara contra otras medidas.
+    // Period comparison is task 7: here it is compared against other measures.
     compare: false,
     slots: {
       columns: {
@@ -285,7 +285,7 @@ const v1 = {
   },
 } satisfies WidgetVersion;
 
-/** La versión 2 (ADR 0241): buscador, filtros por columna y elegir filas, para quien mira. */
+/** Version 2 (ADR 0241): search box, column filters and choosing rows, for whoever looks. */
 const v2 = {
   ...v1,
   options: v1.options.extend({
@@ -301,7 +301,7 @@ const v2 = {
   },
 } satisfies WidgetVersion;
 
-/** La versión 3 (ADR 0243): una columna puede decir un estado o cuánto se avanzó. */
+/** Version 3 (ADR 0243): a column can say a status or how much was advanced. */
 const columnV3 = columnV1.extend({
   display: z.enum(DISPLAYS_V3).default("auto"),
   marks: z
@@ -371,7 +371,7 @@ const v3 = {
   },
 } satisfies WidgetVersion;
 
-/** La versión 4 (ADR 0264): compara con otro período y la primera medida lleva su barra. */
+/** Version 4 (ADR 0264): it compares with another period and the first measure carries its bar. */
 const v4 = {
   ...v3,
   data: { ...v3.data, compare: true },
@@ -428,8 +428,8 @@ export const widget: WidgetDefinition = {
     exports: [],
   },
   versions: { 1: v1, 2: v2, 3: v3, 4: v4, 5: v5 },
-  // Lo nuevo tiene valor de fábrica: una tabla de una versión anterior lo gana al convertirse.
-  // Una tabla de la versión 3 se sigue viendo igual: sin la barra que la 4 pone por defecto.
+  // What is new has a factory value: a table of an earlier version gains it on being converted. A
+  // table of version 3 keeps looking the same: without the bar that 4 sets by default.
   upgrades: {
     1: (previous) => previous,
     2: (previous) => previous,

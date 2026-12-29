@@ -5,9 +5,8 @@ import { getDb } from "@/server/db";
 import { installationCompiledThemeOrFactory } from "@/server/theme";
 
 /**
- * Pantallas fuera de un espacio de trabajo (primer arranque, entrar, aceptar una invitación):
- * una tarjeta centrada con el logo de la app, sobre el fondo de la barra lateral, con el tema de la
- * instalación.
+ * Screens outside a workspace (first run, sign in, accept an invitation): a centered card with the
+ * app logo, over the sidebar background, with the installation theme.
  */
 export default async function PublicLayout({ children }: { children: ReactNode }) {
   const theme = await installationCompiledThemeOrFactory(getDb);

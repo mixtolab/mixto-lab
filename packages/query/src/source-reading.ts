@@ -1,8 +1,8 @@
 /**
- * Lo que comparten las dos maneras de leer una fuente: la que junta un resultado con sus límites
- * (`executeQuery`) y la que lo pasa por lotes a quien lo guarda (`streamQuery`, ADR 0269).
- * Comprobar lo que va y lo que vuelve, y no esperar a un conector que no responde. No sale del
- * paquete.
+ * What the two ways of reading a source share: the one that gathers a result with its limits
+ * (`executeQuery`) and the one that passes it in batches to whoever saves it (`streamQuery`, ADR
+ * 0269). Checking what goes and what comes back, and not waiting for a connector that does not
+ * answer. It does not leave the package.
  */
 import {
   type CommonType,
@@ -20,7 +20,7 @@ export function invalidResult(problem: string): AppError {
   });
 }
 
-/** Espera la promesa hasta que la señal se active; después la deja correr sola. */
+/** Waits for the promise until the signal is activated; afterwards it lets it run alone. */
 export function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) {
     promise.catch(() => {});
@@ -42,7 +42,10 @@ export function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promi
   });
 }
 
-/** Cada valor que va a la fuente se comprueba antes de mandarlo, aunque venga del analizador. */
+/**
+ * Each value that goes to the source is checked before sending it, even if it comes from the
+ * parser.
+ */
 export function assertParams(params: readonly QueryParam[]): void {
   for (const param of params) {
     const known = (PARAM_TYPES as readonly string[]).includes(param.type);

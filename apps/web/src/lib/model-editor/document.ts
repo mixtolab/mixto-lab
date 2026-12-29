@@ -1,7 +1,7 @@
 /**
- * Cambiar el documento de un modelo desde su editor (F5a tarea 5). Son funciones puras sobre el
- * documento: la pantalla las usa y el servidor revisa el resultado al guardar, con sus propias
- * reglas. Nada de aquí inventa un valor que quien arma el modelo no haya visto.
+ * Change the document of a model from its editor (F5a task 5). They are pure functions over the
+ * document: the screen uses them and the server checks the result on saving, with its own rules.
+ * Nothing here invents a value that whoever builds the model has not seen.
  */
 
 import type { DatasetColumn, DatasetColumnType } from "@mixto/core";
@@ -13,13 +13,13 @@ import {
 } from "@mixto/core/data-model";
 import { namesIn } from "@mixto/core/formula";
 
-/** Lo que identifica a una pieza dentro del documento: la clave de su mapa. */
+/** What identifies a piece inside the document: the key of its map. */
 const NAME_MAX = 40;
 
 /**
- * El nombre interno de una pieza a partir de cómo la llamó la persona: minúsculas, sin tildes y con
- * guion bajo, sin repetir los que ya hay. Los widgets y las fórmulas la nombran así, por eso no
- * cambia al cambiar el título.
+ * The internal name of a piece from how the person called it: lowercase, without accents and with
+ * underscores, without repeating those there already are. Widgets and formulas name it that way,
+ * which is why it does not change on changing the title.
  */
 export function nameFor(label: string, taken: ReadonlySet<string>): string {
   const plain = label
@@ -37,7 +37,7 @@ export function nameFor(label: string, taken: ReadonlySet<string>): string {
   }
 }
 
-/** Las medidas, los cortes y la fecha común se piden en el mismo lugar: comparten nombres. */
+/** Measures, cutoffs and the common date are asked for in the same place: they share names. */
 export function askedNames(model: DataModel): Set<string> {
   return new Set([
     ...Object.keys(model.measures),
@@ -49,7 +49,9 @@ export function askedNames(model: DataModel): Set<string> {
 const without = <T>(map: Readonly<Record<string, T>>, name: string): Record<string, T> =>
   Object.fromEntries(Object.entries(map).filter(([key]) => key !== name));
 
-/** Qué usa una pieza: se muestra antes de quitarla, porque quedaría apuntando a nada. */
+/**
+ * What uses a piece: it is shown before removing it, because it would be left pointing at nothing.
+ */
 export interface Use {
   readonly kind: "relation" | "dimension" | "measure" | "hierarchy" | "calendar" | "rates";
   readonly name: string;
@@ -142,8 +144,8 @@ export const removeMeasure = (model: DataModel, name: string): DataModel => ({
 });
 
 /**
- * Dice cómo viene la hora de una columna de fecha en todos los lugares que la nombran: la columna es
- * del dataset, y declarada de dos maneras el modelo no se puede guardar.
+ * Says how the time of a date column comes in all the places that name it: the column belongs to the
+ * dataset, and declared in two ways the model cannot be saved.
  */
 export function withDateKind(
   model: DataModel,
@@ -162,7 +164,7 @@ export function withDateKind(
   const { rates } = model;
   return {
     ...model,
-    // La vigencia de una relación y la fecha de las tasas también declaran la columna.
+    // The validity of a relation and the date of the rates also declare the column.
     relations: Object.fromEntries(
       Object.entries(model.relations).map(([name, relation]) => {
         const { from, to, validity } = relation;
@@ -217,7 +219,7 @@ export function withDateKind(
   };
 }
 
-/** Los tipos que se pueden igualar entre dos tablas. */
+/** The types that can be equated between two tables. */
 const family = (type: DatasetColumnType): string =>
   type === "integer" || type === "decimal" || type === "float" ? "number" : type;
 
@@ -233,9 +235,10 @@ export interface RelationSuggestion {
 }
 
 /**
- * Uniones que se podrían declarar: dos tablas con una columna del mismo nombre y tipo, donde en la
- * de llegada esa columna es su llave, o donde la de llegada es una lista (sin fecha) y la de salida
- * tiene fecha. Solo son sugerencias: ninguna se agrega sin que la persona la elija.
+ * Relations that could be declared: two tables with a column of the same name and type, where on
+ * the arrival one that column is its key, or where the arrival one is a list (without a date) and
+ * the departure one has a date. They are only suggestions: none is added without the person
+ * choosing it.
  */
 export function suggestRelations(
   model: DataModel,
@@ -272,7 +275,7 @@ export function suggestRelations(
   return found;
 }
 
-/** Dónde está un problema, según su ruta en el documento. */
+/** Where a problem is, according to its path in the document. */
 export type ProblemSection =
   | "tables"
   | "relations"

@@ -14,7 +14,7 @@ import { getWorkspaceContext } from "@/server/access";
 import { datasetList, getDatasetDeps } from "@/server/dataset-api";
 import { listDatasetFolders } from "@/server/datasets";
 
-/** Los datasets del espacio, con búsqueda por texto y por carpeta. */
+/** The datasets of the workspace, with search by text and by folder. */
 export default async function DatasetsPage({
   params,
   searchParams,

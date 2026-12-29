@@ -1,19 +1,18 @@
 import type { WidgetColumn } from "@mixto/widgets";
 
 /**
- * El nombre de una parte de un widget (un indicador de la fila, una serie, una columna): en
- * `body` apagado, como la maqueta Tinta (ADR 0173, regla de diseño 4). Se lee siempre entero: si
- * no cabe en su renglón se parte en otro, también dentro de una palabra larga (un nombre de columna
- * sin espacios). Nunca se corta con puntos suspensivos, que dejan el resto sin forma de leerse
- * (ADR 0184).
+ * The name of a part of a widget (an indicator of the row, a series, a column): in muted `body`,
+ * like the Tinta mockup (ADR 0173, design rule 4). It is always read whole: if it does not fit on
+ * its line it breaks into another, also inside a long word (a column name without spaces). It is
+ * never cut with an ellipsis, which leaves the rest with no way of being read (ADR 0184).
  */
 export const PART_NAME = "min-w-0 break-words text-body text-muted-foreground";
 
 /**
- * Cómo se llama una columna para quien mira: el rótulo que la persona le dio en el dataset, que
- * llega con la columna como el formato. Sin rótulo, lo que se pase en `fallback` (una clave de
- * idioma neutra, o `null` donde no se dibuja nada). Nunca `name`, que es el nombre técnico de la
- * fuente (ADR 0193, «El nombre de una columna»).
+ * What a column is called for whoever looks: the label the person gave it in the dataset, which
+ * arrives with the column like the format. Without a label, what is passed in `fallback` (a neutral
+ * language key, or `null` where nothing is drawn). Never `name`, which is the technical name of the
+ * source (ADR 0193, «El nombre de una columna»).
  */
 export function columnLabel<Fallback extends string | null>(
   column: WidgetColumn | null | undefined,

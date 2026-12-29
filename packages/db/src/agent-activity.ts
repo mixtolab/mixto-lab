@@ -1,9 +1,9 @@
 /**
- * Lo que la app sabe de los agentes que entran por la puerta (F2b tarea 12, ADR 0281): el
- * interruptor y los límites de cada espacio, la nota de cada llamada y lo que no tuvo turno.
+ * What the app knows about the agents that come in through the door (F2b task 12, ADR 0281): the
+ * switch and the limits of each workspace, the note of each call and what had no turn.
  *
- * Nada de aquí guarda una entrada ni un valor de los datos. Una llamada lleva la huella con llave
- * de lo que se mandó y los identificadores de lo que se leyó.
+ * Nothing here stores an input or a value of the data. A call carries the keyed fingerprint of what
+ * was sent and the identifiers of what was read.
  */
 import {
   AGENT_CALL_RETENTION_DAYS_DEFAULT,
@@ -25,9 +25,11 @@ import {
   user,
 } from "./schema";
 
-// ── Interruptor y límites ───────────────────────────────────────────────────────────────
+// ── Switch and limits ───────────────────────────────────────────────────────────────
 
-/** Lo guardado de un espacio. Sin fila, o con el espacio borrado, la puerta está apagada. */
+/**
+ * What is stored for a workspace. Without a row, or with the workspace deleted, the door is off.
+ */
 export async function getAgentSettings(
   db: DatabaseExecutor,
   workspaceId: string,
@@ -44,9 +46,9 @@ export async function getAgentSettings(
 }
 
 /**
- * Guarda el interruptor y los límites, y devuelve cómo estaban. Pasar la transacción del cambio
- * junto con su fila de auditoría. La lectura previa toma la fila con candado, así dos cambios a la
- * vez quedan uno antes del otro y cada uno anota lo que de verdad reemplazó.
+ * Stores the switch and the limits, and returns how they were. Pass the transaction of the change
+ * along with its audit row. The prior read takes the row with a lock, so two changes at once end up
+ * one before the other and each one notes what it really replaced.
  */
 export async function saveAgentSettings(
   db: DatabaseExecutor,
@@ -78,14 +80,14 @@ export async function saveAgentSettings(
   return before ?? AGENT_SETTINGS_OFF;
 }
 
-// ── Tope de 24 horas ────────────────────────────────────────────────────────────────────
+// ── 24-hour cap ────────────────────────────────────────────────────────────────────
 
 export type DailyTurn = { granted: true } | { granted: false; retryAfterSeconds: number };
 
 /**
- * Cuenta una llamada contra el tope de 24 horas de una autorización. Una sola sentencia sobre la
- * fila de la autorización: dos llamadas a la vez no pasan del tope. La ventana abre con la primera
- * llamada y se cierra 24 horas después, con la hora de la base.
+ * Counts a call against the 24-hour cap of a grant. A single statement on the grant's row: two
+ * calls at once do not go over the cap. The window opens with the first call and closes 24 hours
+ * later, with the database time.
  */
 export async function takeDailyCall(
   db: DatabaseExecutor,
@@ -123,7 +125,7 @@ export async function takeDailyCall(
   };
 }
 
-// ── La nota de cada llamada ─────────────────────────────────────────────────────────────
+// ── The note of each call ─────────────────────────────────────────────────────────────
 
 export interface AgentCallStart {
   id: string;
@@ -135,14 +137,14 @@ export interface AgentCallStart {
   inputFingerprint: string;
 }
 
-/** Anota que una llamada empezó. Si falla, la llamada no se hace. */
+/** Notes down that a call started. If it fails, the call is not made. */
 export async function recordAgentCallStart(
   db: DatabaseExecutor,
   call: AgentCallStart,
 ): Promise<void> {
   await db.insert(agentCall).values({
     ...call,
-    // El nombre se copia: la autorización puede borrarse y la actividad tiene que seguir legible.
+    // The name is copied: the grant may be deleted and the activity has to stay readable.
     grantName:
       call.grantId === null
         ? null
@@ -164,7 +166,7 @@ export interface AgentCallEnd {
   sources: readonly { kind: string; id: string }[];
 }
 
-/** Completa la nota de una llamada. Solo una que aún no terminó: nunca se reescribe un final. */
+/** Completes the note of a call. Only one that has not ended yet: an ending is never rewritten. */
 export async function recordAgentCallEnd(db: DatabaseExecutor, end: AgentCallEnd): Promise<void> {
   const done = await db
     .update(agentCall)
@@ -184,7 +186,7 @@ export async function recordAgentCallEnd(db: DatabaseExecutor, end: AgentCallEnd
   if (done.length === 0) throw new Error("The call has no open note to complete");
 }
 
-/** Suma una llamada frenada a la cuenta de su minuto. Nunca una fila por llamada. */
+/** Adds a held-back call to the count of its minute. Never one row per call. */
 export async function countLimitedAgentCall(
   db: DatabaseExecutor,
   call: { workspaceId: string; subjectId: string; tool: string | null; reason: AgentLimitReason },
@@ -210,7 +212,7 @@ export async function countLimitedAgentCall(
     });
 }
 
-// ── La actividad ────────────────────────────────────────────────────────────────────────
+// ── The activity ────────────────────────────────────────────────────────────────────────
 
 export interface AgentCallFilter {
   workspaceId: string;
@@ -248,8 +250,8 @@ export interface AgentCallPage {
 export const AGENT_CALL_PAGE_SIZE = 50;
 
 /**
- * Las llamadas de un espacio, de la más nueva a la más vieja por la hora de la base y, a igual
- * hora, por `id`. Mismo cursor que la auditoría (ADR 0077).
+ * The calls of a workspace, from newest to oldest by the database time and, at the same time, by
+ * `id`. Same cursor as the audit (ADR 0077).
  */
 export async function listAgentCalls(
   db: DatabaseExecutor,
@@ -310,7 +312,7 @@ export interface LimitedSummaryRow {
   lastMinute: Date;
 }
 
-/** Lo frenado en las últimas 24 horas, sumado por autorización, herramienta y motivo. */
+/** What was held back in the last 24 hours, added up by grant, tool and reason. */
 export async function summarizeLimitedCalls(
   db: DatabaseExecutor,
   workspaceId: string,
@@ -342,7 +344,7 @@ export async function summarizeLimitedCalls(
   return rows.map((row) => ({ ...row, lastMinute: new Date(row.lastMinute) }));
 }
 
-/** Autorizaciones que aparecen en la actividad, para el filtro. */
+/** Grants that appear in the activity, for the filter. */
 export async function listAgentCallGrants(
   db: DatabaseExecutor,
   workspaceId: string,
@@ -355,12 +357,13 @@ export async function listAgentCallGrants(
   return rows.flatMap((row) => (row.id ? [{ id: row.id, name: row.name ?? "" }] : []));
 }
 
-// ── Limpieza ────────────────────────────────────────────────────────────────────────────
+// ── Cleanup ────────────────────────────────────────────────────────────────────────────
 
 /**
- * Borra lo que pasó la retención de su espacio (la que fijó, o `AGENT_CALL_RETENTION_DAYS_DEFAULT`):
- * las notas de llamadas y las cuentas de lo frenado. Con la hora de la base. Borra además las
- * ventanas de 24 horas que ya cerraron. Devuelve cuántas notas se fueron.
+ * Deletes what went past the retention of its workspace (the one it set, or
+ * `AGENT_CALL_RETENTION_DAYS_DEFAULT`): the call notes and the counts of what was held back. With
+ * the database time. It also deletes the 24-hour windows that have already closed. Returns how many
+ * notes went away.
  */
 export async function pruneAgentActivity(db: DatabaseExecutor, now: Date): Promise<number> {
   const keepDays = sql`coalesce((select ${agentSettings.retentionDays} from ${agentSettings} where ${agentSettings.workspaceId} = ${agentCall.workspaceId}), ${AGENT_CALL_RETENTION_DAYS_DEFAULT})`;

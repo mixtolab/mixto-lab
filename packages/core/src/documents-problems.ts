@@ -1,59 +1,61 @@
 /**
- * Problemas de un documento guardado, con la ruta y la razón de cada uno (ADR 0151).
+ * Problems of a saved document, with the path and reason of each one (ADR 0151).
  *
- * `defineDocument` lanza un error al primer rechazo, con los problemas de Zod adentro. Este
- * archivo los traduce a un formato propio, estable y igual para una persona que para un agente:
+ * `defineDocument` throws an error at the first rejection, with Zod's problems inside. This file
+ * translates them into a format of our own, stable and the same for a person as for an agent:
  *
- *   { "path": "/widgets/0/layout/desktop/w", "reason": "too_large", "params": { "maximum": 12 } }
+ * { "path": "/widgets/0/layout/desktop/w", "reason": "too_large", "params": { "maximum": 12 } }
  *
- * - `path` es un JSON Pointer (RFC 6901) al campo que falla, dentro del documento tal como llegó.
- *   La raíz es "". Una clave con `/` o `~` se escribe `~1` y `~0`, así que ninguna clave rompe la
- *   ruta, ni siquiera una inválida.
- * - `reason` sale de una lista cerrada (`DOCUMENT_PROBLEM_REASONS`). No es el código ni el
- *   mensaje de Zod: esos pueden cambiar con la librería.
- * - `params` trae los datos que completan la razón (el máximo, los valores permitidos, el nombre
- *   que no existe). Solo valores JSON llanos.
+ * - `path` is a JSON Pointer (RFC 6901) to the failing field, inside the document as it arrived.
+ *   The root is "". A key with `/` or `~` is written `~1` and `~0`, so no key breaks the path, not
+ *   even an invalid one.
+ * - `reason` comes from a closed list (`DOCUMENT_PROBLEM_REASONS`). It is not Zod's code or
+ *   message: those can change with the library.
+ * - `params` brings the data that completes the reason (the maximum, the allowed values, the name
+ *   that does not exist). Only plain JSON values.
  *
- * No hay mensaje en texto: la pantalla traduce `reason` y `params` por sus claves de idioma, y el
- * agente los lee tal cual.
+ * There is no message in text: the screen translates `reason` and `params` through its language
+ * keys, and the agent reads them as they are.
  */
 import type { z } from "zod";
 import { type DocumentDefinition, SCHEMA_VERSION_KEY } from "./documents";
 
 export type ProblemParam = string | number | boolean | null | readonly (string | number)[];
 
-/** Razones que puede dar la revisión de estructura, común a todo documento. */
+/** Reasons that the structure check can give, common to every document. */
 export const STRUCTURE_PROBLEM_REASONS = [
-  /** Lo recibido no es un objeto. */
+  /** What was received is not an object. */
   "not_an_object",
-  /** No trae `schemaVersion`, o no es un entero desde 1. */
+  /** It does not carry `schemaVersion`, or it is not an integer from 1. */
   "missing_version",
-  /** Lo escribió una versión más nueva de la app: no se lee ni se guarda encima. */
+  /** A newer version of the app wrote it: it is not read or saved over. */
   "newer_version",
-  /** Falta un campo obligatorio. */
+  /** A mandatory field is missing. */
   "required",
-  /** El campo no lleva ese tipo de valor. `params.expected`: el o los tipos que van. */
+  /** The field does not take that type of value. `params.expected`: the type or types that go. */
   "wrong_type",
-  /** Una clave que el esquema no conoce. La ruta apunta a la clave. */
+  /** A key that the schema does not know. The path points to the key. */
   "unknown_key",
-  /** Un valor fuera de la lista. `params.allowed`: los que valen. */
+  /** A value outside the list. `params.allowed`: the ones that are valid. */
   "not_allowed",
-  /** Texto demasiado corto o largo. `params.minimum` / `params.maximum`, en caracteres. */
+  /** Text too short or long. `params.minimum` / `params.maximum`, in characters. */
   "too_short",
   "too_long",
-  /** Número fuera de rango. `params.minimum` / `params.maximum`. */
+  /** Number out of range. `params.minimum` / `params.maximum`. */
   "too_small",
   "too_large",
-  /** Lista o mapa con muy pocos o demasiados elementos. */
+  /** List or map with too few or too many elements. */
   "too_few",
   "too_many",
-  /** Texto que no calza con su forma. `params.format`, y `params.pattern` si es una expresión. */
+  /**
+   * Text that does not fit its form. `params.format`, and `params.pattern` if it is an expression.
+   */
   "bad_format",
-  /** El nombre de una clave de un mapa no calza con su forma. La ruta apunta a la clave. */
+  /** The name of a map key does not fit its form. The path points to the key. */
   "bad_name",
-  /** Cualquier otro rechazo del esquema. `params.detail` dice cuál. */
+  /** Any other rejection by the schema. `params.detail` says which. */
   "invalid",
-  /** Hubo más problemas que el tope: se muestran los primeros `params.shown`. */
+  /** There were more problems than the cap: the first `params.shown` are shown. */
   "too_many_problems",
 ] as const;
 
@@ -65,10 +67,10 @@ export interface DocumentProblem<R extends string = string> {
   readonly params: Readonly<Record<string, ProblemParam>>;
 }
 
-/** Tope de problemas que se devuelven. Al pasarlo, el último es `too_many_problems`. */
+/** Cap of problems returned. On going over it, the last one is `too_many_problems`. */
 export const MAX_DOCUMENT_PROBLEMS = 100;
 
-/** Ruta en JSON Pointer (RFC 6901) a partir de los segmentos. */
+/** Path in JSON Pointer (RFC 6901) from the segments. */
 export function jsonPointer(path: readonly PropertyKey[]): string {
   return path
     .map((segment) => `/${String(segment).replaceAll("~", "~0").replaceAll("/", "~1")}`)
@@ -79,7 +81,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** El valor que hay en `path` dentro de `root`, o `undefined` si no hay nada. */
+/** The value at `path` inside `root`, or `undefined` if there is nothing. */
 function valueAt(root: unknown, path: readonly PropertyKey[]): unknown {
   let node: unknown = root;
   for (const segment of path) {
@@ -92,9 +94,9 @@ function valueAt(root: unknown, path: readonly PropertyKey[]): unknown {
 }
 
 /**
- * El tipo JSON de un valor recibido. `Infinity` y `NaN` no son números de JSON (el texto `1e999` se
- * lee como `Infinity`, y al escribirlo queda `null`): se dicen como `non_finite_number`, no como el
- * `number` que se esperaba.
+ * The JSON type of a received value. `Infinity` and `NaN` are not JSON numbers (the text `1e999` is
+ * read as `Infinity`, and written back it is left as `null`): they are said as `non_finite_number`,
+ * not as the `number` that was expected.
  */
 export function jsonTypeName(value: unknown): string {
   if (value === null) return "null";
@@ -104,25 +106,29 @@ export function jsonTypeName(value: unknown): string {
   return typeof value;
 }
 
-/** Los tipos que pide Zod, con nombres de JSON: `int` es `integer`. */
+/** The types Zod asks for, with JSON names: `int` is `integer`. */
 function expectedName(expected: unknown): string {
   if (expected === "int") return "integer";
   if (expected === "record" || expected === "map") return "object";
   return String(expected);
 }
 
-/** Un tipo de la lista que Zod declara, sin el `string & {}` con que la deja abierta. */
+/** A type of the list that Zod declares, without the `string & {}` with which it leaves it open. */
 type Literals<T> = T extends unknown ? (string extends T ? never : T) : never;
 
-/** Los orígenes de un tope que Zod declara en su tipo, más `map`, que dice y no declara. */
+/**
+ * The origins of a cap that Zod declares in its type, plus `map`, which it says and does not
+ * declare.
+ */
 type SizeOrigin = Literals<(z.core.$ZodIssueTooBig | z.core.$ZodIssueTooSmall)["origin"]> | "map";
 
 type SizeKind = "text" | "number" | "list";
 
 /**
- * Qué mide el tope de cada origen. La tabla es cerrada: si Zod suma un origen a su tipo, no
- * compila. `null` es que ninguna razón de la lista lo describe (JSON no tiene fechas ni archivos).
- * Un origen que no está aquí, o ninguno, sale `invalid`: no se adivina qué se midió (ADR 0167).
+ * What the cap of each origin measures. The table is closed: if Zod adds an origin to its type, it
+ * does not compile. `null` means no reason in the list describes it (JSON has no dates or files).
+ * An origin that is not here, or none, comes out `invalid`: what was measured is not guessed (ADR
+ * 0167).
  */
 export const SIZE_ORIGINS: Readonly<Record<SizeOrigin, SizeKind | null>> = {
   string: "text",
@@ -140,7 +146,7 @@ function isSizeOrigin(origin: unknown): origin is SizeOrigin {
   return typeof origin === "string" && Object.hasOwn(SIZE_ORIGINS, origin);
 }
 
-/** La razón de cada lado de un tope, según lo que mide. */
+/** The reason for each side of a cap, according to what it measures. */
 const SIZE_REASONS = {
   text: { too_big: "too_long", too_small: "too_short" },
   number: { too_big: "too_large", too_small: "too_small" },
@@ -152,7 +158,10 @@ interface Bound {
   readonly inclusive: boolean;
 }
 
-/** Si el tope `next` deja pasar menos que `previous`. A igual número, el exclusivo aprieta más. */
+/**
+ * Whether the cap `next` lets less through than `previous`. With the same number, the exclusive one
+ * is tighter.
+ */
 function isTighter(next: Bound, previous: Bound, upper: boolean): boolean {
   if (next.limit === null || previous.limit === null) return previous.limit === null;
   if (next.limit === previous.limit) return previous.inclusive && !next.inclusive;
@@ -166,8 +175,9 @@ function numberParam(value: unknown): number | null {
 }
 
 /**
- * Traduce los problemas de Zod a problemas con ruta. `root` es el documento recibido: sirve para
- * saber si un campo falta o trae otro tipo. `base` antepone segmentos (para uniones anidadas).
+ * Translates Zod's problems into problems with a path. `root` is the received document: it serves
+ * to know whether a field is missing or brings another type. `base` prefixes segments (for nested
+ * unions).
  */
 export function problemsFromZod(
   issues: readonly z.core.$ZodIssue[],
@@ -175,8 +185,9 @@ export function problemsFromZod(
   base: readonly PropertyKey[] = [],
 ): DocumentProblem<StructureProblemReason>[] {
   const out: DocumentProblem<StructureProblemReason>[] = [];
-  // Un campo puede pasar dos topes del mismo lado: un entero fuera del rango seguro pasa ese y el
-  // suyo. Sale un solo problema, con el que más aprieta: cumplir el otro no alcanzaría.
+  // A field can break two caps on the same side: an integer outside the safe range breaks that one
+  // and its own. A single problem comes out, with the tightest one: meeting the other would not be
+  // enough.
   const bounds = new Map<string, { readonly index: number; readonly bound: Bound }>();
   for (const issue of issues) {
     const path = [...base, ...issue.path];
@@ -215,7 +226,7 @@ export function problemsFromZod(
         }
         const big = issue.code === "too_big";
         const reason = SIZE_REASONS[kind][issue.code];
-        // Un límite exclusivo (mayor que 0) se dice como tal.
+        // An exclusive limit (greater than 0) is said as such.
         const bound: Bound = {
           limit: numberParam(big ? issue.maximum : issue.minimum),
           inclusive: issue.inclusive !== false,
@@ -253,7 +264,8 @@ export function problemsFromZod(
         break;
       }
       case "invalid_union":
-        // Sin `push(...lista)`: con cientos de miles de problemas pasa el tope de argumentos.
+        // Without `push(...list)`: with hundreds of thousands of problems it goes over the argument
+        // limit.
         for (const found of unionProblems(issue, path, root)) out.push(found);
         break;
       default:
@@ -264,8 +276,8 @@ export function problemsFromZod(
 }
 
 /**
- * Los tipos que piden las ramas de una unión, si todas fallaron solo por el tipo del valor mismo
- * (también las uniones anidadas); si alguna aceptó el tipo y falló adentro, null.
+ * The types that the branches of a union ask for, if they all failed only because of the type of
+ * the value itself (nested unions too); if any of them accepted the type and failed inside, null.
  */
 function typesExpected(branches: readonly (readonly z.core.$ZodIssue[])[]): string[] | null {
   const out = new Set<string>();
@@ -290,8 +302,8 @@ function unionProblems(
   root: unknown,
 ): DocumentProblem<StructureProblemReason>[] {
   const at = jsonPointer(path);
-  // Unión con discriminador: el problema es el discriminador mismo.
-  // Zod solo llega al discriminador si el valor es un objeto, y la ruta ya apunta a esa clave.
+  // Discriminated union: the problem is the discriminator itself. Zod only gets to the
+  // discriminator if the value is an object, and the path already points to that key.
   if ("discriminator" in issue && issue.errors.length === 0) {
     const raw = "options" in issue ? issue.options : undefined;
     const options = Array.isArray(raw)
@@ -302,7 +314,7 @@ function unionProblems(
       return [{ path: at, reason: "required", params: { allowed: options } }];
     return [{ path: at, reason: "not_allowed", params: { allowed: options } }];
   }
-  // Unión llana. Si ninguna rama aceptó siquiera el tipo, se dicen los tipos que van.
+  // Plain union. If no branch even accepted the type, the types that go are said.
   const branches = issue.errors;
   const expected = typesExpected(branches);
   if (expected) {
@@ -312,8 +324,8 @@ function unionProblems(
       { path: at, reason: "wrong_type", params: { expected, received: jsonTypeName(value) } },
     ];
   }
-  // Alguna rama aceptó el tipo y falló adentro: se dicen los problemas de esa rama. Si hay
-  // varias, la que tiene menos problemas, y entre iguales la primera (el orden es estable).
+  // Some branch accepted the type and failed inside: that branch's problems are said. If there are
+  // several, the one with fewer problems, and among equals the first (the order is stable).
   let best: readonly z.core.$ZodIssue[] | null = null;
   for (const list of branches) {
     if (typesExpected([list])) continue;
@@ -322,13 +334,13 @@ function unionProblems(
   return best ? problemsFromZod(best, root, path) : [{ path: at, reason: "invalid", params: {} }];
 }
 
-/** Quita repetidos (misma ruta y razón) y corta en el tope, avisando con el último. */
+/** Removes repeats (same path and reason) and cuts at the cap, saying so with the last one. */
 export function finishProblems<R extends string>(
   problems: readonly DocumentProblem<R>[],
 ): DocumentProblem<R | "too_many_problems">[] {
   const seen = new Set<string>();
   const out: DocumentProblem<R | "too_many_problems">[] = [];
-  // El tope cuenta problemas distintos: los repetidos no gastan lugar.
+  // The cap counts distinct problems: repeats do not take up room.
   for (const problem of problems) {
     const key = `${problem.path}\u0000${problem.reason}`;
     if (seen.has(key)) continue;
@@ -351,15 +363,15 @@ export type DocumentCheck<T, R extends string = StructureProblemReason> =
   | { readonly ok: false; readonly problems: readonly DocumentProblem<R>[] };
 
 /**
- * Revisa la estructura de un documento guardado de cualquier versión y, si está bien, lo
- * devuelve convertido a la versión actual. Los problemas apuntan al documento tal como llegó,
- * en la versión que declara.
+ * Checks the structure of a saved document of any version and, if it is fine, returns it converted
+ * to the current version. The problems point to the document as it arrived, in the version it
+ * declares.
  *
- * Un documento de una versión más nueva que la app no se acepta: sale `newer_version`, sin
- * mirar nada más, porque no se conoce su forma.
+ * A document of a version newer than the app is not accepted: `newer_version` comes out, without
+ * looking at anything else, because its shape is not known.
  *
- * Una conversión que falla con un documento válido es un error de la app, no del documento:
- * se lanza (código `internal`), como en `parse`.
+ * A conversion that fails with a valid document is an error of the app, not of the document: it is
+ * thrown (code `internal`), as in `parse`.
  */
 export function checkDocumentStructure<T>(
   definition: DocumentDefinition<T>,
@@ -394,10 +406,11 @@ export function checkDocumentStructure<T>(
   try {
     stored = schema.safeParse(body);
   } catch (error) {
-    // Zod agrega los problemas de cada parte con `push(...lista)`: con más de unos 125.000 en una
-    // sola parte pasa el tope de argumentos y lanza RangeError. Solo llega ahí un documento con
-    // problemas, así que se rechaza diciendo que son demasiados, sin ruta: no se pudieron juntar.
-    // Quien define el documento acota antes lo que el esquema ve; esto es lo que pasa si no alcanzó.
+    // Zod adds the problems of each part with `push(...list)`: with more than about 125,000 in a
+    // single part it goes over the argument limit and throws RangeError. Only a document with
+    // problems gets there, so it is rejected saying there are too many, without a path: they could
+    // not be gathered. Whoever defines the document bounds beforehand what the schema sees; this is
+    // what happens if that was not enough.
     if (!(error instanceof RangeError)) throw error;
     return {
       ok: false,

@@ -1,17 +1,18 @@
 /**
- * De la respuesta JSON a filas con columnas tipadas.
+ * From the JSON response to rows with typed columns.
  *
- * - `parseJson` lee la respuesta sin perder enteros grandes: un entero que no cabe exacto en un
- *   número llega como `UnsafeInteger`, con sus dígitos. Antes cuenta sus valores: leer una
- *   respuesta ocupa en memoria mucho más que sus bytes, y lo que la acota es cuántos valores trae.
- * - `recordsAt` encuentra la lista de registros dentro de la respuesta.
- * - `planColumns` decide las columnas con los registros de la primera página: aplana los objetos
- *   anidados (`cliente.nombre`), y da a cada columna el tipo que traen sus valores, o el que la
- *   persona corrigió.
- * - `encodeRecord` arma una fila con ese plan. Una columna que no estaba en la primera página no
- *   está en el plan, y su valor se descarta; un valor que no cabe en el tipo de su columna es un
- *   error, no un valor nulo ni un corte en silencio. Lo mismo un campo que cambia de forma: un
- *   objeto que pasa a ser un valor suelto, o al revés.
+ * - `parseJson` reads the response without losing large integers: an integer that does not fit
+ *   exactly in a number arrives as `UnsafeInteger`, with its digits. Before that it counts its
+ *   values: reading a response takes up much more memory than its bytes, and what bounds it is how
+ *   many values it brings.
+ * - `recordsAt` finds the list of records inside the response.
+ * - `planColumns` decides the columns with the records of the first page: it flattens nested
+ *   objects (`customer.name`), and gives each column the type its values bring, or the one the
+ *   person corrected.
+ * - `encodeRecord` builds a row with that plan. A column that was not on the first page is not in
+ *   the plan, and its value is discarded; a value that does not fit the type of its column is an
+ *   error, not a null value or a silent cut. The same for a field that changes shape: an object
+ *   that becomes a single value, or the reverse.
  */
 
 import {
@@ -25,21 +26,21 @@ import {
 } from "@mixto/connectors";
 import { AppError } from "@mixto/core";
 
-/** Tope de columnas de un recurso. Más que eso casi siempre es un registro mal elegido. */
+/** Cap of columns of a resource. More than that is almost always a badly chosen record. */
 export const MAX_COLUMNS = 500;
 
 /**
- * Tope de valores de una respuesta, contados antes de leerla. Una respuesta de 15 MB hecha de
- * objetos vacíos ocupaba más de un gigabyte mientras se leía; en el tope, unos 150 MB en el peor
- * caso (medido con objetos vacíos y enteros grandes), y unos 35 MB sin enteros grandes.
+ * Cap of values of a response, counted before reading it. A 15 MB response made of empty objects
+ * took up more than a gigabyte while being read; at the cap, about 150 MB in the worst case
+ * (measured with empty objects and large integers), and about 35 MB without large integers.
  */
 export const MAX_ANSWER_VALUES = 1_000_000;
 
-/** Un entero de la respuesta que no cabe exacto en un número. */
+/** An integer of the response that does not fit exactly in a number. */
 export class UnsafeInteger {
   constructor(readonly digits: string) {}
 
-  /** Lo que valdría si se hubiera leído como número: lo mismo que perdería cualquier lector. */
+  /** What it would be worth if it had been read as a number: the same any reader would lose. */
   toJSON(): number {
     return Number(this.digits);
   }
@@ -53,7 +54,10 @@ type Reviver = (
 ) => unknown;
 
 const INTEGER_SOURCE = /^-?\d+$/;
-/** Todo entero de menos de 16 cifras cabe exacto en un número: sin una corrida así, no hay grandes. */
+/**
+ * Every integer of fewer than 16 digits fits exactly in a number: without such a run, there are no
+ * large ones.
+ */
 const LONG_DIGITS = /\d{16}/;
 
 const reviver: Reviver = (_key, value, context) => {
@@ -69,8 +73,8 @@ const reviver: Reviver = (_key, value, context) => {
 };
 
 /**
- * Cuántos valores trae un texto JSON, contados por arriba: cada objeto, cada lista y cada coma
- * fuera de un texto. Deja de contar al pasar `max`.
+ * How many values a JSON text brings, counted roughly: each object, each list and each comma
+ * outside a text. It stops counting on passing `max`.
  */
 function countValues(text: string, max: number): number {
   let count = 1;
@@ -78,7 +82,7 @@ function countValues(text: string, max: number): number {
   for (let at = 0; at < text.length && count <= max; at += 1) {
     const code = text.charCodeAt(at);
     if (inText) {
-      // Una barra invertida escapa lo que sigue, también unas comillas.
+      // A backslash escapes what follows, also a quote.
       if (code === 0x5c) at += 1;
       else if (code === 0x22) inText = false;
     } else if (code === 0x22) {
@@ -90,7 +94,7 @@ function countValues(text: string, max: number): number {
   return count;
 }
 
-/** Lee la respuesta como JSON. Un cuerpo vacío es `null`. */
+/** Reads the response as JSON. An empty body is `null`. */
 export function parseJson(text: string, maxValues = MAX_ANSWER_VALUES): unknown {
   if (text.trim() === "") return null;
   if (countValues(text, maxValues) > maxValues) {
@@ -99,10 +103,11 @@ export function parseJson(text: string, maxValues = MAX_ANSWER_VALUES): unknown 
     });
   }
   try {
-    // Revisar cada valor triplica la memoria al leer: solo se hace si puede haber enteros grandes.
+    // Checking each value triples the memory on reading: it is only done if there may be large
+    // integers.
     return LONG_DIGITS.test(text) ? JSON.parse(text, reviver) : JSON.parse(text);
   } catch {
-    // El error de `JSON.parse` repite un trozo de la respuesta: no se guarda.
+    // The error of `JSON.parse` repeats a piece of the response: it is not stored.
     throw new SourceError("configuration", "The service did not answer JSON");
   }
 }
@@ -122,7 +127,7 @@ function notFound(): SourceError {
   return new SourceError("configuration", "The records are not where the options say");
 }
 
-/** Lo que hay en una respuesta siguiendo estas claves, o `undefined` si el camino no existe. */
+/** What there is in a response following these keys, or `undefined` if the path does not exist. */
 export function valueAt(root: unknown, keys: readonly string[]): unknown {
   let current: unknown = root;
   for (const key of keys) {
@@ -140,9 +145,8 @@ export function valueAt(root: unknown, keys: readonly string[]): unknown {
 }
 
 /**
- * La lista de registros de una respuesta. Un camino que no existe, o que no lleva a una lista,
- * es un error de configuración; un `null` en el camino es una lista vacía. Cada registro tiene
- * que ser un objeto.
+ * The list of records of a response. A path that does not exist, or that does not lead to a list,
+ * is a configuration error; a `null` in the path is an empty list. Each record has to be an object.
  */
 export function recordsAt(root: unknown, keys: readonly string[]): PlainObject[] {
   if (root === null) return [];
@@ -159,13 +163,13 @@ export function recordsAt(root: unknown, keys: readonly string[]): PlainObject[]
   return records;
 }
 
-// ── Aplanar ────────────────────────────────────────────────────────────────────────────
+// ── Flatten ────────────────────────────────────────────────────────────────────────────
 
 /**
- * Los valores de un registro, uno por columna. Un objeto anidado se aplana hasta `depth` niveles,
- * con el nombre de cada clave unido por puntos. No se aplana lo que está en `whole` (una columna
- * que la persona pidió como un solo valor, o que fue un valor suelto en la primera página), un
- * objeto vacío ni una lista. Si se pasa `nested`, anota ahí los nombres de los objetos aplanados.
+ * The values of a record, one per column. A nested object is flattened down to `depth` levels, with
+ * the name of each key joined by dots. What is in `whole` is not flattened (a column the person
+ * asked for as a single value, or that was a single value on the first page), nor an empty object
+ * nor a list. If `nested` is passed, the names of the flattened objects are noted there.
  */
 export function flattenRecord(
   record: PlainObject,
@@ -197,7 +201,7 @@ export function flattenRecord(
   return out;
 }
 
-// ── Tipos ──────────────────────────────────────────────────────────────────────────────
+// ── Types ──────────────────────────────────────────────────────────────────────────────
 
 const DATE_TEXT = /^\d{4}-\d{2}-\d{2}$/;
 const DATETIME_TEXT =
@@ -205,13 +209,13 @@ const DATETIME_TEXT =
 
 type Kind = "boolean" | "integer" | "float" | "date" | "datetime" | "text" | "json";
 /**
- * Lo que se ve en una columna además de su tipo: un texto con forma de fecha que nombra una que
- * no existe (`0000-00-00`), y un objeto o una lista vacíos, que son JSON salvo donde el campo
- * es un objeto aplanado en columnas.
+ * What is seen in a column besides its type: a text shaped like a date that names one that does not
+ * exist (`0000-00-00`), and an empty object or list, which are JSON except where the field is an
+ * object flattened into columns.
  */
 type Seen = Kind | "unreal_date" | "unreal_datetime" | "empty";
 
-/** Si un texto con forma de fecha nombra una que existe. */
+/** Whether a text shaped like a date names one that exists. */
 function isRealMoment(type: "date" | "datetime", value: string): boolean {
   try {
     return toCommonValue(type, value) !== null;
@@ -237,12 +241,12 @@ function kindOf(value: unknown): Seen | null {
 }
 
 /**
- * El tipo que cubre todo lo visto en una columna: el mismo si todos coinciden, flotante si se
- * mezclan enteros y flotantes, JSON si hay objetos o listas, y texto en cualquier otro caso. Una
- * fecha que no existe no dice nada en una columna de fechas de su misma forma (llega nula, como
- * todo lo que el tipo no puede representar); en cualquier otra, es texto. Una hora que no existe
- * (`25:00:00`, `23:59:60.5`) cuenta igual al elegir el tipo, pero en una columna de fechas no
- * llega nula: la lectura falla con un error que nombra la columna (ADR 0066, punto 10).
+ * The type that covers everything seen in a column: the same one if all agree, float if integers
+ * and floats are mixed, JSON if there are objects or lists, and text in any other case. A date that
+ * does not exist says nothing in a column of dates of its same shape (it arrives null, like
+ * everything the type cannot represent); in any other, it is text. A time that does not exist
+ * (`25:00:00`, `23:59:60.5`) counts the same when choosing the type, but in a date column it does
+ * not arrive null: the read fails with an error that names the column (ADR 0066, point 10).
  */
 function unify(seen: ReadonlySet<Seen>): CommonType {
   const kinds = new Set<Kind>();
@@ -260,25 +264,26 @@ function unify(seen: ReadonlySet<Seen>): CommonType {
   return "text";
 }
 
-/** Un registro leído con el plan de columnas de su recurso. */
+/** A record read with the column plan of its resource. */
 export interface ColumnPlan {
   readonly columns: readonly ColumnInfo[];
   readonly depth: number;
   /**
-   * Las columnas que se leen enteras, sin aplanar: las corregidas y las que fueron un valor
-   * suelto en la primera página. Un objeto que llega ahí después se lee con el tipo de la columna.
+   * The columns that are read whole, without flattening: the corrected ones and those that were a
+   * single value on the first page. An object that arrives there later is read with the type of the
+   * column.
    */
   readonly whole: ReadonlySet<string>;
-  /** Los campos que en la primera página fueron siempre objetos y se aplanaron en columnas. */
+  /** The fields that on the first page were always objects and were flattened into columns. */
   readonly nested: ReadonlySet<string>;
 }
 
 export type TypeOverrides = Readonly<Record<string, CommonType>>;
 
 /**
- * Las columnas de un recurso a partir de los registros de su primera página. Van en el orden en
- * que aparecen. Una columna corregida que no aparece en esa página se suma igual, al final, con
- * el tipo pedido: así también se recoge un campo que solo trae alguna página.
+ * The columns of a resource from the records of its first page. They go in the order in which they
+ * appear. A corrected column that does not appear on that page is added anyway, at the end, with
+ * the requested type: that way a field that only some page brings is also picked up.
  */
 export function planColumns(
   records: readonly PlainObject[],
@@ -304,7 +309,8 @@ export function planColumns(
   }
   const columns: ColumnInfo[] = [];
   for (const [name, kinds] of seen) {
-    // Un objeto que en algún registro viene nulo o vacío ya tiene sus columnas: eso no suma otra.
+    // An object that in some record comes null or empty already has its columns: that does not add
+    // another.
     if (nested.has(name) && [...kinds].every((kind) => kind === "empty")) continue;
     const wanted = Object.hasOwn(overrides, name) ? overrides[name] : undefined;
     columns.push({ name, type: wanted ?? unify(kinds) });
@@ -315,8 +321,8 @@ export function planColumns(
   if (columns.length > MAX_COLUMNS) {
     throw new SourceError("limit_exceeded", "The records have too many columns");
   }
-  // Un campo que en la primera página fue a veces objeto y a veces valor suelto es columna y se
-  // sigue aplanando: los dos casos ya tienen dónde ir.
+  // A field that on the first page was sometimes an object and sometimes a single value is a column
+  // and is still flattened: both cases already have somewhere to go.
   const whole = new Set(corrected);
   const names = new Set(columns.map((column) => column.name));
   for (const name of names) if (!nested.has(name)) whole.add(name);
@@ -324,7 +330,7 @@ export function planColumns(
   return { columns, depth, whole, nested: onlyObjects };
 }
 
-/** Los tipos corregidos que llegan en una lectura, ya revisados. */
+/** The corrected types that arrive in a read, already checked. */
 export function overridesOf(raw: Readonly<Record<string, unknown>> | undefined): TypeOverrides {
   const checked: Record<string, CommonType> = {};
   for (const [name, type] of Object.entries(raw ?? {})) {
@@ -336,10 +342,10 @@ export function overridesOf(raw: Readonly<Record<string, unknown>> | undefined):
   return checked;
 }
 
-// ── Valores ────────────────────────────────────────────────────────────────────────────
+// ── Values ─────────────────────────────────────────────────────────────────────────────
 
 function cannotRead(name: string, type: CommonType): SourceError {
-  // El mensaje es fijo. El de la fuente nombra la columna, nunca el valor.
+  // The message is fixed. The source one names the column, never the value.
   return new SourceError("configuration", "A column cannot be read as its type", {
     sourceMessage: `column "${name}" cannot be read as ${type}`,
   });
@@ -367,13 +373,13 @@ function convert(type: CommonType, raw: unknown): CommonValue {
   return toCommonValue(type, raw);
 }
 
-/** Un valor de la respuesta en la forma única del tipo de su columna. */
+/** A value of the response in the single form of the type of its column. */
 export function coerce(name: string, type: CommonType, raw: unknown): CommonValue {
   if (raw === null || raw === undefined) return null;
   try {
     return convert(type, raw);
   } catch (error) {
-    // `toCommonValue` rechaza con un error interno lo que no tiene la forma de su tipo.
+    // `toCommonValue` rejects with an internal error what does not have the shape of its type.
     if (error instanceof AppError && error.details.reason === "invalid_common_value") {
       throw cannotRead(name, type);
     }
@@ -381,19 +387,20 @@ export function coerce(name: string, type: CommonType, raw: unknown): CommonValu
   }
 }
 
-/** Un valor que no trae nada: nulo, un objeto vacío o una lista vacía. */
+/** A value that brings nothing: null, an empty object or an empty list. */
 function isEmptyValue(value: unknown): boolean {
   if (value === null || value === undefined) return true;
   if (Array.isArray(value)) return value.length === 0;
   return isPlainObject(value) && Object.keys(value).length === 0;
 }
 
-/** Una fila con un valor por columna del plan. */
+/** A row with one value per column of the plan. */
 export function encodeRecord(record: PlainObject, plan: ColumnPlan): Row {
   const values = flattenRecord(record, plan.depth, plan.whole);
   for (const [name, value] of values) {
-    // Fue un objeto aplanado en columnas y ahora es otra cosa: esas columnas no tienen de dónde
-    // salir. Es un error, como un valor que no cabe en su tipo, y no columnas nulas en silencio.
+    // It was an object flattened into columns and now it is something else: those columns have
+    // nowhere to come from. It is an error, like a value that does not fit its type, and not
+    // silently null columns.
     if (plan.nested.has(name) && !isEmptyValue(value)) {
       throw new SourceError("configuration", "A field of the records changed shape", {
         sourceMessage: `field "${name}" was an object in the first page`,

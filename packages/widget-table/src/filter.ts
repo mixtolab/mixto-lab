@@ -1,19 +1,20 @@
 /**
- * El buscador, los filtros por columna y «solo las elegidas» de la tabla (ADR 0241). Son de quien
- * mira: trabajan sobre las filas que ya llegaron y no piden nada al servidor.
+ * The search box, the column filters and «only the chosen ones» of the table (ADR 0241). They
+ * belong to whoever looks: they work on the rows that already arrived and ask nothing of the
+ * server.
  */
 import type { WidgetColumn } from "@mixto/widgets";
 import { isMissing, isNumeric, numeric } from "./rows";
 
-/** Con más valores distintos que esto, una columna de texto se filtra escribiendo. */
+/** With more distinct values than this, a text column is filtered by typing. */
 export const MAX_CHOICES = 30;
 
 export type Filter =
   | { readonly kind: "choices"; readonly values: ReadonlySet<string> }
   | { readonly kind: "text"; readonly text: string }
-  /** Lo escrito en los campos, en la forma en que se lee la columna (un porcentaje, en puntos). */
+  /** What is written in the fields, in the form the column is read (a percentage, in points). */
   | { readonly kind: "range"; readonly min: string; readonly max: string }
-  /** Fechas `AAAA-MM-DD`, como las da un campo de fecha. */
+  /** Dates `YYYY-MM-DD`, as a date field gives them. */
   | { readonly kind: "dates"; readonly from: string; readonly to: string };
 
 export type FilterKind = Filter["kind"];
@@ -23,10 +24,10 @@ export interface Choice {
   readonly value: unknown;
 }
 
-/** La llave de un valor: lo que se compara al elegirlo de una lista. */
+/** The key of a value: what is compared on choosing it from a list. */
 export const choiceKey = (value: unknown): string => (isMissing(value) ? "" : String(value));
 
-/** Los valores distintos de una columna en el orden en que aparecen, o `null` si son demasiados. */
+/** The distinct values of a column in the order they appear, or `null` if they are too many. */
 export function distinctValues(
   rows: readonly (readonly unknown[])[],
   at: number,
@@ -43,7 +44,7 @@ export function distinctValues(
   return Array.from(seen, ([key, value]) => ({ key, value }));
 }
 
-/** Cómo se filtra una columna según su tipo. Una fecha con hora se filtra por lo que se lee. */
+/** How a column is filtered according to its type. A date with time is filtered by what is read. */
 export function filterKind(column: WidgetColumn, choices: readonly Choice[] | null): FilterKind {
   if (isNumeric(column)) return "range";
   if (column.type === "date") return "dates";
@@ -64,12 +65,12 @@ export function isActive(filter: Filter): boolean {
   }
 }
 
-/** Sin tildes ni mayúsculas: se busca igual como se escriba. */
+/** Without accents or case: it is found however it is typed. */
 export function fold(text: string, locale: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase(locale);
 }
 
-/** Una columna tal como se lee en la tabla. */
+/** A column as it is read in the table. */
 export interface ReadColumn {
   readonly at: number;
   readonly write: (value: unknown) => string;
@@ -77,7 +78,7 @@ export interface ReadColumn {
 
 export interface ColumnFilter extends ReadColumn {
   readonly filter: Filter;
-  /** Por cuánto se divide lo escrito para compararlo con el valor: 100 en un porcentaje. */
+  /** By how much what is written is divided to compare it with the value: 100 in a percentage. */
   readonly scale: number;
 }
 
@@ -110,24 +111,27 @@ function matches(
 }
 
 export interface Matching {
-  /** 1 en las filas que se ven. */
+  /** 1 in the rows that are seen. */
   readonly mask: Uint8Array;
   readonly count: number;
 }
 
 export interface Criteria {
   readonly filters: readonly ColumnFilter[];
-  /** Lo que se escribió en el buscador y las columnas donde se busca. */
+  /** What was typed in the search box and the columns searched. */
   readonly search: string;
   readonly columns: readonly ReadColumn[];
-  /** Solo estas filas, o `null` para todas. */
+  /** Only these rows, or `null` for all. */
   readonly only: ReadonlySet<number> | null;
   readonly locale: string;
-  /** Lo ya escrito de cada fila: escribir un valor cuesta y el buscador lo pide muchas veces. */
+  /**
+   * What is already written of each row: writing a value costs and the search box asks for it many
+   * times.
+   */
   readonly written: (string | undefined)[];
 }
 
-/** Las filas que cumplen todo, o `null` si no hay nada puesto y se ven todas. */
+/** The rows that meet everything, or `null` if nothing is set and all are seen. */
 export function matching(
   rows: readonly (readonly unknown[])[],
   { filters, search, columns, only, locale, written }: Criteria,
@@ -144,7 +148,7 @@ export function matching(
     if (terms.length > 0) {
       let text = written[i];
       if (text === undefined) {
-        // El salto entre columnas impide que una palabra calce a caballo de dos.
+        // The break between columns keeps a word from matching astride two.
         text = columns.map((col) => fold(col.write(row[col.at]), locale)).join("\n");
         written[i] = text;
       }

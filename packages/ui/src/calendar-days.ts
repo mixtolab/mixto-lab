@@ -1,26 +1,26 @@
 /**
- * Las cuentas de un calendario sobre días sin hora (`aaaa-mm-dd`): no hay zona horaria que aplicar,
- * porque un día del calendario es el mismo en todas (ADR 0187). Todo pasa por `Date.UTC` y se lee
- * en UTC; nunca en la zona del navegador.
+ * The calculations of a calendar over days without time (`yyyy-mm-dd`): there is no time zone to
+ * apply, because a calendar day is the same in all of them (ADR 0187). Everything goes through
+ * `Date.UTC` and is read in UTC; never in the browser's zone.
  */
 
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MS_PER_DAY = 86_400_000;
 
-/** El número del día desde el 1-1-1970, o `null` si el texto no es un día que exista. */
+/** The day number since 1-1-1970, or `null` if the text is not a day that exists. */
 export function dayNumber(day: string): number | null {
   const match = DAY.exec(day);
   if (!match) return null;
   const [year, month, date] = [Number(match[1]), Number(match[2]), Number(match[3])];
   const time = Date.UTC(year, month - 1, date);
   const back = new Date(time);
-  // El 31 de febrero no existe: `Date.UTC` lo pasaría a marzo.
+  // 31 February does not exist: `Date.UTC` would move it to March.
   if (back.getUTCFullYear() !== year || back.getUTCMonth() !== month - 1) return null;
   if (back.getUTCDate() !== date) return null;
   return time / MS_PER_DAY;
 }
 
-/** El día de un número, como `aaaa-mm-dd`. */
+/** The day of a number, as `yyyy-mm-dd`. */
 export function dayText(number: number): string {
   return new Date(number * MS_PER_DAY).toISOString().slice(0, 10);
 }
@@ -29,13 +29,13 @@ export function isDay(value: string): boolean {
   return dayNumber(value) !== null;
 }
 
-/** `day` más `count` días. */
+/** `day` plus `count` days. */
 export function addDays(day: string, count: number): string {
   const number = dayNumber(day);
   return number === null ? day : dayText(number + count);
 }
 
-/** El mismo día `count` meses después; si ese mes es más corto, su último día. */
+/** The same day `count` months later; if that month is shorter, its last day. */
 export function addMonths(day: string, count: number): string {
   const number = dayNumber(day);
   if (number === null) return day;
@@ -49,42 +49,42 @@ export function addMonths(day: string, count: number): string {
   );
 }
 
-/** El primer día del mes de `day`. */
+/** The first day of the month of `day`. */
 export function monthStart(day: string): string {
   return `${day.slice(0, 7)}-01`;
 }
 
 /**
- * El día de la semana de 1 (lunes) a 7 (domingo), la misma cuenta que `weekStart` en los ajustes
- * del espacio.
+ * The day of the week from 1 (Monday) to 7 (Sunday), the same count as `weekStart` in the workspace
+ * settings.
  */
 export function weekday(day: string): number {
   const number = dayNumber(day) ?? 0;
-  // El 1-1-1970 fue jueves (4).
+  // 1-1-1970 was a Thursday (4).
   return ((((number + 3) % 7) + 7) % 7) + 1;
 }
 
-/** El primer día de la semana de `day`, con la semana que empieza en `weekStart` (1 a 7). */
+/** The first day of the week of `day`, with the week that starts on `weekStart` (1 to 7). */
 export function weekStartOf(day: string, weekStart: number): string {
   const back = (weekday(day) - weekStart + 7) % 7;
   return addDays(day, -back);
 }
 
 /**
- * El número de la semana de `day` dentro de su año, con la semana que empieza en `weekStart`. La
- * semana es del año en que caen la mayoría de sus días, y la 1 es la primera así. Con la semana
- * que empieza el lunes es la de ISO 8601.
+ * The number of the week of `day` within its year, with the week that starts on `weekStart`. The
+ * week belongs to the year where most of its days fall, and week 1 is the first one like that. With
+ * the week starting on Monday it is that of ISO 8601.
  */
 export function weekNumber(day: string, weekStart: number): number {
-  // El cuarto día de la semana dice de qué año es: con él caen cuatro de sus siete días.
+  // The fourth day of the week says which year it belongs to: four of its seven days fall with it.
   const middle = addDays(weekStartOf(day, weekStart), 3);
   const first = dayNumber(`${middle.slice(0, 4)}-01-01`) ?? 0;
   return Math.floor(((dayNumber(middle) ?? 0) - first) / 7) + 1;
 }
 
 /**
- * Los días que muestra la hoja de un mes: semanas enteras, desde la que contiene el día 1 hasta la
- * que contiene el último. Son 4, 5 o 6 semanas, según el mes y el día en que empieza la semana.
+ * The days a month sheet shows: whole weeks, from the one containing day 1 to the one containing
+ * the last. There are 4, 5 or 6 weeks, depending on the month and the day the week starts.
  */
 export function monthWeeks(month: string, weekStart: number): string[][] {
   const first = monthStart(month);
@@ -99,14 +99,14 @@ export function monthWeeks(month: string, weekStart: number): string[][] {
   return weeks;
 }
 
-/** `day` dentro de `[min, max]`; un extremo vacío no pone límite. */
+/** `day` within `[min, max]`; an empty end sets no limit. */
 export function clampDay(day: string, min?: string, max?: string): string {
   if (min && isDay(min) && day < min) return min;
   if (max && isDay(max) && day > max) return max;
   return day;
 }
 
-/** Si `day` está entre los dos extremos, incluidos. Un extremo vacío no pone límite. */
+/** Whether `day` is between the two ends, inclusive. An empty end sets no limit. */
 export function withinDays(day: string, min?: string, max?: string): boolean {
   return !((min && isDay(min) && day < min) || (max && isDay(max) && day > max));
 }

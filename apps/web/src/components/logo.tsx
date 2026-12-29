@@ -4,15 +4,16 @@ import { SYMBOL_PATH, WORDMARK_PATH } from "./logo-paths";
 export type LogoVariant = "full" | "symbol";
 
 /**
- * El logo de la app: el único lugar que lo dibuja (ADR 0126). Las pantallas lo piden con
- * `<Logo />` y no saben cómo es; cuando el editor de tema deje poner el logo de la instalación,
- * se cambia aquí y nada más.
+ * The app logo: the only place that draws it (ADR 0126). Screens ask for it with `<Logo />` and do
+ * not know what it is like; when the theme editor lets the installation logo be set, it is changed
+ * here and nowhere else.
  *
- * - Sin color de marca: va en el color del texto del tema (`text-foreground`), oscuro en claro y
- *   claro en oscuro (ADR 0143). Lo pone este componente; quien lo usa no le pasa color.
- * - El nombre accesible sale de la clave `app.name`; el dibujo no lleva texto propio.
- * - Su tamaño lo da el alto (`className`, por ejemplo `h-7`); el ancho sigue la proporción.
- *   `className` es solo para tamaño y lugar: `ui-rules.test.ts` dice qué clases admite.
+ * - Without brand color: it goes in the theme text color (`text-foreground`), dark in light and
+ *   light in dark (ADR 0143). This component sets it; whoever uses it passes it no color.
+ * - The accessible name comes from the `app.name` key; the drawing carries no text of its own.
+ * - Its size is given by the height (`className`, for example `h-7`); the width follows the
+ *   proportion. `className` is only for size and place: `ui-rules.test.ts` says which classes it
+ *   admits.
  */
 export function Logo({
   variant = "full",

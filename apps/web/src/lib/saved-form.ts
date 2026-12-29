@@ -1,6 +1,6 @@
 /**
- * Lo que se escribe en el formulario de un dataset guardado (ADR 0269) y lo que eso quiere decir.
- * Un límite vacío es "el de la instalación"; una frescura sin declarar no avisa nada.
+ * What is typed in the form of a saved dataset (ADR 0269) and what that means. An empty limit is
+ * "that of the installation"; an undeclared freshness warns of nothing.
  */
 import { type DurationUnit, joinDuration, splitDuration } from "./cache-api";
 import type { SavedDatasetDto, SavedSettingsDto } from "./saved-api";
@@ -10,9 +10,9 @@ const MB = 1024 * 1024;
 export interface SavedFormState {
   enabled: boolean;
   maxRows: string;
-  /** En megabytes, como se muestra. */
+  /** In megabytes, as it is shown. */
   maxSize: string;
-  /** Vacía: no se declara. */
+  /** Empty: not declared. */
   expectedAmount: string;
   expectedUnit: DurationUnit;
   fallback: SavedSettingsDto["fallback"];
@@ -33,7 +33,7 @@ export function savedFormOf(settings: SavedSettingsDto): SavedFormState {
   };
 }
 
-/** Lo que dice el formulario, o qué campos no valen. */
+/** What the form says, or which fields are not valid. */
 export function savedFromForm(
   form: SavedFormState,
   limits: Pick<SavedDatasetDto["ceilings"], "maxRows" | "maxBytes">,
@@ -43,7 +43,7 @@ export function savedFromForm(
     const text = form[field].trim();
     if (text === "") return null;
     const value = Math.round(Number(text) * factor);
-    // Las filas y la duración van enteras; el tamaño admite medio megabyte.
+    // Rows and duration go whole; the size admits half a megabyte.
     const whole = field === "maxSize" || Number.isInteger(Number(text));
     if (Number.isSafeInteger(value) && whole && value >= 1 && value <= max) return value;
     invalid.push(field);
@@ -53,7 +53,7 @@ export function savedFromForm(
     enabled: form.enabled,
     maxRows: read("maxRows", 1, limits.maxRows),
     maxBytes: read("maxSize", MB, limits.maxBytes),
-    // La frescura la decide quien edita: no tiene tope.
+    // Freshness is decided by whoever edits: it has no cap.
     expectedSeconds: read(
       "expectedAmount",
       joinDuration(1, form.expectedUnit),

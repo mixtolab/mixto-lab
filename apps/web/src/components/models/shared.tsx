@@ -9,14 +9,14 @@ import type { ReactNode } from "react";
 import type { Use } from "@/lib/model-editor/document";
 import type { ModelDataset } from "@/lib/model-editor/types";
 
-/** Lo que recibe cada parte del editor: el modelo que se está armando y cómo cambiarlo. */
+/** What each part of the editor receives: the model being built and how to change it. */
 export interface PartProps {
   model: DataModel;
   datasets: readonly ModelDataset[];
   onChange: (next: DataModel) => void;
 }
 
-/** Cómo se llama una pieza para la persona. */
+/** What a piece is called for the person. */
 export const titleOf = (name: string, piece: { label?: string | undefined } | undefined): string =>
   piece?.label ?? name;
 
@@ -29,7 +29,7 @@ export function datasetOf(
   return datasets.find((one) => one.id === id);
 }
 
-/** Cómo se llama una columna: su título, o su nombre si no tiene. */
+/** What a column is called: its title, or its name if it has none. */
 export const columnName = (column: DatasetColumn): string => column.label ?? column.name;
 
 export function columnTitle(dataset: ModelDataset | undefined, column: string): string {
@@ -37,7 +37,7 @@ export function columnTitle(dataset: ModelDataset | undefined, column: string): 
   return found ? columnName(found) : column;
 }
 
-/** Los nombres, para la persona, de lo que usa una pieza que se quiere quitar. */
+/** The names, for the person, of what uses a piece one wants to remove. */
 export function titlesOf(model: DataModel, uses: readonly Use[]): string {
   const titles = uses.map(({ kind, name }) => {
     if (kind === "relation") {
@@ -54,7 +54,7 @@ export function titlesOf(model: DataModel, uses: readonly Use[]): string {
   return titles.join(", ");
 }
 
-/** Una tarjeta del editor: su título, una línea que dice para qué es y su contenido. */
+/** A card of the editor: its title, a line that says what it is for and its content. */
 export function Part({
   title,
   intro,
@@ -90,19 +90,19 @@ export function Empty({ children }: { children: ReactNode }) {
 export interface ListRow {
   key: string;
   name: string;
-  /** Una línea bajo el nombre. */
+  /** A line under the name. */
   note?: string | undefined;
-  /** Lo de las columnas después del nombre, en el mismo orden que `columns`. */
+  /** What goes in the columns after the name, in the same order as `columns`. */
   cells: readonly string[];
-  /** Quién usa esta pieza, para la persona. Con alguno, no se puede quitar. */
+  /** Who uses this piece, for the person. With any, it cannot be removed. */
   blockedBy?: string | undefined;
   onRemove: () => void;
   actions?: ReactNode;
 }
 
 /**
- * Las piezas ya armadas, en una tabla como las demás listas de la app. Si otra pieza usa una fila, no
- * se quita y dice cuáles, para que nada quede apuntando a algo que ya no está.
+ * The already built pieces, in a table like the other lists of the app. If another piece uses a row,
+ * it is not removed and it says which, so that nothing is left pointing to something no longer there.
  */
 export function ListTable({
   label,
@@ -113,17 +113,17 @@ export function ListTable({
 }: {
   label: string;
   icon: LucideIcon;
-  /** Los encabezados: el del nombre primero. */
+  /** The headers: that of the name first. */
   columns: readonly string[];
   blockedKey?: "cuts" | "measures" | "data";
   rows: readonly ListRow[];
 }) {
   const t = useTranslations("models");
   return (
-    // `relative`: el encabezado «Acciones», que solo oyen los lectores de pantalla, no se escapa
-    // de la caja que se desplaza.
+    // `relative`: the «Acciones» header, which only screen readers hear, does not escape from the
+    // scrolling box.
     <div className="relative overflow-x-auto border-t">
-      {/* Los textos de la persona bajan de línea: el ancho mínimo es el de la tabla, no el de ellos. */}
+      {/* The person's texts wrap: the minimum width is that of the table, not theirs. */}
       <table aria-label={label} className="w-full min-w-xl text-body">
         <thead className="text-left text-muted-foreground">
           <tr className="h-10">

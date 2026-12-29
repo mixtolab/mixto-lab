@@ -7,9 +7,9 @@ import { getDb } from "@/server/db";
 import { installationCompiledThemeOrFactory } from "@/server/theme";
 
 /**
- * La cuenta está fuera de los espacios: es una sola para toda la instalación. Usa el tema de la
- * instalación, como las demás pantallas que no son de un espacio (ADR 0008). Sin sesión, a
- * entrar; al volver, la persona llega aquí de nuevo.
+ * The account is outside the workspaces: it is a single one for the whole installation. It uses the
+ * installation theme, like the other screens that do not belong to a workspace (ADR 0008). Without
+ * a session, to sign in; on returning, the person arrives here again.
  */
 export default async function AccountLayout({ children }: { children: ReactNode }) {
   const current = await getSession();

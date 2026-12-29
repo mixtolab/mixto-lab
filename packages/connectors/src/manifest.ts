@@ -1,21 +1,22 @@
 /**
- * El manifiesto: lo que un conector declara de sí mismo. Es un dato llano, sin funciones: se
- * puede mandar por la API tal cual, y la interfaz y el motor lo leen sin preguntar nunca de qué
- * fuente se trata.
+ * The manifest: what a connector declares about itself. It is plain data, without functions: it can
+ * be sent through the API as it is, and the interface and the engine read it without ever asking
+ * which source it is.
  *
- * - Identidad: `id`, `version`, nombre y descripción en cada idioma, ícono.
- * - `family`: cómo se consulta la fuente. `sql`: la fuente ejecuta la consulta. `tabular` y
- *   `api`: la fuente entrega filas y la consulta corre después, sobre el almacén propio.
- * - `config`: los campos de la conexión, con cuáles son secretos.
- * - `dialect` (solo `sql`): cómo se citan los nombres y cómo se escapan, cómo se escapan los
- *   textos, qué separa dos sentencias, cómo se escriben los parámetros (y con qué nombre de tipo)
- *   y cómo se limita un resultado.
- * - `resource` (solo `tabular` y `api`): los campos que definen qué se lee, y si el contenido
- *   lo sube una persona: con qué extensiones, y cuáles de ellas son texto y en qué codificaciones.
- * - `capabilities`: lo que el conector sabe hacer. El motor usa solo lo declarado.
- * - `requirements`: lo que exige de la instalación.
- * - `settingsVersion`: la versión de lo que se guarda de este conector (datos de la conexión y
- *   opciones de un recurso). Cambiar esos campos exige subirla y entregar la conversión.
+ * - Identity: `id`, `version`, name and description in each language, icon.
+ * - `family`: how the source is queried. `sql`: the source runs the query. `tabular` and `api`: the
+ *   source delivers rows and the query runs afterwards, over our own store.
+ * - `config`: the connection fields, with which are secrets.
+ * - `dialect` (only `sql`): how names are quoted and how they are escaped, how texts are escaped,
+ *   what separates two statements, how parameters are written (and with what type name) and how a
+ *   result is limited.
+ * - `resource` (only `tabular` and `api`): the fields that define what is read, and whether a
+ *   person uploads the content: with which extensions, and which of them are text and in which
+ *   encodings.
+ * - `capabilities`: what the connector knows how to do. The engine uses only what is declared.
+ * - `requirements`: what it demands of the installation.
+ * - `settingsVersion`: the version of what is stored of this connector (connection data and options
+ *   of a resource). Changing those fields demands raising it and delivering the conversion.
  */
 import { AppError } from "@mixto/core";
 import { z } from "zod";
@@ -36,13 +37,13 @@ import {
 import { isInstant } from "./values";
 
 /**
- * Versión de este contrato. Un conector dice para cuál fue escrito.
+ * Version of this contract. A connector says which one it was written for.
  *
- * La 2 (ADR 0066) pide a todo dialecto dos datos más, sin valor por defecto: cómo escapa los
- * textos (`stringEscape`) y qué separa dos sentencias (`statementSeparator`).
+ * Version 2 (ADR 0066) asks every dialect for two more pieces of data, without a default value: how
+ * it escapes texts (`stringEscape`) and what separates two statements (`statementSeparator`).
  *
- * La 3 (ADR 0100) pide a toda subida (`resource.upload`) que diga, sin valor por defecto, cuáles
- * de sus extensiones son texto y en qué codificaciones (`text`).
+ * Version 3 (ADR 0100) asks every upload (`resource.upload`) to say, without a default value, which
+ * of its extensions are text and in which encodings (`text`).
  */
 export const CONNECTOR_CONTRACT_VERSION = 3;
 
@@ -50,18 +51,17 @@ export const CONNECTOR_FAMILIES = ["sql", "tabular", "api"] as const;
 export type ConnectorFamily = (typeof CONNECTOR_FAMILIES)[number];
 
 /**
- * Lo que un conector puede saber hacer:
- * - `catalog`: listar los recursos de la fuente con sus columnas.
- * - `estimate`: decir cuánto costaría una consulta sin ejecutarla.
- * - `cancel`: al cancelar, la consulta se detiene también en la fuente.
- * - `streaming`: entrega las filas a medida que llegan, sin tener el resultado entero en
- *   memoria.
- * - `read_only_session`: aunque la credencial pueda escribir, la sesión rechaza, sin ejecutarla,
- *   toda sentencia que no sea de lectura. Quien decide qué es una lectura es la fuente: o abre la
- *   sesión en modo de solo lectura, o clasifica cada sentencia antes de ejecutarla y el conector
- *   rechaza la que no es lectura (y la que la fuente no clasificó). Un filtro del conector que
- *   lee el texto de la consulta no cuenta: no se declara por eso.
- * - `async_jobs`: lanza una consulta y la recoge después, incluso desde otra sesión.
+ * What a connector can know how to do:
+ * - `catalog`: list the source's resources with their columns.
+ * - `estimate`: say how much a query would cost without running it.
+ * - `cancel`: on cancelling, the query is also stopped at the source.
+ * - `streaming`: delivers the rows as they arrive, without having the whole result in memory.
+ * - `read_only_session`: even if the credential can write, the session rejects, without running it,
+ *   every statement that is not a read. The one that decides what a read is is the source: either
+ *   it opens the session in read-only mode, or it classifies each statement before running it and
+ *   the connector rejects the one that is not a read (and the one the source did not classify). A
+ *   connector filter that reads the query text does not count: it is not declared because of that.
+ * - `async_jobs`: launches a query and collects it later, even from another session.
  */
 export const CAPABILITIES = [
   "catalog",
@@ -73,7 +73,7 @@ export const CAPABILITIES = [
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
-/** Capacidades que solo existen cuando la fuente ejecuta la consulta. */
+/** Capabilities that only exist when the source runs the query. */
 export const SQL_ONLY_CAPABILITIES: readonly Capability[] = [
   "estimate",
   "read_only_session",
@@ -81,12 +81,12 @@ export const SQL_ONLY_CAPABILITIES: readonly Capability[] = [
 ];
 
 /**
- * Lo que un conector puede exigir de la instalación:
- * - `outbound_network`: salir a la red.
- * - `native_binaries`: correr programas compilados para la máquina.
- * - `local_disk`: un disco donde escribir archivos temporales.
- * - `local_files`: leer archivos del servidor donde corre la instalación. Es el de una fuente
- *   local, que no sale a la red: un archivo o una base embebida en el mismo servidor.
+ * What a connector can demand of the installation:
+ * - `outbound_network`: going out to the network.
+ * - `native_binaries`: running programs compiled for the machine.
+ * - `local_disk`: a disk where temporary files can be written.
+ * - `local_files`: reading files of the server where the installation runs. It is that of a local
+ *   source, which does not go out to the network: a file or a database embedded on the same server.
  */
 export const REQUIREMENTS = [
   "outbound_network",
@@ -96,58 +96,58 @@ export const REQUIREMENTS = [
 ] as const;
 export type Requirement = (typeof REQUIREMENTS)[number];
 
-// ── Dialecto ───────────────────────────────────────────────────────────────────────────
+// ── Dialect ───────────────────────────────────────────────────────────────────────────
 
 export const IDENTIFIER_QUOTES = ["double_quote", "backtick", "bracket"] as const;
 export type IdentifierQuote = (typeof IDENTIFIER_QUOTES)[number];
 
 /**
- * Cómo se escribe, dentro de un nombre citado, la comilla que lo cierra:
- * - `doubled`: se repite (`""`). Para esta fuente la barra invertida es un carácter más.
- * - `backslash`: se le antepone una barra invertida, y la barra invertida también se escapa.
- *   Es el de toda fuente que lea la barra invertida como escape dentro de un nombre citado,
- *   aunque además acepte la comilla repetida.
+ * How the closing quote is written inside a quoted name:
+ * - `doubled`: it is repeated (`""`). For this source the backslash is just another character.
+ * - `backslash`: a backslash is put before it, and the backslash is also escaped. It is that of
+ *   every source that reads the backslash as an escape inside a quoted name, even if it also
+ *   accepts the repeated quote.
  *
- * Se declara mirando la documentación de la fuente, no por parecido con otra: con el estilo
- * equivocado, un nombre armado a propósito cierra las comillas y sigue como consulta.
+ * It is declared by looking at the source's documentation, not by likeness to another: with the
+ * wrong style, a name built on purpose closes the quotes and goes on as a query.
  */
 export const IDENTIFIER_ESCAPES = ["doubled", "backslash"] as const;
 export type IdentifierEscape = (typeof IDENTIFIER_ESCAPES)[number];
 
 /**
- * Cómo se escribe, dentro de un texto entre comillas simples, la comilla que lo cierra:
- * - `doubled`: se repite (`''`). Para esta fuente la barra invertida es un carácter más.
- * - `backslash`: se le antepone una barra invertida, y la barra invertida también se escapa.
- *   Es el de toda fuente que lea la barra invertida como escape dentro de un texto, aunque además
- *   acepte la comilla repetida.
+ * How the closing quote is written inside a text between single quotes:
+ * - `doubled`: it is repeated (`''`). For this source the backslash is just another character.
+ * - `backslash`: a backslash is put before it, and the backslash is also escaped. It is that of
+ *   every source that reads the backslash as an escape inside a text, even if it also accepts the
+ *   repeated quote.
  *
- * No tiene por qué ser el mismo de los nombres (`identifierEscape`): hay fuentes que repiten la
- * comilla en los nombres y leen la barra invertida en los textos. Se declara mirando la
- * documentación de la fuente. Con él leen la consulta el analizador y el filtro de solo lectura:
- * con el estilo equivocado, lo que la fuente lee como consulta ellos lo leen como texto.
+ * It does not have to be the same as that of names (`identifierEscape`): there are sources that
+ * repeat the quote in names and read the backslash in texts. It is declared by looking at the
+ * source's documentation. The analyzer and the read-only filter read the query with it: with the
+ * wrong style, what the source reads as a query they read as text.
  */
 export const STRING_ESCAPES = ["doubled", "backslash"] as const;
 export type StringEscape = (typeof STRING_ESCAPES)[number];
 
 /**
- * Qué separa dos sentencias en la fuente:
- * - `semicolon`: hace falta un punto y coma. Dos sentencias seguidas sin él son un error.
- * - `optional`: basta un espacio o un salto de línea. En una fuente así el filtro de solo lectura
- *   rechaza además las palabras que abren una sentencia (`drop`, `create`, `exec`...).
+ * What separates two statements in the source:
+ * - `semicolon`: a semicolon is needed. Two statements in a row without it are an error.
+ * - `optional`: a space or a line break is enough. In a source like this the read-only filter also
+ *   rejects the words that open a statement (`drop`, `create`, `exec`...).
  *
- * Se declara mirando la documentación de la fuente: con `semicolon` en una fuente que no lo pide,
- * una segunda sentencia pasa el filtro escrita detrás de una lectura.
+ * It is declared by looking at the source's documentation: with `semicolon` in a source that does
+ * not ask for it, a second statement passes the filter written behind a read.
  */
 export const STATEMENT_SEPARATORS = ["semicolon", "optional"] as const;
 export type StatementSeparator = (typeof STATEMENT_SEPARATORS)[number];
 
 /**
- * Cómo recibe la fuente los valores de una consulta. El motor nunca pega un valor en el texto:
- * - `numbered`: marcas con número, `$1`, `$2`.
- * - `positional`: una marca `?` por valor, en orden.
- * - `named`: marcas con nombre, `@p1`.
- * - `inline`: la fuente no tiene parámetros. El conector entrega `literal`, su función de
- *   escape, y el motor escribe con ella cada valor.
+ * How the source receives the values of a query. The engine never pastes a value into the text:
+ * - `numbered`: placeholders with a number, `$1`, `$2`.
+ * - `positional`: one `?` placeholder per value, in order.
+ * - `named`: placeholders with a name, `@p1`.
+ * - `inline`: the source has no parameters. The connector delivers `literal`, its escape function,
+ *   and the engine writes each value with it.
  */
 export type ParameterStyle =
   | { readonly style: "numbered"; readonly prefix: string }
@@ -156,11 +156,11 @@ export type ParameterStyle =
   | { readonly style: "inline" };
 
 /**
- * Los tipos de un parámetro que pueden llevar el nombre de su tipo en la fuente. Son los tipos
- * de un parámetro menos el texto, que nunca lo lleva (así se sigue pudiendo comparar con una
- * columna de otro tipo que se escribe como texto, como un identificador). `datetime` se parte en
- * dos, porque en la fuente suelen ser dos tipos: `instant` es el que termina en `Z` (un instante,
- * en UTC) y `datetime`, la hora de reloj sin zona.
+ * The types of a parameter that can carry the name of their type in the source. They are the types
+ * of a parameter minus text, which never carries it (that way it can still be compared with a
+ * column of another type that is written as text, like an identifier). `datetime` splits in two,
+ * because in the source they are usually two types: `instant` is the one ending in `Z` (an instant,
+ * in UTC) and `datetime`, the clock time without zone.
  */
 export const PARAMETER_TYPE_KEYS = [
   "integer",
@@ -175,78 +175,83 @@ export const PARAMETER_TYPE_KEYS = [
 export type ParameterTypeKey = (typeof PARAMETER_TYPE_KEYS)[number];
 
 /**
- * Cómo se llama en la fuente el tipo de cada parámetro: `{ integer: "bigint" }`. Con el nombre
- * declarado, la marca va con su tipo, en la forma estándar: `CAST($1 AS bigint)`. Así un
- * parámetro es del tipo que se declaró aunque no tenga al lado una columna que se lo dé
- * (`{{a}} < {{b}}`, `select {{n}}`).
+ * How the type of each parameter is called in the source: `{ integer: "bigint" }`. With the name
+ * declared, the placeholder goes with its type, in the standard form: `CAST($1 AS bigint)`. That
+ * way a parameter is of the type that was declared even if it has no column next to it to give it
+ * one (`{{a}} < {{b}}`, `select {{n}}`).
  *
- * Lo declara la fuente que recibe los valores como texto y adivina su tipo por el lugar. La que
- * recibe el tipo por su protocolo no declara nada. El tipo que falte va con la marca sola.
+ * It is declared by the source that receives the values as text and guesses their type by the
+ * place. One that receives the type through its protocol declares nothing. The type that is missing
+ * goes with the bare placeholder.
  */
 export type ParameterTypes = { readonly [K in ParameterTypeKey]?: string };
 
 /**
- * Cómo se le pide a la fuente un resultado más corto:
- * - `limit`: con `LIMIT n` al final.
- * - `fetch_first`: con `FETCH FIRST n ROWS ONLY` al final.
- * - `top`: con `TOP (n)` después de `SELECT`.
- * - `none`: no se reescribe la consulta.
- * En todos los casos el motor igual deja de leer cuando llega al límite.
+ * How the source is asked for a shorter result:
+ * - `limit`: with `LIMIT n` at the end.
+ * - `fetch_first`: with `FETCH FIRST n ROWS ONLY` at the end.
+ * - `top`: with `TOP (n)` after `SELECT`.
+ * - `none`: the query is not rewritten. In all cases the engine still stops reading when it reaches
+ *   the limit.
  */
 export const ROW_LIMIT_STYLES = ["limit", "fetch_first", "top", "none"] as const;
 export type RowLimitStyle = (typeof ROW_LIMIT_STYLES)[number];
 
 export interface SqlDialect {
-  /** Nombre de la variante de SQL, para quien escribe la consulta: una persona o el agente. */
+  /** Name of the SQL variant, for whoever writes the query: a person or the agent. */
   readonly name: string;
   readonly identifierQuote: IdentifierQuote;
   readonly identifierEscape: IdentifierEscape;
   readonly stringEscape: StringEscape;
   readonly statementSeparator: StatementSeparator;
   readonly parameters: ParameterStyle;
-  /** Solo con marcas de parámetro: un dialecto `inline` escribe el valor con `literal`. */
+  /** Only with parameter placeholders: an `inline` dialect writes the value with `literal`. */
   readonly parameterTypes?: ParameterTypes;
   readonly rowLimit: RowLimitStyle;
   /**
-   * Cuántos valores admite la fuente en una consulta (ADR 0287). Opcional: sin él, los del motor. Va el
-   * número que de verdad se puede usar, descontando los que gaste el protocolo. Con uno de más, una
-   * consulta grande la rechaza la fuente en vez de avisarse antes. Solo con marcas de parámetro.
+   * How many values the source admits in a query (ADR 0287). Optional: without it, those of the engine.
+   * The number that can really be used goes, discounting those the protocol spends. With one too many,
+   * a large query is rejected by the source instead of being warned about before. Only with parameter
+   * placeholders.
    */
   readonly maxParameters?: number;
   /**
-   * Cómo agrupa la fuente una consulta del autor envuelta en otra (ADR 0226). Opcional: un
-   * dialecto que no lo declara no agrupa en la fuente, y un resultado que pasa el tope de filas
-   * no se puede resumir. Declararlo promete que la fuente acepta esa consulta como subconsulta,
-   * con `order by` y `with` incluidos; que sin un `order by` final (y sin `limit`, `offset`, `fetch`,
-   * `top` ni `distinct on`) entrega las mismas filas; que `exactText` compara letra por letra; y
-   * que tiene `replace`, funciones de ventana y `union all` sin `from`.
+   * How the source groups an author's query wrapped in another (ADR 0226). Optional: a dialect that
+   * does not declare it does not group at the source, and a result that passes the row cap cannot be
+   * summarized. Declaring it promises that the source accepts that query as a subquery, with
+   * `order by` and `with` included; that without a final `order by` (and without `limit`, `offset`,
+   * `fetch`, `top` or `distinct on`) it delivers the same rows; that `exactText` compares letter by
+   * letter; and that it has `replace`, window functions and `union all` without `from`.
    */
   readonly grouping?: SourceGrouping;
   /**
-   * Cómo escribe la fuente las operaciones de una fórmula (ADR 0228, punto 9). Opcional: sin él,
-   * las fórmulas se calculan sobre la copia o en el servidor. Pide `grouping`.
+   * How the source writes the operations of a formula (ADR 0228, point 9). Optional: without it,
+   * formulas are calculated over the copy or on the server. It asks for `grouping`.
    */
   readonly formulas?: SourceFormulas;
   /**
-   * Hasta dónde guarda la fuente un número exacto (ADR 0266). Opcional: sin él, guarda lo que haga
-   * falta. Con él, una cuenta de una fórmula que no cabe hace fallar la consulta, nunca da otra cifra:
-   * si declara `formulas`, tienen que estar también `fits`, `multiply` y `short_float`.
+   * Up to where the source holds an exact number (ADR 0266). Optional: without it, it holds whatever
+   * is needed. With it, a calculation of a formula that does not fit makes the query fail, it never
+   * gives another figure: if it declares `formulas`, `fits`, `multiply` and `short_float` have to be
+   * there too.
    */
   readonly exactNumbers?: ExactNumbers;
   /**
-   * Cuántos `SELECT` admite la fuente uno dentro de otro, sin contar el de afuera (ADR 0266). Opcional: sin
-   * él, los que haga falta. Con él, una fórmula que pide más (`formula_not_in_source`) o una consulta para
-   * resumir que los pasa (`too_nested`, contada entera) no se manda.
+   * How many `SELECT` the source admits one inside another, not counting the outer one (ADR 0266).
+   * Optional: without it, as many as needed. With it, a formula that asks for more
+   * (`formula_not_in_source`) or a summarizing query that passes them (`too_nested`, counted whole) is not
+   * sent.
    */
   readonly nestedSelects?: number;
   /**
-   * El tipo de una columna que guarda cada valor de una fórmula (ADR 0270). Solo si la plantilla `once` lo
-   * escribe, con `{3}`: hay fuentes que no saben nombrar un valor sin decir de qué tipo es.
+   * The type of a column that holds each value of a formula (ADR 0270). Only if the `once` template writes
+   * it, with `{3}`: there are sources that do not know how to name a value without saying of which type it
+   * is.
    */
   readonly valueTypes?: ValueTypes;
 }
 
-/** De qué puede ser un valor de una fórmula. `integer` es un `whole`: los demás enteros van en `decimal`. */
+/** What a value of a formula can be of. `integer` is a `whole`: the other integers go in `decimal`. */
 export const FORMULA_VALUE_TYPES = [
   "integer",
   "decimal",
@@ -260,196 +265,215 @@ export type FormulaValueType = (typeof FORMULA_VALUE_TYPES)[number];
 export type ValueTypes = Readonly<Record<FormulaValueType, string>>;
 
 export interface ExactNumbers {
-  /** Cuántas cifras enteras. */
+  /** How many integer digits. */
   readonly whole: number;
   readonly decimals: number;
 }
 
 export interface SourceGrouping {
   /**
-   * La expresión que da el texto de un valor, comparado letra por letra: sin juntar mayúsculas,
-   * tildes ni espacios. `{x}` es la columna, y puede ir más de una vez. Tiene que dar el mismo
-   * texto que el conector entrega para ese valor, y nulo para un nulo. Con ella se agrupa, se
-   * filtra por texto y se aplican los permisos por fila, así que una que junte dos textos
-   * distintos mostraría filas de más.
+   * The expression that gives the text of a value, compared letter by letter: without merging
+   * capitals, accents or spaces. `{x}` is the column, and can go more than once. It has to give the
+   * same text the connector delivers for that value, and null for a null. With it one groups,
+   * filters by text and applies row permissions, so one that merged two different texts would show
+   * extra rows.
    */
   readonly exactText: string;
   /**
-   * La fuente no sabe escribir un número aproximado (`float`) como lo entrega el conector: su
-   * texto lo redondea. Entonces el motor lee esas columnas tal cual, para listarlas y agrupar, y
-   * no suma, promedia, saca el menor o el mayor ni filtra por valor sobre ellas en la fuente.
+   * The source does not know how to write an approximate number (`float`) as the connector delivers
+   * it: its text rounds it. Then the engine reads those columns as they are, to list them and
+   * group, and does not sum, average, take the minimum or maximum or filter by value on them at the
+   * source.
    */
   readonly textRoundsFloats?: boolean;
   /**
-   * `ROW_NUMBER() OVER ()` sobre una subconsulta no sigue siempre su `order by` (MySQL, con una
-   * unión de tablas). Entonces, si la consulta pide un orden, no se entrega en la fuente nada que
-   * dependa de él: las primeras filas ni los grupos sin orden propio.
+   * `ROW_NUMBER() OVER ()` over a subquery does not always follow its `order by` (MySQL, with a
+   * union of tables). Then, if the query asks for an order, nothing that depends on it is delivered
+   * at the source: not the first rows nor the groups without an order of their own.
    */
   readonly losesQueryOrder?: boolean;
   /**
-   * Filtrar una subconsulta por fuera también pierde su `order by` (MariaDB). Entonces, si la consulta
-   * pide un orden, los permisos por fila de la primera lectura los aplica la app y no la fuente.
-   * Pide `losesQueryOrder`.
+   * Filtering a subquery from outside also loses its `order by` (MariaDB). Then, if the query asks for
+   * an order, the row permissions of the first read are applied by the app and not by the source. It
+   * asks for `losesQueryOrder`.
    */
   readonly filteringLosesOrder?: boolean;
 
-  // ── Lo que una fuente hace distinto de las demás (ADR 0288). Sin ellos, hace lo de siempre. ──
+  // ── What a source does differently from the rest (ADR 0288). Without them, it does the usual. ──
 
   /**
-   * Dentro de otra consulta la fuente no acepta `with`, un `option (…)` final ni un `order by` que no
-   * corte filas. El motor sube el `with`, baja el `option` y quita el orden o le pone `offset 0 rows`.
-   * Pide marcas con número o nombre: con `?`, mover el texto cambiaría a qué valor le toca cada una.
+   * Inside another query the source does not accept `with`, a final `option (…)` or an `order by` that
+   * does not cut rows. The engine moves the `with` up, moves the `option` down and removes the order
+   * or adds `offset 0 rows` to it. It asks for placeholders with a number or a name: with `?`, moving
+   * the text would change which value goes to each one.
    */
   readonly plainSubqueries?: true;
   /**
-   * Al comparar, la fuente junta textos distintos aunque `exactText` diga cómo compararlos (ignora los
-   * espacios del final). Una expresión de `{x}`, el texto ya exacto, que solo es igual para textos
-   * iguales, y nula para un nulo. Con ella se comparan, y se agrupa además por ella.
+   * On comparing, the source merges different texts even if `exactText` says how to compare them (it
+   * ignores trailing spaces). An expression of `{x}`, the already exact text, which is equal only for
+   * equal texts, and null for a null. They are compared with it, and also grouped by it.
    */
   readonly distinctText?: string;
   /**
-   * Lo mismo para los bytes, si la fuente ignora los ceros del final. Pruébala agrupando muchas filas
-   * desordenadas: si la fuente cree que respeta el orden de los bytes, parte los grupos.
+   * The same for bytes, if the source ignores trailing zeros. Test it by grouping many unordered
+   * rows: if the source believes it respects the byte order, it splits the groups.
    */
   readonly distinctBinary?: string;
   /**
-   * La fuente no guarda nada que el conector entregue como nulo (`NaN`, infinitos, fechas fuera de los
-   * años 0001 a 9999), y todo lo que entrega como número se compara con un número. Entonces esas
-   * columnas se leen tal cual.
+   * The source holds nothing the connector delivers as null (`NaN`, infinities, dates outside years
+   * 0001 to 9999), and everything it delivers as a number is compared with a number. Then those
+   * columns are read as they are.
    */
   readonly plainValues?: true;
   /**
-   * Hay columnas de fecha y hora cuya fracción de segundo la fuente compara con otra precisión que la
-   * que entrega. Entonces no se filtra en la fuente por una hora con fracción de segundo.
+   * There are date and time columns whose fraction of a second the source compares with a precision
+   * other than the one it delivers. Then no filtering is done at the source by a time with a fraction
+   * of a second.
    */
   readonly roundsClock?: true;
-  /** Lo que va en el `order by` de `ROW_NUMBER() OVER (…)` si la fuente exige uno y no se pide ninguno. */
+  /**
+   * What goes in the `order by` of `ROW_NUMBER() OVER (…)` if the source demands one and none is asked
+   * for.
+   */
   readonly rowNumberOrder?: string;
-  /** La función que cuenta sin desbordarse, si `COUNT` se desborda. */
+  /** The function that counts without overflowing, if `COUNT` overflows. */
   readonly countFunction?: string;
-  /** El tipo en que se suman los enteros, si la fuente suma en el de la columna y se desborda. */
+  /** The type integers are summed in, if the source sums in the column's and overflows. */
   readonly integerTotals?: string;
 }
 
 /**
- * Las operaciones de una fórmula que cada fuente escribe a su modo, y cuántos huecos lleva cada
- * una. Lo demás (`+ - *`, comparar, `CASE WHEN`, `COALESCE`, `IN`, `AND`, `OR`, `NOT`, `IS NULL`,
- * `ABS`, `TRIM(BOTH … FROM …)`) se escribe igual en todas.
+ * The operations of a formula that each source writes its own way, and how many slots each one has.
+ * The rest (`+ - *`, comparing, `CASE WHEN`, `COALESCE`, `IN`, `AND`, `OR`, `NOT`, `IS NULL`,
+ * `ABS`, `TRIM(BOTH … FROM …)`) is written the same in all.
  *
- * Toda operación da vacío si le falta un argumento, y con los mismos datos da lo mismo que el
- * cálculo del servidor (`@mixto/core/formula`): lo prueba la conformidad, con fórmulas al azar.
+ * Every operation gives empty if an argument is missing, and with the same data gives the same as
+ * the server's calculation (`@mixto/core/formula`): conformance tests it, with random formulas.
  */
 export const FORMULA_OPERATIONS = {
-  // ── Obligatorias ──
-  /** Un entero o un decimal, a un número exacto que no pierde cifras ni decimales. */
+  // ── Mandatory ──
+  /** An integer or a decimal, to an exact number that loses neither digits nor decimals. */
   exact: 1,
-  /** Cualquier número, a uno aproximado de doble precisión. */
+  /** Any number, to an approximate one of double precision. */
   float: 1,
   /**
-   * Uno aproximado, al exacto de sus 15 cifras. Un empate va a la cifra par. Si la fuente tiene tope
-   * (`exactNumbers`), a uno muy chico se le corta en el último decimal, alejándolo del cero.
+   * An approximate one, to the exact one of its 15 digits. A tie goes to the even digit. If the
+   * source has a cap (`exactNumbers`), a very small one is cut at the last decimal, moving it away
+   * from zero.
    */
   fifteen: 1,
-  /** Un texto que llega como parámetro, con su tipo. */
+  /** A text that arrives as a parameter, with its type. */
   text: 1,
-  /** Dos aproximados; vacío si el divisor es cero. */
+  /** Two approximates; empty if the divisor is zero. */
   divide: 2,
   /**
-   * `{1}` calculado con `{0}` puesto una sola vez, como la columna `v` de la tabla `{2}`. La fuente
-   * no puede volver a copiar `{0}` adentro: anidado, lo copiaría sin fin. Puede escribir además `{3}`, el
-   * tipo de `{0}` (`valueTypes`).
+   * `{1}` calculated with `{0}` placed only once, as column `v` of table `{2}`. The source cannot copy
+   * `{0}` inside again: nested, it would copy it without end. It may also write `{3}`, the type of `{0}`
+   * (`valueTypes`).
    */
   once: 3,
   /**
-   * La consulta `{0}` de forma que nada de afuera se calcule sobre las filas que su `WHERE` deja
-   * fuera: un error de una fórmula delataría una fila que quien pregunta no puede ver.
+   * Query `{0}` in such a way that nothing outside is calculated over the rows its `WHERE` leaves
+   * out: an error of a formula would give away a row that whoever asks cannot see.
    */
   barrier: 1,
 
-  // ── Los límites de la fuente (`exactNumbers`). Sin ellos no hacen falta. ──
-  /** El mismo número exacto si cabe; si no, la consulta falla. */
+  // ── The limits of the source (`exactNumbers`). Without them they are not needed. ──
+  /** The same exact number if it fits; if not, the query fails. */
   fits: 1,
-  /** El producto de dos exactos. Falla si entre los dos tienen más decimales de los que caben. */
+  /**
+   * The product of two exact ones. It fails if between the two they have more decimals than fit.
+   */
   multiply: 2,
   /**
-   * Uno aproximado, al aproximado que se escribe con esas 15 cifras. Con él se comparan: el exacto de
-   * uno muy chico no cabe.
+   * An approximate one, to the approximate one written with those 15 digits. They are compared with
+   * it: the exact one of a very small one does not fit.
    */
   short_float: 1,
 
   /**
-   * Una columna lógica, igual que sale una comparación. Solo si en la fuente no son lo mismo. El
-   * resultado puede llegar como 1 y 0.
+   * A logical column, just as a comparison comes out. Only if in the source they are not the same.
+   * The result may arrive as 1 and 0.
    */
   condition: 1,
   /**
-   * Una condición, al valor lógico que se puede entregar, guardar y comparar: verdadero, falso o vacío.
-   * Solo si en la fuente una condición no es un valor (ADR 0291). Pide `condition`, que es la vuelta.
+   * A condition, to the logical value that can be delivered, stored and compared: true, false or empty.
+   * Only if in the source a condition is not a value (ADR 0291). It asks for `condition`, which is the
+   * way back.
    */
   flag: 1,
 
-  // ── Número. Los de aquí son exactos; `{1}` de `round` es un entero escrito, con signo. ──
-  /** La mitad se aleja del cero. */
+  // ── Number. The ones here are exact; `{1}` of `round` is a written integer, with a sign. ──
+  /** The half moves away from zero. */
   round: 2,
   floor: 1,
   ceiling: 1,
-  /** Sin sus decimales. */
+  /** Without its decimals. */
   truncate: 1,
-  /** Uno exacto sin decimales y de no más de mil millones, al entero que piden las de abajo. */
+  /**
+   * An exact one without decimals and of no more than a thousand million, to the integer the ones
+   * below ask for.
+   */
   whole: 1,
 
-  // ── Texto. Se cuenta en letras (puntos de código) y se compara letra por letra. ──
+  // ── Text. It is counted in letters (code points) and compared letter by letter. ──
   concat: 2,
-  /** Sin los espacios de los dos lados, y solo los espacios. Sin ella, `TRIM(BOTH ' ' FROM {0})`. */
+  /** Without the spaces on both sides, and only spaces. Without it, `TRIM(BOTH ' ' FROM {0})`. */
   trim: 1,
   length: 1,
-  /** `{1}` es cero o más. */
+  /** `{1}` is zero or more. */
   left: 2,
   right: 2,
-  /** Desde la letra `{1}`, que es 1 o más, `{2}` letras. */
+  /** From letter `{1}`, which is 1 or more, `{2}` letters. */
   mid: 3,
   upper: 1,
   lower: 1,
   contains: 2,
   starts_with: 2,
-  /** `{1}` nunca es un texto sin letras. */
+  /** `{1}` is never a text without letters. */
   replace: 3,
   /**
-   * Un texto que no se puede dar: la consulta entera falla. `{0}` es su largo. Tiene que fallar al
-   * calcular la fila, y no al preparar la consulta.
+   * A text that cannot be given: the whole query fails. `{0}` is its length. It has to fail on
+   * calculating the row, and not on preparing the query.
    */
   too_long: 1,
 
-  // ── Fecha. `{0}` es una fecha, salvo donde dice otra cosa. ──
-  /** La hora de reloj de un instante en la zona `{1}`, un texto. Vacía fuera de 0001 a 9999. */
+  // ── Date. `{0}` is a date, except where it says otherwise. ──
+  /** The clock time of an instant in zone `{1}`, a text. Empty outside 0001 to 9999. */
   instant_clock: 2,
-  /** El día de una hora de reloj. */
+  /** The day of a clock time. */
   clock_date: 1,
-  /** La hora, de 0 a 23, de una hora de reloj. */
+  /** The hour, from 0 to 23, of a clock time. */
   clock_hour: 1,
   year: 1,
   quarter: 1,
   month: 1,
   day: 1,
-  /** De 1 a 7. `{1}` es cuántos días correr: 0 si la semana parte el lunes, 1 si parte el domingo. */
+  /**
+   * From 1 to 7. `{1}` is by how many days to shift: 0 if the week starts on Monday, 1 if it starts
+   * on Sunday.
+   */
   weekday: 2,
-  /** Año, mes y día, exactos. Vacía si no son enteros o esa fecha no existe entre 0001 y 9999. */
+  /**
+   * Year, month and day, exact. Empty if they are not integers or that date does not exist between
+   * 0001 and 9999.
+   */
   make_date: 3,
-  /** `{1}`, igual que en `weekday`. Vacío si cae antes del año 0001. */
+  /** `{1}`, the same as in `weekday`. Empty if it falls before year 0001. */
   week_start: 2,
   month_start: 1,
   quarter_start: 1,
   year_start: 1,
-  /** `{1}` es un `whole` de hasta cuatro millones, con signo. Vacía fuera de 0001 a 9999. */
+  /** `{1}` is a `whole` of up to four million, with a sign. Empty outside 0001 to 9999. */
   add_days: 2,
   /**
-   * `{1}` es un `whole` de hasta ciento veinte mil, con signo. Un 31 se recorta al fin de mes.
-   * Vacía fuera de los años 0001 a 9999.
+   * `{1}` is a `whole` of up to a hundred and twenty thousand, with a sign. A 31 is trimmed to the
+   * end of the month. Empty outside years 0001 to 9999.
    */
   add_months: 2,
-  /** De la primera a la segunda: días, y comienzos de semana, mes, trimestre y año. */
+  /** From the first to the second: days, and beginnings of week, month, quarter and year. */
   diff_days: 2,
-  /** `{2}`, igual que en `weekday`. */
+  /** `{2}`, the same as in `weekday`. */
   diff_weeks: 3,
   diff_months: 2,
   diff_quarters: 2,
@@ -457,7 +481,7 @@ export const FORMULA_OPERATIONS = {
 } as const;
 export type FormulaOperation = keyof typeof FORMULA_OPERATIONS;
 
-/** Las que faltan si la fuente dice hasta dónde guarda un número exacto. */
+/** The ones that are missing if the source says up to where it holds an exact number. */
 const LIMITED_FORMULA_OPERATIONS = [
   "fits",
   "multiply",
@@ -475,64 +499,66 @@ export const REQUIRED_FORMULA_OPERATIONS = [
 ] as const satisfies readonly FormulaOperation[];
 
 /**
- * Una plantilla por operación, con sus huecos numerados: `"divide": "({0} / NULLIF({1}, 0))"`. Un
- * hueco puede ir más de una vez. La que falte no se calcula en esta fuente.
+ * One template per operation, with its numbered slots: `"divide": "({0} / NULLIF({1}, 0))"`. A slot
+ * can go more than once. The one that is missing is not calculated in this source.
  */
 export type SourceFormulas = Readonly<
   Record<(typeof REQUIRED_FORMULA_OPERATIONS)[number], string>
 > &
   Readonly<Partial<Record<FormulaOperation, string>>>;
 
-// ── Recurso ────────────────────────────────────────────────────────────────────────────
+// ── Resource ────────────────────────────────────────────────────────────────────────────
 
-/** Una extensión que el conector lee como texto, y en qué codificaciones puede venir. */
+/** An extension the connector reads as text, and in which encodings it may come. */
 export interface UploadTextDeclaration {
-  /** Una de las extensiones aceptadas (`extensions`). */
+  /** One of the accepted extensions (`extensions`). */
   readonly extension: string;
   /**
-   * Las codificaciones en que puede venir, con su nombre de `TEXT_ENCODINGS`: al menos una, sin
-   * repetir. Son las que el conector sabe leer, no una lista de buenos deseos: la plataforma acepta
-   * un archivo que sea texto en cualquiera de ellas.
+   * The encodings it may come in, with their name of `TEXT_ENCODINGS`: at least one, without
+   * repeating. They are the ones the connector knows how to read, not a wish list: the platform
+   * accepts a file that is text in any of them.
    */
   readonly encodings: readonly TextEncoding[];
 }
 
-/** El contenido lo sube una persona (un archivo). */
+/** A person uploads the content (a file). */
 export interface UploadDeclaration {
-  /** Las extensiones aceptadas, sin punto y en minúsculas. */
+  /** The accepted extensions, without a dot and in lowercase. */
   readonly extensions: readonly string[];
   /**
-   * Cuáles de esas extensiones son texto, y en qué codificaciones. Al completar una subida de una
-   * de ellas, la plataforma revisa que el comienzo sea texto en alguna de esas codificaciones, y
-   * si no lo es la rechaza (`not_text`) sin llamar al conector. Una extensión aceptada que no está
-   * aquí no es texto (un libro de cálculo, que es un zip): la plataforma no revisa si es texto, y
-   * lo que trae queda a cargo del conector. No tiene valor por defecto: `[]` dice que ninguna es
-   * texto.
+   * Which of those extensions are text, and in which encodings. On completing an upload of one of
+   * them, the platform checks that the beginning is text in one of those encodings, and if not it
+   * rejects it (`not_text`) without calling the connector. An accepted extension that is not here
+   * is not text (a workbook, which is a zip): the platform does not check whether it is text, and
+   * what it brings is the connector's charge. It has no default value: `[]` says that none is text.
    */
   readonly text: readonly UploadTextDeclaration[];
 }
 
 export interface ResourceDeclaration {
-  /** Los campos que definen qué se lee y cómo: una ruta, un separador, una hoja. */
+  /** The fields that define what is read and how: a path, a separator, a sheet. */
   readonly fields: readonly ResourceField[];
-  /** El contenido lo sube una persona. Sin esto, el conector va a buscar el contenido a su fuente. */
+  /**
+   * A person uploads the content. Without this, the connector goes to fetch the content from its
+   * source.
+   */
   readonly upload?: UploadDeclaration;
 }
 
-// ── Manifiesto ─────────────────────────────────────────────────────────────────────────
+// ── Manifest ─────────────────────────────────────────────────────────────────────────
 
 interface ManifestBase {
-  /** Versión del contrato para la que fue escrito. */
+  /** Version of the contract it was written for. */
   readonly contract: typeof CONNECTOR_CONTRACT_VERSION;
-  /** Nombre estable del conector. Queda guardado en cada conexión: no se cambia. */
+  /** Stable name of the connector. It stays stored in each connection: it is not changed. */
   readonly id: string;
-  /** Versión del conector, con tres números: `1.4.0`. */
+  /** Version of the connector, with three numbers: `1.4.0`. */
   readonly version: string;
   readonly name: LocalizedText;
   readonly description?: LocalizedText;
   /**
-   * Un dibujo SVG, como texto. La interfaz lo muestra solo como imagen, nunca lo inserta como
-   * parte de la página, así lo que traiga dentro no se ejecuta.
+   * An SVG drawing, as text. The interface shows it only as an image, never inserts it as part of
+   * the page, so whatever it brings inside does not run.
    *
    * With `currentColor` it is only a shape, and the theme paints it. With its own colors, they are
    * kept, and they have to be visible on a light and on a dark background (ADR 0294).
@@ -543,11 +569,12 @@ interface ManifestBase {
   readonly capabilities: readonly Capability[];
   readonly requirements: readonly Requirement[];
   /**
-   * El conector no lee ni consulta con una credencial que puede escribir, ni con una que no pudo
-   * comprobar (ADR 0286). Opcional. Lo declara quien no tiene otra forma de garantizar que no se
-   * escribe. Con él, una prueba de conexión que no termina en `not_detected` dice que con esa
-   * credencial no se va a consultar. No va junto con `read_only_session`, que promete lo contrario:
-   * consultar sin escribir aunque la credencial pueda.
+   * The connector does not read or query with a credential that can write, nor with one it could
+   * not check (ADR 0286). Optional. It is declared by one that has no other way of guaranteeing
+   * that nothing is written. With it, a connection test that does not end in `not_detected` says
+   * that with that credential nothing will be queried. It does not go together with
+   * `read_only_session`, which promises the opposite: querying without writing even if the
+   * credential can.
    */
   readonly requiresReadOnlyCredential?: true;
 }
@@ -564,17 +591,17 @@ export interface RowsManifest extends ManifestBase {
 
 export type ConnectorManifest = SqlManifest | RowsManifest;
 
-/** Los datos de la conexión ya validados, con el tipo de cada campo. */
+/** The already validated connection data, with the type of each field. */
 export type ConfigOf<M extends ConnectorManifest> = FieldValuesOf<M["config"]["fields"]>;
 
-/** Las opciones de un recurso ya validadas, con el tipo de cada campo. */
+/** The already validated options of a resource, with the type of each field. */
 export type ResourceOptionsOf<M extends ConnectorManifest> = M extends {
   readonly resource: { readonly fields: infer F extends readonly ConnectorField[] };
 }
   ? FieldValuesOf<F>
   : Record<string, never>;
 
-// ── El esquema ─────────────────────────────────────────────────────────────────────────
+// ── The schema ─────────────────────────────────────────────────────────────────────────
 
 const ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const VERSION = /^\d{1,5}\.\d{1,5}\.\d{1,5}$/;
@@ -599,28 +626,28 @@ const manifestBase = {
 };
 
 /**
- * El nombre de un tipo en la fuente: de una a cinco palabras y, si quiere, su tamaño entre
- * paréntesis (`bigint`, `double precision`, `numeric(38, 9)`). Va escrito en la consulta, así
- * que no admite nada más: ni comillas, ni signos, ni comentarios.
+ * The name of a type in the source: from one to five words and, if wanted, its size in parentheses
+ * (`bigint`, `double precision`, `numeric(38, 9)`). It goes written in the query, so it admits
+ * nothing else: no quotes, no signs, no comments.
  */
 const SOURCE_TYPE_NAME =
   /^[A-Za-z][A-Za-z0-9_]*(?: [A-Za-z][A-Za-z0-9_]*){0,4}(?:\(\d{1,4}(?:, ?\d{1,4})?\))?$/;
 const sourceTypeNameSchema = z.string().max(60).regex(SOURCE_TYPE_NAME);
 
-/** El de una columna, que además puede decir cómo se comparan sus letras (`… collate …`). */
+/** That of a column, which can also say how its letters are compared (`… collate …`). */
 const storedTypeSchema = z
   .string()
   .max(120)
   .regex(/^[A-Za-z][A-Za-z0-9_]*(?:\(\d{1,4}(?:, ?\d{1,4})?\))?(?: [A-Za-z][A-Za-z0-9_]*){0,8}$/);
 
-/** Una expresión con `{x}`, sin nada que abra otra sentencia o un comentario. */
+/** An expression with `{x}`, with nothing that opens another statement or a comment. */
 const EXACT_TEXT_TEMPLATE = /^(?!.*(?:;|--|\/\*)).*\{x\}.*$/;
 const exactTemplateSchema = z
   .string()
   .max(200)
   .regex(EXACT_TEXT_TEMPLATE, { error: "must use {x} and hold a single expression" });
 
-/** Una plantilla de fórmula: todos sus huecos, ninguno de más, y una sola expresión. */
+/** A formula template: all its slots, none extra, and a single expression. */
 const formulaTemplate = (slots: number, optional = 0) =>
   z
     .string()
@@ -628,7 +655,7 @@ const formulaTemplate = (slots: number, optional = 0) =>
     .refine(
       (text) => {
         if (/;|--|\/\*/.test(text)) return false;
-        // Lo que va entre comillas es texto de la fuente: puede llevar llaves, pero no un hueco.
+        // What goes between quotes is text of the source: it may carry braces, but not a slot.
         const quoted = /'[^']*'/g;
         if ((text.match(quoted) ?? []).some((words) => /\{\d\}/.test(words))) return false;
         const code = text.replaceAll(quoted, "''");
@@ -721,14 +748,14 @@ const dialectSchema = z.strictObject({
 const EXTENSION = /^[a-z0-9]{1,10}$/;
 const MAX_UPLOAD_EXTENSIONS = 20;
 
-/** El mensaje de un dato que falta, para que diga qué hay que escribir. */
+/** The message of a missing piece of data, so that it says what has to be written. */
 const missing = (what: string) => (issue: { readonly input: unknown }) =>
   issue.input === undefined ? `missing: ${what}` : undefined;
 
 const uploadTextSchema = z.strictObject({
   extension: z.string().regex(EXTENSION),
-  // Que cada una sea de `TEXT_ENCODINGS` lo revisa `coherenceProblems`, con un mensaje que dice
-  // cuál escribir.
+  // That each one is of `TEXT_ENCODINGS` is checked by `coherenceProblems`, with a message that
+  // says which to write.
   encodings: z
     .array(z.string().max(40), {
       error: missing("the encodings this text extension can come in (see TEXT_ENCODINGS)"),
@@ -764,7 +791,7 @@ function hasRepeats(items: readonly string[]): boolean {
   return new Set(items).size !== items.length;
 }
 
-/** Lo que el esquema no ve: reglas entre partes del manifiesto. */
+/** What the schema does not see: rules between parts of the manifest. */
 function coherenceProblems(manifest: ConnectorManifest): ManifestProblem[] {
   const problems: ManifestProblem[] = [];
   const add = (path: string, problem: string) => problems.push({ path, problem });
@@ -830,7 +857,7 @@ function coherenceProblems(manifest: ConnectorManifest): ManifestProblem[] {
   }
   for (const problem of fieldListProblems(manifest.resource.fields))
     add("resource.fields", problem);
-  // El esquema acepta cualquier campo; que aquí no haya secretos es regla del manifiesto.
+  // The schema accepts any field; that there are no secrets here is a manifest rule.
   const resourceFields: readonly ConnectorField[] = manifest.resource.fields;
   for (const field of resourceFields) {
     if (field.kind === "secret") {
@@ -851,7 +878,7 @@ function coherenceProblems(manifest: ConnectorManifest): ManifestProblem[] {
   return problems;
 }
 
-/** Lo que no tiene sentido en la declaración de cuáles extensiones son texto. */
+/** What does not make sense in the declaration of which extensions are text. */
 function uploadTextProblems(upload: UploadDeclaration): ManifestProblem[] {
   const problems: ManifestProblem[] = [];
   const add = (path: string, problem: string) => problems.push({ path, problem });
@@ -865,7 +892,8 @@ function uploadTextProblems(upload: UploadDeclaration): ManifestProblem[] {
       add(`${at}.extension`, `"${entry.extension}" is declared as text more than once`);
     }
     seen.add(entry.extension);
-    // El esquema solo comprobó que son textos: aquí se mira que la plataforma los conozca.
+    // The schema only checked that they are texts: here it is looked at that the platform knows
+    // them.
     const encodings: readonly string[] = entry.encodings;
     encodings.forEach((name, position) => {
       if (!isTextEncoding(name)) add(`${at}.encodings.${position}`, unknownEncodingProblem(name));
@@ -876,12 +904,12 @@ function uploadTextProblems(upload: UploadDeclaration): ManifestProblem[] {
 }
 
 export interface ManifestProblem {
-  /** Dónde está el problema, como `config.fields.0.key`. */
+  /** Where the problem is, like `config.fields.0.key`. */
   readonly path: string;
   readonly problem: string;
 }
 
-/** Quita las claves sin valor: un campo opcional que no viene, no existe. */
+/** Removes the keys without value: an optional field that does not come does not exist. */
 function withoutUndefined(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(withoutUndefined);
   if (value === null || typeof value !== "object") return value;
@@ -901,15 +929,15 @@ function deepFreeze<T>(value: T): T {
 }
 
 /**
- * Revisa un manifiesto y devuelve una copia que nadie puede cambiar. Lanza un error que nombra
- * cada problema y dónde está.
+ * Checks a manifest and returns a copy no one can change. It throws an error that names each
+ * problem and where it is.
  */
 export function parseManifest(input: unknown): ConnectorManifest {
   const result = manifestSchema.safeParse(input);
   let manifest: ConnectorManifest | undefined;
   let problems: ManifestProblem[];
   if (result.success) {
-    // El esquema ya comprobó la forma. La copia sale llana y sin claves vacías.
+    // The schema already checked the shape. The copy comes out plain and without empty keys.
     manifest = withoutUndefined(result.data) as ConnectorManifest;
     problems = coherenceProblems(manifest);
   } else {
@@ -927,9 +955,9 @@ export function parseManifest(input: unknown): ConnectorManifest {
   return deepFreeze(manifest);
 }
 
-// ── Ayudas ─────────────────────────────────────────────────────────────────────────────
+// ── Helpers ─────────────────────────────────────────────────────────────────────────────
 
-/** Lo que el conector exige y la instalación no ofrece. Vacío si se puede usar. */
+/** What the connector demands and the installation does not offer. Empty if it can be used. */
 export function missingRequirements(
   manifest: ConnectorManifest,
   offered: readonly Requirement[],
@@ -937,7 +965,7 @@ export function missingRequirements(
   return manifest.requirements.filter((requirement) => !offered.includes(requirement));
 }
 
-/** Un nombre con caracteres de control no es un nombre: no se cita, se rechaza. */
+/** A name with control characters is not a name: it is not quoted, it is rejected. */
 function assertName(name: string): void {
   if (name.length === 0 || name.length > 1000 || hasControlCharacters(name)) {
     throw new AppError("validation_failed", "An identifier must be 1 to 1000 visible characters", {
@@ -946,7 +974,7 @@ function assertName(name: string): void {
   }
 }
 
-/** La comilla que abre y la que cierra un nombre, en cada estilo. */
+/** The quote that opens and the one that closes a name, in each style. */
 const QUOTE_MARKS = {
   double_quote: ['"', '"'],
   backtick: ["`", "`"],
@@ -954,8 +982,8 @@ const QUOTE_MARKS = {
 } as const satisfies Record<IdentifierQuote, readonly [string, string]>;
 
 /**
- * Cita un nombre de la fuente (tabla, columna) como lo pide el dialecto. Lo que el nombre
- * traiga dentro queda encerrado: nunca cierra las comillas.
+ * Quotes a name of the source (table, column) as the dialect asks. What the name brings inside
+ * stays enclosed: it never closes the quotes.
  */
 export function quoteIdentifier(dialect: SqlDialect, name: string): string {
   assertName(name);
@@ -964,12 +992,12 @@ export function quoteIdentifier(dialect: SqlDialect, name: string): string {
     case "doubled":
       return `${open}${name.replaceAll(close, close + close)}${close}`;
     case "backslash":
-      // Primero la barra: si no, la que se antepone a la comilla se escaparía de nuevo.
+      // First the backslash: if not, the one put before the quote would be escaped again.
       return `${open}${name.replaceAll("\\", "\\\\").replaceAll(close, `\\${close}`)}${close}`;
   }
 }
 
-/** El nombre completo de un recurso del catálogo, citado tramo por tramo. */
+/** The full name of a catalog resource, quoted segment by segment. */
 export function qualifiedName(dialect: SqlDialect, path: readonly string[]): string {
   if (path.length === 0) {
     throw new AppError("validation_failed", "A resource path needs at least one segment", {
@@ -985,20 +1013,20 @@ export function isParamName(value: unknown): value is string {
   return typeof value === "string" && PARAM_NAME.test(value);
 }
 
-/** Lo que la marca necesita saber de su parámetro. Todo `QueryParam` lo trae. */
+/** What the placeholder needs to know of its parameter. Every `QueryParam` brings it. */
 export interface PlaceholderParam {
-  /** Nombre puesto por el motor (`p1`, `p2`). */
+  /** Name set by the engine (`p1`, `p2`). */
   readonly name: string;
-  /** Su tipo común. */
+  /** Its common type. */
   readonly type: string;
-  /** Su valor: en un `datetime`, dice si es un instante o una hora de reloj. */
+  /** Its value: in a `datetime`, it says whether it is an instant or a clock time. */
   readonly value: unknown;
 }
 
 /**
- * Con qué nombre de tipo se busca la marca de un parámetro, o `undefined` si va sin tipo: el
- * texto, y lo que no es un tipo de parámetro. Un `datetime` nulo no dice cuál de los dos es: va
- * como hora de reloj.
+ * Under which type name the placeholder of a parameter is looked up, or `undefined` if it goes
+ * without type: text, and what is not a parameter type. A null `datetime` does not say which of the
+ * two it is: it goes as a clock time.
  */
 export function parameterTypeKey(type: string, value: unknown): ParameterTypeKey | undefined {
   if (type === "datetime") {
@@ -1007,7 +1035,7 @@ export function parameterTypeKey(type: string, value: unknown): ParameterTypeKey
   return PARAMETER_TYPE_KEYS.find((key) => key === type && key !== "instant");
 }
 
-/** La marca sola, en el estilo del dialecto. */
+/** The bare placeholder, in the dialect style. */
 function bareMarker(parameters: ParameterStyle, position: number, name: string): string {
   switch (parameters.style) {
     case "numbered":
@@ -1022,13 +1050,14 @@ function bareMarker(parameters: ParameterStyle, position: number, name: string):
 }
 
 /**
- * La marca que va en el texto de la consulta para el parámetro número `position` (desde 1). Si
- * el dialecto declara el nombre de su tipo en la fuente (`parameterTypes`), va con él, en la
- * forma estándar: `CAST($1 AS bigint)`. Con el estilo `inline` no hay marcas: el valor lo escribe
- * `literal`.
+ * The placeholder that goes in the query text for parameter number `position` (from 1). If the
+ * dialect declares the name of its type in the source (`parameterTypes`), it goes with it, in the
+ * standard form: `CAST($1 AS bigint)`. With the `inline` style there are no placeholders: the value
+ * is written by `literal`.
  *
- * `typed: false` pide la marca sola aunque el dialecto declare el tipo. Es para un valor que va
- * siempre junto a una columna que le da tipo: cada elemento de una lista (`id in ({{ids}})`).
+ * `typed: false` asks for the bare placeholder even if the dialect declares the type. It is for a
+ * value that always goes next to a column that gives it a type: each element of a list
+ * (`id in ({{ids}})`).
  */
 export function placeholder(
   dialect: SqlDialect,
@@ -1044,7 +1073,7 @@ export function placeholder(
   const key = parameterTypeKey(param.type, param.value);
   const sourceType = key === undefined ? undefined : dialect.parameterTypes?.[key];
   if (sourceType === undefined) return marker;
-  // El esquema del manifiesto ya lo revisó. Un dialecto armado a mano no pasó por ahí.
+  // The manifest schema already checked it. A dialect built by hand did not go through there.
   if (!SOURCE_TYPE_NAME.test(sourceType)) {
     throw new AppError("internal", "The dialect declares a parameter type that is not a type name");
   }

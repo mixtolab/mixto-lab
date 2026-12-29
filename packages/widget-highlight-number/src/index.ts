@@ -1,4 +1,4 @@
-/** El número destacado con texto (ADR 0209): una cifra grande y, debajo, lo que la explica. */
+/** The highlighted number with text (ADR 0209): a large figure and, below, what explains it. */
 import type { LocalizedText, WidgetDefinition } from "@mixto/widgets";
 import { ABBREVIATE_VALUE_LABELS, FORMAT_VALUE_LABELS } from "@mixto/widgets-kit/option-labels";
 import { FORM_FIELDS } from "@mixto/widgets-kit/series-schema";
@@ -25,9 +25,9 @@ export const widget: WidgetDefinition = {
   versions: {
     1: {
       size: {
-        // Dos filas de 100 px en tableta y escritorio: la cifra y unos cuatro renglones de texto,
-        // como la tarjeta a su lado. En teléfono va a lo ancho, el texto ocupa menos renglones y
-        // una fila basta: la celda crece hasta su contenido (ADR 0173, regla 2 de diseño).
+        // Two rows of 100 px on tablet and desktop: the figure and some four lines of text, like
+        // the card at its side. On a phone it goes full width, the text takes fewer lines and one
+        // row is enough: the cell grows to its content (ADR 0173, design rule 2).
         phone: { min: { w: 6, h: 1 }, recommended: { w: 12, h: 1 } },
         tablet: { min: { w: 3, h: 1 }, recommended: { w: 4, h: 2 } },
         desktop: { min: { w: 2, h: 1 }, recommended: { w: 3, h: 2 } },

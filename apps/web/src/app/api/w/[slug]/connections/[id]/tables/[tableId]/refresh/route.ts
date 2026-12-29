@@ -8,10 +8,10 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ slug: string; id: string; tableId: string }> };
 
 /**
- * Refresca a mano una tabla cargada desde un recurso: vuelve a leerlo con las opciones y los tipos
- * con que se cargó (ADR 0091). No recibe nada más. Reemplaza la tabla de una vez, y si falla (o
- * quien pide corta la petición) la tabla anterior queda entera. La respuesta cuenta el avance,
- * como la de cargar.
+ * Refreshes by hand a table loaded from a resource: reads it again with the options and types it
+ * was loaded with (ADR 0091). It receives nothing else. It replaces the table at once, and if it
+ * fails (or whoever asks cuts the request) the previous table stays whole. The response counts the
+ * progress, like that of loading.
  */
 export async function POST(request: Request, { params }: Params) {
   const { slug, id, tableId } = await params;

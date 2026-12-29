@@ -1,9 +1,10 @@
 /**
- * Lo común de las rutas JSON de la app: quién pide, leer y validar el cuerpo, y responder. Una
- * ruta nunca devuelve más de lo que dice su esquema de salida, y todo error sale con su código
- * estable (`toPublicError`): la interfaz y el agente reaccionan al código, no al texto.
+ * What the app's JSON routes have in common: who asks, reading and validating the body, and
+ * answering. A route never returns more than its output schema says, and every error comes out with
+ * its stable code (`toPublicError`): the interface and the agent react to the code, not to the
+ * text.
  *
- * A quien no es miembro del espacio se le responde 404, no 403, igual que en las pantallas.
+ * Whoever is not a member of the workspace gets 404, not 403, the same as on the screens.
  */
 import { ByteCollector, toSourceErrorData } from "@mixto/connectors";
 import { type Actor, AppError, createLogger, isAppError, toPublicError } from "@mixto/core";
@@ -17,7 +18,7 @@ import { requestInfoFrom } from "./auth/security-log";
 import { getConfig } from "./config";
 import { REQUEST_ID_HEADER } from "./request-guard";
 
-/** Código no oficial que se usa para "quien pidió cortó la petición". */
+/** Unofficial code used for "whoever asked cut the request". */
 const CLIENT_CLOSED_REQUEST = 499;
 
 export interface ApiContext {
@@ -25,12 +26,12 @@ export interface ApiContext {
   workspaceId: string;
 }
 
-/** El identificador de la petición, para seguirla en el registro. */
+/** The request identifier, to follow it in the log. */
 export function requestIdOf(request: Request): string | undefined {
   return request.headers.get(REQUEST_ID_HEADER) ?? undefined;
 }
 
-/** Quién pide y en qué espacio. Lanza `unauthenticated` o `not_found`. */
+/** Who asks and in which workspace. Throws `unauthenticated` or `not_found`. */
 export async function apiContext(slug: string): Promise<ApiContext> {
   const session = await getSession();
   if (!session) throw new AppError("unauthenticated", "Sign in required");
@@ -39,16 +40,18 @@ export async function apiContext(slug: string): Promise<ApiContext> {
   return { actor: membership.actor, workspaceId: membership.workspace.id };
 }
 
-/** Los problemas de un esquema, con el campo y el problema, nunca el valor. */
-/** Cuántos problemas dice a lo más un rechazo, y lo más largo que repite de cada parte de su ruta. */
+/** The problems of a schema, with the field and the problem, never the value. */
+/**
+ * How many problems a rejection says at most, and the longest it repeats of each part of their path.
+ */
 export const PROBLEMS_MAX = 20;
 export const PROBLEM_PATH_PART_MAX = 64;
 
 /**
- * Los problemas de un cuerpo que no calza con su esquema. La ruta de un problema puede llevar algo
- * que mandó quien pide (la clave de un objeto libre): se repite a lo más un trozo de cada parte, y a
- * lo más `PROBLEMS_MAX` problemas. Un rechazo nunca devuelve entero lo que llegó (revisión de la
- * tarea 8 de F2, K10).
+ * The problems of a body that does not fit its schema. The path of a problem may carry something
+ * sent by whoever asks (the key of a free object): at most a piece of each part is repeated, and at
+ * most `PROBLEMS_MAX` problems. A rejection never returns whole what arrived (review of F2 task 8,
+ * K10).
  */
 export function zodProblems(error: ZodError): { field: string; problem: string }[] {
   return error.issues.slice(0, PROBLEMS_MAX).map((issue) => ({
@@ -64,8 +67,8 @@ export function invalidBody(reason: string, problems: unknown[] = []): AppError 
 }
 
 /**
- * El cuerpo de la petición como texto, sin pasar del tope. El tope se mide en bytes y se corta
- * apenas se supera: un cuerpo enorme no se termina de leer ni queda en memoria.
+ * The request body as text, without going past the cap. The cap is measured in bytes and cut as
+ * soon as it is exceeded: a huge body is not read to the end nor kept in memory.
  */
 async function readText(request: Request, maxBytes: number): Promise<string> {
   return new TextDecoder().decode(await readBytes(request, maxBytes));
@@ -80,9 +83,9 @@ function parseJson(text: string): unknown {
 }
 
 /**
- * El cuerpo de la petición como bytes, sin pasar de `maxBytes`. Se corta apenas se supera: un
- * cuerpo enorme no se termina de leer ni queda en memoria. Cada trozo se copia al llegar, ver
- * `ByteCollector`. Para los trozos de un archivo.
+ * The request body as bytes, without going past `maxBytes`. It is cut as soon as it is exceeded: a
+ * huge body is not read to the end nor kept in memory. Each chunk is copied on arriving, see
+ * `ByteCollector`. For the chunks of a file.
  */
 export async function readBytes(request: Request, maxBytes: number): Promise<Uint8Array> {
   const declared = Number(request.headers.get("content-length"));
@@ -102,8 +105,8 @@ export async function readBytes(request: Request, maxBytes: number): Promise<Uin
 }
 
 /**
- * Lee el cuerpo JSON de la petición y lo valida contra su esquema. `maxBytes` es para una ruta
- * cuyo documento admite más que el tope común (una página, ADR 0159).
+ * Reads the JSON body of the request and validates it against its schema. `maxBytes` is for a route
+ * whose document admits more than the common cap (a page, ADR 0159).
  */
 export async function readBody<S extends z.ZodType>(
   request: Request,
@@ -115,7 +118,7 @@ export async function readBody<S extends z.ZodType>(
   return parsed.data;
 }
 
-/** Como `readBody`, pero un cuerpo vacío vale lo que diga `empty`. */
+/** Like `readBody`, but an empty body is worth what `empty` says. */
 export async function readOptionalBody<S extends z.ZodType>(
   request: Request,
   schema: S,
@@ -128,7 +131,7 @@ export async function readOptionalBody<S extends z.ZodType>(
   return parsed.data;
 }
 
-/** Valida las partes de la dirección (`?a=b`) contra un esquema. */
+/** Validates the parts of the address (`?a=b`) against a schema. */
 export function readQuery<S extends z.ZodType>(request: Request, schema: S): z.output<S> {
   const raw: Record<string, string> = {};
   for (const [key, value] of new URL(request.url).searchParams) raw[key] = value;
@@ -137,10 +140,10 @@ export function readQuery<S extends z.ZodType>(request: Request, schema: S): z.o
   return parsed.data;
 }
 
-/** Lo que sale de estas rutas es de una sola persona: nadie en el camino lo guarda. */
+/** What comes out of these routes belongs to a single person: nobody on the way keeps it. */
 export const NO_STORE = { "cache-control": "no-store" } as const;
 
-/** Responde con un valor que ya pasó por el esquema de salida. */
+/** Answers with a value that already went through the output schema. */
 export function respond<S extends z.ZodType>(schema: S, value: z.input<S>, status = 200): Response {
   return NextResponse.json(schema.parse(value), { status, headers: NO_STORE });
 }
@@ -151,7 +154,7 @@ export function errorResponse(error: unknown, requestId?: string): Response {
     ...(requestId ? { [REQUEST_ID_HEADER]: requestId } : {}),
   };
   if (isAppError(error)) {
-    // Un límite que dice cuándo vuelve a caber lo dice también en la cabecera estándar (ADR 0125).
+    // A limit that says when there is room again also says it in the standard header (ADR 0125).
     const wait = error.details.retryAfterSeconds;
     if (error.code === "rate_limited" && typeof wait === "number" && wait > 0) {
       headers["retry-after"] = String(Math.ceil(wait));
@@ -159,7 +162,7 @@ export function errorResponse(error: unknown, requestId?: string): Response {
     return NextResponse.json({ error: toPublicError(error) }, { status: error.status, headers });
   }
   if (error instanceof ZodError) {
-    // Una respuesta que no calza con su esquema es un defecto de la app, no de quien pide.
+    // A response that does not fit its schema is a defect of the app, not of whoever asks.
     const logger = createLogger({ level: getConfig().LOG_LEVEL });
     logger.error("api.output_invalid", { problems: zodProblems(error), requestId });
     return NextResponse.json({ error: toPublicError(error) }, { status: 500, headers });
@@ -170,10 +173,10 @@ export function errorResponse(error: unknown, requestId?: string): Response {
 }
 
 /**
- * Para una vista previa: un error de la fuente lleva, además del código, lo que dijo el conector (en
- * qué línea o en qué columna está la falla), como la última línea de una carga. La usan solo rutas
- * que ya pidieron administrar la conexión y ver todas sus filas, y el conector sale de la bóveda, que
- * quita los secretos. Cualquier otro error sigue como siempre.
+ * For a preview: a source error carries, besides the code, what the connector said (in which line or
+ * column the failure is), like the last line of a load. Only routes that already asked to administer
+ * the connection and see all its rows use it, and the connector comes out of the vault, which removes
+ * the secrets. Any other error goes on as always.
  */
 export async function withSourceDetail(run: () => Promise<Response>): Promise<Response> {
   try {
@@ -188,7 +191,7 @@ export async function withSourceDetail(run: () => Promise<Response>): Promise<Re
   }
 }
 
-/** Corre una ruta: arma el contexto de quien pide y convierte cualquier error en su respuesta. */
+/** Runs a route: builds the context of whoever asks and turns any error into its response. */
 export async function handleApi(
   request: Request,
   slug: string,
@@ -200,13 +203,14 @@ export async function handleApi(
     context = await apiContext(slug);
     return await run(context);
   } catch (error) {
-    // Quien pidió se fue (cerró la pantalla a mitad de una prueba): lo que corte la ruta no es
-    // una falla nuestra. Se anota como aviso y nadie recibe la respuesta.
+    // Whoever asked left (closed the screen halfway through a test): what cuts the route is not a
+    // failure of ours. It is noted as a warning and nobody receives the response.
     if ((!isAppError(error) || error.status >= 500) && request.signal.aborted) {
       createLogger({ level: getConfig().LOG_LEVEL }).info("api.cancelled", { requestId });
       return new NextResponse(null, { status: CLIENT_CLOSED_REQUEST, headers: NO_STORE });
     }
-    // Un 403 se anota aquí, donde se vuelve respuesta: es el único punto de las rutas (ADR 0122).
+    // A 403 is noted here, where it becomes a response: it is the only point of the routes (ADR
+    // 0122).
     getSecurityLog().registerDenied(error, {
       via: "api",
       userId: context?.actor.userId,

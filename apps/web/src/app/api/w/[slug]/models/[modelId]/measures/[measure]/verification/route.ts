@@ -4,12 +4,12 @@ import { handleApi, NO_STORE, readBody } from "@/server/api";
 import { getDataModelDeps } from "@/server/data-model-api";
 import { unverifyDataModelMeasure, verifyDataModelMeasure } from "@/server/data-models";
 
-// Cada petición lee la base y la sesión: nunca se guarda una respuesta.
+// Each request reads the database and the session: a response is never saved.
 export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; modelId: string; measure: string }> };
 
-/** Marca la medida como verificada, sobre la versión publicada que se tiene a la vista. */
+/** Marks the measure as verified, on the published version in view. */
 export async function PUT(request: Request, { params }: Params) {
   const { slug, modelId, measure } = await params;
   return handleApi(request, slug, async (ctx) => {

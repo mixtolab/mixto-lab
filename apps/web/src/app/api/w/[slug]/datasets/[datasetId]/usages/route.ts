@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; datasetId: string }> };
 
-/** Dónde se usa el dataset. */
+/** Where the dataset is used. */
 export async function GET(request: Request, { params }: Params) {
   const { slug, datasetId } = await params;
   return handleApi(request, slug, async (ctx) =>

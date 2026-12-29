@@ -1,8 +1,8 @@
 /**
- * La tabla como tabla (ADR 0191): encabezado fijo, primera columna fija, totales al pie, y de las
- * filas solo las que se ven más un margen. Lo que no se dibuja lo ocupa un espaciador cuyo alto
- * sale del alto de fila del tema: un dibujo vacío de una fila de ancho y `n` de alto. Así ninguna
- * medida se escribe aquí ni hace falta un atributo `style` (ADR 0058 y 0186).
+ * The table as a table (ADR 0191): fixed header, fixed first column, totals at the foot, and of the
+ * rows only those seen plus a margin. What is not drawn is taken up by a spacer whose height comes
+ * from the theme's row height: an empty drawing one row wide and `n` high. That way no measure is
+ * written here and no `style` attribute is needed (ADR 0058 and 0186).
  */
 import { Icon, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@mixto/ui";
 import type { WidgetResult } from "@mixto/widgets";
@@ -17,10 +17,10 @@ import {
 } from "./cell";
 import { FIRST_PAINT_ROWS, type Group, rowWindow, type Sort } from "./rows";
 
-/** Lo escrito en cada columna de un total o subtotal, por la llave de la columna. */
+/** What is written in each column of a total or subtotal, by the column key. */
 export type Totals = ReadonlyMap<string, string>;
 
-/** Una fila del pie: su nombre y lo que dice en cada columna que tiene total. */
+/** A foot row: its name and what it says in each column that has a total. */
 export interface TotalRow {
   readonly key: "filtered" | "all";
   readonly label: string;
@@ -31,9 +31,9 @@ export interface GroupView {
   readonly groups: readonly Group[];
   readonly open: ReadonlySet<string>;
   readonly onToggle: (key: string) => void;
-  /** Los subtotales del grupo: los de la página o, con filtro, los de sus filas a la vista. */
+  /** The group subtotals: those of the page or, with a filter, those of its rows in sight. */
   readonly subtotals: (group: Group) => Totals;
-  /** La columna llave, para escribir el nombre del grupo. */
+  /** The key column, to write the group name. */
   readonly keyColumn: TableColumn | null;
   readonly texts: {
     readonly open: (name: string) => string;
@@ -44,42 +44,49 @@ export interface GroupView {
 
 export interface GridProps {
   readonly label: string;
-  /** Las columnas a la vista, en orden. */
+  /** The columns in sight, in order. */
   readonly cols: readonly TableColumn[];
   readonly rows: readonly (readonly unknown[])[];
-  /** Lo que se dibuja en este tramo (`groupEntries`): filas y encabezados de grupo. */
+  /** What is drawn in this stretch (`groupEntries`): rows and group headers. */
   readonly entries: ArrayLike<number>;
-  /** Cuántas entradas hay antes de este tramo y cuántas en total: para decir qué fila es cada una. */
+  /**
+   * How many entries there are before this stretch and how many in total: to say which row each one
+   * is.
+   */
   readonly offset: number;
   readonly total: number;
   readonly groupView: GroupView | null;
   readonly sort: Sort | null;
-  /** `null`: no se puede ordenar. */
+  /** `null`: it cannot be sorted. */
   readonly onSort: ((column: TableColumn) => void) | null;
   /** Each column's name carries the icon of what it holds. */
   readonly headerIcons: boolean;
-  /** Las filas del pie (forma `totals`): con filtro, la de lo filtrado y la de todo. */
+  /**
+   * The foot rows (`totals` shape): with a filter, that of what is filtered and that of everything.
+   */
   readonly totals: readonly TotalRow[];
-  /** Solo se dibujan las filas visibles, dentro de una zona con este alto máximo. */
+  /** Only the visible rows are drawn, within an area with this maximum height. */
   readonly virtual: boolean;
   readonly heightClass: string;
   readonly pinFirst: boolean;
   readonly context: CellContext;
-  /** `null`: no se eligen filas. */
+  /** `null`: no rows are chosen. */
   readonly selection: Selection | null;
-  /** Nada va debajo de la tabla y termina en su total: en una celda llega al borde de abajo. */
+  /**
+   * Nothing goes below the table and it ends at its total: in a cell it reaches the bottom edge.
+   */
   readonly flush: boolean;
 }
 
-/** El lugar de la columna con ese nombre en otro resultado (totales, subtotales), o -1. */
+/** The place of the column with that name in another result (totals, subtotals), or -1. */
 export const sameName = (result: WidgetResult, col: TableColumn) =>
   result.columns.findIndex((column) => column.name === col.column.name);
 
-/** El alto de una fila en píxeles: el ancho del dibujo de prueba, que mide una fila del tema. */
+/** The height of a row in pixels: the width of the test drawing, which measures one theme row. */
 const unitOf = (probe: RefObject<SVGSVGElement | null>) =>
   probe.current?.getBoundingClientRect().width || 0;
 
-/** Filas que no se dibujan: una caja de `count` filas de alto, medida con el alto de fila del tema. */
+/** Rows that are not drawn: a box `count` rows high, measured with the theme's row height. */
 function Spacer({ count, span }: { count: number; span: number }) {
   if (count <= 0) return null;
   return (
@@ -92,10 +99,10 @@ function Spacer({ count, span }: { count: number; span: number }) {
 }
 
 /**
- * Sin anclaje de desplazamiento (ADR 0191, punto 1). Al desplazar, la ventana de filas cambia: el
- * espaciador de arriba crece y el de abajo se achica. El navegador, por su cuenta, corre la zona
- * para que el elemento que se veía (el espaciador de abajo) quede donde estaba, y la zona salta al
- * final. Medido en Chromium: sin esto la fila 50.000 queda 2.199.472 px fuera de lugar.
+ * Without scroll anchoring (ADR 0191, point 1). On scrolling, the window of rows changes: the
+ * spacer above grows and the one below shrinks. The browser, on its own, shifts the area so that
+ * the element that was seen (the spacer below) stays where it was, and the area jumps to the end.
+ * Measured in Chromium: without this row 50,000 ends up 2,199,472 px out of place.
  */
 export const NO_SCROLL_ANCHOR = "[overflow-anchor:none]";
 
@@ -110,8 +117,8 @@ const PINNED_FOOT = "sticky left-0 bg-muted";
 const GROUP_TOGGLE = "inline-flex h-(--mx-table-row-height) items-center gap-2 font-strong";
 
 /**
- * El encabezado de un grupo: su nombre, cuántas filas tiene y el botón que lo abre o lo cierra.
- * `still` lo dibuja sin botón, para la fila que solo fija el ancho de la columna.
+ * The header of a group: its name, how many rows it has and the button that opens or closes it.
+ * `still` draws it without a button, for the row that only fixes the column width.
  */
 export function GroupToggle({
   view,
@@ -251,13 +258,13 @@ export function Grid({
                   checked={chosen}
                   onChange={() => selection.onToggle(entry)}
                 />
-                {/* Una columna de números sigue alineada a la derecha, con la casilla a la izquierda. */}
+                {/* A number column stays aligned to the right, with the checkbox on the left. */}
                 <span className={col.end ? "ml-auto" : "min-w-0"}>
                   <CellContent col={col} row={row} index={entry} context={context} />
                 </span>
               </span>
             ) : c === 0 && groupView ? (
-              // Bajo su grupo, la fila va un paso adentro.
+              // Under its group, the row goes one step in.
               <span className="block pl-5">
                 <CellContent col={col} row={row} index={entry} context={context} />
               </span>
@@ -274,7 +281,7 @@ export function Grid({
     <section
       ref={viewport}
       aria-label={label}
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: una caja con desplazamiento se opera con teclado
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: a box with scrolling is operated with the keyboard
       tabIndex={0}
       data-virtual={virtual || undefined}
       onScroll={
@@ -285,7 +292,7 @@ export function Grid({
             }
           : undefined
       }
-      // Dentro de una celda la tabla va de borde a borde, como la tarjeta que la lleva.
+      // Inside a cell the table goes edge to edge, like the card that carries it.
       className={`relative min-w-0 overflow-auto border-y-(length:--mx-border-thin) [&_td:first-child]:pl-card [&_td:last-child]:pr-card [&_th:first-child]:pl-card [&_th:last-child]:pr-card ${
         virtual
           ? `${heightClass} ${NO_SCROLL_ANCHOR} in-data-mx-cell:absolute in-data-mx-cell:inset-x-0 in-data-mx-cell:top-0 in-data-mx-cell:max-h-whole-rows`
@@ -334,14 +341,14 @@ export function Grid({
               </TableHeader>
             ))}
           </tr>
-          {/* Las filas que fijan el ancho de cada columna: sin alto y fuera de la lectura. Con
-              ellas la columna mide lo mismo se dibuje la fila que se dibuje. */}
+          {/* The rows that fix the width of each column: without height and out of reading. With
+              them the column measures the same whichever row is drawn. */}
           <tr aria-hidden data-sizer="">
             {cols.map((col, c) => (
               <TableCell
                 key={col.id}
                 numeric={col.end}
-                // La primera columna guarda el lugar de la casilla.
+                // The first column keeps the place of the checkbox.
                 className={`py-0 ${
                   c === 0
                     ? selection
@@ -402,7 +409,7 @@ export function Grid({
                     className={`whitespace-nowrap py-0 ${align(col)} ${c === 0 && pinFirst ? PINNED_FOOT : ""}`}
                   >
                     {c === 0 && totals.length > 1 && line.cells.has(col.id) ? (
-                      // Con dos totales, el nombre no se pierde si la primera columna también suma.
+                      // With two totals, the name is not lost if the first column also adds.
                       <span className="mr-2 text-caption">{line.label}</span>
                     ) : null}
                     {line.cells.get(col.id) ?? (c === 0 ? line.label : null)}
@@ -415,8 +422,8 @@ export function Grid({
       </table>
     </section>
   );
-  // En una celda de la grilla, la zona ocupa el alto que sobra, en filas enteras; fuera de una
-  // celda vale el alto máximo de la opción `height`.
+  // In a grid cell, the area takes the spare height, in whole rows; outside a cell the maximum
+  // height of the `height` option holds.
   return (
     <div
       className={`min-w-0 in-data-mx-cell:-mx-card ${flush ? "in-data-mx-cell:-mb-card" : ""} ${
@@ -430,7 +437,7 @@ export function Grid({
   );
 }
 
-/** El grupo de nombre más largo: su encabezado fija el ancho de la primera columna. */
+/** The group with the longest name: its header fixes the width of the first column. */
 function widestGroup(groups: readonly Group[]): Group[] {
   let widest: Group | undefined;
   for (const group of groups) {

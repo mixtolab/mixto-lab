@@ -1,23 +1,23 @@
-// El caso de este conector para la prueba de la imagen del modo servidor
-// (`deploy/server/image-connectors.test.mjs`). Corre dentro de la imagen real: comprueba que
-// el conector carga, abre una conexión cifrada y lee de un SQL Server de verdad con lo que la imagen
-// instaló (`tedious` con su parche incluido). Qué tiene que probar un caso: `docs/connectors/guide.md`.
+// This connector's case for the server mode image test (`deploy/server/image-connectors.test.mjs`). It
+// runs inside the real image: it checks that the connector loads, opens an encrypted connection and
+// reads from a real SQL Server with what the image installed (`tedious` with its patch included). What
+// a case has to test: `docs/connectors/guide.md`.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 
-/** El `id` del manifiesto del conector. */
+/** The `id` of the connector manifest. */
 export const connectorId = "sqlserver";
 
-// El servidor pide contraseñas con mayúscula, minúscula, número y signo.
+// The server asks for passwords with uppercase, lowercase, number and sign.
 const rootPassword = `Mx-${randomBytes(16).toString("hex")}`;
 const password = `Mx-${randomBytes(16).toString("hex")}`;
 const DATABASE = "prueba";
 const SQLCMD = "/opt/mssql-tools18/bin/sqlcmd";
 
 /**
- * El SQL Server de la fuente: la prueba de la imagen lo levanta en su red. Levantarlo acepta la
- * licencia de Microsoft de su edición de desarrollo (`ACCEPT_EULA`), que solo permite probar y
- * desarrollar.
+ * The source's SQL Server: the image test brings it up on its network. Bringing it up accepts
+ * Microsoft's license of its developer edition (`ACCEPT_EULA`), which only allows testing and
+ * developing.
  */
 export const servicio = {
   imagen: "mcr.microsoft.com/mssql/server:2022-CU28-GDR1-ubuntu-22.04",
@@ -25,7 +25,7 @@ export const servicio = {
   listo: [SQLCMD, "-C", "-b", "-S", "localhost", "-U", "sa", "-P", rootPassword, "-Q", "SELECT 1"],
 };
 
-/** Se carga una tabla y una cuenta que solo lee, y por la API se prueba, se guarda y se lee. */
+/** A table and a read-only account are loaded, and through the API it is tested, saved and read. */
 export async function run(ctx) {
   const source = ctx.servicio(connectorId);
   source.exec([SQLCMD, "-C", "-b", "-S", "localhost", "-U", "sa", "-P", rootPassword], {
@@ -41,7 +41,7 @@ ALTER ROLE db_datareader ADD MEMBER lector;
 GO
 `,
   });
-  // La imagen de la fuente trae un certificado propio: se cifra sin verificarlo.
+  // The source image brings its own certificate: it is encrypted without verifying it.
   const config = {
     host: source.host,
     port: 1433,
@@ -76,7 +76,7 @@ GO
     }),
   });
   assert.equal(ran.status, 200, ran.text);
-  // El dinero llega con todas sus cifras: es lo que asegura el parche del controlador.
+  // Money arrives with all its digits: it is what the driver patch ensures.
   assert.deepEqual(ran.json.rows, [
     [1, "alfa", "922337203685477.5807"],
     [2, "beta", "0.0001"],

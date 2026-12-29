@@ -2,9 +2,9 @@ import { resolveStoredTheme, themeDocument } from "@mixto/core";
 import { type BuildOptions, build } from "esbuild";
 import { ROOT } from "./paths";
 
-/** La misma configuración para el sitio y para medir el peso. */
+/** The same configuration for the site and for measuring the weight. */
 export function browserBuild(options: BuildOptions) {
-  // El tema de fábrica pasa por su documento con versión, igual que uno guardado.
+  // The factory theme goes through its versioned document, the same as a saved one.
   const theme = resolveStoredTheme(themeDocument.parse(themeDocument.serialize({})).value);
   return build({
     absWorkingDir: ROOT,

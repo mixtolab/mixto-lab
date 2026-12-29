@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Lo que de los menús del armazón usa Radix. Solo `lazy-menu` lo carga, cuando alguien usa un
- * menú: nada de este módulo viaja en la carga inicial (ADR 0166).
+ * What of the shell menus uses Radix. Only `lazy-menu` loads it, when someone uses a menu: nothing
+ * of this module travels in the initial load (ADR 0166).
  */
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import {
@@ -36,7 +36,7 @@ const MODE_ICONS = { light: Sun, dark: Moon, system: Monitor } as const;
 export interface UserMenuPanelProps {
   viewer: Viewer;
   mode: Mode;
-  /** Hacia dónde abre: arriba desde el pie de la barra lateral, abajo desde la barra superior. */
+  /** Which way it opens: up from the foot of the sidebar, down from the top bar. */
   side: "top" | "bottom";
   accountHref: string;
 }
@@ -55,7 +55,7 @@ export function UserMenuPanel({
 
   function changeMode(next: string) {
     if (next === mode) return;
-    // Se aplica al instante; la cookie hace que la próxima pintura del servidor salga igual.
+    // It is applied at once; the cookie makes the server's next paint come out the same.
     document.documentElement.dataset.mode = next;
     startTransition(async () => {
       await setModeAction(next);
@@ -155,7 +155,7 @@ export function WorkspaceMenuPanel({
   );
 }
 
-/** Algo que se puede crear desde «Nuevo», ya filtrado por permiso. */
+/** Something that can be created from «Nuevo», already filtered by permission. */
 export interface CreateAction {
   id: "page" | "connection" | "dataset";
   href: string;

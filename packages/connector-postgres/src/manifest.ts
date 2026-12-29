@@ -1,12 +1,12 @@
 /**
- * Lo que el conector de Postgres declara de sí mismo. Del manifiesto salen el formulario de la
- * conexión, la validación y qué campo se guarda cifrado: este conector no trae pantalla propia.
+ * What the Postgres connector declares about itself. From the manifest come the connection form,
+ * the validation and which field is stored encrypted: this connector brings no screen of its own.
  */
 import { type ConnectorField, type ConnectorManifest, POSTGRES_FORMULAS } from "@mixto/connectors";
 
 export const POSTGRES_CONNECTOR_ID = "postgres";
 
-/** Cómo se cifra la conexión. */
+/** How the connection is encrypted. */
 export const SSL_MODES = ["verify-full", "require", "disable"] as const;
 export type SslMode = (typeof SSL_MODES)[number];
 
@@ -102,23 +102,23 @@ export const POSTGRES_MANIFEST = {
   dialect: {
     name: "postgresql",
     identifierQuote: "double_quote",
-    // Dentro de un nombre citado, la barra invertida no es un escape: solo se repite la comilla.
+    // Inside a quoted name, the backslash is not an escape: only the quote is repeated.
     identifierEscape: "doubled",
-    // En un texto tampoco: la sesión fija `standard_conforming_strings` al abrirse
-    // (`connection.ts`), así que no depende de cómo esté configurado el servidor. Los textos con
-    // barra invertida se escriben con el prefijo `E'...'`, que el analizador ya conoce.
+    // In a text neither: the session sets `standard_conforming_strings` on opening
+    // (`connection.ts`), so it does not depend on how the server is configured. Texts with a
+    // backslash are written with the `E'...'` prefix, which the parser already knows.
     stringEscape: "doubled",
-    // Dos sentencias seguidas sin punto y coma son un error de sintaxis.
+    // Two statements in a row without a semicolon are a syntax error.
     statementSeparator: "semicolon",
     parameters: { style: "numbered", prefix: "$" },
-    // Los valores viajan como texto y el servidor les da tipo por el lugar donde están. Donde no
-    // hay lugar que lo diga (`{{a}} < {{b}}`, `select {{n}}`) los compara como textos, o falla.
-    // Con el nombre de su tipo en la marca, un parámetro es del tipo que se declaró.
+    // The values travel as text and the server gives them a type by the place where they are. Where
+    // there is no place that says it (`{{a}} < {{b}}`, `select {{n}}`) it compares them as texts,
+    // or fails. With the name of its type in the placeholder, a parameter is of the declared type.
     //
-    // `bigint` y no `integer`: un entero grande (un identificador de 19 dígitos) no cabe en
-    // `integer`, y fallaría según el valor. Con `bigint` la comparación con una columna entera
-    // de cualquier tamaño sigue usando su índice. El texto no lleva tipo: así se compara con
-    // columnas como `uuid`, que se escriben como texto.
+    // `bigint` and not `integer`: a large integer (a 19-digit identifier) does not fit in
+    // `integer`, and would fail depending on the value. With `bigint` the comparison with an
+    // integer column of any size still uses its index. Text carries no type: that way it is
+    // compared with columns like `uuid`, which are written as text.
     parameterTypes: {
       integer: "bigint",
       decimal: "numeric",
@@ -130,8 +130,8 @@ export const POSTGRES_MANIFEST = {
       time: "time",
     },
     rowLimit: "limit",
-    // El texto como lo escribe el servidor (el de un `char(n)` con sus espacios) y comparado por
-    // sus bytes, tenga la columna la intercalación que tenga (ADR 0226).
+    // The text as the server writes it (that of a `char(n)` with its spaces) and compared by its
+    // bytes, whatever collation the column has (ADR 0226).
     grouping: {
       exactText: `CASE WHEN num_nulls({x}) = 0 THEN format('%s', {x}) COLLATE "C" END`,
     },

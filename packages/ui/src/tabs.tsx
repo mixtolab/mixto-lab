@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * Pestañas propias (patrón de pestañas de ARIA): una sola entra en el orden del Tab, las flechas,
- * Inicio y Fin cambian de pestaña y la eligen al moverse. No usan la librería: la suya escribe
- * atributos `style` en el HTML del servidor, que la política de contenido bloquea (ADR 0161).
+ * Our own tabs (ARIA tabs pattern): only one enters the Tab order, the arrows, Home and End change
+ * tab and choose it on moving. They do not use the library: its own writes `style` attributes in
+ * the server HTML, which the content policy blocks (ADR 0161).
  */
 import { type ReactNode, useId, useRef, useState } from "react";
 import { tabItemClass } from "./classes";
@@ -24,19 +24,20 @@ export function Tabs({
   onValueChange,
   sticky = false,
 }: {
-  /** El nombre de la barra, para el lector de pantalla. */
+  /** The name of the bar, for the screen reader. */
   label: string;
   items: readonly TabItem[];
   value?: string;
   onValueChange?: (id: string) => void;
-  /** La barra queda fija arriba al desplazar la página, mientras su contenido se ve. */
+  /** The bar stays fixed at the top when scrolling the page, while its content is seen. */
   sticky?: boolean;
 }) {
   const base = useId();
   const [own, setOwn] = useState<string | undefined>(undefined);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const wanted = value ?? own;
-  // Si la elegida ya no está o quedó deshabilitada, se muestra la primera que se puede elegir.
+  // If the chosen one is no longer there or became disabled, the first one that can be chosen is
+  // shown.
   const selected =
     items.find((item) => item.id === wanted && !item.disabled) ??
     items.find((item) => !item.disabled);
@@ -53,7 +54,7 @@ export function Tabs({
         aria-label={label}
         className={cn(
           "flex gap-1 overflow-x-auto border-b",
-          // Debajo del encabezado fijo de la app, si lo hay (`--mx-sticky-top`).
+          // Below the fixed header of the app, if there is one (`--mx-sticky-top`).
           sticky && "sticky top-[var(--mx-sticky-top,0px)] layer-sticky bg-background",
         )}
       >
@@ -97,7 +98,7 @@ export function Tabs({
           id={`${base}-panel-${item.id}`}
           aria-labelledby={`${base}-tab-${item.id}`}
           hidden={item.id !== selected?.id}
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: el patrón de pestañas pide llegar al panel con Tab
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: the tabs pattern asks to reach the panel with Tab
           tabIndex={0}
           className="text-body"
         >

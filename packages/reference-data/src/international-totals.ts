@@ -1,12 +1,13 @@
 /**
- * Las respuestas conocidas de la venta en el exterior. El generador las calcula mientras entrega
- * las filas, y cualquiera que lea las mismas filas desde una fuente las puede volver a calcular
- * aquí (`InternationalTally`) y compararlas con las del manifiesto.
+ * The known answers of sales abroad. The generator calculates them while it delivers the rows, and
+ * anyone reading the same rows from a source can calculate them again here (`InternationalTally`)
+ * and compare them with those of the manifest.
  *
- * La regla de conversión: el importe en moneda base de un pedido es su importe por el último tipo
- * de cambio de su moneda con fecha igual o anterior a su día local, redondeado a los decimales de
- * la base (la mitad, alejándose de cero, como `round` de SQL). La moneda del pedido es la anotada
- * o, si no hay, la de su sucursal, buscada por el código sin espacios y en mayúsculas.
+ * The conversion rule: the amount in base currency of an order is its amount times the last
+ * exchange rate of its currency with a date equal to or earlier than its local day, rounded to the
+ * decimals of the base (half, away from zero, like SQL `round`). The order's currency is the noted
+ * one or, if there is none, that of its branch, looked up by the code without spaces and in
+ * uppercase.
  */
 import { BASE_CURRENCY, currencyDecimals, RATE_DECIMALS } from "./international";
 import { formatMoney } from "./money";
@@ -15,7 +16,7 @@ import { exact } from "./totals";
 export interface CurrencyMeasures {
   readonly orders: number;
   readonly units: number;
-  /** En la moneda del pedido. */
+  /** In the order's currency. */
   readonly amount: string;
   readonly baseAmount: string;
 }
@@ -30,11 +31,14 @@ export interface InternationalTotals {
   readonly units: number;
   readonly baseAmount: string;
   readonly byCurrency: Record<string, CurrencyMeasures>;
-  /** Por el mes del día local, que es el correcto, y por el de UTC, que da otra cosa. */
+  /**
+   * By the month of the local day, which is the right one, and by that of UTC, which gives
+   * something else.
+   */
   readonly byLocalMonth: Record<string, MonthMeasures>;
   readonly byUtcMonth: Record<string, MonthMeasures>;
   readonly ordersOnAnotherUtcDate: number;
-  /** Con el código de sucursal escrito distinto (minúsculas o espacios). */
+  /** With the branch code written differently (lowercase or spaces). */
   readonly irregularSiteCodes: number;
   readonly unknownSite: number;
   readonly withoutCurrency: number;
@@ -43,12 +47,12 @@ export interface InternationalTotals {
 }
 
 /**
- * Una fila tal como la entrega una fuente: un número puede llegar como texto o como número, y un
- * instante en cualquiera de las formas ISO. Cada valor se revisa al usarlo.
+ * A row as a source delivers it: a number may arrive as text or as a number, and an instant in any
+ * of the ISO forms. Each value is checked on using it.
  */
 export type SourceRecord = Readonly<Record<string, unknown>>;
 
-/** Un decimal exacto en unidades de `10^-decimals`. Rechaza lo que no cabe sin redondear. */
+/** An exact decimal in units of `10^-decimals`. It rejects what does not fit without rounding. */
 export function scaled(value: unknown, decimals: number): number {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(String(value));
   const fraction = (match?.[3] ?? "").replace(/0+$/, "");
@@ -64,7 +68,7 @@ function text(value: unknown, column: string): string {
   return value;
 }
 
-/** `amount × rate`, redondeado alejándose de cero a los decimales de la base. */
+/** `amount × rate`, rounded away from zero to the decimals of the base. */
 function convert(amount: number, rate: number, from: number, to: number): number {
   const product = BigInt(amount) * BigInt(rate) * 10n ** BigInt(to);
   const divisor = 10n ** BigInt(from + RATE_DECIMALS);
@@ -93,12 +97,12 @@ const sorted = <T>(sums: Map<string, Sums>, of: (key: string, value: Sums) => T)
   Object.fromEntries([...sums.keys()].sort().map((key) => [key, of(key, sums.get(key) as Sums)]));
 
 /**
- * Primero las sucursales, los tipos de cambio y los productos; después los pedidos, uno a uno.
- * La memoria no crece con los pedidos.
+ * First the branches, the exchange rates and the products; then the orders, one by one. Memory does
+ * not grow with the orders.
  */
 export class InternationalTally {
   private readonly sites = new Map<string, string>();
-  /** Por moneda, los tipos en orden de fecha. */
+  /** By currency, the rates in date order. */
   private readonly rates = new Map<string, { date: string; rate: number }[]>();
   private readonly products = new Set<string>();
   private readonly byCurrency = new Map<string, Sums>();
@@ -125,7 +129,8 @@ export class InternationalTally {
     this.rates.set(currency, list);
     const date = text(record.fecha, "fecha").slice(0, 10);
     const rate = scaled(record.por_unidad, RATE_DECIMALS);
-    // Casi siempre llegan en orden; una fuente que no ordena las deja en su lugar igual.
+    // They almost always arrive in order; a source that does not order leaves them in their place
+    // all the same.
     let at = list.length;
     while (at > 0 && (list[at - 1]?.date ?? "") > date) at -= 1;
     list.splice(at, 0, { date, rate });

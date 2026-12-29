@@ -18,7 +18,7 @@ const panels = createComponentLoader<
 >({ "user-menu": async () => (await import("./shell-menus")).UserMenuPanel });
 const loadPanel = () => panels.load("user-menu");
 
-/** Menú de la cuenta: quién está dentro, modo de color, idioma, la cuenta y la salida. */
+/** Account menu: who is in, color mode, language, the account and the sign-out. */
 export function UserMenu({
   viewer,
   mode,

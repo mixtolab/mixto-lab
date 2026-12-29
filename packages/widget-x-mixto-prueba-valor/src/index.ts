@@ -1,5 +1,5 @@
 /**
- * Un widget de prueba para el visor (ADR 0166). Solo existe con `ENABLE_TEST_WIDGETS=1`.
+ * A test widget for the viewer (ADR 0166). It only exists with `ENABLE_TEST_WIDGETS=1`.
  */
 import type { WidgetDefinition } from "@mixto/widgets";
 import { z } from "zod";

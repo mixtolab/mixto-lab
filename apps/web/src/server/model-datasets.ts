@@ -1,9 +1,9 @@
 /**
- * Los datasets que quien edita un modelo puede poner como tabla, con las columnas de su versión
- * publicada (F5a tarea 5). Solo ofrece lo que después se podrá guardar: con versión publicada,
- * sobre conexiones que la persona ve enteras y sin filtro por quien pregunta (ADR 0225, punto 1).
- * Uno que lee de otros datasets (ADR 0275) entra si la persona ve enteras las conexiones de todos sus
- * orígenes (ADR 0286).
+ * The datasets whoever edits a model can put as a table, with the columns of their published version
+ * (F5a task 5). It only offers what can be saved afterwards: with a published version, over
+ * connections the person sees whole and without a filter by who asks (ADR 0225, point 1). One that
+ * reads from other datasets (ADR 0275) gets in if the person sees whole the connections of all its
+ * origins (ADR 0286).
  */
 import type { Actor } from "@mixto/core";
 import { AppError, assertCan, can, datasetDefinitionDocument } from "@mixto/core";

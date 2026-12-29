@@ -1,11 +1,11 @@
 /**
- * Comparar dos versiones de un dataset (o una versión con un borrador): qué líneas de la
- * consulta cambiaron, qué parámetros se agregaron, quitaron o cambiaron, y qué columnas del
- * resultado. Es una función pura: no lee la base ni cambia nada.
+ * Comparing two versions of a dataset (or a version with a draft): which lines of the query
+ * changed, which parameters were added, removed or changed, and which result columns. It is a pure
+ * function: it does not read the database or change anything.
  */
 import type { DatasetColumn, DatasetDefinition, DatasetParameter } from "./datasets";
 
-/** Lo que se compara de cada lado. */
+/** What is compared on each side. */
 export interface DatasetContent {
   query: string;
   definition: DatasetDefinition;
@@ -18,7 +18,7 @@ export interface LineChange {
 
 export interface ParameterChange {
   name: string;
-  /** Claves del parámetro que no valen lo mismo en los dos lados. */
+  /** Keys of the parameter that are not worth the same on both sides. */
   fields: string[];
 }
 
@@ -30,22 +30,25 @@ export interface ColumnChange {
 
 export interface ColumnAdjustment {
   name: string;
-  /** Qué ajustes no valen lo mismo en los dos lados: `label`, `format`, `decimals`, `currency`, `unit`, `role`. */
+  /**
+   * Which settings are not worth the same on both sides: `label`, `format`, `decimals`, `currency`, `unit`,
+   * `role`.
+   */
   fields: string[];
 }
 
 export interface DatasetComparison {
   /**
-   * Los dos lados son exactamente iguales: mismo texto y misma definición, también en el orden.
-   * No se deduce del resumen de abajo, que agrupa por nombre y puede pasar por alto un cambio
-   * (por ejemplo, entre dos parámetros con el mismo nombre en un borrador a medias).
+   * The two sides are exactly equal: same text and same definition, also in the order. It is not
+   * deduced from the summary below, which groups by name and can miss a change (for example,
+   * between two parameters with the same name in a half-done draft).
    */
   identical: boolean;
   query: {
     changed: boolean;
     /**
-     * El detalle línea por línea, o `null` si los textos son tan largos que no se calcula (el
-     * texto cambió, pero no se dice dónde).
+     * The line-by-line detail, or `null` if the texts are so long that it is not computed (the text
+     * changed, but it is not said where).
      */
     lines: LineChange[] | null;
   };
@@ -53,21 +56,21 @@ export interface DatasetComparison {
     added: string[];
     removed: string[];
     changed: ParameterChange[];
-    /** Los mismos parámetros en otro orden. */
+    /** The same parameters in another order. */
     reordered: boolean;
   };
   columns: {
     added: DatasetColumn[];
     removed: DatasetColumn[];
     changed: ColumnChange[];
-    /** Columnas con otros ajustes (etiqueta, formato, decimales, rol), con los campos. */
+    /** Columns with other settings (label, format, decimals, role), with the fields. */
     adjusted: ColumnAdjustment[];
-    /** Las mismas columnas en otro orden. Importa: las filas van por posición. */
+    /** The same columns in another order. It matters: rows go by position. */
     reordered: boolean;
   };
 }
 
-/** Tope del trabajo del diff: líneas distintas en el medio de los dos textos. */
+/** Cap on the work of the diff: different lines in the middle of the two texts. */
 const MAX_DIFF_CELLS = 4_000_000;
 
 function lineDiff(a: string[], b: string[]): LineChange[] | null {
@@ -83,7 +86,7 @@ function lineDiff(a: string[], b: string[]): LineChange[] | null {
   const midB = b.slice(start, endB);
   if (midA.length * midB.length > MAX_DIFF_CELLS) return null;
 
-  // Subsecuencia común más larga sobre lo que queda en el medio.
+  // Longest common subsequence over what remains in the middle.
   const width = midB.length + 1;
   const table = new Uint32Array((midA.length + 1) * width);
   for (let i = midA.length - 1; i >= 0; i -= 1) {
@@ -141,8 +144,8 @@ function changedFields(a: DatasetParameter, b: DatasetParameter): string[] {
 }
 
 /**
- * Las columnas por nombre. Una fuente puede dar dos columnas con el mismo nombre: la segunda se
- * anota aparte (con su número de aparición) para que no pise a la primera.
+ * The columns by name. A source can give two columns with the same name: the second one is recorded
+ * apart (with its occurrence number) so that it does not overwrite the first.
  */
 function keyedColumns(columns: readonly DatasetColumn[]): Map<string, DatasetColumn> {
   const times = new Map<string, number>();
@@ -155,17 +158,17 @@ function keyedColumns(columns: readonly DatasetColumn[]): Map<string, DatasetCol
   return out;
 }
 
-/** Los ajustes de una columna que quien edita puede cambiar. */
+/** The settings of a column that whoever edits can change. */
 const COLUMN_SETTINGS = ["label", "format", "decimals", "currency", "unit", "role"] as const;
 
-/** Las claves que están en los dos lados, ¿van en el mismo orden? */
+/** Do the keys that are on both sides go in the same order? */
 function sameOrder(a: ReadonlyMap<string, unknown>, b: ReadonlyMap<string, unknown>): boolean {
   const left = [...a.keys()].filter((key) => b.has(key));
   const right = [...b.keys()].filter((key) => a.has(key));
   return left.every((key, index) => key === right[index]);
 }
 
-/** Compara `from` (la más vieja o la de referencia) con `to`. */
+/** Compares `from` (the older one or the reference one) with `to`. */
 export function compareDatasetContents(
   from: DatasetContent,
   to: DatasetContent,

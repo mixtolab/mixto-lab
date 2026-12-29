@@ -12,7 +12,7 @@ import {
 import { getDataModel, listDataModelVersions, openDataModelDraft } from "@/server/data-models";
 import { listModelDatasets } from "@/server/model-datasets";
 
-/** El editor de un modelo. Al abrirlo se asegura el borrador de quien lo abre. */
+/** The editor of a model. On opening it the draft of whoever opens it is ensured. */
 export default async function ModelEditorPage({
   params,
 }: {

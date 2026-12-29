@@ -1,10 +1,10 @@
 "use client";
 
 /**
- * El editor de una página (tarea 21 de F2, ADR 0236): la galería de widgets y las versiones a un
- * lado y la página dibujada al otro; el documento, en la pestaña de código. Guarda y publica por las
- * mismas rutas que cualquier otro cliente; la vista previa la dibuja el servidor con la versión
- * guardada y llega como `preview`.
+ * The editor of a page (F2 task 21, ADR 0236): the widget gallery and the versions on one side and
+ * the drawn page on the other; the document, in the code tab. It saves and publishes through the
+ * same routes as any other client; the server draws the preview with the saved version and it
+ * arrives as `preview`.
  */
 import { Notice } from "@mixto/ui";
 import Link from "next/link";
@@ -43,13 +43,13 @@ import { type VersionItem, VersionList } from "./version-list";
 import { WidgetFormulasPanel } from "./widget-formulas-panel";
 import { WidgetGallery } from "./widget-gallery";
 
-/** La página dibujada va primero: quien la arma no tiene por qué ver su documento. */
+/** The drawn page goes first: whoever builds it has no reason to see its document. */
 const VIEWS = ["preview", "document"] as const;
 type View = (typeof VIEWS)[number];
 
 const VIEW_LABELS = { preview: "viewPreview", document: "viewDocument" } as const;
 
-/** Cuánto se espera sin escribir antes de pedir la revisión. */
+/** How long to wait without typing before asking for the check. */
 const CHECK_DELAY_MS = 500;
 
 type Review =
@@ -62,9 +62,11 @@ interface Message {
   readonly tone: "status" | "alert";
   readonly text: string;
   readonly reload?: boolean;
-  /** Quien lo provoca puede estar más abajo en la página: se lleva a la vista. */
+  /** Whoever causes it may be further down the page: it is brought into view. */
   readonly reveal?: boolean;
-  /** El documento del que habla un aviso de que algo salió bien: al seguir escribiendo, se va. */
+  /**
+   * The document a notice that something went well is about: on continuing to write, it goes away.
+   */
   readonly about?: string;
 }
 
@@ -87,17 +89,17 @@ export function PageEditor({
   preview,
 }: {
   slug: string;
-  /** Quién edita: los borradores del navegador son de cada persona. */
+  /** Who edits: the browser drafts belong to each person. */
   owner: string;
   page: { id: string; name: string; slug: string };
-  /** La última versión guardada cuando se abrió la pantalla. */
+  /** The last saved version when the screen was opened. */
   initial: Saved;
-  /** De la más nueva a la más vieja; llega de nuevo del servidor después de cada cambio. */
+  /** From newest to oldest; it arrives again from the server after each change. */
   versions: readonly VersionItem[];
   sources: CompletionSources;
-  /** Los modelos de datos publicados que se pueden poner en la página. */
+  /** The published data models that can be put on the page. */
   models: readonly EditorModel[];
-  /** El formato regional de los datos del espacio, y el idioma que lo reemplaza si falta. */
+  /** The regional format of the workspace data, and the language that replaces it if missing. */
   formatLocale: { data: string; space: string };
   previewNumber: number;
   preview: ReactNode;
@@ -115,18 +117,18 @@ export function PageEditor({
   const [busy, setBusy] = useState<"save" | "publish" | "open" | null>(null);
   const [notice, setNotice] = useState<Message | null>(null);
   const [jump, setJump] = useState<EditorJump | null>(null);
-  /** El borrador que se puso solo en el editor, para poder descartarlo. */
+  /** The draft that put itself in the editor, to be able to discard it. */
   const [recovered, setRecovered] = useState(false);
-  /** Los borradores que no se pusieron solos: la persona decide qué hacer con cada uno. */
+  /** The drafts that did not put themselves: the person decides what to do with each one. */
   const [others, setOthers] = useState<readonly Draft[]>([]);
   const restored = useRef(false);
-  /** Lo que hay escrito ahora, también para lo que termina de guardar mientras se sigue escribiendo. */
+  /** What is written now, also for what finishes saving while writing goes on. */
   const current = useRef(initial.text);
-  /** El widget recién agregado, hasta que la vista previa de esa versión lo muestra. */
+  /** The just added widget, until the preview of that version shows it. */
   const [reveal, setReveal] = useState<{ widget: string; number: number } | null>(null);
   const previewArea = useRef<HTMLDivElement>(null);
   const noticeArea = useRef<HTMLDivElement>(null);
-  /** El borrador de este editor abierto. */
+  /** The draft of this open editor. */
   const draftId = useRef("");
   const ownDraft = useCallback(() => {
     if (draftId.current === "") draftId.current = newDraftId();
@@ -138,7 +140,7 @@ export function PageEditor({
   const published = versions.find((v) => v.published)?.number ?? null;
   const publishable = review.kind === "checked" && review.check.publishable;
 
-  /** Pone un texto en el editor y lo deja como borrador mientras no esté guardado. */
+  /** Puts a text in the editor and leaves it as a draft while it is not saved. */
   const keep = useCallback(
     (next: string, against: Saved): boolean => {
       current.current = next;
@@ -159,7 +161,7 @@ export function PageEditor({
   );
   const edit = useCallback((next: string) => keep(next, saved), [keep, saved]);
 
-  // Al abrir, lo que quedó sin guardar.
+  // On opening, what was left unsaved.
   useEffect(() => {
     if (restored.current) return;
     restored.current = true;
@@ -168,7 +170,8 @@ export function PageEditor({
     const mine = found.find((draft) => draft.base === initial.number);
     setOthers(found.filter((draft) => draft !== mine));
     if (mine === undefined) return;
-    // Pasa a ser el de este editor; el anterior se borra solo si el nuevo quedó escrito.
+    // It becomes that of this editor; the previous one is deleted only if the new one was left
+    // written.
     if (keep(mine.text, initial)) removeDraft(window.localStorage, owner, page.id, mine.id);
     setRecovered(true);
   }, [owner, page.id, initial, keep]);
@@ -181,7 +184,7 @@ export function PageEditor({
     if (other === undefined) return;
     let rest = others.slice(1);
     if (use) {
-      // Lo que hay escrito y sin guardar no se reemplaza sin más: queda ofrecido como borrador.
+      // What is written and unsaved is not simply replaced: it is offered as a draft.
       if (dirty) {
         const parked = { id: newDraftId(), base: saved.number, text, at: Date.now() };
         writeDraft(window.localStorage, owner, page.id, parked);
@@ -195,8 +198,8 @@ export function PageEditor({
     setOthers(rest);
   };
 
-  // Otra pestaña puede llevarse o descartar el borrador de este editor. Mientras siga abierto con
-  // cambios, lo vuelve a escribir: lo que tiene no queda sin copia.
+  // Another tab may take or discard the draft of this editor. While it stays open with changes, it
+  // writes it again: what it has is not left without a copy.
   useEffect(() => {
     if (!dirty) return;
     const restore = (event: StorageEvent) => {
@@ -207,7 +210,7 @@ export function PageEditor({
     return () => window.removeEventListener("storage", restore);
   }, [dirty, owner, page.id, ownDraft, keep, saved]);
 
-  // La revisión es la del servidor: la misma que decide al guardar y al publicar.
+  // The check is the server's: the same one that decides on saving and publishing.
   useEffect(() => {
     if (document === null) {
       setReview({ kind: "notJson" });
@@ -226,8 +229,8 @@ export function PageEditor({
     };
   }, [document, client, page.id]);
 
-  // Con cambios sin guardar, salir pide confirmar: el navegador avisa al cerrar o recargar, y un
-  // enlace de la propia app pregunta antes de cambiar de pantalla.
+  // With unsaved changes, leaving asks to confirm: the browser warns on closing or reloading, and a
+  // link of the app itself asks before changing screen.
   const leaveQuestion = t("leave");
   useEffect(() => {
     if (!dirty) return;
@@ -279,7 +282,7 @@ export function PageEditor({
     [t],
   );
 
-  // Dos guardados seguidos con el mismo número chocarían entre sí: solo uno a la vez.
+  // Two saves in a row with the same number would collide with each other: only one at a time.
   const working = useRef(false);
   const run = useCallback(async (what: "save" | "publish" | "open", task: () => Promise<void>) => {
     if (working.current) return;
@@ -294,7 +297,7 @@ export function PageEditor({
     }
   }, []);
 
-  /** Guarda ese documento como versión nueva y avisa con `done`. */
+  /** Saves that document as a new version and reports with `done`. */
   const store = useCallback(
     (next: DocumentObject, written: string, done: string, added?: string) => {
       void run("save", async () => {
@@ -308,7 +311,7 @@ export function PageEditor({
         setRecovered(false);
         setSaved(stored);
         removeSavedDrafts(window.localStorage, owner, page.id, written);
-        // Lo escrito mientras se guardaba queda como borrador de la versión nueva.
+        // What was written while saving stays as a draft of the new version.
         keep(current.current, stored);
         setOthers((list) => list.filter((draft) => !sameDocument(draft.text, written)));
         setNotice({ tone: "status", text: done, about: written });
@@ -323,7 +326,7 @@ export function PageEditor({
     store(document, text, t("saved"));
   }, [document, dirty, store, text, t]);
 
-  // La versión con el widget nuevo ya está dibujada: se lleva a la vista.
+  // The version with the new widget is already drawn: it is brought into view.
   useEffect(() => {
     if (reveal === null || previewNumber < reveal.number) return;
     previewArea.current
@@ -332,7 +335,7 @@ export function PageEditor({
     setReveal(null);
   }, [reveal, previewNumber]);
 
-  // Una falla se dice arriba: quien está más abajo en la página tiene que verla.
+  // A failure is said at the top: whoever is further down the page has to see it.
   useEffect(() => {
     if (notice?.tone === "alert" || notice?.reveal) {
       noticeArea.current?.scrollIntoView({ block: "nearest" });
@@ -365,7 +368,8 @@ export function PageEditor({
       }
       const written = writeDocument(response.value.document);
       edit(written);
-      // La página dibujada es la guardada: sin decirlo, abrir una anterior parece no hacer nada.
+      // The drawn page is the saved one: without saying so, opening an earlier one seems to do
+      // nothing.
       const key = sameDocument(written, saved.text) ? "opened" : "openedUnsaved";
       setNotice({
         tone: "status",
@@ -376,7 +380,8 @@ export function PageEditor({
     });
   };
 
-  // Agregar desde la galería guarda: la vista previa dibuja lo guardado, y el widget se ve al tiro.
+  // Adding from the gallery saves: the preview draws what is saved, and the widget is seen right
+  // away.
   const add = (type: EditorWidgetType, choice: WidgetChoice) => {
     if (document === null) return;
     const next = addWidget(document, type, choice, sources.widgets);
@@ -386,7 +391,7 @@ export function PageEditor({
     store(next, written, gallery("addedSaved", { name }), lastWidgetId(next));
   };
   const shown = notice?.about === undefined || notice.about === text ? notice : null;
-  // Alguien guardó después de lo que este editor tiene: la vista previa ya muestra lo suyo.
+  // Someone saved after what this editor has: the preview already shows theirs.
   const latest = versions[0]?.number ?? saved.number;
 
   const showDocument = view === "document";
@@ -499,7 +504,7 @@ export function PageEditor({
 
       <div className="grid items-start gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
         <div className="grid min-w-0 items-start gap-4">
-          {/* El editor queda montado aunque se esconda: conserva el cursor y el deshacer. */}
+          {/* The editor stays mounted even if hidden: it keeps the cursor and undo. */}
           <div hidden={!showDocument} className="min-w-0">
             <Panel title={t("documentTitle")}>
               <div className="border-t [&>div>p]:border-t [&>div>p]:px-4 [&>div>p]:py-2">
@@ -544,8 +549,8 @@ export function PageEditor({
           )}
         </div>
 
-        {/* Va después de la página, que es como se lee en teléfono. En pantalla ancha queda a la
-            izquierda y a la vista, y la lista, que es larga, se desplaza por dentro. */}
+        {/* It goes after the page, which is how it is read on a phone. On a wide screen it stays on
+            the left and in view, and the list, which is long, scrolls inside. */}
         <div className="min-w-0 lg:sticky lg:top-16 lg:order-first">
           <Panel
             title={side("label")}
@@ -601,7 +606,7 @@ export function PageEditor({
   );
 }
 
-/** El widget que `addWidget` acaba de poner: el último del documento. */
+/** The widget `addWidget` just put: the last of the document. */
 function lastWidgetId(document: DocumentObject): string | undefined {
   const last: unknown = Array.isArray(document.widgets) ? document.widgets.at(-1) : undefined;
   return typeof last === "object" && last !== null && "id" in last && typeof last.id === "string"
@@ -626,7 +631,7 @@ const paramValue = (value: unknown): string =>
       ? JSON.stringify(value)
       : String(value);
 
-/** Lo que dice la revisión del servidor, con un clic para ir al lugar de cada problema. */
+/** What the server check says, with a click to go to the place of each problem. */
 function Problems({ review, onShow }: { review: Review; onShow: (pointer: string) => void }) {
   const t = useTranslations("pages.editor");
   const problemText = useTranslations("pages.problem");
@@ -645,7 +650,7 @@ function Problems({ review, onShow }: { review: Review; onShow: (pointer: string
     );
   }
   const { problems, warnings } = review.check;
-  // El motivo llega del servidor como texto; hay una prueba de que cada uno tiene su frase.
+  // The reason arrives from the server as text; there is a test that each one has its sentence.
   const textOf = (reason: string) => {
     const key = reason as Parameters<typeof problemText>[0];
     return problemText.has(key) ? problemText(key) : reason;

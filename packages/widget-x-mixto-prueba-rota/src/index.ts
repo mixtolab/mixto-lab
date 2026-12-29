@@ -1,6 +1,6 @@
 /**
- * Un widget de prueba que se rompe: de fábrica lanza al dibujarse; `modo` elige otra forma (ver
- * `component.tsx`). ADR 0166. Solo existe con `ENABLE_TEST_WIDGETS=1`.
+ * A test widget that breaks: from factory it throws on drawing; `modo` chooses another way (see
+ * `component.tsx`). ADR 0166. It only exists with `ENABLE_TEST_WIDGETS=1`.
  */
 import type { WidgetDefinition } from "@mixto/widgets";
 import { z } from "zod";

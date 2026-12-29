@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; pageId: string }> };
 
-/** Las versiones de la página, de la más nueva a la más vieja. */
+/** The versions of the page, from newest to oldest. */
 export async function GET(request: Request, { params }: Params) {
   const { slug, pageId } = await params;
   return handleApi(request, slug, async (ctx) => {
@@ -25,7 +25,7 @@ export async function GET(request: Request, { params }: Params) {
   });
 }
 
-/** Guarda una versión nueva. No cambia lo publicado. */
+/** Saves a new version. It does not change what is published. */
 export async function POST(request: Request, { params }: Params) {
   const { slug, pageId } = await params;
   return handleApi(request, slug, async (ctx) => {

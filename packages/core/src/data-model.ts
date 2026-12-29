@@ -1,22 +1,23 @@
 /**
- * El modelo de datos, versión 2 (F5a tarea 1 y F3 tarea 23, ADR 0225, 0227 y 0250): dice una vez cómo se relacionan
- * las tablas y qué significa cada medida. Con él, una persona, el editor visual y un agente piden
- * lo mismo y reciben la misma cifra.
+ * The data model, version 2 (F5a task 1 and F3 task 23, ADR 0225, 0227 and 0250): it says once how the tables
+ * are related and what each measure means. With it, a person, the visual editor and an agent ask for the same
+ * thing and receive the same figure.
  *
- * Es un documento guardado. No trae nada puesto: ni moneda, ni zona, ni calendario, ni rubro. Quien
- * arma el modelo lo declara todo, y lo que el motor sugiera no está aquí hasta que lo acepte.
+ * It is a saved document. It brings nothing preset: no currency, no zone, no calendar, no industry. Whoever
+ * builds the model declares everything, and what the engine suggests is not here until they accept it.
  *
- * Cada pieza se nombra por la clave de su mapa, así que la ruta de un problema dice cuál es
- * (`/relations/venta_tienda/on/0/to`). El esquema es llano (regla de `documents.contract.ts`); lo
- * que no puede decir lo revisan dos funciones:
+ * Each piece is named by the key of its map, so the path of a problem says which one it is
+ * (`/relations/venta_tienda/on/0/to`). The schema is plain (rule of `documents.contract.ts`); what it cannot
+ * say is checked by two functions:
  *
- * - `validateDataModel`: el documento solo (nombres que no existen, caminos que no hay).
- * - `checkDataModelDatasets`: el documento contra los datasets que nombra (columnas y sus tipos,
- *   parámetros). Se corre al guardar y otra vez antes de calcular, porque un dataset cambia sin
- *   que cambie el modelo.
+ * - `validateDataModel`: the document alone (names that do not exist, paths that are not there).
+ * - `checkDataModelDatasets`: the document against the datasets it names (columns and their types,
+ *   parameters). It is run when saving and again before computing, because a dataset changes without the
+ *   model changing.
  *
- * Lo que solo se sabe mirando los datos (que la llave de destino sea única, que las vigencias no se
- * pisen) es del compilador. Lo propio de una medida por fórmula se revisa en `data-model-formulas.ts`.
+ * What can only be known by looking at the data (that the target key is unique, that validity periods do not
+ * overlap) belongs to the compiler. What is specific to a measure by formula is checked in
+ * `data-model-formulas.ts`.
  */
 import { z } from "zod";
 import {
@@ -57,54 +58,60 @@ import {
 } from "./page-document";
 import { isKnownTimeZone } from "./zone-clock";
 
-// ── Límites ────────────────────────────────────────────────────────────────────────────
+// ── Limits ─────────────────────────────────────────────────────────────────────────────
 
-/** Tamaño máximo del documento, en bytes de su JSON en UTF-8. */
+/** Maximum size of the document, in bytes of its JSON in UTF-8. */
 export const DATA_MODEL_MAX_BYTES = 1_048_576;
 export const DATA_MODEL_MAX_TABLES = 100;
 export const DATA_MODEL_MAX_RELATIONS = 300;
 export const DATA_MODEL_MAX_DIMENSIONS = 1000;
 export const DATA_MODEL_MAX_HIERARCHIES = 100;
 export const DATA_MODEL_MAX_MEASURES = 1000;
-/** Columnas de una llave, o pares de columnas de una relación. */
+/** Columns of a key, or column pairs of a relationship. */
 export const DATA_MODEL_MAX_KEY_COLUMNS = 8;
-/** Fechas de una tabla además de la suya. */
+/** Dates of a table besides its own. */
 export const DATA_MODEL_MAX_OTHER_DATES = 20;
 export const DATA_MODEL_UNIT_MAX_LENGTH = 16;
-/** Días hacia atrás en que se puede buscar una tasa. Lo que se propone al crear es otra cosa. */
+/** Days back in which a rate can be looked for. What is proposed on creation is another thing. */
 export const DATA_MODEL_RATE_MAX_AGE_DAYS = 366;
-/** Lo que el editor propone para `rates.maxAgeDays` (el equipo, 26-dic-2026). No se aplica solo. */
+/**
+ * What the editor proposes for `rates.maxAgeDays` (the team, 26 December 2026). It is not applied
+ * on its own.
+ */
 export const DATA_MODEL_RATE_SUGGESTED_AGE_DAYS = 7;
 const MAX_PARAMS = 50;
 const MAX_LEVELS = 20;
 const MAX_OPEN_TABLES = 1000;
-/** Lugares donde buscar la moneda de una fila, en orden. */
+/** Places where to look for a row's currency, in order. */
 const MAX_CURRENCY_COLUMNS = 3;
 
-// ── Piezas comunes ─────────────────────────────────────────────────────────────────────
+// ── Common pieces ──────────────────────────────────────────────────────────────────────
 
 const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-/** Una columna del resultado del dataset, con el nombre de la fuente (ADR 0038). */
+/** A column of the dataset's result, with the source's name (ADR 0038). */
 const column = z.string().min(1).max(DATASET_COLUMN_NAME_MAX_LENGTH);
-/** Código ISO 4217. Que exista no se mira: hay empresas con monedas propias. */
+/**
+ * ISO 4217 code. Whether it exists is not checked: there are companies with their own currencies.
+ */
 export const dataModelCurrencySchema = z.string().regex(/^[A-Z]{3}$/);
 
 const described = {
-  /** Cómo se llama para la persona; sin ella, se muestra el nombre. */
+  /** What it is called for the person; without it, the name is shown. */
   label: z.string().min(1).max(DATASET_COLUMN_LABEL_MAX_LENGTH).optional(),
-  /** Qué es, para quien elige y para un agente. */
+  /** What it is, for whoever chooses and for an agent. */
   description: z.string().min(1).max(1000).optional(),
 };
 
-/** Una columna de una tabla: la propia, o una a la que se llega por las relaciones. */
+/** A column of a table: its own, or one reached through the relationships. */
 const tableColumn = z.strictObject({ table: nameSchema, column });
 
-// ── Tablas ─────────────────────────────────────────────────────────────────────────────
+// ── Tables ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * Cómo se lee una columna de fecha:
- * - `local`: ya es el día o la hora del reloj del negocio. Se usa tal cual.
- * - `instant`: un momento. Se convierte con la zona del modelo antes de saber en qué día cae.
+ * How a date column is read:
+ * - `local`: it is already the day or time on the business clock. It is used as is.
+ * - `instant`: a moment. It is converted with the model's zone before knowing which day it falls
+ *   on.
  */
 export const DATA_MODEL_DATE_KINDS = ["local", "instant"] as const;
 export type DataModelDateKind = (typeof DATA_MODEL_DATE_KINDS)[number];
@@ -113,8 +120,8 @@ const dateColumn = z.strictObject({
   column,
   kind: z.enum(DATA_MODEL_DATE_KINDS),
   /**
-   * Cada cuánto hay un dato: una de `GRANULARITIES` o un nivel del calendario del modelo. La tabla
-   * no se corta más fino que esto (un presupuesto mensual no se reparte por día).
+   * How often there is a data point: one of `GRANULARITIES` or a level of the model's calendar. The
+   * table is not cut finer than this (a monthly budget is not split by day).
    */
   grain: nameSchema,
 });
@@ -122,7 +129,7 @@ const dateColumn = z.strictObject({
 const tableCommon = {
   ...described,
   datasetId: uuid,
-  /** El valor fijo de cada parámetro del dataset. Un rango de fechas es el par `[desde, hasta]`. */
+  /** The fixed value of each dataset parameter. A date range is the pair `[from, to]`. */
   params: z
     .record(
       nameSchema,
@@ -138,93 +145,99 @@ const tableCommon = {
 const keyColumns = z.array(column).min(1).max(DATA_MODEL_MAX_KEY_COLUMNS);
 
 const tableSchema = z.discriminatedUnion("kind", [
-  /** Movimientos, o una lista (tiendas, productos): cada fila cuenta una vez. */
+  /** Movements, or a list (stores, products): each row counts once. */
   z.strictObject({
     ...tableCommon,
     kind: z.literal("rows"),
-    /** Lo que identifica una fila, si la tabla lo tiene. */
+    /** What identifies a row, if the table has it. */
     key: keyColumns.optional(),
-    /** La fecha de la tabla: por ella se corta en el tiempo si no se pide otra. */
+    /** The table's date: time cuts go by it unless another is asked for. */
     date: dateColumn.optional(),
-    /** Otras fechas de la misma tabla (la de despacho). Se piden por nombre, como una relación. */
+    /**
+     * Other dates of the same table (the dispatch date). They are asked for by name, like a
+     * relationship.
+     */
     otherDates: z
       .record(nameSchema, z.strictObject({ ...described, ...dateColumn.shape }))
       .optional(),
   }),
-  /** Fotos: cada fecha trae el estado completo (inventario, dotación). No se suman entre fechas. */
+  /**
+   * Snapshots: each date brings the complete state (inventory, headcount). They are not added up
+   * across dates.
+   */
   z.strictObject({
     ...tableCommon,
     kind: z.literal("snapshot"),
-    /** Lo que identifica una fila **dentro de una fecha**: la columna de fecha no va. */
+    /** What identifies a row **within a date**: the date column does not go in. */
     key: keyColumns,
     date: dateColumn,
     /**
-     * `none`: lo que no está en una foto no existe ese día. `carry`: solo se anota cuando cambia,
-     * y entre medio vale lo último de cada llave.
+     * `none`: what is not in a snapshot does not exist that day. `carry`: it is only recorded when
+     * it changes, and in between the last value of each key holds.
      */
     gaps: z.enum(["none", "carry"]),
   }),
 ]);
 
-// ── Relaciones ─────────────────────────────────────────────────────────────────────────
+// ── Relationships ──────────────────────────────────────────────────────────────────────
 
-/** Muchos a muchos no está: se rechaza. */
+/** Many to many is not there: it is rejected. */
 export const DATA_MODEL_CARDINALITIES = ["many_to_one", "one_to_one"] as const;
 
 const relationSchema = z.strictObject({
   ...described,
   from: nameSchema,
   to: nameSchema,
-  /** Los pares de columnas que tienen que ser iguales, todos. */
+  /** The column pairs that have to be equal, all of them. */
   on: z
     .array(z.strictObject({ from: column, to: column }))
     .min(1)
     .max(DATA_MODEL_MAX_KEY_COLUMNS),
-  /** Una relación `one_to_one` se recorre en los dos sentidos; `many_to_one`, solo hacia `to`. */
+  /** A `one_to_one` relationship is traversed both ways; `many_to_one`, only towards `to`. */
   cardinality: z.enum(DATA_MODEL_CARDINALITIES),
   /**
-   * La que vale cuando entre dos tablas hay más de un camino. Con uno solo no hace falta la marca;
-   * con varios y ninguna marcada, la pregunta tiene que nombrar una.
+   * The one that applies when there is more than one path between two tables. With a single one the
+   * mark is not needed; with several and none marked, the question has to name one.
    */
   default: z.boolean(),
   /**
-   * La fila de destino vale entre dos días, los dos incluidos; `until` nulo en los datos es «hasta
-   * hoy y después». Se compara contra una fecha del origen.
+   * The target row is valid between two days, both included; `until` null in the data means «until
+   * today and beyond». It is compared against a date of the origin.
    */
   validity: z
     .strictObject({
       since: column,
       until: column,
-      /** Cómo se leen `since` y `until`. */
+      /** How `since` and `until` are read. */
       kind: z.enum(DATA_MODEL_DATE_KINDS),
       at: z.strictObject({ column, kind: z.enum(DATA_MODEL_DATE_KINDS) }),
     })
     .optional(),
 });
 
-// ── Dimensiones y jerarquías ───────────────────────────────────────────────────────────
+// ── Dimensions and hierarchies ─────────────────────────────────────────────────────────
 
 const dimensionSchema = z.strictObject({
   ...described,
   ...tableColumn.shape,
   /**
-   * La columna es una fecha y se puede cortar por nivel (la apertura de una tienda, por mes). La
-   * fecha común de todas las tablas no va aquí: es `time.dimension`.
+   * The column is a date and can be cut by level (a store's opening, by month). The common date of
+   * all tables does not go here: it is `time.dimension`.
    */
   date: z.enum(DATA_MODEL_DATE_KINDS).optional(),
 });
 
 const hierarchySchema = z.strictObject({
   ...described,
-  /** Dimensiones, de la más general a la más detallada. */
+  /** Dimensions, from the most general to the most detailed. */
   levels: z.array(nameSchema).min(2).max(MAX_LEVELS),
 });
 
-// ── Medidas ────────────────────────────────────────────────────────────────────────────
+// ── Measures ───────────────────────────────────────────────────────────────────────────
 
-/** Las que se pueden hacer sobre una columna de otra tabla sin contar de más si se repite. */
+/** Those that can be done on a column of another table without overcounting if it repeats. */
 const REPEATABLE_AGGREGATIONS = ["count_distinct", "min", "max"] as const;
-/** Las demás cuentan cada fila: su columna es siempre de la tabla de la medida. */
+/** The others count each row: their column is always from the measure's table. */
 const ROW_AGGREGATIONS = ["sum", "avg", "count"] as const;
 type Missing = Exclude<
   (typeof FIELD_AGGREGATIONS)[number],
@@ -234,8 +247,8 @@ const everyAggregation: [Missing] extends [never] ? true : Missing = true;
 void everyAggregation;
 
 /**
- * Junta una columna: una agregación de la forma de un widget (ADR 0151), con los mismos nombres. Es
- * lo único que había en la versión 1.
+ * Puts together a column: an aggregation of a widget's shape (ADR 0151), with the same names. It is
+ * the only thing there was in version 1.
  */
 const measureValue = z.discriminatedUnion("agg", [
   z.strictObject({ kind: z.literal("aggregate"), agg: z.enum(ROW_AGGREGATIONS), column }),
@@ -244,25 +257,28 @@ const measureValue = z.discriminatedUnion("agg", [
     agg: z.enum(REPEATABLE_AGGREGATIONS),
     column,
     /**
-     * La tabla de la columna, si no es la de la medida (los clientes distintos de las líneas de
-     * venta, que están en la venta).
+     * The column's table, if it is not the measure's (the distinct customers of the sales lines,
+     * who are on the sale).
      */
     columnTable: nameSchema.optional(),
   }),
   z.strictObject({ kind: z.literal("aggregate"), agg: z.literal("count_rows") }),
 ]);
 
-/** De dónde sale la moneda de cada fila. */
+/** Where each row's currency comes from. */
 const currencySource = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("fixed"), currency: dataModelCurrencySchema }),
   z.strictObject({
     kind: z.literal("column"),
-    /** Se toma la primera que no esté vacía: la de la fila y, si falta, la de su sucursal. */
+    /** The first one that is not empty is taken: the row's and, if missing, its branch's. */
     columns: z.array(tableColumn).min(1).max(MAX_CURRENCY_COLUMNS),
-    /** Si todas están vacías. Sin esto, la fila queda sin moneda: no se suma y se avisa. */
+    /**
+     * If all are empty. Without this, the row is left without a currency: it is not added up and a
+     * notice is given.
+     */
     fallback: dataModelCurrencySchema.optional(),
   }),
-  /** La del espacio, la que tenga al preguntar. */
+  /** The workspace's, whatever it is at the time of asking. */
   z.strictObject({ kind: z.literal("workspace") }),
 ]);
 
@@ -271,30 +287,33 @@ const measureFormat = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("number"),
     decimals,
-    /** En qué se mide (`kg`, `cajas`). Unidades distintas no se suman ni se convierten. */
+    /** What it is measured in (`kg`, `cajas`). Different units are neither added nor converted. */
     unit: z.string().min(1).max(DATA_MODEL_UNIT_MAX_LENGTH).optional(),
   }),
   z.strictObject({ kind: z.literal("percent"), decimals }),
   z.strictObject({ kind: z.literal("currency"), decimals, currency: currencySource }),
 ]);
 
-/** Cómo se junta una foto en el tiempo: primero se calcula cada fecha y después se elige o promedia. */
+/**
+ * How a snapshot is put together over time: first each date is computed and then one is chosen or they
+ * are averaged.
+ */
 export const DATA_MODEL_OVER_TIME = ["last", "first", "average"] as const;
 
 const measureSchema = z.strictObject({
   ...described,
-  /** La tabla de hechos: sus filas son las que se cuentan. */
+  /** The fact table: its rows are the ones counted. */
   table: nameSchema,
   value: measureValue,
-  /** Sin él, el valor se muestra según su tipo. */
+  /** Without it, the value is shown according to its type. */
   format: measureFormat.optional(),
-  /** Obligatorio en una tabla de fotos, y solo ahí. */
+  /** Mandatory on a snapshot table, and only there. */
   overTime: z.enum(DATA_MODEL_OVER_TIME).optional(),
 });
 
 /**
- * Una medida por fórmula (ADR 0228, punto 7). No dice su tabla: puede juntar dos de hechos, y desde
- * cuál se ve cada resumen sale de las columnas que nombra.
+ * A measure by formula (ADR 0228, point 7). It does not say its table: it can put together two fact
+ * tables, and from which one each summary is seen comes from the columns it names.
  */
 const formulaMeasureSchema = z.strictObject({
   ...described,
@@ -302,14 +321,14 @@ const formulaMeasureSchema = z.strictObject({
     kind: z.literal("formula"),
     formula: formulaNodeSchema,
     /**
-     * En qué moneda están las columnas de montos que no nombran la suya. Sin ella, en la del espacio.
-     * Una columna que sí la nombra se queda con la propia.
+     * In which currency the amount columns that do not name their own are. Without it, in the
+     * workspace's. A column that does name it keeps its own.
      */
     currency: currencySource.optional(),
   }),
   /**
-   * Cómo se muestra. La moneda y la unidad salen de la fórmula; `unit` le pone nombre a lo que ella no
-   * lo tiene (`kg` por caja).
+   * How it is shown. Currency and unit come out of the formula; `unit` names what the formula has no
+   * name for (`kg` per box).
    */
   format: z
     .discriminatedUnion("kind", [
@@ -323,33 +342,35 @@ const formulaMeasureSchema = z.strictObject({
     ])
     .optional(),
   /**
-   * Cómo se juntan en el tiempo los resúmenes que ella misma hace sobre fotos: obligatorio si hace
-   * alguno, y solo entonces. Los de las medidas que usa van como cada una lo dice.
+   * How the summaries that it itself makes over snapshots are put together over time: mandatory if
+   * it makes any, and only then. Those of the measures it uses go as each one says.
    */
   overTime: z.enum(DATA_MODEL_OVER_TIME).optional(),
 });
 
-// ── Tiempo, tasas y tablas abiertas ────────────────────────────────────────────────────
+// ── Time, rates and open tables ────────────────────────────────────────────────────────
 
 const timeSchema = z.strictObject({
   ...described,
-  /** El nombre con que se corta por la fecha de cada tabla, la que cada una declara en `date`. */
+  /** The name to cut by each table's date, the one each declares in `date`. */
   dimension: nameSchema,
-  /** Zona IANA, por su nombre, con que se lee un `instant` y se resuelve «hoy». */
+  /** IANA zone, by its name, with which an `instant` is read and «today» is resolved. */
   zone: z.string().min(1).max(64),
-  /** 1 lunes ... 7 domingo, como en el espacio. */
+  /** 1 Monday ... 7 Sunday, as in the workspace. */
   weekStart: z.number().int().min(1).max(7),
-  /** Mes en que parte el año, 1 a 12: de él salen también los trimestres. */
+  /** Month in which the year starts, 1 to 12: the quarters also come from it. */
   yearStartMonth: z.number().int().min(1).max(12),
   /**
-   * El calendario del negocio: una tabla del modelo con una fila por día. Se llega a ella por la
-   * fecha de cada tabla, no por una relación.
+   * The business calendar: a model table with one row per day. It is reached by each table's date,
+   * not by a relationship.
    */
   calendar: z
     .strictObject({
       table: nameSchema,
       dayColumn: column,
-      /** Niveles propios, del más general al más detallado: cada uno se compone de los de abajo. */
+      /**
+       * Own levels, from the most general to the most detailed: each one is made up of those below.
+       */
       levels: z.array(z.strictObject({ ...described, name: nameSchema, column })).max(MAX_LEVELS),
     })
     .optional(),
@@ -360,29 +381,33 @@ const ratesSchema = z.strictObject({
   dateColumn: column,
   dateKind: z.enum(DATA_MODEL_DATE_KINDS),
   currencyColumn: column,
-  /** Cuánto vale una unidad de la moneda, en `baseCurrency`. */
+  /** How much one unit of the currency is worth, in `baseCurrency`. */
   valueColumn: column,
   baseCurrency: dataModelCurrencySchema,
-  /** Si falta la tasa de una fecha, vale la anterior de hasta tantos días. 0: solo la exacta. */
+  /**
+   * If the rate of a date is missing, the earlier one up to this many days applies. 0: only the
+   * exact one.
+   */
   maxAgeDays: z.number().int().min(0).max(DATA_MODEL_RATE_MAX_AGE_DAYS),
 });
 
-/** Con qué fecha de cada fila se busca su tasa. */
+/** With which date of each row its rate is looked up. */
 export const DATA_MODEL_RATE_DATES = ["default", "asked"] as const;
 
 const ratesV2Schema = z.strictObject({
   ...ratesSchema.shape,
   /**
-   * Con qué fecha de cada fila se busca su tasa: `default`, la de su tabla (lo que vale si no se
-   * dice); `asked`, la que pide la pregunta en `relations`, si pide otra.
+   * With which date of each row its rate is looked up: `default`, that of its table (what applies
+   * if nothing is said); `asked`, the one the question asks for in `relations`, if it asks for
+   * another.
    */
   dateUsed: z.enum(DATA_MODEL_RATE_DATES).optional(),
 });
 
-/** Una tabla que alguien declaró sin restricción para un atributo de usuario (ADR 0032). */
+/** A table that someone declared as unrestricted for a user attribute (ADR 0032). */
 const openTableSchema = z.strictObject({ table: nameSchema, attribute: nameSchema });
 
-// ── El documento ───────────────────────────────────────────────────────────────────────
+// ── The document ───────────────────────────────────────────────────────────────────────
 
 export const dataModelV1Schema = z.strictObject({
   tables: z.record(nameSchema, tableSchema),
@@ -390,21 +415,23 @@ export const dataModelV1Schema = z.strictObject({
   dimensions: z.record(nameSchema, dimensionSchema),
   hierarchies: z.record(nameSchema, hierarchySchema),
   measures: z.record(nameSchema, measureSchema),
-  /** Sin él no se corta ni se filtra por fecha común, y ninguna columna es un `instant`. */
+  /** Without it there is no cutting or filtering by common date, and no column is an `instant`. */
   time: timeSchema.optional(),
-  /** Sin ellas no se convierte entre monedas. */
+  /** Without them there is no conversion between currencies. */
   rates: ratesSchema.optional(),
   openTables: z.array(openTableSchema).max(MAX_OPEN_TABLES),
 });
 
-/** La versión 2 suma las medidas por fórmula y `rates.dateUsed`. */
+/** Version 2 adds the measures by formula and `rates.dateUsed`. */
 export const dataModelV2Schema = z.strictObject({
   ...dataModelV1Schema.shape,
   measures: z.record(nameSchema, z.union([measureSchema, formulaMeasureSchema])),
   rates: ratesV2Schema.optional(),
 });
 
-/** La forma de hoy: la que devuelve `dataModelDocument.parse` y la que viaja a las pantallas. */
+/**
+ * Today's shape: the one `dataModelDocument.parse` returns and the one that travels to the screens.
+ */
 export const dataModelSchema = dataModelV2Schema;
 
 export type DataModel = z.output<typeof dataModelSchema>;
@@ -417,11 +444,11 @@ export const dataModelDocument = defineDocument({
   kind: "data-model",
   versions: { 1: dataModelV1Schema, 2: dataModelV2Schema },
   current: dataModelSchema,
-  // Lo nuevo es optativo: un modelo de la 1 dice en la 2 exactamente lo mismo.
+  // What is new is optional: a version 1 model says exactly the same in version 2.
   upgrades: { 1: (previous) => previous },
 });
 
-/** Un modelo recién creado: nada declarado. */
+/** A newly created model: nothing declared. */
 export function emptyDataModel(): DataModel {
   return {
     tables: {},
@@ -433,93 +460,110 @@ export function emptyDataModel(): DataModel {
   };
 }
 
-// ── Problemas ──────────────────────────────────────────────────────────────────────────
+// ── Problems ───────────────────────────────────────────────────────────────────────────
 
 export const DATA_MODEL_PROBLEM_REASONS = [
-  /** El documento pasa de `DATA_MODEL_MAX_BYTES`. */
+  /** The document is over `DATA_MODEL_MAX_BYTES`. */
   "document_too_large",
-  /** Lo recibido no se puede escribir como JSON. */
+  /** What was received cannot be written as JSON. */
   "not_json",
-  /** Un texto con U+0000 o medio par sustituto: no se puede guardar. */
+  /** A text with U+0000 or a lone surrogate: it cannot be saved. */
   "unstorable_text",
-  /** Un texto de una línea con un salto u otro carácter de control. */
+  /** A one-line text with a line break or another control character. */
   "control_character",
-  /** La tabla, la dimensión o el nivel de tiempo no está en el modelo. `params.name`. */
+  /** The table, the dimension or the time level is not in the model. `params.name`. */
   "unknown_table",
   "unknown_dimension",
   "unknown_level",
   /**
-   * El nombre ya es de otra pieza que se pide en el mismo lugar: medidas, dimensiones y la
-   * dimensión de tiempo comparten nombres; relaciones y otras fechas, también.
+   * The name already belongs to another piece that is asked for in the same place: measures,
+   * dimensions and the time dimension share names; relationships and other dates too.
    */
   "duplicate_name",
-  /** La misma columna, dimensión, par o tabla abierta, dos veces en una lista. */
+  /** The same column, dimension, pair or open table, twice in a list. */
   "repeated",
-  /** Un nivel del calendario con el nombre de uno de `GRANULARITIES`. */
+  /** A calendar level with the name of one of `GRANULARITIES`. */
   "reserved_name",
-  /** El equipo no conoce esa zona horaria, o viene como desfase (`+05:30`) y no por su nombre. */
+  /**
+   * The machine does not know that time zone, or it comes as an offset (`+05:30`) and not by its
+   * name.
+   */
   "unknown_time_zone",
-  /** Un `instant` en un modelo sin `time`: no hay zona con que leerlo. */
+  /** An `instant` in a model without `time`: there is no zone to read it with. */
   "time_required",
-  /** Una relación de una tabla consigo misma: va el mismo dataset como otra tabla. */
+  /** A relationship of a table with itself: the same dataset goes in as another table. */
   "self_relation",
-  /** Una relación con la tabla de calendario: a ella se llega por la fecha. */
+  /** A relationship with the calendar table: that one is reached by the date. */
   "relation_with_calendar",
   /**
-   * Una relación que llega a una tabla de fotos y no usa su fecha: cada llave está una vez por foto.
-   * Una `one_to_one` llega a las dos.
+   * A relationship that reaches a snapshot table and does not use its date: each key appears once
+   * per snapshot. A `one_to_one` reaches both.
    */
   "snapshot_date_missing",
   /**
-   * La misma columna declarada `local` en un lugar e `instant` en otro, o una relación que une una
-   * de cada una: no calzaría casi ninguna fila. `params.column`, `params.kind`.
+   * The same column declared `local` in one place and `instant` in another, or a relationship that
+   * joins one of each: hardly any row would match. `params.column`, `params.kind`.
    */
   "date_kinds_differ",
-  /** Dos relaciones marcadas `default` entre las mismas tablas. `params.relation`: la otra. */
+  /**
+   * Two relationships marked `default` between the same tables. `params.relation`: the other one.
+   */
   "two_defaults",
-  /** La fecha de una foto dentro de su llave. */
+  /** The date of a snapshot inside its key. */
   "date_in_key",
-  /** Una tabla de fotos como calendario o como tasas. */
+  /** A snapshot table as calendar or as rates. */
   "wrong_table_kind",
-  /** Una medida sobre fotos que no dice cómo se junta en el tiempo, o una de movimientos que sí. */
+  /**
+   * A measure over snapshots that does not say how it is put together over time, or one over
+   * movements that does.
+   */
   "over_time_required",
   "over_time_not_allowed",
-  /** Contar no da un monto. */
+  /** Counting does not give an amount. */
   "currency_on_count",
-  /** Desde la tabla no se llega a la otra por ninguna relación. `params.from`, `params.to`. */
+  /**
+   * From the table, the other one is not reached by any relationship. `params.from`, `params.to`.
+   */
   "unreachable_table",
-  /** Se llega por más de un camino y las marcas no dejan uno solo. `params.paths`: dos de ellos. */
+  /**
+   * It is reached by more than one path and the marks do not leave a single one. `params.paths`:
+   * two of them.
+   */
   "ambiguous_path",
-  // De una medida por fórmula. Las demás razones son las del lenguaje (`FORMULA_PROBLEM_REASONS`).
-  /** Ninguna tabla llega a todas las que un resumen nombra. `params.tables`. */
+  // Of a measure by formula. The other reasons are those of the language
+  // (`FORMULA_PROBLEM_REASONS`).
+  /** No table reaches all those that a summary names. `params.tables`. */
   "many_to_many",
-  /** `COUNTROWS()` sin decir de qué tabla. */
+  /** `COUNTROWS()` without saying of which table. */
   "table_not_named",
-  /** La medida que usa tiene un problema propio, que sale aparte. `params.name`. */
+  /** The measure it uses has a problem of its own, which comes out apart. `params.name`. */
   "broken_measure",
   /**
-   * La fórmula dice de dónde sale la moneda y ninguna de sus columnas la toma: no están marcadas como monto en
-   * su dataset, o ya nombran otra. Se sumarían montos de varias monedas como si fueran un número.
+   * The formula says where the currency comes from and none of its columns takes it: they are not marked as
+   * an amount in their dataset, or they already name another. Amounts of several currencies would be added up
+   * as if they were one number.
    */
   "currency_not_used",
-  // Contra los datasets (`checkDataModelDatasets`).
-  /** El dataset no está, no tiene versión publicada o quien revisa no lo ve. */
+  // Against the datasets (`checkDataModelDatasets`).
+  /** The dataset is not there, has no published version or whoever is checking does not see it. */
   "unknown_dataset",
-  /** El dataset no entrega esa columna. `params.table`, `params.column`. */
+  /** The dataset does not deliver that column. `params.table`, `params.column`. */
   "unknown_column",
-  /** El dataset entrega dos columnas con ese nombre. */
+  /** The dataset delivers two columns with that name. */
   "ambiguous_column",
-  /** El tipo de la columna no sirve ahí. `params.expected`, `params.actual`. */
+  /** The column's type does not work there. `params.expected`, `params.actual`. */
   "wrong_column_type",
-  /** Las dos columnas de una relación no se pueden comparar. `params.left`, `params.right`. */
+  /** The two columns of a relationship cannot be compared. `params.left`, `params.right`. */
   "join_types_differ",
-  /** Una columna `datetime` se usa como fecha y nadie declaró si es `local` o `instant`. */
+  /**
+   * A `datetime` column is used as a date and nobody declared whether it is `local` or `instant`.
+   */
   "date_kind_required",
   "unknown_parameter",
   "wrong_parameter_type",
-  /** El dataset pide un valor que el modelo no fija, o lo saca de la fecha de hoy. */
+  /** The dataset asks for a value that the model does not set, or takes it from today's date. */
   "parameter_needs_value",
-  /** Aviso: la columna es un monto y la medida no dice en qué moneda está. */
+  /** Warning: the column is an amount and the measure does not say in which currency it is. */
   "currency_not_declared",
 ] as const;
 export type DataModelProblemReason =
@@ -541,14 +585,17 @@ const reporter =
     out.push({ path: jsonPointer(path), reason, params });
   };
 
-/** El valor de un mapa, solo si es suyo: `constructor` es un nombre válido y no está en todos. */
+/**
+ * The value of a map, only if it is its own: `constructor` is a valid name and is not in all of
+ * them.
+ */
 function own<T>(map: Readonly<Record<string, T>> | undefined, name: string): T | undefined {
   return map !== undefined && Object.hasOwn(map, name) ? map[name] : undefined;
 }
 
-// ── Caminos ────────────────────────────────────────────────────────────────────────────
+// ── Paths ──────────────────────────────────────────────────────────────────────────────
 
-/** Un paso de una tabla a otra. `reverse`: una relación `one_to_one` recorrida al revés. */
+/** A step from one table to another. `reverse`: a `one_to_one` relationship traversed backwards. */
 export interface DataModelStep {
   readonly relation: string;
   readonly from: string;
@@ -556,7 +603,7 @@ export interface DataModelStep {
   readonly reverse: boolean;
 }
 
-/** Los pasos que dan las relaciones: todas, o solo las marcadas `default`. */
+/** The steps that the relationships give: all of them, or only those marked `default`. */
 function stepsOf(model: DataModel, onlyMarked: boolean): DataModelStep[] {
   const steps: DataModelStep[] = [];
   for (const [relation, { from, to, ...rest }] of Object.entries(model.relations)) {
@@ -572,7 +619,7 @@ function stepsOf(model: DataModel, onlyMarked: boolean): DataModelStep[] {
 export type DataModelPath =
   | { readonly kind: "one"; readonly steps: readonly DataModelStep[] }
   | { readonly kind: "none" }
-  /** Dos de los caminos posibles, para nombrarlos. */
+  /** Two of the possible paths, to name them. */
   | {
       readonly kind: "ambiguous";
       readonly paths: readonly [readonly DataModelStep[], readonly DataModelStep[]];
@@ -580,7 +627,7 @@ export type DataModelPath =
 
 type StepsByOrigin = ReadonlyMap<string, readonly DataModelStep[]>;
 
-/** El camino más corto entre dos tablas con los pasos que `allowed` deja dar, o `null`. */
+/** The shortest path between two tables with the steps that `allowed` lets through, or `null`. */
 function shortestPath(
   byOrigin: StepsByOrigin,
   from: string,
@@ -603,9 +650,10 @@ function shortestPath(
 }
 
 /**
- * Los pasos de un camino que están en todos los caminos entre sus puntas. Avanza por el camino sin
- * usar sus pasos: hasta donde llegue así, hay cómo rodearlos. Donde ya no puede seguir, el paso que
- * viene es obligado. Mira cada paso del modelo una vez, sin enumerar caminos (podrían ser millones).
+ * The steps of a path that are in all the paths between its ends. It advances along the path without
+ * using its steps: as far as one gets that way, there is a way around them. Where it can no longer
+ * go on, the next step is forced. It looks at each step of the model once, without enumerating paths
+ * (there could be millions).
  */
 function forcedSteps(
   byOrigin: StepsByOrigin,
@@ -623,7 +671,7 @@ function forcedSteps(
     queue.push(table);
   };
   let next = 0;
-  /** Hasta qué tabla del camino se llega sin usar el paso que se mira. */
+  /** Up to which table of the path one gets without using the step being looked at. */
   let reached = 0;
   path.forEach((step, i) => {
     visit(step.from);
@@ -639,7 +687,9 @@ function forcedSteps(
   return forced;
 }
 
-/** El camino más corto, otro distinto si lo hay, y los pasos que están en todos. */
+/**
+ * The shortest path, another different one if there is one, and the steps that are in all of them.
+ */
 function comparePaths(
   byOrigin: StepsByOrigin,
   from: string,
@@ -648,7 +698,8 @@ function comparePaths(
 ) {
   const first = shortestPath(byOrigin, from, to, allowed);
   const inAll = forcedSteps(byOrigin, first ?? [], allowed);
-  // Otro camino tiene que saltarse alguno de los que no son obligados: basta buscar sin el primero.
+  // Another path has to skip one of those that are not forced: it is enough to search without the
+  // first.
   const avoidable = first?.find((step) => !inAll.has(step));
   const second = avoidable
     ? shortestPath(byOrigin, from, to, (step) => step !== avoidable && allowed(step))
@@ -657,10 +708,10 @@ function comparePaths(
 }
 
 /**
- * Cómo se llega de una tabla a otra sin pedir ninguna relación por nombre (ADR 0225, regla 3). Con un
- * solo camino, ese, con marca o sin ella. Con varios, el que va por relaciones marcadas `default`;
- * un paso que está en todos los caminos no necesita marca, porque ahí no hay nada que elegir. Si con
- * eso no queda uno solo, no se adivina: `ambiguous`.
+ * How one gets from one table to another without asking for any relationship by name (ADR 0225, rule
+ * 3). With a single path, that one, with or without a mark. With several, the one that goes through
+ * relationships marked `default`; a step that is in all the paths needs no mark, because there is
+ * nothing to choose there. If that does not leave a single one, nothing is guessed: `ambiguous`.
  */
 export function dataModelPaths(model: DataModel): (from: string, to: string) => DataModelPath {
   const byOrigin = new Map<string, DataModelStep[]>();
@@ -689,7 +740,7 @@ export function dataModelPaths(model: DataModel): (from: string, to: string) => 
   };
   const known = new Map<string, DataModelPath>();
   return (from, to) => {
-    // Los nombres no llevan espacios.
+    // Names carry no spaces.
     const key = `${from} ${to}`;
     let path = known.get(key);
     if (!path) {
@@ -700,19 +751,19 @@ export function dataModelPaths(model: DataModel): (from: string, to: string) => 
   };
 }
 
-// ── Reglas cruzadas ────────────────────────────────────────────────────────────────────
+// ── Cross rules ────────────────────────────────────────────────────────────────────────
 
 const SIDES = ["from", "to"] as const;
 const isGranularity = (level: string) => (GRANULARITIES as readonly string[]).includes(level);
 
-/** Los niveles de tiempo del modelo: los de siempre y los de su calendario. */
+/** The model's time levels: the usual ones and those of its calendar. */
 export function dataModelTimeLevels(model: DataModel): string[] {
   return [...GRANULARITIES, ...(model.time?.calendar?.levels.map((level) => level.name) ?? [])];
 }
 
 /**
- * Qué se declaró de cada columna de fecha, y las declaraciones que se contradicen. Va por dataset y
- * no por tabla: el mismo dataset puede entrar dos veces, y su columna es la misma.
+ * What was declared about each date column, and the declarations that contradict each other. It
+ * goes by dataset and not by table: the same dataset can go in twice, and its column is the same.
  */
 function declaredDateKinds(model: DataModel) {
   const kinds = new Map<string, DataModelDateKind>();
@@ -757,21 +808,24 @@ function declaredDateKinds(model: DataModel) {
   return { kindOf, clashes };
 }
 
-/** Cómo se lee cada columna `datetime` de un modelo, o `undefined` si nadie lo declaró. */
+/** How each `datetime` column of a model is read, or `undefined` if nobody declared it. */
 export const dataModelDateKinds = (
   model: DataModel,
 ): ((table: string, column: string) => DataModelDateKind | undefined) =>
   declaredDateKinds(model).kindOf;
 
-/** Si de una tabla se llega a otra, y el problema de cada vez que no, o que hay más de un camino. */
+/**
+ * Whether one table is reached from another, and the problem each time it is not, or that there is
+ * more than one path.
+ */
 function routesOf(model: DataModel, bad: Report) {
   const pathBetween = dataModelPaths(model);
-  // Al calendario se llega por la fecha propia.
+  // The calendar is reached by one's own date.
   const byDate = (from: string, to: string) =>
     model.time?.calendar?.table === to && own(model.tables, from)?.date !== undefined;
   const reaches = (from: string, to: string) =>
     from === to || byDate(from, to) || pathBetween(from, to).kind !== "none";
-  /** Una columna que una medida toma siempre: tiene que haber un camino, y sin dudas. */
+  /** A column that a measure always takes: there has to be a path, and without doubts. */
   const reach = (from: string, to: string, path: Path) => {
     if (!Object.hasOwn(model.tables, from) || !Object.hasOwn(model.tables, to)) return;
     if (from === to || byDate(from, to)) return;
@@ -785,7 +839,7 @@ function routesOf(model: DataModel, bad: Report) {
   return { reaches, reach };
 }
 
-/** Lo que un esquema llano no puede decir, mirando solo el documento. */
+/** What a plain schema cannot say, looking only at the document. */
 export function checkDataModel(model: DataModel): DataModelProblem[] {
   const out: DataModelProblem[] = [];
   const bad = reporter(out);
@@ -809,7 +863,7 @@ export function checkDataModel(model: DataModel): DataModelProblem[] {
     if (kind === "instant" && !time) bad(path, "time_required");
   };
 
-  // Tablas.
+  // Tables.
   for (const [name, table] of Object.entries(tables)) {
     const at = ["tables", name];
     if (table.key) noRepeats(table.key, [...at, "key"]);
@@ -832,7 +886,7 @@ export function checkDataModel(model: DataModel): DataModelProblem[] {
       if (!levels.has(date.grain)) bad([...path, "grain"], "unknown_level", { name: date.grain });
     }
   }
-  // Una fecha con nombre se pide sin decir su tabla: el nombre es de una sola.
+  // A named date is asked for without saying its table: the name belongs to a single one.
   const otherDates = new Set<string>();
   for (const [name, table] of Object.entries(tables)) {
     if (table.kind !== "rows") continue;
@@ -844,7 +898,7 @@ export function checkDataModel(model: DataModel): DataModelProblem[] {
     }
   }
 
-  // Relaciones.
+  // Relationships.
   const { kindOf, clashes } = declaredDateKinds(model);
   const defaults = new Map<string, string>();
   for (const [name, relation] of Object.entries(relations)) {
@@ -862,7 +916,7 @@ export function checkDataModel(model: DataModel): DataModelProblem[] {
       [...at, "on"],
       ["to"],
     );
-    // A las que se llega: una fila tiene que encontrar una sola.
+    // The ones reached: a row has to find a single one.
     for (const side of relation.cardinality === "one_to_one" ? SIDES : (["to"] as const)) {
       const target = own(tables, relation[side]);
       if (target?.kind !== "snapshot") continue;
@@ -890,7 +944,7 @@ export function checkDataModel(model: DataModel): DataModelProblem[] {
     } else defaults.set(key, step.relation);
   }
 
-  // Dimensiones, jerarquías y medidas.
+  // Dimensions, hierarchies and measures.
   const routes = routesOf(model, bad);
   const reach = (from: string, to: string, path: Path) => {
     if (useTable(to, path)) routes.reach(from, to, path);
@@ -938,8 +992,8 @@ export function checkDataModel(model: DataModel): DataModelProblem[] {
 
   checkModelFormulas(model, { bad, ...routes });
 
-  // Tiempo, tasas y tablas abiertas.
-  // Un desfase no: hay motores que leen su signo al revés, y no sabe de cambios de hora.
+  // Time, rates and open tables. Not an offset: there are engines that read its sign backwards, and
+  // it knows nothing about daylight saving changes.
   if (time && (!/^[A-Za-z]/.test(time.zone) || !isKnownTimeZone(time.zone))) {
     bad(["time", "zone"], "unknown_time_zone", { name: time.zone });
   }
@@ -973,7 +1027,7 @@ export function checkDataModel(model: DataModel): DataModelProblem[] {
   return out;
 }
 
-// ── Validación del documento ───────────────────────────────────────────────────────────
+// ── Document validation ────────────────────────────────────────────────────────────────
 
 export type DataModelValidation =
   | { readonly ok: true; readonly model: DataModel; readonly upgradedFrom: number | null }
@@ -983,8 +1037,8 @@ const isMap = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
 /**
- * El tope de claves de cada mapa, antes del esquema: un mapa no puede decir cuántas admite, y el
- * esquema las revisaría todas.
+ * The cap of keys of each map, before the schema: a map cannot say how many it admits, and the
+ * schema would check them all.
  */
 function mapSizeProblems(raw: unknown): DataModelProblem[] {
   const out: DataModelProblem[] = [];
@@ -1015,9 +1069,9 @@ function mapSizeProblems(raw: unknown): DataModelProblem[] {
 }
 
 /**
- * Lo que ningún campo puede traer: un texto que no se puede guardar, y la clave `__proto__`, que
- * los mapas del esquema descartan sin avisar. Recorre el documento como llegó, ya aceptado por el
- * esquema: no anida más de lo que el esquema dice.
+ * What no field may bring: a text that cannot be saved, and the `__proto__` key, which the schema's
+ * maps discard without warning. It walks the document as it arrived, already accepted by the
+ * schema: it does not nest more than the schema says.
  */
 function textProblems(raw: unknown): DataModelProblem[] {
   const out: DataModelProblem[] = [];
@@ -1025,7 +1079,7 @@ function textProblems(raw: unknown): DataModelProblem[] {
   const visit = (node: unknown, path: Path): void => {
     if (typeof node === "string") {
       if (!isStorableText(node)) bad(path, "unstorable_text");
-      // Una descripción puede tener párrafos. El nombre de una columna es de la fuente.
+      // A description can have paragraphs. A column's name belongs to the source.
       else if ((path.at(-1) === "label" || path.at(-1) === "unit") && hasControlCharacter(node)) {
         bad(path, "control_character");
       }
@@ -1045,9 +1099,9 @@ function textProblems(raw: unknown): DataModelProblem[] {
 }
 
 /**
- * Valida un modelo de cualquier versión, sin mirar sus datasets. Responde con todos los problemas,
- * cada uno con su ruta y su razón, o con el modelo en la versión actual. Es lo que llama quien
- * guarda, antes de `checkDataModelDatasets`.
+ * Validates a model of any version, without looking at its datasets. Answers with all the problems,
+ * each with its path and its reason, or with the model in the current version. It is what whoever
+ * saves calls, before `checkDataModelDatasets`.
  */
 export function validateDataModel(raw: unknown): DataModelValidation {
   const refuse = (problems: readonly DataModelProblem[]): DataModelValidation => ({
@@ -1060,7 +1114,7 @@ export function validateDataModel(raw: unknown): DataModelValidation {
   try {
     text = JSON.stringify(raw);
   } catch {
-    // Un ciclo, un BigInt o más anidación de la que cabe.
+    // A cycle, a BigInt or more nesting than fits.
     return whole("not_json");
   }
   if (new TextEncoder().encode(text ?? "").length > DATA_MODEL_MAX_BYTES) {
@@ -1070,20 +1124,20 @@ export function validateDataModel(raw: unknown): DataModelValidation {
   if (sizes.length > 0) return refuse(sizes);
   const structure = checkDocumentStructure(dataModelDocument, raw);
   if (!structure.ok) return refuse(structure.problems);
-  // Con la estructura rota, las reglas cruzadas tendrían que adivinar.
+  // With the structure broken, the cross rules would have to guess.
   const problems = [...textProblems(raw), ...checkDataModel(structure.value)];
   if (problems.length > 0) return refuse(problems);
   return { ok: true, model: structure.value, upgradedFrom: structure.upgradedFrom };
 }
 
-// ── Contra los datasets ────────────────────────────────────────────────────────────────
+// ── Against the datasets ───────────────────────────────────────────────────────────────
 
 const NUMBERS: readonly DatasetColumnType[] = ["integer", "decimal", "float"];
 const DAYS: readonly DatasetColumnType[] = ["date", "datetime"];
 const ORDERED: readonly DatasetColumnType[] = [...NUMBERS, ...DAYS, "text", "boolean", "time"];
 /**
- * Los que se pueden comparar por igualdad sin duda. Un `float` no: dos cuentas de lo mismo difieren
- * en el último dígito, y la fila quedaría sin pareja.
+ * Those that can be compared for equality without doubt. A `float` cannot: two calculations of the
+ * same thing differ in the last digit, and the row would be left without a match.
  */
 const COMPARABLE: readonly DatasetColumnType[] = [
   "text",
@@ -1094,7 +1148,7 @@ const COMPARABLE: readonly DatasetColumnType[] = [
   "datetime",
   "time",
 ];
-/** Los que se pueden agrupar, y contar sin repetir. */
+/** Those that can be grouped, and counted without repeats. */
 const GROUPABLE: readonly DatasetColumnType[] = [...COMPARABLE, "float"];
 
 type ColumnAggregation = (typeof FIELD_AGGREGATIONS)[number];
@@ -1102,7 +1156,7 @@ type ColumnAggregation = (typeof FIELD_AGGREGATIONS)[number];
 const isCount = (agg: string) =>
   agg === "count" || agg === "count_distinct" || agg === "count_rows";
 
-/** Los tipos sobre los que vale una agregación. Con formato de número, el resultado tiene que serlo. */
+/** The types an aggregation is valid on. With number format, the result has to be one. */
 function aggregable(agg: ColumnAggregation, asNumber: boolean): readonly DatasetColumnType[] {
   if (agg === "count") return DATASET_COLUMN_TYPES;
   if (agg === "count_distinct") return GROUPABLE;
@@ -1110,18 +1164,21 @@ function aggregable(agg: ColumnAggregation, asNumber: boolean): readonly Dataset
   return ORDERED;
 }
 
-/** Lo que se puede nombrar en una fórmula. Que el tipo sirva para esa cuenta lo dice la fórmula. */
+/**
+ * What can be named in a formula. Whether the type works for that calculation is said by the
+ * formula.
+ */
 const IN_FORMULA: readonly DatasetColumnType[] = DATASET_COLUMN_TYPES.filter(
   (type) => type !== "binary",
 );
 
-/** La tabla de la columna que junta una medida. */
+/** The table of the column that a measure puts together. */
 export const dataModelColumnTable = (measure: DataModelAggregateMeasure): string =>
   ("columnTable" in measure.value ? measure.value.columnTable : undefined) ?? measure.table;
 
 /**
- * Lo que entrega una medida que junta una columna: su tipo, y en qué está según la columna. `null` si la
- * columna no se conoce, porque su dataset no está.
+ * What a measure that puts together a column delivers: its type, and what it is in according to the
+ * column. `null` if the column is not known, because its dataset is not there.
  */
 function aggregateResult(
   measure: DataModelAggregateMeasure,
@@ -1131,11 +1188,13 @@ function aggregateResult(
   if (isCount(value.agg) || !("column" in value)) return plainColumn("", "integer");
   const column = columnOf(dataModelColumnTable(measure), value.column);
   if (!column) return null;
-  // El promedio de enteros tiene decimales.
+  // The average of integers has decimals.
   return value.agg === "avg" && column.type === "integer" ? { ...column, type: "decimal" } : column;
 }
 
-/** Los datasets del modelo, sin repetir y en orden: los que hay que traer para revisarlo. */
+/**
+ * The model's datasets, without repeats and in order: those that have to be fetched to check it.
+ */
 export function dataModelDatasetIds(model: DataModel): string[] {
   return [...new Set(Object.values(model.tables).map((table) => table.datasetId))].sort();
 }
@@ -1162,7 +1221,7 @@ function parameterValueFits(parameter: DatasetParameter, value: unknown): boolea
   }
 }
 
-/** Si el parámetro ya tiene un valor que no cambia con el día en que se pregunta. */
+/** Whether the parameter already has a value that does not change with the day it is asked on. */
 function hasFixedDefault(parameter: DatasetParameter): boolean {
   if (parameter.default === null) return !parameter.required;
   if (parameter.type === "date" || parameter.type === "date_range") {
@@ -1172,26 +1231,28 @@ function hasFixedDefault(parameter: DatasetParameter): boolean {
 }
 
 export interface DataModelDatasetCheck {
-  /** Lo que depende de cada uno no se entrega. */
+  /** What depends on each one is not delivered. */
   readonly problems: readonly DataModelProblem[];
-  /** No impiden guardar ni calcular. */
+  /** They do not prevent saving or computing. */
   readonly warnings: readonly DataModelProblem[];
-  /** De cada medida por fórmula sin problemas, qué es cada parte: lo necesita quien la calcula. */
+  /**
+   * Of each measure by formula without problems, what each part is: whoever computes it needs it.
+   */
   readonly formulas: ModelFormulaKinds;
 }
 
 /**
- * Revisa un modelo ya válido contra los datasets que nombra: que cada columna siga ahí y sirva para
- * lo que se usa, y que ningún parámetro quede suelto. `datasets` va por id; uno que falta es un
- * problema de cada tabla que lo usa, no un error.
+ * Checks an already valid model against the datasets it names: that each column is still there and
+ * works for what it is used for, and that no parameter is left loose. `datasets` goes by id; a
+ * missing one is a problem of each table that uses it, not an error.
  *
- * Que un dataset use variables de la persona no se ve aquí: está en el texto de su consulta, y lo
- * mira quien la tiene.
+ * That a dataset uses variables of the person is not seen here: it is in the text of its query, and
+ * whoever has it looks at it.
  */
 export function checkDataModelDatasets(
   model: DataModel,
   datasets: ReadonlyMap<string, Pick<DatasetDefinition, "columns" | "parameters">>,
-  /** La moneda del espacio: la de un monto que nadie nombra (ADR 0223). */
+  /** The workspace currency: that of an amount nobody names (ADR 0223). */
   workspaceCurrency: string | null = null,
 ): DataModelDatasetCheck {
   const problems: DataModelProblem[] = [];
@@ -1226,7 +1287,10 @@ export function checkDataModelDatasets(
     }
   }
 
-  /** La columna, si está una sola vez y su tipo sirve. La tabla que falta ya se dijo. */
+  /**
+   * The column, if it appears exactly once and its type works. The missing table was already
+   * reported.
+   */
   const use = (
     table: string,
     name: string,
@@ -1243,11 +1307,13 @@ export function checkDataModelDatasets(
     } else return found;
     return undefined;
   };
-  /** Un `instant` es un momento con su hora; con detalle de horas, la columna tiene que traerlas. */
+  /**
+   * An `instant` is a moment with its time; with hourly detail, the column has to bring the hours.
+   */
   const dayTypes = (kind: DataModelDateKind, grain = "day"): readonly DatasetColumnType[] =>
     kind === "instant" || grain === "hour" ? ["datetime"] : DAYS;
   const { kindOf } = declaredDateKinds(model);
-  /** Un `datetime` puede ser la hora del negocio o un momento: lo dice una persona, no se supone. */
+  /** A `datetime` can be the business time or a moment: a person says which, it is not assumed. */
   const declared = (table: string, found: DatasetColumn | undefined, path: Path) => {
     if (found?.type === "datetime" && !kindOf(table, found.name)) {
       bad(path, "date_kind_required", { table, column: found.name });
@@ -1274,12 +1340,13 @@ export function checkDataModelDatasets(
     relation.on.forEach((pair, i) => {
       const left = use(relation.from, pair.from, [...at, "on", i, "from"], COMPARABLE);
       const right = use(relation.to, pair.to, [...at, "on", i, "to"], COMPARABLE);
-      // Entero y decimal se comparan por su valor. Un texto con dígitos no es un número.
+      // Integer and decimal are compared by their value. A text with digits is not a number.
       const family = (type: DatasetColumnType) => (NUMBERS.includes(type) ? "number" : type);
       if (left && right && family(left.type) !== family(right.type)) {
         bad([...at, "on", i], "join_types_differ", { left: left.type, right: right.type });
       }
-      // Sin declarar ninguna, se comparan tal cual. Con una sola, no se sabe si son lo mismo.
+      // Without declaring either, they are compared as they are. With only one, it is not known
+      // whether they are the same.
       if (kindOf(relation.to, pair.to)) declared(relation.from, left, [...at, "on", i, "from"]);
       if (kindOf(relation.from, pair.from)) declared(relation.to, right, [...at, "on", i, "to"]);
     });
@@ -1305,7 +1372,7 @@ export function checkDataModelDatasets(
       const table = dataModelColumnTable(measure);
       const expected = aggregable(value.agg, format !== undefined);
       const found = use(table, value.column, [...at, "value", "column"], expected);
-      // El primero o el último se muestra como fecha: hay que saber leerlo.
+      // The first or the last is shown as a date: one has to know how to read it.
       if (value.agg === "min" || value.agg === "max") {
         declared(table, found, [...at, "value", "column"]);
       }
@@ -1334,7 +1401,7 @@ export function checkDataModelDatasets(
       return found;
     },
     aggregate: (name, measure) => {
-      // Los suyos ya se revisaron arriba.
+      // Its own ones were already checked above.
       if (failed.has(jsonPointer(["measures", name]))) return null;
       return aggregateResult(measure, (table, column) => {
         const found = columnsOf.get(table)?.get(column);
@@ -1365,5 +1432,7 @@ export function checkDataModelDatasets(
   };
 }
 
-/** Le pone la versión a un modelo. Lanza si no calza con el esquema; lo demás es de `validateDataModel`. */
+/**
+ * Gives a model its version. Throws if it does not fit the schema; the rest belongs to `validateDataModel`.
+ */
 export const serializeDataModel = (model: DataModel) => dataModelDocument.serialize(model);

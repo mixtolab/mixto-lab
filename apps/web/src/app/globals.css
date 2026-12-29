@@ -1,18 +1,18 @@
 @import "tailwindcss";
 
-/* Las clases de las piezas base viven en su paquete: Tailwind tiene que leerlas (ADR 0161). */
+/* The classes of the base components live in their package: Tailwind has to read them (ADR 0161). */
 @source "../../../../packages/ui/src";
-/* Los widgets, todos por un patrón: sumar uno no toca este archivo (ADR 0166). */
+/* The widgets, all by one pattern: adding one does not touch this file (ADR 0166). */
 @source "../../../../packages/widget-*/src/**/*";
-/* Lo que los widgets comparten: la cifra, la variación, el nombre de una parte (ADR 0184). */
+/* What the widgets share: the figure, the variation, the name of a part (ADR 0184). */
 @source "../../../../packages/widgets-kit/src";
 
 /*
- * Colores, tamaños, pesos, radios, sombras y movimiento salen solo del tema (ADR 0141). Las
- * escalas propias de Tailwind se borran para que ningún componente pueda usar un valor que no
- * esté en el tema: las únicas clases que existen son las de abajo, y cada una apunta a una
- * variable que escribe el servidor (ver src/lib/theme-css.ts). Una prueba compara esta lista
- * con las variables que se compilan (src/lib/theme-tailwind.test.ts).
+ * Colors, sizes, weights, radii, shadows and motion come only from the theme (ADR 0141).
+ * Tailwind's own scales are erased so that no component can use a value that is not in the
+ * theme: the only classes that exist are those below, and each one points to a variable the
+ * server writes (see src/lib/theme-css.ts). A test compares this list with the variables that
+ * are compiled (src/lib/theme-tailwind.test.ts).
  */
 @theme {
   --color-*: initial;
@@ -22,7 +22,7 @@
   --shadow-*: initial;
   --ease-*: initial;
 
-  /* Una consulta @media no puede leer variables: estos repiten `breakpointScale` de core. */
+  /* A @media query cannot read variables: these repeat core's `breakpointScale`. */
   --breakpoint-*: initial;
   --breakpoint-sm: 40rem;
   --breakpoint-md: 48rem;
@@ -30,8 +30,8 @@
   --breakpoint-xl: 80rem;
 
   /*
-   * Los puntos de quiebre de una celda (`@cell-sm:`, `@cell-md:`, `@cell-lg:`): tampoco una consulta
-   * @container puede leer variables. Repiten `cellBreakpointScale` de core (ADR 0186).
+   * The breakpoints of a cell (`@cell-sm:`, `@cell-md:`, `@cell-lg:`): a @container query cannot
+   * read variables either. They repeat core's `cellBreakpointScale` (ADR 0186).
    */
   --container-cell-sm: 10rem;
   --container-cell-md: 16rem;
@@ -71,7 +71,7 @@
   --color-chart-4: var(--mx-chart-4);
   --color-chart-5: var(--mx-chart-5);
   --color-chart-6: var(--mx-chart-6);
-  /* Los pasos de un solo tono, para cantidades y rangos (ADR 0209; la base del 0198 los pide). */
+  /* The single-hue steps, for quantities and ranges (ADR 0209; the base of 0198 asks for them). */
   --color-chart-sequential-1: var(--mx-chart-sequential-1);
   --color-chart-sequential-2: var(--mx-chart-sequential-2);
   --color-chart-sequential-3: var(--mx-chart-sequential-3);
@@ -119,7 +119,7 @@
   --font-mono: var(--mx-font-mono);
   --font-heading: var(--mx-font-heading);
 
-  /* Todo `p-4`, `gap-2` o `h-10` es un múltiplo de la unidad del tema. */
+  /* Every `p-4`, `gap-2` or `h-10` is a multiple of the theme unit. */
   --spacing: var(--mx-space-unit);
   --spacing-control: var(--mx-control-height);
   --spacing-control-small: var(--mx-control-small-height);
@@ -130,7 +130,7 @@
   --spacing-table-row: var(--mx-table-row-height);
   --spacing-cell-x: var(--mx-table-cell-padding-x);
   --spacing-card: var(--mx-card-padding);
-  /* El alto de una barra de avance y de su carril. */
+  /* The height of a progress bar and of its track. */
   --spacing-track: var(--mx-chart-track-height);
 
   --radius-theme: var(--mx-radius);
@@ -165,7 +165,7 @@
 @utility numeric {
   font-variant-numeric: var(--mx-numeric);
 }
-/* Tanto alto como quepa en el contenedor, en filas de tabla enteras: ninguna queda cortada. */
+/* As tall as fits in the container, in whole table rows: none is left cut. */
 @utility max-h-whole-rows {
   max-height: calc(
     round(down, 100% - 2 * var(--mx-border-thin), var(--mx-table-row-height)) +

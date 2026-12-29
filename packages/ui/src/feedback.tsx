@@ -14,7 +14,7 @@ import { badgeClass, iconButtonClass } from "./classes";
 import { cn } from "./cn";
 import { Icon, type IconName } from "./icons";
 
-/** Un porcentaje con `d` decimales es su fracción con `d + 2`. */
+/** A percentage with `d` decimals is its fraction with `d + 2`. */
 const PERCENT_SHIFT = 2;
 
 const notice: Record<NoticeTone, { icon: IconName; border: string; mark: string }> = {
@@ -25,8 +25,8 @@ const notice: Record<NoticeTone, { icon: IconName; border: string; mark: string 
 };
 
 /**
- * Un aviso dentro de la pantalla. `toneLabel` dice el tono con palabras, para quien no ve el color
- * ni el ícono. El de peligro se anuncia como alerta.
+ * A notice inside the screen. `toneLabel` says the tone with words, for whoever does not see the
+ * color or the icon. The danger one is announced as an alert.
  */
 export function Notice({
   tone = "info",
@@ -84,11 +84,11 @@ export function Badge({ tone = "neutral", children }: { tone?: BadgeTone; childr
 }
 
 /**
- * Hacia dónde va una variación. Sin número (o con uno que no es finito) no hay dirección. Con
- * `decimals` (los decimales con que se escribe su porcentaje) decide con el número como se lee, no
- * con el que dio la cuenta: 0,0004 escrito con un decimal de porcentaje es «0,0 %», sin cambio
- * (`roundAsWritten`, ADR 0184). Sin `decimals` (`null`) el texto trae todos sus decimales y no se
- * redondea.
+ * Which way a change goes. Without a number (or with one that is not finite) there is no direction.
+ * With `decimals` (the decimals its percentage is written with) it decides with the number as it is
+ * read, not with the one the calculation gave: 0.0004 written with one percentage decimal is «0,0
+ * %», no change (`roundAsWritten`, ADR 0184). Without `decimals` (`null`) the text brings all its
+ * decimals and is not rounded.
  */
 export function deltaDirection(change: number | null, decimals: number | null): DeltaDirection {
   if (change === null || !Number.isFinite(change)) return "missing";
@@ -96,22 +96,22 @@ export function deltaDirection(change: number | null, decimals: number | null): 
   return read > 0 ? "up" : read < 0 ? "down" : "flat";
 }
 
-/** Si la variación es buena, mala o ninguna de las dos, según qué es bueno para esa cifra. */
+/** Whether the change is good, bad or neither, according to what is good for that figure. */
 export function deltaTone(direction: DeltaDirection, goodWhen: DeltaGoodWhen): BadgeTone {
   if (goodWhen === "neither" || direction === "flat" || direction === "missing") return "neutral";
   return direction === goodWhen ? "success" : "danger";
 }
 
-/** Qué palabra dice el tono de una variación: «mejor» o «peor», en el idioma de la pantalla. */
+/** Which word says the tone of a change: «mejor» or «peor», in the screen language. */
 export interface DeltaToneLabels {
   readonly good: string;
   readonly bad: string;
 }
 
 /**
- * La palabra que le toca a un tono, o `null` si no es bueno ni malo. El color no basta para decirlo
- * (quien no distingue colores, un lector de pantalla): la insignia y la variación de los widgets
- * escriben esta palabra a la vista (ADR 0184).
+ * The word that fits a tone, or `null` if it is neither good nor bad. Color is not enough to say it
+ * (whoever does not tell colors apart, a screen reader): the badge and the widgets' change write
+ * this word in sight (ADR 0184).
  */
 export function deltaToneWord(tone: BadgeTone): keyof DeltaToneLabels | null {
   return tone === "success" ? "good" : tone === "danger" ? "bad" : null;
@@ -125,9 +125,10 @@ const deltaIcon: Record<DeltaDirection, IconName> = {
 };
 
 /**
- * Insignia de variación. El número llega ya escrito (el formato es de otro lado) en `text`, y
- * `change` y `decimals` deciden la flecha y el color con el porcentaje como se escribe. `labels` dice la dirección con palabras (oculta: la
- * flecha la dice a la vista) y `tones`, a la vista, si es buena o mala (`deltaToneWord`).
+ * Change badge. The number arrives already written (the format is from elsewhere) in `text`, and `change` and
+ * `decimals` decide the arrow and color with the percentage as written. `labels` says the direction with
+ * words (hidden: the arrow says it in sight) and `tones`, in sight, whether it is good or bad
+ * (`deltaToneWord`).
  */
 export function DeltaBadge({
   change,
@@ -138,7 +139,7 @@ export function DeltaBadge({
   tones,
 }: {
   change: number | null;
-  /** Los decimales con que `text` escribe el porcentaje, o `null` si trae todos los suyos. */
+  /** The decimals `text` writes the percentage with, or `null` if it brings all its own. */
   decimals: number | null;
   text: string;
   goodWhen?: DeltaGoodWhen;
@@ -195,7 +196,9 @@ const shapes: Record<SkeletonShape, string> = {
   chip: "h-control w-full max-w-48 rounded-theme",
 };
 
-/** La silueta de lo que viene. No dice nada: quien la usa anuncia la espera con texto. */
+/**
+ * The silhouette of what is coming. It says nothing: whoever uses it announces the wait with text.
+ */
 export function Skeleton({
   shape = "line",
   className,

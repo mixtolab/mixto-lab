@@ -1,34 +1,35 @@
 /**
- * Leer una hoja de un libro de Excel (`.xlsx`) como filas de texto: las mismas filas que daría la
- * hoja guardada como CSV, para que de ahí en adelante la lectura sea la misma que la de un archivo
- * de texto (los tipos se infieren y los valores se convierten con `cells.ts`). Así un libro da la
- * misma tabla subido o leído de afuera, y una columna de fechas de una hoja es una columna de
- * fechas igual que en un CSV.
+ * Reading a sheet of an Excel workbook (`.xlsx`) as text rows: the same rows the sheet saved as CSV
+ * would give, so that from there on the reading is the same as that of a text file (types are
+ * inferred and values are converted with `cells.ts`). That way a workbook gives the same table
+ * uploaded or read from outside, and a column of dates of a sheet is a column of dates the same as
+ * in a CSV.
  *
- * Un libro es un zip de partes XML (`zip.ts`). Se lee entero en memoria, con su tope
- * (`MAX_WORKBOOK_BYTES`), porque el índice de un zip está al final. Lo que se descomprime no se
- * guarda: la hoja se recorre de a pedazos con un lector de XML en continuo (`saxes`), una vez para
- * inferir los tipos y otra para entregar las filas. Lo único que queda en memoria aparte del libro
- * son los textos compartidos de la hoja (`sharedStrings.xml`), también con topes.
+ * A workbook is a zip of XML parts (`zip.ts`). It is read whole into memory, with its cap
+ * (`MAX_WORKBOOK_BYTES`), because the index of a zip is at the end. What is decompressed is not
+ * kept: the sheet is walked in pieces with a streaming XML reader (`saxes`), once to infer the
+ * types and another to deliver the rows. The only thing left in memory apart from the workbook are
+ * the shared strings of the sheet (`sharedStrings.xml`), also with caps.
  *
- * Cómo se lee cada celda:
- * - Un texto (compartido, en línea o el resultado de texto de una fórmula), tal cual, con los
- *   escapes `_xHHHH_` resueltos. Las lecturas fonéticas (`rPh`) no son parte del valor.
- * - Un número, como lo escribió la planilla (siempre con punto: el separador decimal elegido no
- *   aplica a un libro). Si su formato es de fecha u hora, se escribe como fecha (`AAAA-MM-DD`),
- *   fecha y hora (`AAAA-MM-DD HH:mm:ss`) u hora (`HH:mm:ss`), sin zona: la planilla no la guarda.
- *   Se respeta si el libro cuenta los días desde 1900 o desde 1904.
- * - Un booleano, como `true` o `false`. Un error de fórmula, como su texto (`#DIV/0!`).
- * - Una fórmula vale lo que la planilla guardó como resultado. No se calcula nada: una fórmula sin
- *   resultado guardado es una celda vacía.
- * - Una celda sin valor es vacía. Una fila sin ningún valor no es una fila, como una línea en
- *   blanco de un CSV.
+ * How each cell is read:
+ * - A text (shared, inline or the text result of a formula), as is, with the `_xHHHH_` escapes
+ *   resolved. Phonetic readings (`rPh`) are not part of the value.
+ * - A number, as the spreadsheet wrote it (always with a point: the chosen decimal separator does
+ *   not apply to a workbook). If its format is date or time, it is written as a date
+ *   (`YYYY-MM-DD`), date and time (`YYYY-MM-DD HH:mm:ss`) or time (`HH:mm:ss`), without zone: the
+ *   spreadsheet does not keep it. Whether the workbook counts days from 1900 or from 1904 is
+ *   respected.
+ * - A boolean, as `true` or `false`. A formula error, as its text (`#DIV/0!`).
+ * - A formula is worth what the spreadsheet kept as result. Nothing is calculated: a formula
+ *   without a stored result is an empty cell.
+ * - A cell without a value is empty. A row without any value is not a row, like a blank line of a
+ *   CSV.
  *
- * Cuál hoja: la que se nombra, o si no se nombra ninguna la primera visible. Las hojas de gráficos
- * no tienen celdas.
+ * Which sheet: the one named, or if none is named the first visible one. Chart sheets have no
+ * cells.
  *
- * Todo el trabajo es de memoria (no espera a la red ni al disco), así que cada tanto cede el turno:
- * si no, una hoja grande no dejaría correr nada más, ni la cancelación.
+ * All the work is in memory (it does not wait for the network or the disk), so every so often it
+ * yields the turn: if not, a large sheet would let nothing else run, not even the cancellation.
  */
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { ByteCollector, SourceError, type UploadedContent } from "@mixto/connectors";
@@ -46,49 +47,50 @@ import {
 import { ownText } from "./own-text";
 import { entryContent, type ZipEntry, ZipError, zipEntries } from "./zip";
 
-/** Lo más que pesa un libro, comprimido: se tiene entero en memoria mientras se lee. */
+/** The most a workbook weighs, compressed: it is held whole in memory while being read. */
 export const MAX_WORKBOOK_BYTES = 100 * 1024 * 1024;
-/** Lo más que pesa, descomprimida, una hoja. Se recorre de a pedazos, dos veces. */
+/** The most a sheet weighs, decompressed. It is walked in pieces, twice. */
 export const MAX_SHEET_XML_BYTES = 1024 * 1024 * 1024;
-/** Lo más que pesa, descomprimida, una parte que describe el libro (sus hojas, sus estilos). */
+/** The most a part that describes the workbook (its sheets, its styles) weighs, decompressed. */
 export const MAX_PART_XML_BYTES = 16 * 1024 * 1024;
-/** Lo más que pesan, descomprimidos, los textos compartidos. */
+/** The most the shared strings weigh, decompressed. */
 export const MAX_SHARED_STRINGS_XML_BYTES = 256 * 1024 * 1024;
-/** Cuántos textos distintos puede traer un libro: se tienen todos en memoria. */
+/** How many distinct texts a workbook may bring: all are held in memory. */
 export const MAX_SHARED_STRINGS = 1_000_000;
-/** Cuánto suman esos textos, en caracteres. */
+/** How much those texts add up to, in characters. */
 export const MAX_SHARED_STRING_CHARS = 32 * 1024 * 1024;
-/** Cuántos formatos de celda puede declarar un libro. */
+/** How many cell formats a workbook may declare. */
 export const MAX_CELL_STYLES = 100_000;
 /**
- * Lo más que el lector de XML puede tener junto sin entregarlo: un texto, una etiqueta con sus
- * atributos, un comentario, una sección CDATA, una instrucción o un tipo de documento. El lector
- * junta cada uno entero antes de entregarlo, y sin este tope uno de un gigabyte estaría entero en
- * memoria. Es también lo más que suman los nombres y atributos de los elementos que están abiertos
- * a la vez, que el lector guarda hasta que se cierran.
+ * The most the XML reader may hold together without delivering it: a text, a tag with its
+ * attributes, a comment, a CDATA section, an instruction or a document type. The reader gathers
+ * each one whole before delivering it, and without this cap one of a gigabyte would be whole in
+ * memory. It is also the most the names and attributes of the elements open at once add up to,
+ * which the reader keeps until they close.
  */
 export const MAX_MARKUP_RUN_CHARS = MAX_ROW_CHARS;
 /**
- * Lo más hondo que se anidan los elementos de una parte. Una planilla no pasa de una decena de
- * niveles; el lector de XML guarda cada elemento abierto hasta que se cierra, y sin este tope una
- * parte de puros elementos abiertos, que comprimida pesa unos pocos kilobytes, ocupa gigabytes.
+ * The deepest the elements of a part are nested. A spreadsheet does not go past a dozen levels; the
+ * XML reader keeps each open element until it closes, and without this cap a part of pure open
+ * elements, which compressed weighs a few kilobytes, takes up gigabytes.
  */
 export const MAX_XML_DEPTH = 100;
 /**
- * Cuánto XML se le da al lector de una vez. Un empuje del descompresor puede entregar megabytes;
- * entre un pedazo y el siguiente se mira cuánto tiene junto el lector y si ya hay un lote de
- * filas, así ni lo uno ni lo otro depende del tamaño en que salga lo descomprimido.
+ * How much XML is given to the reader at once. One push of the decompressor may deliver megabytes;
+ * between one piece and the next it is looked at how much the reader holds together and whether
+ * there is already a batch of rows, that way neither one nor the other depends on the size in which
+ * the decompressed comes out.
  */
 export const XML_PUSH_CHARS = 64 * 1024;
-/** Cada cuánto XML leído se cede el turno y se mira si se canceló. */
+/** Every how much XML read the turn is yielded and it is looked at whether it was cancelled. */
 const YIELD_EVERY_BYTES = 512 * 1024;
 
-/** La columna más a la derecha que puede tener una hoja (`XFD`). */
+/** The rightmost column a sheet may have (`XFD`). */
 const MAX_SHEET_COLUMNS = 16_384;
 
-// ── Errores ────────────────────────────────────────────────────────────────────────────
+// ── Errors ────────────────────────────────────────────────────────────────────────────
 
-/** Qué hacer con un libro que no se lee: guardarlo de nuevo o exportar la hoja. */
+/** What to do with a workbook that cannot be read: save it again or export the sheet. */
 const WAY_OUT = "save it again as .xlsx, or export the sheet as CSV";
 
 function notWorkbook(detail: string): SourceError {
@@ -133,7 +135,7 @@ function tooWide(line: number): SourceError {
   });
 }
 
-/** Un problema del zip, como error de la lectura. */
+/** A zip problem, as a read error. */
 function fromZip(error: unknown): unknown {
   if (!(error instanceof ZipError)) return error;
   switch (error.problem) {
@@ -148,9 +150,9 @@ function fromZip(error: unknown): unknown {
   }
 }
 
-// ── El libro en memoria ────────────────────────────────────────────────────────────────
+// ── The workbook in memory ────────────────────────────────────────────────────────────────
 
-/** Los bytes del libro, con su tope. */
+/** The bytes of the workbook, with their cap. */
 async function collect(
   upload: UploadedContent,
   maxBytes: number,
@@ -177,13 +179,13 @@ async function collect(
 
 // ── XML ────────────────────────────────────────────────────────────────────────────────
 
-/** El nombre de un elemento o atributo sin su prefijo (`x:row` es `row`). */
+/** The name of an element or attribute without its prefix (`x:row` is `row`). */
 function localName(name: string): string {
   const colon = name.indexOf(":");
   return colon < 0 ? name : name.slice(colon + 1);
 }
 
-/** El valor de un atributo por su nombre sin prefijo. */
+/** The value of an attribute by its name without prefix. */
 function attribute(
   attributes: Readonly<Record<string, string>>,
   local: string,
@@ -195,7 +197,10 @@ function attribute(
   return undefined;
 }
 
-/** El valor de un atributo con prefijo (`r:id`), que no es el que se llama igual sin prefijo. */
+/**
+ * The value of an attribute with a prefix (`r:id`), which is not the one with the same name without
+ * prefix.
+ */
 function prefixedAttribute(
   attributes: Readonly<Record<string, string>>,
   local: string,
@@ -212,7 +217,7 @@ interface XmlHandlers {
   text(text: string): void;
 }
 
-/** Lo que pesan el nombre y los atributos de un elemento: lo que el lector guarda mientras está abierto. */
+/** What the name and attributes of an element weigh: what the reader keeps while it is open. */
 function tagChars(name: string, attributes: Readonly<Record<string, string>>): number {
   let chars = name.length;
   for (const key in attributes) chars += key.length + (attributes[key]?.length ?? 0);
@@ -220,29 +225,30 @@ function tagChars(name: string, attributes: Readonly<Record<string, string>>): n
 }
 
 /**
- * Un lector de XML en continuo, con tope para todo lo que guarda:
+ * A streaming XML reader, with a cap for everything it keeps:
  *
- * - **Lo que junta antes de entregarlo.** El lector entrega un texto, una etiqueta, un comentario,
- *   una sección CDATA, una instrucción o un tipo de documento recién cuando termina, y hasta
- *   entonces lo tiene entero. Se cuenta lo escrito desde la última vez que entregó un elemento o
- *   un texto: contar por los `<` no alcanza, porque dentro de un comentario, de una sección CDATA
- *   o de una instrucción un `<` no corta nada.
- * - **Los elementos abiertos.** Los guarda hasta que se cierran, con su nombre y sus atributos:
- *   tienen tope de hondura y de lo que suman.
+ * - **What it gathers before delivering it.** The reader delivers a text, a tag, a comment, a CDATA
+ *   section, an instruction or a document type only when it ends, and until then holds it whole.
+ *   What has been written since the last time it delivered an element or a text is counted:
+ *   counting by the `<` is not enough, because inside a comment, a CDATA section or an instruction
+ *   a `<` cuts nothing.
+ * - **The open elements.** It keeps them until they close, with their name and attributes: they
+ *   have a cap of depth and of what they add up to.
  *
- * Lo que se le escribe se le da de a pedazos de `XML_PUSH_CHARS`, y antes de cada uno se mira la
- * cuenta: el lector nunca llega a tener junto más que el tope.
+ * What is written to it is given in pieces of `XML_PUSH_CHARS`, and before each one the count is
+ * looked at: the reader never comes to hold together more than the cap.
  */
 function xmlReader(part: string, handlers: XmlHandlers) {
   const parser = new SaxesParser<{ xmlns: false; position: false }>({
     xmlns: false,
     position: false,
   });
-  // Si el lector entregó algo desde que empezó el pedazo en curso: entonces soltó lo que juntaba.
+  // Whether the reader delivered something since the current piece started: then it released what
+  // it was gathering.
   let delivered = false;
-  // Lo escrito desde la última entrega, contando los pedazos anteriores.
+  // What was written since the last delivery, counting the previous pieces.
   let run = 0;
-  // Lo que pesa cada elemento abierto, y lo que suman.
+  // What each open element weighs, and what they add up to.
   const open: number[] = [];
   let openChars = 0;
   parser.on("opentag", (tag) => {
@@ -269,12 +275,12 @@ function xmlReader(part: string, handlers: XmlHandlers) {
   };
   parser.on("text", text);
   parser.on("cdata", text);
-  // Un comentario o una instrucción que termina no reinicia la cuenta: sigue hasta el elemento o
-  // el texto que venga después. En una planilla son pocos y cortos, y así la cuenta nunca queda
-  // corta. (Escuchar esos avisos del lector, además, lo hace más de dos veces más lento: medido
-  // en la revisión de la tarea 22 con una hoja de 200.000 filas.)
-  // Una planilla no declara tipos de documento. Uno que lo hace no se lee: es por donde entran
-  // las entidades que crecen sin fin.
+  // A comment or an instruction that ends does not restart the count: it goes on to the element or
+  // text that comes afterwards. In a spreadsheet they are few and short, and that way the count is
+  // never short. (Listening to those reader notices, besides, makes it more than twice as slow:
+  // measured in the review of task 22 with a sheet of 200,000 rows.) A spreadsheet declares no
+  // document types. One that does is not read: that is where the entities that grow without end
+  // come in.
   parser.on("doctype", () => {
     throw damaged(`the part "${part}" declares a document type`);
   });
@@ -284,14 +290,13 @@ function xmlReader(part: string, handlers: XmlHandlers) {
   return {
     write(text: string): void {
       for (const piece of xmlPieces(text)) {
-        // Antes de escribir: con este pedazo, lo que tendría junto podría pasar el tope. La cuenta
-        // nunca queda corta, así que un trecho más largo que el tope se rechaza siempre, y el
-        // lector nunca llega a tenerlo; uno que queda a menos de dos pedazos del tope puede
-        // rechazarse también.
+        // Before writing: with this piece, what it would hold together could go past the cap. The
+        // count is never short, so a stretch longer than the cap is always rejected, and the reader
+        // never comes to hold it; one that is within two pieces of the cap may be rejected too.
         if (run + piece.length > MAX_MARKUP_RUN_CHARS) throw tooLong();
         delivered = false;
         parser.write(piece);
-        // Si entregó algo, lo que le queda junto es a lo más este pedazo; si no, se suma.
+        // If it delivered something, what it holds is at most this piece; if not, it adds up.
         run = delivered ? piece.length : run + piece.length;
       }
     },
@@ -301,7 +306,7 @@ function xmlReader(part: string, handlers: XmlHandlers) {
   };
 }
 
-/** Un texto en pedazos de `XML_PUSH_CHARS`, para escribirlos de a uno en el lector de XML. */
+/** A text in pieces of `XML_PUSH_CHARS`, to write them one at a time into the XML reader. */
 function* xmlPieces(text: string): Generator<string> {
   if (text.length <= XML_PUSH_CHARS) {
     if (text !== "") yield text;
@@ -314,7 +319,7 @@ function* xmlPieces(text: string): Generator<string> {
 
 type Decoder = InstanceType<typeof TextDecoder>;
 
-/** Elige el decodificador por la marca del comienzo: una parte puede venir en UTF-16. */
+/** Picks the decoder by the mark at the beginning: a part may come in UTF-16. */
 function decoderFor(head: Uint8Array): Decoder {
   if (head[0] === 0xff && head[1] === 0xfe) return new TextDecoder("utf-16le", { fatal: true });
   if (head[0] === 0xfe && head[1] === 0xff) return new TextDecoder("utf-16be", { fatal: true });
@@ -322,8 +327,8 @@ function decoderFor(head: Uint8Array): Decoder {
 }
 
 /**
- * El texto de una parte, de a pedazos, y cada tanto cede el turno y mira si se canceló. Los
- * problemas del zip salen como errores de la lectura.
+ * The text of a part, in pieces, and every so often it yields the turn and looks at whether it was
+ * cancelled. Zip problems come out as read errors.
  */
 async function* partText(
   bytes: Uint8Array,
@@ -362,7 +367,7 @@ async function* partText(
   if (rest !== "") yield rest;
 }
 
-/** Lee una parte entera con estos manejadores. */
+/** Reads a whole part with these handlers. */
 async function readPart(
   bytes: Uint8Array,
   entry: ZipEntry,
@@ -375,26 +380,26 @@ async function readPart(
   reader.close();
 }
 
-// ── Las partes del libro ───────────────────────────────────────────────────────────────
+// ── The parts of the workbook ───────────────────────────────────────────────────────────────
 
 interface Relationship {
   readonly type: string;
   readonly target: string;
 }
 
-/** La carpeta de una parte, con su `/` final (`xl/` de `xl/workbook.xml`). */
+/** The folder of a part, with its final `/` (`xl/` of `xl/workbook.xml`). */
 function folderOf(part: string): string {
   const slash = part.lastIndexOf("/");
   return slash < 0 ? "" : part.slice(0, slash + 1);
 }
 
-/** El nombre de la parte a que apunta una relación, en minúsculas, como lo indexa `zipEntries`. */
+/** The name of the part a relationship points to, in lowercase, as `zipEntries` indexes it. */
 function resolvePart(source: string, target: string): string {
   let decoded = target;
   try {
     decoded = decodeURIComponent(target);
   } catch {
-    // Un destino mal escrito se busca tal cual: si no existe, la parte falta.
+    // A badly written target is looked up as is: if it does not exist, the part is missing.
   }
   const path = decoded.startsWith("/") ? decoded.slice(1) : `${folderOf(source)}${decoded}`;
   const parts: string[] = [];
@@ -406,13 +411,13 @@ function resolvePart(source: string, target: string): string {
   return parts.join("/").toLowerCase();
 }
 
-/** Dónde están las relaciones de una parte (`xl/_rels/workbook.xml.rels`). */
+/** Where the relationships of a part are (`xl/_rels/workbook.xml.rels`). */
 function relationshipsPartOf(part: string): string {
   const folder = folderOf(part);
   return `${folder}_rels/${part.slice(folder.length)}.rels`.toLowerCase();
 }
 
-/** El tipo de una relación sin el espacio de nombres: el mismo en las dos variantes del formato. */
+/** The type of a relationship without the namespace: the same in the two variants of the format. */
 function relationKind(type: string): string {
   return type.slice(type.lastIndexOf("/") + 1);
 }
@@ -445,7 +450,7 @@ async function readRelationships(
 interface SheetEntry {
   readonly name: string;
   readonly visible: boolean;
-  /** La parte de la hoja, o `null` si no es una hoja de celdas (una de gráficos). */
+  /** The part of the sheet, or `null` if it is not a cell sheet (a chart one). */
   readonly part: string | null;
 }
 
@@ -506,10 +511,10 @@ async function describeWorkbook(
 }
 
 /**
- * Resuelve los escapes de un texto de la planilla (`_x000D_` es un retorno de carro) y lo devuelve
- * copiado: el texto sale de un trozo del XML y lo retendría entero (ADR 0181). La copia va siempre,
- * también con `_x`: si ningún escape calza, `replace` devuelve el mismo texto, todavía cortado del
- * trozo.
+ * Resolves the escapes of a spreadsheet text (`_x000D_` is a carriage return) and returns it
+ * copied: the text comes from a chunk of the XML and would retain it whole (ADR 0181). The copy
+ * always goes, also with `_x`: if no escape matches, `replace` returns the same text, still cut
+ * from the chunk.
  */
 function unescapeText(text: string): string {
   if (!text.includes("_x")) return ownText(text);
@@ -530,7 +535,7 @@ async function readSharedStrings(
   let chars = 0;
   let current: string | null = null;
   let inText = false;
-  // Las lecturas fonéticas traen su propio `<t>`, que no es parte del valor.
+  // Phonetic readings bring their own `<t>`, which is not part of the value.
   let phonetic = 0;
   await readPart(bytes, entry, MAX_SHARED_STRINGS_XML_BYTES, signal, {
     open(name) {
@@ -570,16 +575,16 @@ async function readSharedStrings(
   return strings;
 }
 
-// ── Fechas ─────────────────────────────────────────────────────────────────────────────
+// ── Dates ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * Qué escribe un formato de número:
- * - `date`, `datetime`, `time`: una fecha, una fecha con hora o una hora del día.
- * - `elapsed`: un tiempo transcurrido (`[h]:mm`), que puede pasar de 24 horas.
+ * What a number format writes:
+ * - `date`, `datetime`, `time`: a date, a date with a time or a time of day.
+ * - `elapsed`: an elapsed time (`[h]:mm`), which may go past 24 hours.
  */
 type DateKind = "date" | "datetime" | "time" | "elapsed";
 
-/** Los formatos que trae la planilla sin declararlos, por su número. */
+/** The formats the spreadsheet brings without declaring them, by their number. */
 const BUILT_IN_FORMATS = new Map<number, DateKind>([
   [14, "date"],
   [15, "date"],
@@ -593,16 +598,15 @@ const BUILT_IN_FORMATS = new Map<number, DateKind>([
   [45, "time"],
   [46, "elapsed"],
   [47, "time"],
-  // Las fechas de los idiomas de Asia oriental.
+  // The dates of East Asian languages.
   ...Array.from({ length: 10 }, (_, index) => [27 + index, "date"] as const),
   ...Array.from({ length: 9 }, (_, index) => [50 + index, "date"] as const),
 ]);
 
 /**
- * Qué escribe un formato de número propio, por su código. Se mira solo la primera sección (la de
- * los números positivos), sin los textos entre comillas, los caracteres escapados ni lo que va
- * entre corchetes (colores, idioma, condiciones), salvo `[h]`, `[m]` o `[s]`, que dicen tiempo
- * transcurrido.
+ * What a custom number format writes, by its code. Only the first section (that of positive
+ * numbers) is looked at, without quoted texts, escaped characters or what goes in square brackets
+ * (colors, language, conditions), except `[h]`, `[m]` or `[s]`, which say elapsed time.
  */
 export function formatKind(code: string): DateKind | null {
   let plain = "";
@@ -638,7 +642,7 @@ export function formatKind(code: string): DateKind | null {
   return null;
 }
 
-/** Qué escribe cada formato de celda del libro, por su número de estilo (`s`). */
+/** What each cell format of the workbook writes, by its style number (`s`). */
 async function readStyles(
   bytes: Uint8Array,
   entry: ZipEntry | undefined,
@@ -675,11 +679,11 @@ async function readStyles(
 }
 
 const DAY_MS = 86_400_000;
-/** El día 1 de los libros que cuentan desde 1900 es el 1 de enero de 1900. */
+/** Day 1 of workbooks that count from 1900 is 1 January 1900. */
 const EPOCH_1900 = Date.UTC(1899, 11, 31);
-/** El día 0 de los libros que cuentan desde 1904 es el 1 de enero de 1904. */
+/** Day 0 of workbooks that count from 1904 is 1 January 1904. */
 const EPOCH_1904 = Date.UTC(1904, 0, 1);
-/** El último día que se escribe como fecha: el 31 de diciembre de 9999. */
+/** The last day written as a date: 31 December 9999. */
 const LAST_DAY = Date.UTC(9999, 11, 31);
 
 const pad = (value: number, width = 2) => String(value).padStart(width, "0");
@@ -693,9 +697,9 @@ function clockOf(ms: number): string {
 }
 
 /**
- * Un número de serie de la planilla escrito como fecha u hora, o `null` si no es una fecha que
- * exista (negativo, el 0 de enero de 1900, el 29 de febrero de 1900 que la planilla cuenta y no
- * existió, o pasado el año 9999). Las cuentas son de calendario: no hay zona.
+ * A spreadsheet serial number written as a date or time, or `null` if it is not a date that exists
+ * (negative, 0 January 1900, the 29 February 1900 the spreadsheet counts and did not exist, or past
+ * year 9999). The calculations are calendar ones: there is no zone.
  */
 export function serialText(serial: number, kind: DateKind, date1904: boolean): string | null {
   if (!Number.isFinite(serial) || serial < 0) return null;
@@ -709,7 +713,7 @@ export function serialText(serial: number, kind: DateKind, date1904: boolean): s
     at = EPOCH_1904 + day * DAY_MS;
   } else {
     if (day < 1 || day === 60) return null;
-    // La planilla cuenta un 29 de febrero de 1900: desde el 1 de marzo, un día menos.
+    // The spreadsheet counts a 29 February 1900: from 1 March, one day less.
     if (day > 60) day -= 1;
     at = EPOCH_1900 + day * DAY_MS;
   }
@@ -719,12 +723,12 @@ export function serialText(serial: number, kind: DateKind, date1904: boolean): s
   return kind === "date" ? text : `${text} ${clockOf(clock)}`;
 }
 
-// ── Las filas de una hoja ──────────────────────────────────────────────────────────────
+// ── The rows of a sheet ──────────────────────────────────────────────────────────────
 
 const NUMBER = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
 const CELL_REFERENCE = /^([A-Za-z]{1,3})(\d{1,7})$/;
 
-/** La columna de una referencia (`C7` es la 2), o `null` si no es una referencia. */
+/** The column of a reference (`C7` is 2), or `null` if it is not a reference. */
 function columnOf(reference: string): number | null {
   const match = CELL_REFERENCE.exec(reference);
   if (match === null) return null;
@@ -743,7 +747,7 @@ interface SheetContext {
   readonly date1904: boolean;
 }
 
-/** Las filas de una hoja, en lotes como los del lector de texto. */
+/** The rows of a sheet, in batches like those of the text reader. */
 async function* sheetRows(sheet: SheetContext, signal: AbortSignal): AsyncGenerator<TextRow[]> {
   const { sharedStrings, styles, date1904 } = sheet;
   let pending: TextRow[] = [];
@@ -756,7 +760,7 @@ async function* sheetRows(sheet: SheetContext, signal: AbortSignal): AsyncGenera
   let values: Cell[] = [];
   let width = 0;
   let rowChars = 0;
-  // Cuántos valores tiene la fila: los demás lugares, hasta `width`, van vacíos.
+  // How many values the row has: the other places, up to `width`, go empty.
   let filled = 0;
   let column = -1;
   let type = "n";
@@ -777,7 +781,7 @@ async function* sheetRows(sheet: SheetContext, signal: AbortSignal): AsyncGenera
         return text;
       }
       case "inlineStr":
-        // Sin `<is>`, el valor de `<v>` tal como viene, copiado como los demás (ADR 0181).
+        // Without `<is>`, the value of `<v>` as it comes, copied like the others (ADR 0181).
         if (inline !== null) return unescapeText(inline);
         return value === null ? null : ownText(value);
       case "str":
@@ -861,19 +865,19 @@ async function* sheetRows(sheet: SheetContext, signal: AbortSignal): AsyncGenera
         rowChars += cell.length + 1;
         if (rowChars > MAX_ROW_CHARS) throw tooHeavy(line);
       } else if (name === "row") {
-        // Una fila sin valores no es una fila: la planilla escribe filas vacías con formato.
+        // A row without values is not a row: the spreadsheet writes empty rows with format.
         if (width === 0) return;
         const cells: Cell[] = new Array<Cell>(width);
         for (let index = 0; index < width; index += 1) cells[index] = values[index] ?? null;
-        // La fila pesa lo que pesaría como línea de un CSV: sus valores y un separador por cada
-        // lugar, también los vacíos. Una fila con un solo valor en la columna mil ocupa mil
-        // lugares, y un lote se mide por lo que ocupa.
+        // The row weighs what it would weigh as a line of a CSV: its values and a separator for
+        // each place, also the empty ones. A row with a single value in column one thousand takes
+        // up a thousand places, and a batch is measured by what it takes up.
         const chars = rowChars + (width - filled);
         pending.push({ cells, chars, line });
         pendingChars += chars;
         values = [];
       } else if (name === "sheetData") {
-        // Lo que sigue a las celdas (celdas combinadas, formato condicional) no hace falta.
+        // What follows the cells (merged cells, conditional formatting) is not needed.
         done = true;
       }
     },
@@ -889,15 +893,17 @@ async function* sheetRows(sheet: SheetContext, signal: AbortSignal): AsyncGenera
     },
   });
 
-  // La parte se recorre hasta el final aunque las celdas terminen antes: solo al terminarla se
-  // sabe si pesa lo que dijo su índice y si su CRC-32 coincide (`entryContent`). Lo que sigue a las
-  // celdas no se le da al lector de XML. Las filas van saliendo por lotes a medida que se leen, y
-  // una hoja dañada falla al final, antes del último lote: quien la carga entera recibe el error
-  // (la primera vuelta, la que mira los tipos, la recorre toda antes de entregar una fila).
+  // The part is walked to the end even if the cells end before: only on finishing it is it known
+  // whether it weighs what its index said and whether its CRC-32 matches (`entryContent`). What
+  // follows the cells is not given to the XML reader. The rows come out in batches as they are
+  // read, and a damaged sheet fails at the end, before the last batch: whoever loads it whole
+  // receives the error (the first pass, which looks at types, walks it all before delivering a
+  // row).
   for await (const text of partText(sheet.bytes, sheet.entry, MAX_SHEET_XML_BYTES, signal)) {
     if (done) continue;
-    // De a pedazos: entre uno y otro se mira si ya hay un lote, así lo que espera no depende del
-    // tamaño en que sale lo descomprimido (un empuje puede dar megabytes de filas).
+    // In pieces: between one and another it is looked at whether there is already a batch, that way
+    // what waits does not depend on the size in which the decompressed comes out (one push may give
+    // megabytes of rows).
     for (const piece of xmlPieces(text)) {
       reader.write(piece);
       if (
@@ -917,26 +923,27 @@ async function* sheetRows(sheet: SheetContext, signal: AbortSignal): AsyncGenera
   if (pending.length > 0) yield pending;
 }
 
-// ── Abrir una hoja ─────────────────────────────────────────────────────────────────────
+// ── Opening a sheet ─────────────────────────────────────────────────────────────────────
 
 export interface OpenSheetRequest {
   readonly upload: UploadedContent;
-  /** El nombre de la hoja, o `null` para la primera visible. */
+  /** The name of the sheet, or `null` for the first visible one. */
   readonly sheet: string | null;
-  /** Lo más que se lee del libro, si es menos que `MAX_WORKBOOK_BYTES`. */
+  /** The most that is read of the workbook, if it is less than `MAX_WORKBOOK_BYTES`. */
   readonly maxBytes?: number;
   readonly signal: AbortSignal;
 }
 
-/** Una hoja lista para recorrer: cada `rows()` la recorre de nuevo, desde el comienzo. */
+/** A sheet ready to walk: each `rows()` walks it again, from the beginning. */
 export interface OpenedSheet {
   readonly name: string;
   rows(signal: AbortSignal): AsyncGenerator<TextRow[]>;
 }
 
 /**
- * Lee el libro, sus hojas, sus textos y sus formatos, y deja lista la hoja elegida. Falla con
- * `configuration` si no es un libro que se lea, si pasa algún tope o si la hoja no está.
+ * Reads the workbook, its sheets, its texts and its formats, and leaves the chosen sheet ready. It
+ * fails with `configuration` if it is not a workbook that can be read, if it goes past some cap or
+ * if the sheet is not there.
  */
 export async function openSheet(request: OpenSheetRequest): Promise<OpenedSheet> {
   const { signal } = request;

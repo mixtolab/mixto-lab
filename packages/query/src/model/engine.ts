@@ -1,7 +1,7 @@
 /**
- * El motor de un modelo de datos (ADR 0225, 0227 y 0237): recibe una pregunta y entrega columnas,
- * filas y avisos. Cada tabla de hechos se agrega sola en su fuente y aquí se juntan los resultados
- * por las columnas del corte, se ordenan y se cortan.
+ * The engine of a data model (ADR 0225, 0227 and 0237): it receives a question and delivers
+ * columns, rows and warnings. Each fact table is aggregated alone at its source and here the
+ * results are joined by the cut columns, ordered and cut.
  */
 import type { CommonType, CommonValue } from "@mixto/connectors";
 import { AppError } from "@mixto/core";
@@ -57,25 +57,27 @@ import { type Prepared, prepare } from "./prepare";
 import { spotKey } from "./source";
 import type { ModelEngineInput } from "./types";
 
-/** Los totales de una tabla que se pueden calcular en las mismas sentencias. */
+/** The totals of a table that can be calculated in the same statements. */
 interface Group {
   readonly fact: FactPlan;
   readonly restrictions: Restrictions;
   readonly plans: MeasurePlan[];
-  /** Con todos los cortes de la pregunta. Si no, es un `TOTAL`. */
+  /** With all the cuts of the question. If not, it is a `TOTAL`. */
   readonly whole: boolean;
 }
 
 const COUNTS: ReadonlySet<string> = new Set(["count", "count_distinct", "count_rows"]);
 
-/** Un total y sus cortes: lo que se le pide a la fuente una sola vez, lo usen las medidas que lo usen. */
+/** A total and its cuts: what is asked of the source a single time, whichever measures use it. */
 interface Slot {
   readonly fact: FactPlan;
   readonly cuts: readonly number[];
   readonly outcome: MeasureOutcome;
 }
 
-/** Qué totales van juntos: mismo período, mismos cortes, mismo momento de la foto y misma moneda. */
+/**
+ * Which totals go together: same period, same cuts, same moment of the snapshot and same currency.
+ */
 function signature(plan: MeasurePlan, { cuts, fact }: Slot): string {
   const { currency, converts } = plan;
   const source =
@@ -89,14 +91,20 @@ function signature(plan: MeasurePlan, { cuts, fact }: Slot): string {
 const slotKey = ({ leaf, cuts, compared, apart }: NeededTotal) =>
   JSON.stringify([leaf, cuts, compared, apart ?? null]);
 
-/** Una cifra que se entrega: la de una medida de la pregunta, o la misma en el otro período (`moved`). */
+/**
+ * A figure that is delivered: that of a measure of the question, or the same in the other period
+ * (`moved`).
+ */
 interface Want {
   readonly name: string;
   readonly moved: boolean;
 }
 const wantKey = ({ name, moved }: Want) => JSON.stringify([name, moved]);
 
-/** Las cifras de la pregunta. Una medida que ya mira el otro período no se compara otra vez. */
+/**
+ * The figures of the question. A measure that already looks at the other period is not compared
+ * again.
+ */
 function wantsOf({ period, prepared: { model, question } }: Engine): Want[] {
   return question.measures.flatMap((name) => [
     { name, moved: false },
@@ -104,13 +112,13 @@ function wantsOf({ period, prepared: { model, question } }: Engine): Want[] {
   ]);
 }
 
-/** Una de esas cifras, ya resuelta. */
+/** One of those figures, already resolved. */
 type Asked =
   | { readonly kind: "aggregate"; readonly slot: string; readonly plan: MeasurePlan }
   | {
       readonly kind: "formula";
       readonly slots: readonly string[];
-      /** Los que van con todos los cortes de la pregunta. */
+      /** Those that go with all the cuts of the question. */
       readonly whole: readonly string[];
       readonly result: FormulaResult;
     }
@@ -120,12 +128,12 @@ type Asked =
 interface Planned {
   readonly wants: readonly Want[];
   readonly groups: readonly Group[];
-  /** Por `wantKey`. */
+  /** By `wantKey`. */
   readonly asked: ReadonlyMap<string, Asked>;
   readonly slots: ReadonlyMap<string, Slot>;
   readonly facts: readonly FactPlan[];
   readonly plans: ReadonlyMap<string, MeasurePlan>;
-  /** Las medidas que no traen todo lo que hay detrás. */
+  /** The measures that do not bring everything behind them. */
   readonly restricted: ReadonlySet<string>;
 }
 
@@ -158,7 +166,7 @@ function plan(engine: Engine): Planned {
     return outcome;
   };
 
-  // ── Qué totales pide cada medida ──
+  // ── Which totals each measure asks for ──
   const wanted = new Map<
     string,
     | { readonly kind: "unavailable"; readonly unavailable: Unavailable }
@@ -190,8 +198,8 @@ function plan(engine: Engine): Planned {
     const { request } = read;
     const { leaves } = request;
     const own = request.totals.map((total) => (moved ? { ...total, compared: true } : total));
-    // Una fórmula que solo pide totales, o cifras del otro período, igual necesita saber qué filas tiene la
-    // respuesta.
+    // A formula that only asks for totals, or figures of the other period, still needs to know which rows
+    // the response has.
     const totals = own.some(({ cuts, compared }) => isWhole(cuts) && compared === moved)
       ? own
       : [...own, ...own.map(({ leaf }) => ({ leaf, cuts: all, compared: moved }))];
@@ -207,17 +215,17 @@ function plan(engine: Engine): Planned {
     };
     for (const total of totals) {
       const outcome = needed(total);
-      // Quitarle a una foto su corte de tiempo sumaría las de varios días.
+      // Taking from a snapshot its time cut would add those of several days.
       if (outcome.kind !== "ok") continue;
       const { overTime, table } = outcome.plan;
       const dropped = all.filter((at) => !total.cuts.includes(at));
-      // Y acumular fotos a lo largo de las fechas, también.
+      // And accumulating snapshots along the dates, too.
       const summed = request.accumulated.has(total.leaf) ? all : dropped;
       if (overTime !== undefined && summed.some((at) => cutsTime(engine, table, at))) {
         refused ??= { reason: "not_additive_over_time", name: null };
       }
     }
-    // Separada por moneda, todos sus totales miran las mismas filas: también los que no son plata.
+    // Separated by currency, all its totals look at the same rows: also those that are not money.
     const separation = separationOf(request, found);
     const asked = totals.map((total) => separated(total, separation));
     for (const total of asked) needed(total);
@@ -229,7 +237,7 @@ function plan(engine: Engine): Planned {
     );
   }
 
-  // ── Qué filas le tocan a quien pide ──
+  // ── Which rows belong to whoever asks ──
   const denied = new Set<string>();
   const partial = new Set<string>();
   const restrictionsOf = new Map<string, Restrictions>();
@@ -240,7 +248,7 @@ function plan(engine: Engine): Planned {
     );
     const [first] = sound;
     if (first === undefined) continue;
-    // Un `TOTAL` mira las mismas filas que la cifra que se divide por él: se exigen los caminos de todos.
+    // A `TOTAL` looks at the same rows as the figure divided by it: the paths of all are demanded.
     const used = [...new Set(sound.map(({ fact }) => fact))].flatMap((fact) =>
       usedPaths(
         fact,
@@ -267,7 +275,7 @@ function plan(engine: Engine): Planned {
     }
   }
 
-  // ── Qué se entrega de cada medida ──
+  // ── What of each measure is delivered ──
   const asked = new Map<string, Asked>();
   const plans = new Map<string, MeasurePlan>();
   const restricted = new Set<string>();
@@ -323,13 +331,13 @@ function plan(engine: Engine): Planned {
       if (outcome?.kind === "ok") plans.set(key, outcome.plan);
     }
   }
-  // Cada fórmula cabe; que quepan todas juntas se mira aquí.
+  // Each formula fits; whether they all fit together is looked at here.
   const together = planFormulas(formulas, questionCuts(engine));
   if (!together.ok) {
     throw modelError("formula_too_large", { what: together.what, maximum: together.maximum });
   }
 
-  // Solo lo que usa una medida que se entrega.
+  // Only what a delivered measure uses.
   const groups = new Map<string, Group>();
   for (const [key, plan] of plans) {
     const slot = slots.get(key);
@@ -347,7 +355,7 @@ function plan(engine: Engine): Planned {
   return { wants, groups: [...groups.values()], asked, slots, facts: whole, plans, restricted };
 }
 
-/** Si el corte `at` de la pregunta es, para esa tabla, el de la fecha de sus filas. */
+/** Whether the cut `at` of the question is, for that table, that of the date of its rows. */
 function cutsTime({ prepared }: Engine, table: string, at: number): boolean {
   const { model, question } = prepared;
   const name = question.by[at]?.dimension ?? "";
@@ -358,22 +366,23 @@ function cutsTime({ prepared }: Engine, table: string, at: number): boolean {
   return dimension.table === table && model.tables[table]?.date?.column === dimension.column;
 }
 
-// ── Juntar ─────────────────────────────────────────────────────────────────────────────
+// ── Joining ─────────────────────────────────────────────────────────────────────────────
 
 interface OutputColumn {
   readonly column: DataModelAnswerColumn;
   readonly measure: string;
-  /** De qué cifra es (`wantKey`), o de qué dos columnas sale. */
+  /** Of which figure it is (`wantKey`), or from which two columns it comes. */
   readonly from: string | { readonly value: number; readonly comparison: number };
-  /** La moneda con que se buscan sus cifras, cuando la medida sale separada. */
+  /** The currency its figures are looked for with, when the measure comes out separated. */
   readonly currency: string | null;
-  /** Lo que vale donde no hubo ninguna fila. */
+  /** What holds where there was no row. */
   readonly absent: CommonValue;
 }
 
 /**
- * Las columnas de una medida. Lo que dice cada una sale solo con la cifra: si no, delataría una columna que no
- * se ve. `other`: la misma cifra en el otro período, que puede traer monedas que esta no.
+ * The columns of a measure. What each one says comes out only with the figure: if not, it would give away a
+ * column that is not seen. `other`: the same figure in the other period, which may bring currencies this one
+ * does not.
  */
 function measureColumns(
   prepared: Prepared,
@@ -400,7 +409,7 @@ function measureColumns(
       name,
       role: "measure",
       type,
-      // Un monto se sabe que lo es por su moneda, también cuando el modelo no dijo su formato.
+      // An amount is known to be one by its currency, also when the model did not say its format.
       ...(shown === null ? shape : { ...shape, format: "currency" as const }),
       ...(shown === null ? {} : { currency: shown }),
       ...(apart === null ? {} : { splitCurrency: apart }),
@@ -408,7 +417,8 @@ function measureColumns(
     },
   });
   const declared = measure?.format;
-  // La forma que da la columna sale solo con un plan: sin él, puede ser de una que no se ve.
+  // The shape the column gives comes out only with a plan: without it, it may be of one that is not
+  // seen.
   const shape: ColumnShape =
     asked?.kind === "aggregate"
       ? asked.plan.shown
@@ -422,7 +432,7 @@ function measureColumns(
     const rows = slotsOf(one).flatMap((key) => results.get(key)?.rows ?? []);
     return new Set(rows.flatMap((row) => row.currency ?? []));
   };
-  /** Una columna por moneda, con las que hubo en cualquiera de los dos períodos. */
+  /** One column per currency, with those there were in either of the two periods. */
   const byCurrency = (build: (code: string) => OutputColumn): OutputColumn[] =>
     [...new Set([...codesIn(asked), ...codesIn(other)])].sort().map(build);
   if (asked?.kind === "formula") {
@@ -459,7 +469,7 @@ function measureColumns(
   return [column(type, absent, unit, null, shown)];
 }
 
-/** Cómo se escribe un corte: lo que dice la columna del dataset por la que corta. */
+/** How a cut is written: what the column of the dataset it cuts by says. */
 function dimensionShape(
   { model, tables }: Prepared,
   name: string,
@@ -478,7 +488,10 @@ function dimensionShape(
 
 const NUMBERS: ReadonlySet<CommonType> = new Set(["integer", "decimal", "float"]);
 
-/** Las columnas de la pregunta: cada medida y, si se compara, lo que valía antes y cuánto cambió. */
+/**
+ * The columns of the question: each measure and, if compared, what it was worth before and how much
+ * it changed.
+ */
 function outputColumns(
   prepared: Prepared,
   { wants, asked }: Planned,
@@ -497,7 +510,7 @@ function outputColumns(
       const comparison =
         columns.push({ ...one, from: key, absent, column: { ...one.column, part: "comparison" } }) -
         1;
-      // La variación es una razón: no hereda la unidad ni la forma de la cifra.
+      // The variation is a ratio: it does not inherit the unit or the shape of the figure.
       const { currency, splitCurrency, unit: _, format: _f, decimals: _d, ...said } = one.column;
       if (!NUMBERS.has(said.type)) continue;
       const from = { value, comparison };
@@ -507,7 +520,7 @@ function outputColumns(
         absent: null,
         column: { ...one.column, part: "difference" },
       });
-      // Una razón no es plata: si la medida sale por moneda, dice de cuál son las filas.
+      // A ratio is not money: if the measure comes out by currency, it says of which the rows are.
       const apart = splitCurrency ?? (one.currency === null ? undefined : currency);
       columns.push({
         ...one,
@@ -525,14 +538,17 @@ function outputColumns(
   return columns;
 }
 
-/** Lo que vale un total donde no hubo ninguna fila. En una foto no se sabe si es cero: puede no haber. */
+/**
+ * What a total holds where there was no row. In a snapshot it is not known whether it is zero: there may
+ * be none.
+ */
 const absentOf = (plan: MeasurePlan): 0 | null =>
   COUNTS.has(plan.agg) && plan.overTime === undefined ? 0 : null;
 
 interface Line {
   readonly by: readonly CommonValue[];
   readonly cells: Map<number, CommonValue>;
-  /** Las columnas donde a la cuenta entre totales le faltó una parte. */
+  /** The columns where the calculation between totals lacked a part. */
   readonly missing: Set<number>;
 }
 const newLine = (by: readonly CommonValue[]): Line => ({
@@ -544,7 +560,7 @@ const newLine = (by: readonly CommonValue[]): Line => ({
 const lineKey = (types: readonly CommonType[], by: readonly CommonValue[]) =>
   JSON.stringify(by.map((value, i) => valueKey(types[i] ?? "text", value)));
 
-/** Las líneas de la respuesta: la de cada total con todos los cortes. */
+/** The lines of the response: that of each total with all the cuts. */
 function openLines(
   lines: Map<string, Line>,
   types: readonly CommonType[],
@@ -559,19 +575,22 @@ function openLines(
   }
 }
 
-/** El valor de cada total en un grupo, por su línea y su moneda. */
+/** The value of each total in a group, by its line and its currency. */
 type Totals = ReadonlyMap<string, MeasureRow>;
 const totalKey = (line: string, currency: string | null) => `${currency ?? ""}${line}`;
 function indexed(result: MeasureResult, types: readonly CommonType[]): Totals {
   return new Map(result.rows.map((row) => [totalKey(lineKey(types, row.by), row.currency), row]));
 }
 
-/** La cuenta de una columna con acumulado, por su posición: sigue de una tanda de filas a la siguiente. */
+/**
+ * The calculation of a column with a running total, by its position: it continues from one batch of rows
+ * to the next.
+ */
 type Sums = Map<number, ReturnType<FormulaResult["start"]>>;
 
 /**
- * Si una fila no tiene con qué compararse: el 29 de febrero contra un año sin él. Ahí contar no da cero, porque
- * no hay dónde contar.
+ * Whether a row has nothing to be compared with: 29 February against a year without it. There counting does
+ * not give zero, because there is nowhere to count.
  */
 function withoutPair(engine: Engine, { fact }: Slot): (by: readonly CommonValue[]) => boolean {
   const { compared } = fact;
@@ -579,7 +598,7 @@ function withoutPair(engine: Engine, { fact }: Slot): (by: readonly CommonValue[
   if (compared.fetch === null) return () => true;
   const rules = engine.prepared.model.time ?? null;
   const labels = fact.cuts.map(({ ofTime, target }) =>
-    // Los valores de un calendario propio no se saben sin leerlo.
+    // The values of an own calendar are not known without reading it.
     ofTime && target !== null && target.kind !== "calendar"
       ? comparedLabels(compared, levelOf(target), rules)
       : null,
@@ -589,8 +608,9 @@ function withoutPair(engine: Engine, { fact }: Slot): (by: readonly CommonValue[
 }
 
 /**
- * Pone las cifras en sus líneas. `rest`: es la fila del resto, donde cada total ya llegó sin cortes. `sums`:
- * solo las medidas con acumulado, y las líneas ya vienen en el orden de la respuesta; sin él, las demás.
+ * Puts the figures in their lines. `rest`: it is the rest row, where each total already arrived without
+ * cuts. `sums`: only the measures with a running total, and the lines already come in the order of the
+ * response; without it, the others.
  */
 function fill(
   engine: Engine,
@@ -619,7 +639,7 @@ function fill(
   };
   const all = types.map((_, at) => at);
   const alone = new Map<string, (by: readonly CommonValue[]) => boolean>();
-  /** Si el total `key` no tiene otro período que mirar en esa línea. */
+  /** Whether the total `key` has no other period to look at in that line. */
   const unpaired = (key: string, cuts: readonly number[], line: Line): boolean => {
     let known = alone.get(key);
     if (known === undefined) {
@@ -633,7 +653,7 @@ function fill(
     const asked = typeof from === "string" ? planned.asked.get(from) : undefined;
     const ordered = asked?.kind === "formula" && asked.result.ordered;
     if (ordered !== (sums !== null)) return () => undefined;
-    /** Un total en la línea `line`. */
+    /** A total in line `line`. */
     const find = (key: string, cuts: readonly number[], line: Line): MeasureRow | undefined => {
       const index = indexOf(key, cuts);
       if (index === null) return undefined;
@@ -655,8 +675,9 @@ function fill(
     const next = sums?.get(column) ?? result.start();
     sums?.set(column, next);
     return (line: Line) => {
-      // En una línea sin filas (la abrió otra medida, o el otro período) a la cuenta no le falta nada. Separada
-      // por moneda, tampoco hay cuenta que hacer. Un acumulado sí sigue: ahí vale lo que llevaba.
+      // In a line without rows (another measure opened it, or the other period) the calculation lacks
+      // nothing. Separated by currency, there is no calculation to do either. A running one does continue:
+      // there what it carried holds.
       const outside = !whole.some((key) => find(key, all, line) !== undefined);
       if (outside && result.split && !ordered) return { value: null, missing: false };
       const read: FormulaSummaryReader = (grouping, summary) => {
@@ -683,7 +704,10 @@ function fill(
   }
 }
 
-/** Ordena como pide la pregunta; los empates, y sin orden, por los cortes. El vacío va al final. */
+/**
+ * Orders as the question asks; ties, and without an order, by the cuts. The empty one goes at the
+ * end.
+ */
 function sorted(
   prepared: Prepared,
   lines: readonly Line[],
@@ -707,12 +731,12 @@ function sorted(
     const matching = columns.flatMap((one, at) =>
       one.measure === field && one.column.part === undefined ? [{ one, at }] : [],
     );
-    // Una moneda sin ninguna cifra (solo hubo en el otro período) no tiene qué ordenar.
+    // A currency without any figure (there was only in the other period) has nothing to order.
     const filled = matching.filter(({ one, at }) =>
       lines.some((line) => (line.cells.get(at) ?? one.absent) !== null),
     );
     const [first, second] = filled;
-    // Cifras en monedas distintas no se ordenan entre sí.
+    // Figures in different currencies are not ordered among themselves.
     if (second !== undefined) throw modelError("mixed_units", { name: field });
     if (first === undefined) continue;
     keys.push({
@@ -747,7 +771,7 @@ function sorted(
   });
 }
 
-/** Las tablas que lee un grupo de medidas: la suya y las que alcanza por sus relaciones. */
+/** The tables a group of measures reads: its own and those it reaches through its relationships. */
 function* tablesOf({ model }: Prepared, { fact, plans, restrictions }: Group): Iterable<string> {
   yield fact.table.name;
   const paths = [...usedPaths(fact, plans), ...restrictions.paths.map((one) => one.path)];
@@ -766,21 +790,22 @@ async function answer(input: ModelEngineInput): Promise<DataModelAnswer> {
     try {
       return await answerIn(engine);
     } catch (error) {
-      // Cada vuelta tiene menos lugares que la anterior: termina.
+      // Each round has fewer places than the previous one: it ends.
       if (!(error instanceof OtherPlace)) throw error;
       engine = engine.within(error.locations);
     }
   }
 }
 
-/** Responde en un solo lugar: el primero que prefieren sus tablas, de los que tienen todas. */
+/** Answers in a single place: the first its tables prefer, of those that have them all. */
 async function answerIn(engine: Engine): Promise<DataModelAnswer> {
   const { prepared } = engine;
   const { question } = prepared;
   const planned = plan(engine);
   const { wants, groups, asked, facts, restricted } = planned;
 
-  // Con una sola medida, que no se pueda dar es un error; con varias, va vacía y se avisa.
+  // With a single measure, that it cannot be given is an error; with several, it goes empty and a
+  // warning is given.
   const [only, ...more] = question.measures;
   const alone = only === undefined ? undefined : asked.get(wantKey({ name: only, moved: false }));
   if (more.length === 0 && only !== undefined && alone?.kind === "unavailable") {
@@ -791,7 +816,9 @@ async function answerIn(engine: Engine): Promise<DataModelAnswer> {
   for (const group of groups) engine.expect(tablesOf(prepared, group));
 
   const results = new Map<string, MeasureResult>();
-  /** Los que salen con todos los cortes de la pregunta: dicen qué filas tiene la respuesta. */
+  /**
+   * Those that come out with all the cuts of the question: they say which rows the response has.
+   */
   const whole: MeasureResult[] = [];
   for (const group of groups) {
     for (const [key, result] of await runGroup(engine, group)) {
@@ -807,7 +834,7 @@ async function answerIn(engine: Engine): Promise<DataModelAnswer> {
   const columns = outputColumns(prepared, planned, results);
   const lines = new Map<string, Line>();
   openLines(lines, types, whole);
-  // Sin cortes hay siempre una fila, si alguna medida se pudo calcular.
+  // Without cuts there is always one row, if some measure could be calculated.
   if (question.by.length === 0 && lines.size === 0 && results.size > 0) {
     lines.set(lineKey(types, []), newLine([]));
   }
@@ -817,13 +844,13 @@ async function answerIn(engine: Engine): Promise<DataModelAnswer> {
   const notices: DataModelNotice[] = [];
   const sums: Sums = new Map();
   let restRow: number | null = null;
-  /** Las cifras que en la fila del resto no se pueden dar. */
+  /** The figures that cannot be given in the rest row. */
   const noRest = new Set<string>();
   const { limit } = question;
   if (limit !== null && ordered.length > limit.count) {
     const top = ordered.slice(0, limit.count);
     ordered = top;
-    // Un acumulado suma las filas como quedaron: después de ordenarlas y cortarlas (ADR 0160).
+    // A running total adds the rows as they were left: after ordering and cutting them (ADR 0160).
     fill(engine, planned, columns, top, types, results, false, sums);
     if (limit.rest && question.by.length > 0) {
       if (types.some((type) => type === "float" || type === "binary" || type === "json")) {
@@ -831,7 +858,7 @@ async function answerIn(engine: Engine): Promise<DataModelAnswer> {
       }
       const rest = new Map<string, MeasureResult>();
       for (const group of groups) {
-        // La fila del resto de una foto sumaría fotos de fechas distintas.
+        // The rest row of a snapshot would add snapshots of different dates.
         const byTime = group.fact.cuts.some((cut) => cut.ofTime);
         if (byTime && group.fact.table.definition.kind === "snapshot") {
           const keys = new Set(group.plans.map((one) => one.name));
@@ -842,14 +869,16 @@ async function answerIn(engine: Engine): Promise<DataModelAnswer> {
           }
           continue;
         }
-        // Un `TOTAL` no deja fuera lo ya contado: en esta fila, sin ningún corte que conservar, es el de todo.
+        // A `TOTAL` does not leave out what was already counted: in this row, without any cut to keep, it is
+        // that of everything.
         const found = await runGroup(engine, {
           ...group,
           ...(group.whole
             ? { rest: top.map((line) => line.by) }
             : { fact: { ...group.fact, cuts: [] } }),
         }).catch((error: unknown) => {
-          // Sin los grupos a la vista la misma pregunta cupo: los que no caben en la fuente son estos.
+          // Without the groups in view the same question fit: those that do not fit in the source are
+          // these.
           throw hasTooManyValues(error) ? questionError("rest_not_in_source") : error;
         });
         for (const [key, result] of found) rest.set(key, result);
@@ -882,7 +911,7 @@ async function answerIn(engine: Engine): Promise<DataModelAnswer> {
     const one = asked.get(key);
     const own = moved ? asked.get(wantKey({ name, moved: false })) : undefined;
     const ofPeriod = moved ? { compared: true as const } : {};
-    // Lo que no se puede dar en ningún período se dice una vez.
+    // What cannot be given in any period is said once.
     if (one?.kind === "unavailable" && own?.kind !== "unavailable") {
       const { reason, name: at } = one.unavailable;
       const code = "measure_not_available";
@@ -913,7 +942,7 @@ async function answerIn(engine: Engine): Promise<DataModelAnswer> {
       type: types[i] ?? "text",
       ...(level === undefined ? {} : { level }),
       ...(masked[i] === true ? { masked: true as const } : {}),
-      // Una fecha cortada por un nivel ya no es la columna.
+      // A date cut by a level is no longer the column.
       ...(level === undefined && masked[i] !== true ? dimensionShape(prepared, dimension) : {}),
     }),
   );
@@ -922,7 +951,7 @@ async function answerIn(engine: Engine): Promise<DataModelAnswer> {
     if (column === undefined || line.cells.has(at)) return line.cells.get(at) ?? null;
     const { from, absent } = column;
     if (typeof from === "string") {
-      // Una medida que no se calculó va vacía, también donde contar daría cero.
+      // A measure that was not calculated goes empty, also where counting would give zero.
       return row === restRow && noRest.has(from) ? null : absent;
     }
     const side = (one: number) => ({
@@ -953,9 +982,9 @@ async function answerIn(engine: Engine): Promise<DataModelAnswer> {
 type MeasureNotice = Extract<DataModelNotice, { readonly measure: string }>;
 
 /**
- * Los avisos de los totales de una fórmula, dichos de ella y una vez cada uno. Dos totales de la misma
- * tabla avisan de las mismas filas: queda el que cuenta más. Lo que un total dejó fuera en plata no es lo
- * que le falta a la fórmula: va sin monto.
+ * The warnings of the totals of a formula, said of it and once each. Two totals of the same table warn
+ * about the same rows: the one that counts more stays. What a total left out in money is not what the
+ * formula lacks: it goes without an amount.
  */
 function formulaNotices(name: string, parts: readonly DataModelNotice[]): DataModelNotice[] {
   const found = new Map<string, { readonly size: number; readonly notice: MeasureNotice }>();
@@ -978,13 +1007,13 @@ function formulaNotices(name: string, parts: readonly DataModelNotice[]): DataMo
   return [...found.values()].map(({ notice }) => notice);
 }
 
-/** Responde una pregunta a un modelo. Los errores son `AppError` con `details.reason` estable. */
+/** Answers a question to a model. The errors are `AppError` with a stable `details.reason`. */
 export async function answerModelQuestion(input: ModelEngineInput): Promise<DataModelAnswer> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       return await answer(input);
     } catch (error) {
-      // Los datos cambiaron mientras se calculaba: se calcula otra vez, entero.
+      // The data changed while being calculated: it is calculated again, whole.
       if (!(error instanceof StaleRange)) throw error;
     }
   }

@@ -1,28 +1,30 @@
 /**
- * Los datos de una página abierta (tarea 8 de F2, ADR 0183): el proveedor que la ruta de datos en
- * lote pasa a `servePageData` (ADR 0166, punto 6).
+ * The data of an open page (F2 task 8, ADR 0183): the provider the batch data route passes to
+ * `servePageData` (ADR 0166, point 6).
  *
- * Lo que promete:
+ * What it promises:
  *
- * - **Una consulta por dataset y parámetros.** Los widgets se juntan por el dataset que nombran y
- *   los valores ya resueltos de sus parámetros. Cada junta es **una** llamada a `runShapedQuery`:
- *   una consulta a la fuente (o una lectura de la caché) y **un** pedido en el grupo de hilos con
- *   todas sus formas. Dos widgets con la misma forma la piden una sola vez.
- * - **Entre instancias, la une la caché de resultados.** Dos peticiones iguales, en el mismo
- *   proceso o en dos instancias, llegan a `runQuery` con la misma llave (ADR 0041): una gana el
- *   reclamo de la llave y va a la fuente, la otra espera lo que esa deje. Aquí no hay ninguna
- *   memoria propia de lo que está en curso, que solo valdría dentro de un proceso.
- * - **Todo pasa por el grupo de hilos** (`ShapeRunner`, ADR 0175), con quien pide como dueño: aquí
- *   no se aplica ninguna forma ni se compara nada. Las formas con `compare` de una junta van aparte,
- *   por `runComparedQuery` (ADR 0162 y 0264), que las compara con los permisos de quien mira; si la
- *   comparación falla, los datos actuales llegan igual.
- * - **Un widget que falla no tira a los demás.** El error de una junta es de sus widgets; el de
- *   una forma, de su widget. Cada parte sale apenas su junta termina, en el orden en que terminan.
- * - **Lo de un modelo** (ADR 0246) se junta por pregunta: dos widgets que preguntan lo mismo la
- *   hacen una vez. Cada sentencia del motor pasa por `runQuery` con la página, sin caché todavía.
- * - **Lo que corta:** la señal de quien pide (cerrar la pantalla corta la consulta y el hilo). Las
- *   juntas corren de a `parallel` a la vez, el tope de consultas de una persona: una página con
- *   muchos datasets no se rechaza a sí misma por llenar la cola de su conexión.
+ * - **One query per dataset and parameters.** The widgets are joined by the dataset they name and
+ *   the already resolved values of their parameters. Each group is **one** call to `runShapedQuery`:
+ *   a query to the source (or a read of the cache) and **one** request in the thread group with all
+ *   their shapes. Two widgets with the same shape ask for it only once.
+ * - **Between instances, the result cache joins it.** Two identical requests, in the same process or
+ *   in two instances, reach `runQuery` with the same key (ADR 0041): one wins the claim of the key
+ *   and goes to the source, the other waits for what that one leaves. Here there is no memory of its
+ *   own of what is in course, which would only hold inside a process.
+ * - **Everything passes through the thread group** (`ShapeRunner`, ADR 0175), with whoever asks as
+ *   owner: here no shape is applied and nothing is compared. The shapes with `compare` of a group go
+ *   apart, through `runComparedQuery` (ADR 0162 and 0264), which compares them with the permissions
+ *   of whoever looks; if the comparison fails, the current data arrive all the same.
+ * - **A widget that fails does not bring down the others.** The error of a group is of its widgets;
+ *   that of a shape, of its widget. Each part comes out as soon as its group finishes, in the order
+ *   they finish.
+ * - **What belongs to a model** (ADR 0246) is joined by question: two widgets that ask the same ask
+ *   it once. Each statement of the engine passes through `runQuery` with the page, without cache
+ *   yet.
+ * - **What cuts:** the signal of whoever asks (closing the screen cuts the query and the thread).
+ *   The groups run `parallel` at a time, the cap of queries of one person: a page with many datasets
+ *   does not reject itself for filling the queue of its connection.
  */
 import {
   type Actor,
@@ -71,22 +73,23 @@ import type { ShapeRunner } from "./shape-runner";
 import { widgetFormulas } from "./widget-formulas";
 
 /**
- * Lo más largo que puede ser el nombre de una variable en la petición. Uno declarado es más corto
- * (`PAGE_NAME_PATTERN`, 40); 64 es el recorte que usa el motor para los nombres de parámetro.
+ * The longest the name of a variable in the request can be. A declared one is shorter
+ * (`PAGE_NAME_PATTERN`, 40); 64 is the trim the engine uses for parameter names.
  */
 export const VARIABLE_NAME_MAX = 64;
 /**
- * Lo más que puede pesar el valor de una variable, en caracteres de su JSON. El valor más grande
- * que una página puede declarar es una lista de 100 textos de 200 (unos 20.400).
+ * The most the value of a variable can weigh, in characters of its JSON. The largest value a page
+ * can declare is a list of 100 texts of 200 (about 20,400).
  */
 export const VARIABLE_VALUE_MAX_CHARS = 32_768;
-/** Lo más hondo que puede estar anidado un valor: ninguno declarable pasa de un objeto o una lista. */
+/** The deepest a value can be nested: no declarable one goes past an object or a list. */
 export const VARIABLE_VALUE_MAX_DEPTH = 3;
 
 /**
- * Si el valor cabe en los topes: recorre a lo más `VARIABLE_VALUE_MAX_DEPTH` niveles y suma su
- * largo hasta pasar de `VARIABLE_VALUE_MAX_CHARS`, y ahí se detiene. No llama a `JSON.stringify`
- * sobre lo que llegó: un valor anidado miles de veces no la hace recorrerlo entero.
+ * Whether the value fits in the caps: it walks at most `VARIABLE_VALUE_MAX_DEPTH` levels and adds
+ * up its length until going past `VARIABLE_VALUE_MAX_CHARS`, and stops there. It does not call
+ * `JSON.stringify` on what arrived: a value nested thousands of times does not make it walk it
+ * whole.
  */
 export function variableValueFits(value: unknown): boolean {
   let size = 0;
@@ -107,16 +110,16 @@ export function variableValueFits(value: unknown): boolean {
 }
 
 /**
- * El cuerpo de la petición de datos de una página (`POST …/pages/[pageId]/data`). Las variables
- * tienen tope de nombre, de valor y de cantidad (revisión, K10): el cuerpo ya tiene el suyo
- * (`MAX_BODY_BYTES`), pero dentro de él un nombre de 900 KB llegaba hasta el rechazo.
+ * The body of the data request of a page (`POST …/pages/[pageId]/data`). The variables have a cap
+ * on name, value and count (review, K10): the body already has its own (`MAX_BODY_BYTES`), but
+ * inside it a 900 KB name reached the rejection.
  */
 export const pageDataRequestSchema = z.strictObject({
   protocol: z.literal(DATA_PROTOCOL),
   versionId: z.uuid(),
-  // El valor de cada variable con que el visor dibuja (ADR 0178). Lo revisa la puerta contra la
-  // versión publicada, con el esquema de las variables: una que no declara o un valor que no calza
-  // se rechaza diciendo cuál (ADR 0185).
+  // The value of each variable the viewer draws with (ADR 0178). The door checks it against the
+  // published version, with the schema of the variables: one it does not declare or a value that
+  // does not fit is rejected saying which (ADR 0185).
   variables: z
     .record(
       z.string().min(1).max(VARIABLE_NAME_MAX),
@@ -129,18 +132,18 @@ export const pageDataRequestSchema = z.strictObject({
 });
 
 export interface PageDataOptions {
-  /** Cuántas juntas corren a la vez: el tope de consultas por persona (`QUERY_MAX_PER_PERSON`). */
+  /** How many groups run at once: the cap of queries per person (`QUERY_MAX_PER_PERSON`). */
   readonly parallel: number;
   readonly signal?: AbortSignal | undefined;
   /**
-   * Anota en el registro de seguridad un permiso negado que sale como parte, dentro de una
-   * respuesta 200 (SR-07, ADR 0122): la ruta pasa `getSecurityLog().registerDenied`. Es obligatorio
-   * para que ningún llamador pueda dejar un 403 sin anotar.
+   * Notes in the security log a denied permission that comes out as a part, inside a 200 response
+   * (SR-07, ADR 0122): the route passes `getSecurityLog().registerDenied`. It is mandatory so that
+   * no caller can leave a 403 unnoted.
    */
   readonly registerDenied: (error: AppError) => void;
-  /** Las pruebas pasan su grupo de hilos; sin él, el del proceso. */
+  /** Tests pass their thread group; without it, that of the process. */
   readonly runner?: ShapeRunner | undefined;
-  /** El reloj de «hoy» para las fechas relativas. */
+  /** The clock of «today» for relative dates. */
   readonly now?: (() => Date) | undefined;
   /**
    * The data go to an agent (ADR 0271): the analyst. Same person, same page and same variables;
@@ -152,15 +155,15 @@ export interface PageDataOptions {
 type Binding = NonNullable<PageWidget["data"]>;
 type Variables = Page["variables"];
 
-// ── Las variables ──────────────────────────────────────────────────────────────────────
+// ── The variables ──────────────────────────────────────────────────────────────────────
 
 /**
- * El valor de cada variable para las formas (un rango es `[desde, hasta]`) y para los parámetros
- * del dataset (un rango es `{ kind: "fixed", from, to }`). `values` son los de la vista, ya
- * revisados contra la versión publicada por la puerta (`openPageData`, ADR 0178 y 0185): los de la
- * dirección web o la preferencia, o el de la página para la que no llegó. Una fecha relativa se
- * resuelve una sola vez, con el día de hoy en la zona del espacio, y la misma viaja a la forma y a
- * la consulta. Una que se sale del calendario queda sin elegir.
+ * The value of each variable for the shapes (a range is `[from, to]`) and for the dataset
+ * parameters (a range is `{ kind: "fixed", from, to }`). `values` are those of the view, already
+ * checked against the published version by the door (`openPageData`, ADR 0178 and 0185): those of
+ * the web address or the preference, or that of the page for the one that did not arrive. A
+ * relative date is resolved only once, with today's day in the workspace zone, and the same one
+ * travels to the shape and to the query. One that goes out of the calendar is left unchosen.
  */
 export function resolveVariables(
   variables: Variables,
@@ -171,15 +174,16 @@ export function resolveVariables(
   const param: Record<string, unknown> = {};
   for (const [name, declared] of Object.entries(variables)) {
     const given = Object.hasOwn(values, name) ? values[name] : declared.default;
-    // La variable con el valor de la vista en su lugar: así el tipo del valor sale del de la
-    // variable. La puerta ya lo revisó; uno que no calce queda sin elegir.
+    // The variable with the value of the view in its place: that way the type of the value comes
+    // from that of the variable. The door already checked it; one that does not fit is left
+    // unchosen.
     const parsed = pageVariableSchema.safeParse({ ...declared, default: given });
     const variable = parsed.success ? parsed.data : null;
     let forShape: unknown = null;
     let forParam: unknown = null;
     try {
       if (variable === null || variable.default === null) {
-        // Nada elegido: así viaja a la forma y al parámetro.
+        // Nothing chosen: that way it travels to the shape and to the parameter.
       } else if (variable.type === "date") {
         const value =
           variable.default.kind === "fixed"
@@ -238,7 +242,7 @@ function askedByAnswer(shapes: ReadonlyMap<string, ShapeRequest>) {
   ] as const;
 }
 
-/** Las variables de tipo `field` con sus candidatos, para las ranuras y el orden. */
+/** The variables of type `field` with their candidates, for the slots and the order. */
 export function fieldChoices(variables: Variables, values: Record<string, unknown>) {
   const fields: Record<string, { value: unknown; choices: string[] }> = {};
   for (const [name, variable] of Object.entries(variables)) {
@@ -248,9 +252,9 @@ export function fieldChoices(variables: Variables, values: Record<string, unknow
   return fields;
 }
 
-// ── Las juntas ─────────────────────────────────────────────────────────────────────────
+// ── The groups ─────────────────────────────────────────────────────────────────────────
 
-/** Un texto estable para un valor JSON: las claves de cada objeto, ordenadas. */
+/** A stable text for a JSON value: the keys of each object, sorted. */
 export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (value !== null && typeof value === "object") {
@@ -263,8 +267,8 @@ export function canonical(value: unknown): string {
 }
 
 /**
- * Los campos de la forma principal que nombran las opciones del widget: `{ kind: "field", field }`,
- * la misma lectura que la revisión de la página (`optionReferences` de `@mixto/widgets`, ADR 0157).
+ * The fields of the main shape that the widget options name: `{ kind: "field", field }`, the same
+ * reading as the page check (`optionReferences` of `@mixto/widgets`, ADR 0157).
  */
 export function optionFields(options: unknown): string[] {
   const out: string[] = [];
@@ -287,7 +291,7 @@ export function optionFields(options: unknown): string[] {
   return out;
 }
 
-/** Los campos del punto elegido que usan las interacciones del widget. */
+/** The fields of the chosen point that the widget interactions use. */
 function pointFields(widget: PageWidget): string[] {
   const out: string[] = [];
   for (const action of widget.interactions ?? []) {
@@ -313,7 +317,7 @@ function shapeRequest(
   };
 }
 
-/** Lo que un widget pide: su forma principal y sus adicionales, cada una con su llave en la junta. */
+/** What a widget asks for: its main shape and its additional ones, each with its key in the group. */
 interface Ask {
   readonly widget: string;
   readonly main: string;
@@ -323,14 +327,14 @@ interface Ask {
 export interface Group {
   readonly datasetId: string;
   readonly params: Record<string, unknown>;
-  /** Llave → la forma. Dos widgets con la misma forma comparten llave. */
+  /** Key → the shape. Two widgets with the same shape share a key. */
   readonly shapes: Map<string, ShapeRequest>;
-  /** Las llaves de las formas que se comparan, con su `compare` entero. */
+  /** The keys of the shapes that are compared, with their whole `compare`. */
   readonly compares: Map<string, { readonly spec: PageCompare; readonly path: string }>;
   readonly asks: Ask[];
 }
 
-/** Junta los widgets por dataset y valores de sus parámetros. */
+/** Joins the widgets by dataset and values of its parameters. */
 export function groupWidgets(
   widgets: readonly PageWidget[],
   datasets: Page["datasets"],
@@ -341,7 +345,7 @@ export function groupWidgets(
     const data = widget.data;
     if (data === undefined) continue;
     const dataset = datasets[data.dataset];
-    // El documento publicado ya validó que el alias existe.
+    // The published document already validated that the alias exists.
     if (dataset === undefined) continue;
     const values: Record<string, unknown> = {};
     for (const [name, value] of Object.entries(data.params)) {
@@ -360,7 +364,7 @@ export function groupWidgets(
       groups.set(key, group);
     }
     const add = (request: ShapeRequest, compare: PageCompare | undefined, path: string): string => {
-      // La misma forma comparada de otra manera (otro parámetro de rango) es otra.
+      // The same shape compared in another way (another range parameter) is another one.
       const shapeKey = canonical(compare === undefined ? request : [request, compare]);
       group.shapes.set(shapeKey, request);
       if (compare !== undefined) group.compares.set(shapeKey, { spec: compare, path });
@@ -381,19 +385,19 @@ export function groupWidgets(
   return [...groups.values()];
 }
 
-// ── El formato de cada columna ─────────────────────────────────────────────────────────
+// ── The format of each column ─────────────────────────────────────────────────────────
 
-/** Las agregaciones cuyo resultado sigue siendo lo que era la columna: una suma de montos es un monto. */
+/** The aggregations whose result is still what the column was: a sum of amounts is an amount. */
 const KEEPS_MEANING = new Set(["sum", "avg", "min", "max"]);
 
 /**
- * El ajuste de cada columna de salida de una forma que conserva el significado de la columna del
- * dataset de la que sale (ADR 0166, «Formato (tarea 8)»): la columna misma (sin agrupar, en una
- * agrupación o en `keep`), una suma, un promedio, un mínimo o un máximo de ella, y el acumulado de
- * una de esas. Un conteo, una participación o una razón no la conservan: sin ajuste, manda el tipo.
- * El rótulo viaja con la misma regla (ADR 0193): la suma de «Ventas» se llama «Ventas», y un conteo
- * se queda sin rótulo. Una fórmula lleva la moneda o la unidad que dan las columnas que usa
- * (`ShapedColumn.magnitude`, ADR 0274), y nada más: ninguna le presta su rótulo ni sus decimales.
+ * The setting of each output column of a shape that keeps the meaning of the dataset column it
+ * comes from (ADR 0166, «Formato (tarea 8)»): the column itself (without grouping, in a grouping or
+ * in `keep`), a sum, an average, a minimum or a maximum of it, and the running total of one of
+ * those. A count, a share or a ratio do not keep it: without a setting, the type rules. The label
+ * travels with the same rule (ADR 0193): the sum of «Ventas» is called «Ventas», and a count is
+ * left without a label. A formula carries the currency or unit given by the columns it uses
+ * (`ShapedColumn.magnitude`, ADR 0274), and nothing else: none lends it its label or its decimals.
  */
 export function columnFormats(
   request: ShapeRequest,
@@ -408,7 +412,7 @@ export function columnFormats(
   };
   const shape = request.shape;
   if (shape?.groupBy === undefined && shape?.measures === undefined) {
-    // Sin agrupar ni agregar, las columnas del resultado son las del dataset.
+    // Without grouping or aggregating, the result columns are the dataset's.
     for (const [name, found] of byName) out.set(name, found);
   }
   for (const field of [...(shape?.groupBy ?? []), ...(request.keep ?? [])]) {
@@ -438,10 +442,11 @@ export function columnFormats(
 }
 
 /**
- * De dónde sale cada columna de salida (`WidgetColumn.agg`, ADR 0243): sin agrupar ni agregar,
- * las del dataset van tal cual (`value`); con medidas, cada una lleva su agregación. Las llaves de
- * grupo, los campos que acompañan y los calculados no la llevan. Con un tope de filas sin fila del
- * resto, ninguna: las filas que llegan son solo las primeras, y sumarlas no da el total.
+ * Where each output column comes from (`WidgetColumn.agg`, ADR 0243): without grouping or
+ * aggregating, the dataset's go as they are (`value`); with measures, each one carries its
+ * aggregation. The group keys, the accompanying fields and the calculated ones do not carry it.
+ * With a row cap without a row for the rest, none: the rows that arrive are only the first ones,
+ * and adding them up does not give the total.
  */
 export function columnAggregations(
   request: ShapeRequest,
@@ -459,8 +464,8 @@ export function columnAggregations(
 }
 
 /**
- * Las columnas de salida cuya cifra sale de una división (`WidgetColumn.divided`, ADR 0261): un
- * promedio, una razón, una participación, una fórmula que divide y lo que se calcule con ellas.
+ * The output columns whose figure comes from a division (`WidgetColumn.divided`, ADR 0261): an
+ * average, a ratio, a share, a formula that divides and whatever is calculated with them.
  */
 export function dividedColumns(request: ShapeRequest): Set<string> {
   const shape = request.shape;
@@ -471,8 +476,8 @@ export function dividedColumns(request: ShapeRequest): Set<string> {
       ...calculated.filter((entry) => entry.op === "ratio" || entry.op === "share"),
     ].map((entry) => entry.name),
   );
-  // Un acumulado o una fórmula puede nombrar un calculado que se declara después: se repite hasta
-  // que no se suma ninguno.
+  // A running total or a formula may name a calculated one declared later: it is repeated until
+  // none is added.
   let before: number;
   do {
     before = out.size;
@@ -512,7 +517,7 @@ function withSettings(
   };
 }
 
-// ── Lo que se pregunta a un modelo ─────────────────────────────────────────────────────
+// ── What is asked to a model ─────────────────────────────────────────────────────
 
 type ModelBinding = NonNullable<PageWidget["modelData"]>;
 
@@ -528,8 +533,8 @@ export interface ModelGroup {
 }
 
 /**
- * La pregunta de un widget con los valores de sus variables. Un filtro cuya variable no tiene nada
- * elegido no se aplica, como en la forma de un dataset.
+ * The question of a widget with the values of its variables. A filter whose variable has nothing
+ * chosen is not applied, as in the shape of a dataset.
  */
 function questionOf(
   data: ModelBinding,
@@ -546,7 +551,7 @@ function questionOf(
       (Array.isArray(value) && value.length === 0);
     return empty ? [] : [{ field: filter.field, op: filter.op, value }];
   });
-  // Lo que no calce con el contrato (un valor de otro tipo) lo dice el motor al preguntar.
+  // Whatever does not fit the contract (a value of another type) the engine says on asking.
   return {
     measures: data.measures,
     by: data.by ?? [],
@@ -559,7 +564,7 @@ function questionOf(
   };
 }
 
-/** Junta los widgets que le preguntan lo mismo al mismo modelo. */
+/** Joins the widgets that ask the same thing to the same model. */
 export function groupModelWidgets(
   widgets: readonly PageWidget[],
   models: Page["models"],
@@ -570,7 +575,7 @@ export function groupModelWidgets(
     const data = widget.modelData;
     if (data === undefined) continue;
     const model = models?.[data.model];
-    // El documento publicado ya validó que el alias existe.
+    // The published document already validated that the alias exists.
     if (model === undefined) continue;
     const modelId = model.id.toLowerCase();
     const question = questionOf(data, variables);
@@ -582,13 +587,13 @@ export function groupModelWidgets(
   return [...groups.values()];
 }
 
-/** El ajuste de una columna según la medida o la dimensión del modelo de la que sale. */
+/** The setting of a column according to the measure or dimension of the model it comes from. */
 function modelColumn(
   model: DataModel,
   column: DataModelAnswer["columns"][number],
 ): WidgetResult["columns"][number] {
   const source = column.role === "measure" ? model.measures : model.dimensions;
-  // La fecha común no está entre las dimensiones: su nombre visible lo dice `time`.
+  // The common date is not among the dimensions: its visible name is said by `time`.
   const piece = Object.hasOwn(source, column.name)
     ? source[column.name]
     : column.name === model.time?.dimension
@@ -610,15 +615,15 @@ function modelColumn(
   };
 }
 
-/** La respuesta del motor como el resultado que dibuja un widget. */
+/** The answer of the engine as the result a widget draws. */
 export function modelResult(
   model: DataModel,
   answer: DataModelAnswer,
   slots: ModelBinding["slots"],
 ): WidgetResult {
   const names = answer.columns.map((column) => column.name);
-  // Sin moneda elegida, una medida con varias llega en varias columnas del mismo nombre: un
-  // widget no puede saber cuál dibujar, y sumarlas estaría mal.
+  // Without a chosen currency, a measure with several arrives in several columns of the same name:
+  // a widget cannot know which to draw, and adding them up would be wrong.
   if (new Set(names).size !== names.length) {
     throw new AppError("conflict", "A measure comes in more than one currency", {
       details: { reason: "mixed_currencies" },
@@ -634,11 +639,11 @@ export function modelResult(
   };
 }
 
-// ── Las partes ─────────────────────────────────────────────────────────────────────────
+// ── The parts ─────────────────────────────────────────────────────────────────────────
 
 /**
- * El error dice que no cupo: las filas llegaron cortadas y sobre una parte no se puede calcular, o
- * las formas piden más memoria de la que la instalación les da.
+ * The error says it did not fit: the rows arrived cut and nothing can be calculated over a part, or
+ * the shapes ask for more memory than the installation gives them.
  */
 function tooMuchData({ details }: AppError): boolean {
   return (
@@ -648,7 +653,10 @@ function tooMuchData({ details }: AppError): boolean {
   );
 }
 
-/** Lo que falta es una copia: la del dataset, o las que juntan las tablas de un modelo (ADR 0272). */
+/**
+ * What is missing is a copy: that of the dataset, or those that join the tables of a model (ADR
+ * 0272).
+ */
 const COPY_CAUSES = ["saved_copy_missing", "needs_saved_copy"] as const;
 
 export function errorPart(widget: string, error: AppError): WidgetDataPart {
@@ -656,7 +664,8 @@ export function errorPart(widget: string, error: AppError): WidgetDataPart {
   const sourceClass = DATA_SOURCE_CLASSES.find((c) => c === error.details.errorClass);
   const { problem, cause } = error.details;
   const shapeCause = DATA_SHAPE_CAUSES.find(
-    // La causa de una fórmula que no calza dice qué tiene mal: eso es de quien edita la página.
+    // The cause of a formula that does not fit says what is wrong with it: that belongs to whoever
+    // edits the page.
     (c) => c === (problem === "invalid_formula" ? problem : cause),
   );
   const copyCause = COPY_CAUSES.find((c) => c === error.details.reason);
@@ -671,12 +680,12 @@ export function errorPart(widget: string, error: AppError): WidgetDataPart {
   };
 }
 
-/** La comparación como la recibe un widget: sin lo que solo le sirve al motor. */
+/** The comparison as a widget receives it: without what only serves the engine. */
 function widgetComparison(outcome: ComparisonOutcome): NonNullable<WidgetResult["comparison"]> {
   if (!outcome.ok) return { failed: true };
   const { against, measures, values, periods } = outcome.comparison;
-  // El motor entrega «año anterior» como un desplazamiento de un año: se nombra como lo que es, lo
-  // haya pedido así la página o una regla guardada.
+  // The engine delivers the previous year as a one-year shift: it is named for what it is, whether
+  // the page or a saved rule asked for it that way.
   const aYear = against.kind === "shift" && against.unit === "year" && against.amount === 1;
   return {
     against: {
@@ -730,7 +739,7 @@ function partsOf(
     const shaped = [{ request: group.shapes.get(ask.main), result: main.result }];
     for (const [name, key] of ask.extra) {
       const got = outcome(key);
-      // Un widget dibuja todas sus formas o ninguna: una fila de totales que falta engañaría.
+      // A widget draws all its shapes or none: a missing totals row would mislead.
       if (!got.ok) return errorPart(ask.widget, got.error);
       extra[name] = toWidgetResult(key, got.result);
       shaped.push({ request: group.shapes.get(key), result: got.result });
@@ -754,7 +763,7 @@ function partsOf(
   });
 }
 
-/** Lo que se dice de las fórmulas de un widget junto a sus cifras (ADR 0274, punto 5). */
+/** What is said of a widget's formulas next to its figures (ADR 0274, point 5). */
 function remarksOf(
   shaped: readonly { readonly request: ShapeRequest | undefined; readonly result: ShapedResult }[],
 ): Pick<Extract<WidgetDataPart, { status: "ok" }>, "notices" | "formulas" | "emptyVariables"> {
@@ -776,9 +785,9 @@ function remarksOf(
 const isCancelled = (error: unknown) => isAppError(error) && error.details.reason === "cancelled";
 
 /**
- * El proveedor de una petición. Cada junta pide sus datos con el actor de quien mira: el permiso
- * de la página ya lo revisó `openPageData`, el del dataset y el acceso por fila y columna lo
- * revisa `runQuery` en cada llamada.
+ * The provider of a request. Each group asks for its data with the actor of whoever looks: the page
+ * permission was already checked by `openPageData`, that of the dataset and the row and column
+ * access are checked by `runQuery` on each call.
  */
 export function pageDataProvider(
   deps: QueryRunDeps,
@@ -814,7 +823,7 @@ async function* serve(
   const groups = groupWidgets(open.widgets, open.page.document.datasets, values.param);
   const modelGroups = groupModelWidgets(open.widgets, open.page.document.models, values.shape);
 
-  /** El error de una junta como el de sus widgets. Una cancelación corta la petición entera. */
+  /** The error of a group as that of its widgets. A cancellation cuts the whole request. */
   const failureOf = (error: unknown, context: Record<string, string>): AppError => {
     if (isCancelled(error) || options.signal?.aborted) throw error;
     if (!isAppError(error)) {
@@ -827,21 +836,21 @@ async function* serve(
   };
 
   const pageRules = new Set(pageComparisonRuleNames({ variables, widgets: [...open.widgets] }));
-  // Quien solo ve la página corre sus datasets por ella (ADR 0183): el motor comprueba que la
-  // versión publicada los declara.
+  // Whoever only sees the page runs its datasets through it (ADR 0183): the engine checks that the
+  // published version declares them.
   const via = { pageId: open.page.view.id };
 
   const forAgent = options.reader === "agent";
   const agentReadsRows = async (datasetId: string) =>
     (await agentOutputOf(deps, { workspaceId, datasetId })).level === "rows";
 
-  /** Las formas de una junta: las comparadas van aparte, con sus dos períodos. */
+  /** The shapes of a group: the compared ones go apart, with their two periods. */
   const shapesOf = async (group: Group) => {
     const results = new Map<string, ShapeOutcome>();
     const comparisons = new Map<string, ComparisonOutcome>();
     const withheld = new Map<string, WithheldFromAgent>();
     let columnSettings: readonly ColumnSettings[] = [];
-    // La copia guardada pasó de la frescura que su dataset declaró: se muestra, y se dice.
+    // The saved copy went past the freshness its dataset declared: it is shown, and it is said.
     let late = false;
     let asOf: Date | null = null;
     // Two periods are compared over rows. A connection that gives an agent only summaries, or
@@ -886,8 +895,9 @@ async function* serve(
           if (outcome.comparison !== null) comparisons.set(key, outcome.comparison);
           continue;
         }
-        // Lo actual no se pudo armar con las filas traídas (más que el tope, por ejemplo): se pide
-        // como sin comparar, que sabe calcular en la fuente, y solo la comparación queda fallada.
+        // The current data could not be assembled with the rows fetched (more than the cap, for
+        // example): it is asked as without comparing, which knows how to calculate in the source,
+        // and only the comparison is left failed.
         const shape = group.shapes.get(key);
         if (shape !== undefined) plain.set(key, shape);
         comparisons.set(key, { ok: false, error: outcome.error });
@@ -982,7 +992,7 @@ async function* serve(
     }
   };
 
-  // De a `parallel` juntas; cada una entrega sus partes apenas termina.
+  // `parallel` groups at a time; each one delivers its parts as soon as it finishes.
   const waiting = [
     ...groups.map((group) => () => runGroup(group)),
     ...modelGroups.map((group) => () => runModelGroup(group)),
@@ -1009,8 +1019,9 @@ async function* serve(
       yield* parts;
     }
   } finally {
-    // Si quien lee se fue (o una junta lanzó por cancelación), las que siguen en curso terminan
-    // solas con la señal: aquí solo se evita que su rechazo quede sin atender.
+    // If whoever reads left (or a group threw because of cancellation), those still in course
+    // finish on their own with the signal: here it is only avoided that their rejection is left
+    // unhandled.
     for (const pending of running.values()) pending.catch(() => {});
   }
 }

@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; pageId: string }> };
 
-/** Lo que la persona eligió en las variables que se recuerdan (ADR 0178). Solo la suya. */
+/** What the person chose in the variables that are remembered (ADR 0178). Only theirs. */
 export async function PATCH(request: Request, { params }: Params) {
   const { slug, pageId } = await params;
   return handleApi(request, slug, async (ctx) => {

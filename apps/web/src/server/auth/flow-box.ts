@@ -1,9 +1,8 @@
 /**
- * Caja para los datos de paso de la autenticación que viajan en cookies (el flujo con el
- * proveedor de identidad). Usa el mismo cifrado que los secretos guardados (ver `@mixto/core`),
- * pero con una llave que sale de `AUTH_SECRET`, no de la llave maestra: lo que protege la
- * sesión protege también estos datos, y cambiar `AUTH_SECRET` los invalida junto con las
- * sesiones.
+ * Box for the authentication pass data that travels in cookies (the flow with the identity
+ * provider). It uses the same encryption as stored secrets (see `@mixto/core`), but with a key that
+ * comes from `AUTH_SECRET`, not from the master key: what protects the session also protects this
+ * data, and changing `AUTH_SECRET` invalidates it along with the sessions.
  */
 import { createHash } from "node:crypto";
 import { createSecretBox, type SecretBox } from "@mixto/core";

@@ -6,14 +6,14 @@ import { Field, inputClass } from "@/components/forms/field";
 import { buttonPrimary } from "@/components/state-panel";
 import { callApi } from "@/lib/api-client";
 
-/** Los límites de consultas de una conexión: cada uno, vacío, deja el de la instalación. */
+/** The query limits of a connection: each one, empty, leaves that of the installation. */
 export interface QueryLimitValues {
   maxRows: number | null;
   timeoutSeconds: number | null;
   maxResultMb: number | null;
   maxReadGb: number | null;
   maxConcurrent: number | null;
-  /** Desde cuántos megabytes leídos estimados el motor pide confirmar. No es un límite. */
+  /** From how many estimated megabytes read the engine asks to confirm. It is not a limit. */
   confirmReadMb: number | null;
 }
 
@@ -37,7 +37,7 @@ const toDraft = (values: QueryLimitValues): Draft => ({
   confirmReadMb: values.confirmReadMb === null ? "" : String(values.confirmReadMb),
 });
 
-/** Un número entero desde 1 hasta su tope, o `null` si está vacío; `undefined` si no vale. */
+/** A whole number from 1 to its cap, or `null` if empty; `undefined` if not valid. */
 function parseLimit(text: string, max: number): number | null | undefined {
   const clean = text.trim();
   if (clean === "") return null;
@@ -47,8 +47,8 @@ function parseLimit(text: string, max: number): number | null | undefined {
 }
 
 /**
- * Baja los límites de las consultas de una conexión y cuántas corren a la vez contra ella. Nunca
- * sube los de la instalación: lo que se escriba de más queda en el techo.
+ * Lowers the limits of the queries of a connection and how many run at once against it. It never
+ * raises those of the installation: whatever extra is typed stays at the ceiling.
  */
 export function QueryLimitsForm({
   slug,
@@ -104,7 +104,7 @@ export function QueryLimitsForm({
               id={`limit-${key}`}
               inputMode="numeric"
               value={draft[key]}
-              // El aviso no es un límite de la instalación: vacío quiere decir que no avisa.
+              // The notice is not a limit of the installation: empty means it does not warn.
               placeholder={key === "confirmReadMb" ? t("noConfirm") : t("ceiling")}
               onChange={(event) => {
                 setState("idle");

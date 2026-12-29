@@ -3,12 +3,12 @@ import { handleApi, respond } from "@/server/api";
 import { getDataModelDeps } from "@/server/data-model-api";
 import { dataModelMeasureHistory } from "@/server/data-models";
 
-// Cada petición lee la base y la sesión: nunca se guarda una respuesta.
+// Each request reads the database and the session: a response is never saved.
 export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; modelId: string; measure: string }> };
 
-/** Las versiones en que cambió lo que calcula la medida. */
+/** The versions in which what the measure calculates changed. */
 export async function GET(request: Request, { params }: Params) {
   const { slug, modelId, measure } = await params;
   return handleApi(request, slug, async (ctx) => {

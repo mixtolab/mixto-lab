@@ -1,25 +1,25 @@
 /**
- * Lleva lo que contesta la API de la bodega a las siete clases de error del contrato.
+ * Carries what the warehouse API answers to the seven error classes of the contract.
  *
- * El mensaje fijo es nuestro y no repite nada de lo que se le mandó a la fuente: ni la consulta,
- * ni nombres, ni valores. El mensaje original de la fuente va aparte (`sourceMessage`) y solo lo
- * ve quien administra la conexión. Nunca se guarda una causa: lo que trae la respuesta de la
- * fuente puede nombrar tablas o repetir la consulta.
+ * The fixed message is ours and repeats nothing of what was sent to the source: not the query, not
+ * names, not values. The original message of the source goes apart (`sourceMessage`) and only
+ * whoever administers the connection sees it. A cause is never stored: what the source response
+ * brings may name tables or repeat the query.
  */
 import { SourceError, type SourceErrorClass } from "@mixto/connectors";
 
-/** Los errores que nacieron de una respuesta de la fuente y no de la red. */
+/** The errors born from a response of the source and not from the network. */
 const ANSWERED = new WeakSet<object>();
 
 /**
- * Cierto si el error es una respuesta de la fuente: se llegó hasta ella y fue ella quien dijo
- * que no. La prueba de conexión lo usa para saber hasta qué paso se avanzó.
+ * True if the error is a response of the source: it was reached and it was the one that said no.
+ * The connection test uses it to know up to which step it got.
  */
 export function answeredBySource(error: unknown): boolean {
   return error !== null && typeof error === "object" && ANSWERED.has(error);
 }
 
-/** Lo que se está pidiendo: cambia qué quiere decir un "no existe". */
+/** What is being requested: it changes what a "does not exist" means. */
 export type RequestKind = "query" | "catalog" | "token";
 
 const MESSAGES: Readonly<Record<SourceErrorClass, string>> = {
@@ -56,14 +56,17 @@ const UNAVAILABLE_REASONS = new Set([
 const PERMISSION_REASONS = new Set(["accessdenied", "forbidden"]);
 const CONFIGURATION_REASONS = new Set(["billingnotenabled", "invalidproject"]);
 
-/** Lo que cuenta de una respuesta de error: el estado, el motivo y el texto de la fuente. */
+/** What counts of an error response: the status, the reason and the source text. */
 export interface SourceFailure {
   readonly status: number;
   readonly reason: string;
   readonly message: string;
 }
 
-/** La clase de una falla. Primero el motivo que da la fuente, y si no lo conoce, el estado. */
+/**
+ * The class of a failure. First the reason the source gives, and if it does not know it, the
+ * status.
+ */
 export function classify(failure: SourceFailure, kind: RequestKind): SourceErrorClass {
   const reason = failure.reason.toLowerCase();
   if (reason.includes("timeout")) return "timeout";
@@ -73,10 +76,10 @@ export function classify(failure: SourceFailure, kind: RequestKind): SourceError
   if (CONFIGURATION_REASONS.has(reason)) return "configuration";
   if (reason === "autherror") return "authentication";
   if (reason === "notfound" || failure.status === 404) {
-    // En una consulta, una tabla o un conjunto de datos que no existe es un error de la
-    // consulta, y un proyecto que no existe es de cómo se armó la conexión. Se mira el comienzo
-    // del mensaje: una tabla que se llama `Project` no es un proyecto. En el catálogo, todo lo
-    // que no existe es de la conexión.
+    // In a query, a table or a dataset that does not exist is an error of the query, and a project
+    // that does not exist is of how the connection was set up. The beginning of the message is
+    // looked at: a table called `Project` is not a project. In the catalog, everything that does
+    // not exist is of the connection.
     return kind === "query" && !/^Not found: Project\b/.test(failure.message)
       ? "syntax"
       : "configuration";
@@ -91,7 +94,7 @@ export function classify(failure: SourceFailure, kind: RequestKind): SourceError
   return "unavailable";
 }
 
-/** Un error de la fuente armado desde una respuesta suya. */
+/** An error of the source built from a response of its own. */
 export function sourceErrorOf(
   failure: SourceFailure,
   kind: RequestKind,

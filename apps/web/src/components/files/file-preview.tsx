@@ -18,16 +18,19 @@ import { OptionField, PreviewTables, TableClashActions } from "./preview-parts";
 import { ProblemText } from "./problem-text";
 import { ProgressBar } from "./progress-bar";
 
-/** Lo que se sabe de un archivo ya subido. */
+/** What is known of an already uploaded file. */
 export interface StoredFile {
   id: string;
   fileName: string;
   size: number;
 }
 
-/** Con qué se vuelve a cargar un archivo que ya alimentó una tabla. */
+/** What a file that already fed a table is loaded again with. */
 export interface PreviousLoad {
-  /** La tabla que se vuelve a cargar: si el nombre no cambia, la carga dice que reemplaza esa. */
+  /**
+   * The table that is loaded again: if the name does not change, the load says it replaces that
+   * one.
+   */
   id: string;
   table: string;
   options: Record<string, string | number | boolean>;
@@ -60,9 +63,9 @@ function isPreview(body: unknown): body is {
 }
 
 /**
- * La vista previa de un archivo subido y la carga: con las opciones que dice el manifiesto del
- * conector, las columnas con el tipo que se infirió (que la persona puede cambiar) y las primeras
- * filas. Al cargar, muestra el avance real. No sabe de qué conector es el archivo.
+ * The preview of an uploaded file and the load: with the options the connector manifest says, the
+ * columns with the inferred type (which the person can change) and the first rows. On loading, it
+ * shows the real progress. It does not know which connector the file is from.
  */
 export function FilePreview({
   base,
@@ -75,7 +78,7 @@ export function FilePreview({
   onClose,
   onDiscard,
 }: {
-  /** `/api/w/<espacio>/connections/<id>/files` */
+  /** `/api/w/<workspace>/connections/<id>/files` */
   base: string;
   file: StoredFile;
   fields: FormField[];
@@ -141,7 +144,7 @@ export function FilePreview({
     [root, fields, context],
   );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: la vista previa inicial se pide una vez.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the initial preview is requested once.
   useEffect(() => {
     void fetchPreview(values);
   }, [fetchPreview]);
@@ -152,10 +155,10 @@ export function FilePreview({
   const typeOf = (name: string): string => chosen[name] ?? types[name] ?? "text";
 
   /**
-   * Carga la tabla. Sin `replaces` es una tabla nueva: si el nombre ya es de una tabla cargada, el
-   * servidor no la reemplaza y lo dice (`table_exists`). Reemplazar se pide con el id de la tabla:
-   * el de la que se abrió con "Cargar de nuevo" mientras conserve su nombre, o el que la persona
-   * confirma al chocar.
+   * Loads the table. Without `replaces` it is a new table: if the name is already of a loaded
+   * table, the server does not replace it and says so (`table_exists`). Replacing is asked with the
+   * table id: that of the one opened with "Load again" while it keeps its name, or the one the
+   * person confirms on clashing.
    */
   const load = async (
     replaces: string | undefined = initial !== undefined && table === initial.table
@@ -202,14 +205,14 @@ export function FilePreview({
       return;
     }
     setState({ kind: "idle" });
-    // Cortar la carga no es una falla: la tabla anterior, si había, sigue como estaba.
+    // Cutting the load is not a failure: the previous table, if there was one, stays as it was.
     setCancelled(result.aborted);
     setProblem(result.aborted ? null : result.problem);
   };
 
   const busy = state.kind !== "idle";
   const { main, advanced } = groupFields(fields, values);
-  // El nombre de la tabla no sirvió: el campo queda marcado, también para un lector de pantalla.
+  // The table name did not serve: the field is marked, also for a screen reader.
   const tableError =
     problem?.key === "invalid_table_name" || problem?.key === "reserved_table_name"
       ? "invalid"
@@ -247,7 +250,7 @@ export function FilePreview({
           disabled={busy}
           onChange={(e) => {
             setTable(e.target.value);
-            // El choque era con el nombre de antes.
+            // The clash was with the previous name.
             if (problem?.key === "table_exists") setProblem(null);
           }}
           autoComplete="off"

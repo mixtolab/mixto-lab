@@ -18,9 +18,9 @@ import { type FileProblem, runLoad, sendJson } from "@/lib/file-upload";
 import { RESOURCE_PROBLEMS, resourceProblemOf } from "@/lib/resource-api";
 import { ResourceProblem } from "./resource-problem";
 
-/** Con qué se vuelve a cargar una tabla que ya salió de un recurso. */
+/** What a table that already came out of a resource is loaded again with. */
 export interface PreviousResource {
-  /** La tabla que se vuelve a cargar: la carga dice que es esa la que reemplaza. */
+  /** The table that is loaded again: the load says that it is the one it replaces. */
   id: string;
   table: string;
   options: Record<string, string | number | boolean>;
@@ -41,9 +41,9 @@ function isPreview(body: unknown): body is PreviewData {
 }
 
 /**
- * El formulario para cargar un recurso: las opciones que dice el manifiesto del conector, el nombre
- * de la tabla, cómo se leería (columnas con su tipo, que la persona puede cambiar, y las primeras
- * filas) y la carga, con su avance. No sabe de qué conector es el recurso.
+ * The form to load a resource: the options the connector manifest says, the table name, how it
+ * would be read (columns with their type, which the person can change, and the first rows) and the
+ * load, with its progress. It does not know which connector the resource is from.
  */
 export function ResourceForm({
   base,
@@ -53,7 +53,7 @@ export function ResourceForm({
   onLoaded,
   onClose,
 }: {
-  /** `/api/w/<espacio>/connections/<id>/resources` */
+  /** `/api/w/<workspace>/connections/<id>/resources` */
   base: string;
   fields: FormField[];
   maxRows: number;
@@ -78,7 +78,7 @@ export function ResourceForm({
 
   const setValue = (key: string, value: string | boolean) => {
     setValues((current) => ({ ...current, [key]: value }));
-    // Lo que se vio ya no es lo que se cargaría con estas opciones.
+    // What was seen is no longer what would be loaded with these options.
     if (preview !== null) setStale(true);
     setPreview(null);
   };
@@ -115,9 +115,10 @@ export function ResourceForm({
   };
 
   /**
-   * Carga la tabla. Sin `replaces` es una tabla nueva: si el nombre ya es de una tabla cargada, el
-   * servidor no la reemplaza y lo dice (`table_exists`). Reemplazar se pide con el id de la tabla:
-   * el de la que se abrió con "Cambiar y cargar de nuevo", o el que la persona confirma al chocar.
+   * Loads the table. Without `replaces` it is a new table: if the name is already of a loaded
+   * table, the server does not replace it and says so (`table_exists`). Replacing is asked with the
+   * table id: that of the one opened with "Cambiar y cargar de nuevo", or the one the person
+   * confirms on clashing.
    */
   const load = async (replaces: string | undefined = initial?.id) => {
     if (!preview) return;
@@ -155,7 +156,7 @@ export function ResourceForm({
       return;
     }
     setState({ kind: "idle" });
-    // Cortar la carga no es una falla: la tabla anterior, si había, sigue como estaba.
+    // Cutting the load is not a failure: the previous table, if there was one, stays as it was.
     setCancelled(result.aborted);
     setProblem(result.aborted ? null : result.problem);
   };
@@ -200,11 +201,11 @@ export function ResourceForm({
           data-testid="table-name"
           ref={nameInput}
           value={table}
-          // Cambiar de nombre una tabla que ya existe sería cargar otra: el nombre queda.
+          // Renaming a table that already exists would be loading another: the name stays.
           disabled={busy || initial !== undefined}
           onChange={(e) => {
             setTable(e.target.value);
-            // El choque era con el nombre de antes.
+            // The clash was with the previous name.
             if (problem?.key === "table_exists") setProblem(null);
           }}
           autoComplete="off"

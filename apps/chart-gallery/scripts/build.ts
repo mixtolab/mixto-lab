@@ -1,10 +1,10 @@
-/** Arma la galería como sitio estático en `dist/site/`: se abre con su `index.html`. */
+/** Builds the gallery as a static site in `dist/site/`: it is opened with its `index.html`. */
 import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { browserBuild } from "./bundle";
 import { ROOT, SITE } from "./paths";
 
-// Las capturas se conservan: las arma otro comando.
+// The captures are kept: another command builds them.
 for (const file of ["index.html", "styles.css", "gallery.js", "bench.js", "bench.html"]) {
   rmSync(join(SITE, file), { force: true });
 }

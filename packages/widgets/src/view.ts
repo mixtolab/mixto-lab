@@ -1,13 +1,13 @@
 /**
- * Lo que necesita quien dibuja una página (el visor, tarea 9; ADR 0166).
+ * What whoever draws a page needs (the viewer, task 9; ADR 0166).
  *
- * `preparePageWidgets` es la revisión de `validatePageWidgets` widget por widget. Publicar exige
- * que la página pase entera; dibujarla, no: entre la publicación y la lectura se pudo quitar un
- * tipo o cambiar una conversión, y un widget con problemas queda aislado sin afectar a los demás.
- * Aquí un widget con problemas sale como `unavailable` y los otros salen listos.
+ * `preparePageWidgets` is the check of `validatePageWidgets` widget by widget. Publishing demands
+ * that the page passes whole; drawing it, no: between publishing and reading a type could have been
+ * removed or a conversion changed, and a widget with problems is isolated without affecting the
+ * others. Here a widget with problems comes out as `unavailable` and the others come out ready.
  *
- * También se declara qué recibe el componente de un widget (`WidgetViewProps`), sin depender de
- * ninguna librería de interfaz.
+ * It is also declared what the component of a widget receives (`WidgetViewProps`), without
+ * depending on any interface library.
  */
 
 import type { AGGREGATIONS, DatasetColumn } from "@mixto/core";
@@ -34,183 +34,185 @@ import {
 } from "./page";
 import type { WidgetRegistry } from "./registry";
 
-// ── Lo que recibe el componente ──────────────────────────────────────────────────────
+// ── What the component receives ──────────────────────────────────────────────────────
 
 export interface WidgetColumn {
   readonly name: string;
   readonly type: DatasetColumnType;
-  /** `null` para una columna del resultado cuando la forma no agrupa ni agrega. */
+  /** `null` for a column of the result when the shape neither groups nor aggregates. */
   readonly role: PageFieldRole | null;
-  /** Llega vacía por la clase de la columna de la que sale (ADR 0032). */
+  /** It arrives empty because of the class of the column it comes from (ADR 0032). */
   readonly masked?: true | undefined;
   /**
-   * El ajuste de forma, de decimales, de moneda y de unidad de la columna del dataset (ADR 0038
-   * y 0223), si la columna del resultado sale de una y conserva su significado. Sin ellos manda el
-   * tipo (`resolveFormat`).
+   * The setting of shape, decimals, currency and unit of the dataset column (ADR 0038 and 0223), if
+   * the result column comes from one and keeps its meaning. Without them the type rules
+   * (`resolveFormat`).
    */
   readonly format?: DatasetColumn["format"] | undefined;
   readonly decimals?: DatasetColumn["decimals"] | undefined;
   readonly currency?: DatasetColumn["currency"] | undefined;
   readonly unit?: DatasetColumn["unit"] | undefined;
   /**
-   * La cifra sale de una división: un promedio, una razón, una participación o el acumulado de una
-   * de ellas. Sin decimales elegidos se escribe corta (`resolveFormat`, ADR 0261).
+   * The figure comes from a division: an average, a ratio, a share or the running total of one of
+   * them. Without chosen decimals it is written short (`resolveFormat`, ADR 0261).
    */
   readonly divided?: true | undefined;
   /**
-   * El rótulo de la columna del dataset, el nombre que la persona le dio para quien mira. Viaja
-   * con la misma regla que el formato. Sin él, un widget nunca dibuja `name`, que es el nombre
-   * técnico: dice una clave de idioma neutra o nada (ADR 0193, «El nombre de una columna»).
+   * The label of the dataset column, the name the person gave it for whoever looks. It travels with
+   * the same rule as the format. Without it, a widget never draws `name`, which is the technical
+   * name: it says a neutral language key or nothing (ADR 0193, «El nombre de una columna»).
    */
   readonly label?: string | undefined;
   /**
-   * Cómo sale la columna: `value`, el valor de cada fila del dataset tal cual; o la agregación de
-   * su medida. Con esto un widget sabe si puede juntar él algunas de sus filas (el total de lo
-   * filtrado, ADR 0243): sumas, conteos, mínimos y máximos se pueden; promedios y distintos, no.
-   * Sin él (una llave de grupo, un calculado), no se junta.
+   * How the column comes out: `value`, the value of each dataset row as is; or the aggregation of
+   * its measure. With this a widget knows whether it can gather some of its rows itself (the total
+   * of what is filtered, ADR 0243): sums, counts, minimums and maximums can; averages and
+   * distincts, no. Without it (a group key, a calculated one), it is not gathered.
    */
   readonly agg?: "value" | (typeof AGGREGATIONS)[number] | undefined;
 }
 
 /**
- * El resultado de una forma, como lo entrega el motor de forma del servidor (`ShapedResult` de
- * `@mixto/query`; una prueba de la app comprueba que los dos calzan). Los valores llegan como
- * viajan: el componente les da formato con la función única del producto (ADR 0164), nunca con
- * uno propio.
+ * The result of a shape, as the server's shape engine delivers it (`ShapedResult` of
+ * `@mixto/query`; an app test checks that the two match). Values arrive as they travel: the
+ * component formats them with the product's single function (ADR 0164), never with one of its own.
  */
 export interface WidgetResult {
   readonly columns: readonly WidgetColumn[];
   readonly rows: readonly (readonly unknown[])[];
-  /** Ranura → los campos que la ocupan. */
+  /** Slot → the fields that take it. */
   readonly slots: Readonly<Record<string, readonly string[]>>;
-  /** Qué fila es la del «resto», o `null`. */
+  /** Which row is that of the «rest», or `null`. */
   readonly restRow: number | null;
   readonly rowsBeforeLimit: number;
-  /** El resultado venía cortado: estas filas no son todas. El visor lo dice. */
+  /** The result came cut: these rows are not all. The viewer says so. */
   readonly truncated: boolean;
   /**
-   * La comparación de período o contra otra medida (ADR 0162), si la forma la pidió. `failed` si
-   * no se pudo calcular: los datos actuales llegan igual y el widget lo dice. Sin la clave, no se
-   * comparó.
+   * The period comparison or against another measure (ADR 0162), if the shape asked for it.
+   * `failed` if it could not be calculated: the current data arrives all the same and the widget
+   * says so. Without the key, it was not compared.
    */
   readonly comparison?: WidgetComparison | { readonly failed: true } | undefined;
 }
 
-/** La comparación de una forma: con qué valor se compara cada celda (ADR 0162 y 0264). */
+/** The comparison of a shape: with which value each cell is compared (ADR 0162 and 0264). */
 export interface WidgetComparison {
   /**
-   * Las fechas de cada lado, para que la pantalla diga contra qué compara. `null` al comparar contra
-   * otra medida: no hay períodos.
+   * The dates of each side, so that the screen says against what it compares. `null` on comparing
+   * against another measure: there are no periods.
    */
   readonly periods: {
     readonly current: { readonly from: string; readonly to: string };
-    /** El rango con que se compara, o `null` si ninguna fecha tiene con qué. */
+    /** The range compared with, or `null` if no date has anything to compare with. */
     readonly comparison: { readonly from: string; readonly to: string } | null;
-    /** El período actual todavía no termina: la comparación es contra períodos enteros. */
+    /** The current period is not over yet: the comparison is against whole periods. */
     readonly inProgress: boolean;
   } | null;
-  /** Contra qué se compara, para nombrarlo: el período anterior, el año anterior, otra medida… */
+  /**
+   * What it is compared against, to name it: the previous period, the previous year, another
+   * measure…
+   */
   readonly against: {
     readonly kind: "previous_period" | "previous_year" | "shift" | "calendar" | "measure";
-    /** Con `measure`, la columna del dataset con que se compara. */
+    /** With `measure`, the dataset column compared with. */
     readonly field?: string | undefined;
   };
-  /** Los campos comparados. */
+  /** The compared fields. */
   readonly measures: readonly string[];
   /**
-   * Por cada fila de `rows`, en su orden, el valor con que se compara cada campo de `measures`, como
-   * viaja. `null`: no hay.
+   * For each row of `rows`, in its order, the value each field of `measures` is compared with, as it
+   * travels. `null`: there is none.
    */
   readonly values: readonly (readonly unknown[])[];
 }
 
 export interface WidgetData {
-  /** La forma principal (`data`). */
+  /** The main shape (`data`). */
   readonly main: WidgetResult;
-  /** Las formas adicionales (`data.extra`), por su nombre. */
+  /** The additional shapes (`data.extra`), by their name. */
   readonly extra: Readonly<Record<string, WidgetResult>>;
 }
 
-/** Los ajustes del espacio con que se escriben los datos. Son datos planos. */
+/** The workspace settings with which data is written. They are plain data. */
 export interface WidgetFormatEnvironment extends FormatEnvironment {
-  /** El día en que empieza la semana del espacio, de 1 (lunes) a 7. */
+  /** The day the workspace week starts, from 1 (Monday) to 7. */
   readonly weekStart: number;
   /**
-   * El idioma del espacio: de él depende el orden del texto, que no es cosa del formato con que se
-   * escriben números y fechas. Sin él, se ordena con `locale`.
+   * The workspace language: the text order depends on it, which is not a matter of the format
+   * numbers and dates are written with. Without it, it is sorted with `locale`.
    */
   readonly language?: string | undefined;
 }
 
 /**
- * Cómo escribe un widget sus valores. El visor entrega solo esto: la función de formato
- * (`@mixto/core/format`) la importa el componente, así viaja con el código del tipo y no con la
- * carga inicial. Se arma con `tolerantFormatter(environment)`.
+ * How a widget writes its values. The viewer delivers only this: the format function
+ * (`@mixto/core/format`) is imported by the component, so it travels with the type's code and not
+ * with the initial load. It is built with `tolerantFormatter(environment)`.
  */
 export interface WidgetFormat {
-  /** El idioma, la zona horaria y la moneda **del espacio**, no los de quien mira. */
+  /** The language, time zone and currency **of the workspace**, not those of whoever looks. */
   readonly environment: WidgetFormatEnvironment;
-  /** El texto de un valor que no se puede escribir, en el idioma de la pantalla. */
+  /** The text of a value that cannot be written, in the screen language. */
   readonly reasonText: (reason: FormatReason) => string;
 }
 
 /**
- * Una variable de la página como la ve un widget que la nombra en sus interacciones (ADR 0195):
- * lo que muestra un control, o un filtro activo. Un widget no ve las demás.
+ * A page variable as a widget that names it in its interactions sees it (ADR 0195): what a control
+ * shows, or an active filter. A widget does not see the others.
  */
 export interface WidgetVariable {
   readonly name: string;
-  /** Su etiqueta, o su nombre. */
+  /** Its label, or its name. */
   readonly label: string;
   readonly type: PageVariableType;
-  /** De qué son los elementos de una variable `list`; `null` en las demás. */
+  /** What the elements of a `list` variable are; `null` in the others. */
   readonly itemType: "text" | "number" | null;
-  /** El valor que se está viendo, con la forma del valor por defecto del documento. */
+  /** The value being seen, with the shape of the document's default value. */
   readonly value: PageVariableValue;
-  /** Si ese valor es el de la página. */
+  /** Whether that value is that of the page. */
   readonly isDefault: boolean;
-  /** Los candidatos de una variable `field`; vacío en las demás. */
+  /** The candidates of a `field` variable; empty in the others. */
   readonly choices: readonly { readonly field: string; readonly label: string }[];
 }
 
-/** Lo que un evento declarado hace en esta página, según las interacciones del documento. */
+/** What a declared event does on this page, according to the document's interactions. */
 export interface WidgetEventUse {
-  /** Las variables que escribe con el valor del control (`set_variable` sin `from`). */
+  /** The variables it writes with the control's value (`set_variable` without `from`). */
   readonly writes: readonly string[];
-  /** Las que escribe con un campo del punto elegido (`set_variable` con `from`). */
+  /** Those it writes with a field of the chosen point (`set_variable` with `from`). */
   readonly selects: readonly string[];
-  /** Las que vuelve al valor de la página (`clear_variables`). */
+  /** Those it returns to the page value (`clear_variables`). */
   readonly clears: readonly string[];
-  /** Si abre otra página (`open_page`). */
+  /** Whether it opens another page (`open_page`). */
   readonly opens: boolean;
 }
 
-/** Lo que acompaña a un evento. Cada acción toma lo suyo; lo que no usa se ignora. */
+/** What goes with an event. Each action takes its own; what it does not use is ignored. */
 export interface WidgetEventDetail {
-  /** El valor que eligió la persona en un control. Uno que no calza con la variable no se aplica. */
+  /** The value the person chose in a control. One that does not fit the variable is not applied. */
   readonly value?: PageVariableValue;
-  /** El punto elegido: el índice de una fila de `data.main.rows`. */
+  /** The chosen point: the index of a row of `data.main.rows`. */
   readonly row?: number;
-  /** De las variables que el evento limpia, cuáles; sin esto, todas. */
+  /** Of the variables the event clears, which ones; without this, all. */
   readonly only?: readonly string[];
 }
 
 /**
- * Cómo un widget lee y cambia el estado de la página. No recibe la página ni la dirección: solo
- * lo que sus propias interacciones nombran, y un `emit` que el visor resuelve con el documento.
+ * How a widget reads and changes the page state. It receives neither the page nor the address: only
+ * what its own interactions name, and an `emit` the viewer resolves with the document.
  */
 export interface WidgetInteractions {
-  /** Por nombre de evento. Un evento sin interacciones no está: emitirlo no hace nada. */
+  /** By event name. An event without interactions is not there: emitting it does nothing. */
   readonly events: Readonly<Record<string, WidgetEventUse>>;
-  /** Las variables que nombran sus interacciones, por nombre. */
+  /** The variables its interactions name, by name. */
   readonly variables: Readonly<Record<string, WidgetVariable>>;
   readonly emit: (event: string, detail?: WidgetEventDetail) => void;
 }
 
 /**
- * Las propiedades de todo componente de widget. El visor solo lo dibuja con datos que sirven: los
- * estados (cargando, sin datos, error, sin permiso, truncado, atrasado) los pone él (D5), y un
- * componente nunca los dibuja. `Node` es lo que dibuja la librería de interfaz.
+ * The properties of every widget component. The viewer only draws it with data that serves: the
+ * states (loading, no data, error, no permission, truncated, late) are set by it (D5), and a
+ * component never draws them. `Node` is what the interface library draws.
  */
 /** Calendar dates (`YYYY-MM-DD`), both ends included. */
 export interface WidgetPeriod {
@@ -219,28 +221,31 @@ export interface WidgetPeriod {
 }
 
 export interface WidgetViewProps<Node = unknown> {
-  /** El identificador del widget en la página. */
+  /** The identifier of the widget on the page. */
   readonly id: string;
-  /** El nombre del tipo, como en el documento. */
+  /** The type name, as in the document. */
   readonly type: string;
-  /** Las opciones ya validadas, con los valores por defecto de su tipo (`resolveWidgetOptions`). */
+  /**
+   * The already validated options, with the default values of their type (`resolveWidgetOptions`).
+   */
   readonly options: unknown;
-  /** `null` si el widget no lleva datos. */
+  /** `null` if the widget carries no data. */
   readonly data: WidgetData | null;
-  /** El idioma de la pantalla: el de la persona. Los valores no se escriben con él. */
+  /** The screen language: that of the person. Values are not written with it. */
   readonly locale: string;
   readonly format: WidgetFormat;
-  /** Un contenedor: lo que va en cada una de sus áreas. Vacío en los demás. */
+  /** A container: what goes in each of its areas. Empty in the others. */
   readonly areas: Readonly<Record<string, Node>>;
   /**
-   * Sus eventos y las variables que nombran (ADR 0195). Es opcional: un widget que no emite
-   * eventos no la lee, y quien lo dibuja (el visor, una prueba) puede no pasarla. El visor la pasa
-   * siempre; sin interacciones en el documento llega con `events` y `variables` vacíos.
+   * Its events and the variables they name (ADR 0195). It is optional: a widget that emits no
+   * events does not read it, and whoever draws it (the viewer, a test) may not pass it. The viewer
+   * always passes it; without interactions in the document it arrives with empty `events` and
+   * `variables`.
    */
   readonly interactions?: WidgetInteractions | undefined;
   /**
-   * Las imágenes que declara su tipo (`images`, ADR 0212), servidas por la app: el navegador nunca
-   * llama al origen de la imagen. Opcional, como `interactions`: el visor la pasa siempre.
+   * The images its type declares (`images`, ADR 0212), served by the app: the browser never calls
+   * the image's origin. Optional, like `interactions`: the viewer always passes it.
    */
   readonly images?: WidgetImages | undefined;
   /**
@@ -253,36 +258,36 @@ export interface WidgetViewProps<Node = unknown> {
 
 export interface WidgetImages {
   /**
-   * La dirección del propio origen para la imagen de la opción `image` (su camino concreto:
-   * `image`, `columns.2.image`) y, si nombra un campo, de la fila `row` de la forma principal.
+   * The address of the own origin for the image of the `image` option (its concrete path: `image`,
+   * `columns.2.image`) and, if it names a field, of the row `row` of the main shape.
    */
   readonly src: (image: string, row?: number) => string;
 }
 
-// ── La página, widget por widget ─────────────────────────────────────────────────────
+// ── The page, widget by widget ─────────────────────────────────────────────────────
 
 export type UnavailableReason =
   | WidgetPageProblemReason
-  /** Falla con una razón del documento de página (estructura de `options`, ranuras…). */
+  /** It fails with a reason of the page document (structure of `options`, slots…). */
   | "invalid_widget"
-  /** La revisión de este widget lanzó: es un error del tipo o de la app. */
+  /** The check of this widget threw: it is an error of the type or of the app. */
   | "check_failed";
 
 export type PreparedWidget =
   | {
       readonly status: "ready";
-      /** En la versión actual de su tipo. */
+      /** In the current version of its type. */
       readonly widget: PageWidget;
-      /** Con los valores por defecto de su tipo: lo que recibe el componente. */
+      /** With the default values of its type: what the component receives. */
       readonly options: unknown;
-      /** Los nombres de sus áreas, o `null` si no es un contenedor. */
+      /** The names of its areas, or `null` if it is not a container. */
       readonly areas: readonly string[] | null;
-      /** La categoría de su tipo: de ella sale el marco de su celda (ADR 0292). */
+      /** The category of its type: the frame of its cell comes from it (ADR 0292). */
       readonly category: WidgetCategory;
     }
   | {
       readonly status: "unavailable";
-      /** Como llegó en el documento. */
+      /** As it arrived in the document. */
       readonly widget: PageWidget;
       readonly reason: UnavailableReason;
     };
@@ -291,12 +296,12 @@ export type PreparedPage =
   | {
       readonly ok: true;
       readonly page: Page;
-      /** En el orden del documento. */
+      /** In document order. */
       readonly widgets: readonly PreparedWidget[];
-      /** Lo que lanzó la revisión de un widget, para el registro del servidor. */
+      /** What the check of a widget threw, for the server log. */
       readonly errors: readonly { readonly widget: string; readonly error: unknown }[];
     }
-  /** El documento entero no valida: no hay nada que dibujar. */
+  /** The whole document does not validate: there is nothing to draw. */
   | { readonly ok: false; readonly problems: readonly PageProblem[] };
 
 const INDEX_OF = /^\/widgets\/(\d+)(?:\/|$)/;
@@ -304,9 +309,9 @@ const INDEX_OF = /^\/widgets\/(\d+)(?:\/|$)/;
 const indexOf = (path: string): number => Number(INDEX_OF.exec(path)?.[1] ?? -1);
 
 /**
- * Prepara una página publicada para dibujarla. Nunca cambia lo guardado. Un widget sale
- * `unavailable` cuando `validatePageWidgets` habría rechazado la página por él, o cuando la
- * revisión de ese widget lanza.
+ * Prepares a published page to draw it. It never changes what is saved. A widget comes out
+ * `unavailable` when `validatePageWidgets` would have rejected the page because of it, or when the
+ * check of that widget throws.
  */
 export function preparePageWidgets(raw: unknown, registry: WidgetRegistry): PreparedPage {
   const base = validatePage(raw);
@@ -326,9 +331,9 @@ export function preparePageWidgets(raw: unknown, registry: WidgetRegistry): Prep
   const first = checkWidgets(base.page, raw, registry, failed);
   for (const found of first.problems) mark(found.path, found.reason);
 
-  // Convertir lo que está en una versión anterior. Una conversión que deja la página inválida
-  // se descarta y se prueba de nuevo sin ella: cada vuelta marca al menos un widget más, así que
-  // el tope es una vuelta por widget y una más.
+  // Convert what is in an earlier version. A conversion that leaves the page invalid is discarded
+  // and it is tried again without it: each turn marks at least one more widget, so the cap is one
+  // turn per widget and one more.
   let page: Page = base.page;
   let settled = false;
   for (let round = 0; !settled && round <= base.page.widgets.length; round += 1) {
@@ -358,7 +363,7 @@ export function preparePageWidgets(raw: unknown, registry: WidgetRegistry): Prep
       const stale = second.resolved.flatMap((r, i) =>
         r && r.typeVersion !== r.definition.manifest.version ? [{ path: `/widgets/${i}` }] : [],
       );
-      // Lo que ya estaba mal no es culpa de una conversión.
+      // What was already wrong is not a conversion's fault.
       found = [...second.problems, ...stale].filter((p) => !broken.has(indexOf(p.path)));
       if (found.length === 0) {
         page = again.page;
@@ -371,7 +376,7 @@ export function preparePageWidgets(raw: unknown, registry: WidgetRegistry): Prep
     const guilty = culprits(found, base.page, upgraded);
     for (const i of guilty) broken.set(i, "type_upgrade_failed");
   }
-  // Si el tope se agotara, lo que quedó sin convertir no se dibuja con la versión equivocada.
+  // If the cap ran out, what was left unconverted is not drawn with the wrong version.
   if (!settled) {
     first.resolved.forEach((r, i) => {
       if (r && r.typeVersion !== r.definition.manifest.version && !broken.has(i)) {

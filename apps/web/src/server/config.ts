@@ -1,6 +1,6 @@
 /**
- * Configuración de la instalación, leída y validada una vez por proceso. El arranque
- * (instrumentation-node.ts) ya detuvo la app si algo faltaba.
+ * Installation configuration, read and validated once per process. The startup
+ * (instrumentation-node.ts) already stopped the app if something was missing.
  */
 import { type AppConfig, loadConfig } from "@mixto/core";
 
@@ -11,7 +11,7 @@ export function getConfig(): AppConfig {
   return cached;
 }
 
-/** Si la app se sirve por https: lo dice su dirección (`APP_URL`), en los dos modos. */
+/** Whether the app is served over https: its address (`APP_URL`) says so, in both modes. */
 export function servedOverHttps(): boolean {
   return /^https:/i.test(getConfig().APP_URL);
 }

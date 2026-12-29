@@ -1,18 +1,18 @@
 /**
- * Un widget de prueba que se rompe, siempre de la misma forma según `modo`: prueba que un widget
- * roto no afecta a los demás (ADR 0166).
+ * A test widget that breaks, always in the same way according to `modo`: it proves that a broken
+ * widget does not affect the others (ADR 0166).
  *
- * - `dibujo` (de fábrica): lanza al dibujarse.
- * - `espera`: se suspende para siempre (una promesa que nunca se cumple).
- * - `efecto`: lanza en un efecto, después de dibujarse.
- * - `bucle`: cada efecto vuelve a pedir un dibujo, sin fin.
+ * - `dibujo` (factory): it throws on drawing.
+ * - `espera`: it suspends forever (a promise that never resolves).
+ * - `efecto`: it throws in an effect, after drawing.
+ * - `bucle`: each effect asks for a draw again, without end.
  */
 import type { WidgetViewProps } from "@mixto/widgets";
 import { type ReactNode, use, useEffect, useState } from "react";
 
 const MARCA = "mx-marca-prueba-rota";
 
-/** Nunca se cumple: quien la usa queda suspendido. */
+/** It never resolves: whoever uses it is left suspended. */
 const never = new Promise<never>(() => {});
 
 function Dibujo(): never {

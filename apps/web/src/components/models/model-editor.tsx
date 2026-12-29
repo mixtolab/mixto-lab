@@ -51,7 +51,7 @@ export function ModelEditor({
   const client = useMemo(() => createModelClient(slug), [slug]);
   const modelId = initial.model.id;
 
-  // Van juntos: lo que se ve y la última foto que el servidor tiene.
+  // They go together: what is seen and the last snapshot the server has.
   const [{ model, saved }, setDocument] = useState(() => ({
     model: initial.draft.document,
     saved: JSON.stringify(initial.draft.document),
@@ -60,7 +60,7 @@ export function ModelEditor({
     (next: DataModel) => setDocument((current) => ({ ...current, model: next })),
     [],
   );
-  /** Por qué el servidor no aceptó lo último que se le mandó. */
+  /** Why the server did not accept the last thing sent to it. */
   const [rejected, setRejected] = useState<ModelProblem[] | null>(null);
   const [draft, setDraft] = useState(initial.draft);
   const [info, setInfo] = useState(initial.model);
@@ -68,7 +68,7 @@ export function ModelEditor({
   const [tab, setTab] = useState("data");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
-  /** Hay una acción en curso: otra no parte hasta que termine. */
+  /** There is an action in progress: another does not start until it finishes. */
   const working = useRef(false);
 
   const dirty = JSON.stringify(model) !== saved;
@@ -97,8 +97,8 @@ export function ModelEditor({
   };
 
   /**
-   * Toma lo que devolvió el servidor. Si la persona siguió cambiando mientras tanto (ya no es lo que
-   * se envió), lo suyo se queda y aparece como cambio sin guardar.
+   * Takes what the server returned. If the person kept changing meanwhile (it is no longer what was
+   * sent), theirs stays and appears as an unsaved change.
    */
   const adopt = useCallback((next: ModelDraftDto, sent: DataModel) => {
     setDraft(next);
@@ -109,7 +109,9 @@ export function ModelEditor({
     }));
   }, []);
 
-  /** Guarda si cambió y devuelve la revisión; `null` si no se pudo (y la pantalla dice por qué). */
+  /**
+   * Saves if it changed and returns the revision; `null` if it could not (and the screen says why).
+   */
   const writeDraft = async (): Promise<number | null> => {
     if (!dirty) return draft.revision;
     const response = await client.saveDraft(modelId, {
@@ -278,7 +280,7 @@ function errorText(
   return errors("unexpected");
 }
 
-/** Lo que falta arreglar para publicar, dicho con los nombres que puso la persona. */
+/** What still has to be fixed to publish, said with the names the person gave. */
 function Problems({ model, problems }: { model: DataModel; problems: ModelDraftDto["problems"] }) {
   const t = useTranslations("models.problemsBox");
   const reasons = useTranslations("models.problem");
@@ -332,8 +334,8 @@ function Problems({ model, problems }: { model: DataModel; problems: ModelDraftD
 }
 
 /**
- * Con cambios sin guardar, salir pide confirmar: el navegador avisa al cerrar o recargar, y un
- * enlace de la propia app pregunta antes de cambiar de pantalla.
+ * With unsaved changes, leaving asks to confirm: the browser warns on closing or reloading, and a
+ * link of the app itself asks before changing screen.
  */
 function useLeaveGuard(dirty: boolean, question: string): void {
   useEffect(() => {

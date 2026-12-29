@@ -13,10 +13,10 @@ import { readDonut } from "./model";
 import { readOptions } from "./options";
 
 /**
- * La dona (ADR 0193): las partes de un total, con el total en el hueco y, al lado, la lista de
- * partes con su valor y su parte del total. Lo que no es mayor que cero no se dibuja y se dice.
- * Los estados los dibuja el visor; todo texto sale de las claves de idioma, todo número de la
- * función de formato y todo color del tema (ADR 0173 y 0194).
+ * The donut (ADR 0193): the parts of a total, with the total in the hole and, beside it, the list
+ * of parts with their value and their share of the total. What is not greater than zero is not
+ * drawn and it is said. States are drawn by the viewer; every text comes from the language keys,
+ * every number from the format function and every color from the theme (ADR 0173 and 0194).
  */
 export default function Donut({
   data,
@@ -40,9 +40,9 @@ export default function Donut({
     return model.slices.map((slice) => (slice.rest ? others : writeName(slice.name)));
   }, [model, write, others]);
   const seriesName = columnLabel(model?.valueColumn, shared("value"));
-  // Una sola forma para el valor de una parte, por lo mayor que el gráfico escribe (la parte más
-  // grande, en su aviso): la lista la escribe igual que el aviso (ADR 0193). El total del hueco es
-  // otra cifra y va con su propia forma.
+  // A single shape for the value of a part, by the largest thing the chart writes (the biggest
+  // part, in its tooltip): the list writes it the same as the tooltip (ADR 0193). The total in the
+  // hole is another figure and goes with its own shape.
   const shape = useMemo(
     () =>
       model
@@ -54,18 +54,18 @@ export default function Donut({
     () => (model ? donutOption(model, names, seriesName, chosen.shape, shape) : null),
     [model, names, seriesName, chosen.shape, shape],
   );
-  // Con interacciones en `select`, una parte se elige con un clic (ADR 0195 y 0205): emite su fila
-  // y, como valor, el campo que dibuja la dona. «Otros» no tiene fila y no se elige.
+  // With interactions in `select`, a part is chosen with a click (ADR 0195 and 0205): it emits its
+  // row and, as value, the field the donut draws. «Otros» has no row and is not chosen.
   const field = data?.main.slots.value?.[0];
   const selection = pointSelection(interactions);
-  // El gráfico dice en su nombre accesible que se elige con un clic o un toque, no con el
-  // teclado (ADR 0205): el lector de pantalla lo lee al llegar.
+  // The chart says in its accessible name that it is chosen with a click or a tap, not with the
+  // keyboard (ADR 0205): the screen reader reads it on arriving.
   const chartLabel = (chart: string) => (selection ? shared("pickByPointer", { chart }) : chart);
   const onPick = chartPicks(selection, () => field);
   if (!model || !option) return null;
   const writeValue = write.inShape(shape);
   const writeTotal = write.value(model.valueColumn, chosen);
-  // La misma regla con que la capa escribe una parte en el lienzo (ADR 0204).
+  // The same rule with which the layer writes a share on the canvas (ADR 0204).
   const share = write.share;
   const details = model.slices.map((slice) => {
     const value = writeValue(slice.raw);

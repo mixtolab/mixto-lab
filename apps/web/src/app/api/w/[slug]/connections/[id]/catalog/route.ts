@@ -8,9 +8,9 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ slug: string; id: string }> };
 
 /**
- * Una página de la foto guardada del catálogo, con búsqueda (`q`), filtro por grupo (`group`, el
- * primer nivel de la ruta) y página (`offset`, `limit`). Nunca va a la fuente: si todavía no se
- * leyó, `catalog` viene en `null` y se lee con `POST catalog/refresh`.
+ * A page of the saved snapshot of the catalog, with search (`q`), filter by group (`group`, the
+ * first level of the path) and page (`offset`, `limit`). It never goes to the source: if it has not
+ * been read yet, `catalog` comes as `null` and is read with `POST catalog/refresh`.
  */
 export async function GET(request: Request, { params }: Params) {
   const { slug, id } = await params;

@@ -1,11 +1,11 @@
 "use client";
 
 /**
- * Cómo escriben los gráficos de la app sus números y fechas (ADR 0164): la función única, con el
- * idioma, la zona horaria y la moneda **del espacio**, que llegan con la pantalla. Lo que no se
- * puede escribir se dice con las claves `format.reasons`, en el idioma de la pantalla. Las marcas
- * de un eje de tiempo caen en esa misma zona, con las semanas desde el día que dice el espacio
- * (ADR 0169). Lo arma la pieza común, igual que para un widget (ADR 0194).
+ * How the app charts write their numbers and dates (ADR 0164): the single function, with the
+ * language, time zone and currency **of the workspace**, which arrive with the screen. What cannot
+ * be written is said with the `format.reasons` keys, in the screen language. The marks of a time
+ * axis fall in that same zone, with weeks from the day the workspace says (ADR 0169). The common
+ * piece builds it, the same as for a widget (ADR 0194).
  */
 import type { ChartValues } from "@mixto/charts";
 import { useChartValues as useValues } from "@mixto/widgets-kit/chart";
@@ -13,8 +13,8 @@ import { useTranslations } from "next-intl";
 import { useChartFormatEnvironment } from "./chart-format-provider";
 
 /**
- * Es el mismo objeto mientras el formato y los textos no cambien: una pantalla que se pide de
- * nuevo no arma el gráfico otra vez.
+ * It is the same object while the format and texts do not change: a screen that is requested again
+ * does not build the chart again.
  */
 export function useChartValues(): ChartValues {
   return useValues(useChartFormatEnvironment(), useTranslations("format.reasons"));

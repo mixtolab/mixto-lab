@@ -1,10 +1,10 @@
 "use client";
 
 /**
- * El visor de una página publicada (ADR 0166): la grilla, los contenedores y, para cada widget,
- * sus datos y su código. Pide los datos de todos los widgets en una sola petición. Al cambiar las
- * variables de la dirección, el servidor vuelve a armar la página y aquí se piden solo los widgets
- * cuyos datos dependen de lo que cambió (ADR 0178).
+ * The viewer of a published page (ADR 0166): the grid, the containers and, for each widget, its
+ * data and its code. It asks for the data of all the widgets in a single request. When the address
+ * variables change, the server builds the page again and here only the widgets whose data depend on
+ * what changed are asked for (ADR 0178).
  */
 import type {
   WidgetEventDetail,
@@ -29,7 +29,7 @@ import { usePageStatus } from "./use-page-status";
 import { useVariableUrl, VariableBar } from "./variable-bar";
 import { type ViewComponent, WidgetCell } from "./widget-cell";
 
-/** El ancho máximo de la página: un tamaño del tema, nunca una medida. */
+/** The maximum width of the page: a theme size, never a measurement. */
 const MAX_WIDTH: Readonly<Record<ViewMaxWidth, string>> = {
   narrow: "max-w-3xl",
   medium: "max-w-5xl",
@@ -37,7 +37,7 @@ const MAX_WIDTH: Readonly<Record<ViewMaxWidth, string>> = {
   full: "max-w-none",
 };
 
-/** Cuántos contenedores pueden ir uno dentro de otro antes de dejar de dibujar. */
+/** How many containers can go one inside another before drawing stops. */
 const MAX_NESTING = 10;
 
 const loader = createComponentLoader<ViewComponent>(WIDGET_LOADERS);
@@ -54,23 +54,25 @@ export function PageViewer({
 }: {
   page: ViewPage;
   dataUrl: string;
-  /** La ruta de las imágenes de la página (ADR 0212). Sin ella, los widgets no muestran imágenes. */
+  /** The route of the page images (ADR 0212). Without it, widgets show no images. */
   imagesUrl?: string | undefined;
-  /** Donde se guarda la preferencia de quien mira; `null` en la vista previa del editor. */
+  /** Where the preference of whoever looks is saved; `null` in the editor preview. */
   stateUrl: string | null;
-  /** Solo la vista previa del editor: bajo qué ruta abrir, en otra pestaña, las páginas. */
+  /** Only the editor preview: under which path to open the pages, in another tab. */
   pagesPath?: string | undefined;
-  /** Los ajustes del espacio con que los widgets escriben sus valores (ADR 0164). */
+  /** The workspace settings with which widgets write their values (ADR 0164). */
   environment: WidgetFormatEnvironment;
-  /** El idioma del espacio: con él se escribe si el navegador no trae el formato elegido. */
+  /**
+   * The workspace language: it is written with it if the browser does not bring the chosen format.
+   */
   fallbackLocale: string;
-  /** Lo que se puede hacer con la página publicada: van en su encabezado. */
+  /** What can be done with the published page: it goes in its header. */
   actions?: ReactNode;
 }) {
   const t = useTranslations("viewer");
   const reasons = useTranslations("format.reasons");
   const { locale, timeZone, currency, weekStart } = environment;
-  // El mismo objeto mientras no cambien: un componente no vuelve a preparar sus formas.
+  // The same object while they do not change: a component does not prepare its shapes again.
   const format = useMemo<WidgetFormat>(
     () => ({
       environment: {
@@ -91,8 +93,9 @@ export function PageViewer({
     [page.variables],
   );
   const url = useVariableUrl(page, stateUrl, pagesPath);
-  // La dirección de una imagen dice qué widget, qué opción y qué fila, nunca la dirección de la
-  // imagen: esa la lee el servidor (ADR 0212). Lleva las variables con que se dibuja, como datos.
+  // The address of an image says which widget, which option and which row, never the address of the
+  // image: the server reads that one (ADR 0212). It carries the variables it is drawn with, as
+  // data.
   const imageSource = useMemo(() => {
     if (imagesUrl === undefined) return undefined;
     const vars = JSON.stringify(variables);
@@ -115,8 +118,8 @@ export function PageViewer({
     return () => next.stop();
   }, [dataUrl, page.versionId]);
 
-  // Va después del efecto que crea el controlador: React los corre en este orden. Ese efecto solo
-  // se repite si cambia la página, y entonces `page.widgets` también cambia.
+  // It goes after the effect that creates the controller: React runs them in this order. That
+  // effect only repeats if the page changes, and then `page.widgets` changes too.
   useEffect(() => {
     controller.current?.update(
       variables,
@@ -138,10 +141,10 @@ export function PageViewer({
       </>
     );
 
-  // Qué hace un evento lo dice el documento, no el widget (ADR 0195). Si abre otra página, solo
-  // navega allá, con los valores como quedarían: dos navegaciones seguidas dependerían de su orden.
-  // Sobre lo último elegido, no sobre lo que se ve: un segundo evento antes de que llegue la página
-  // del primero se arma sobre él (`pending-values.ts`).
+  // What an event does is said by the document, not by the widget (ADR 0195). If it opens another
+  // page, it only navigates there, with the values as they would be: two navigations in a row would
+  // depend on their order. Over the last thing chosen, not over what is seen: a second event before
+  // the page of the first arrives is built on it (`pending-values.ts`).
   const { apply, open, latest } = url;
   const emit = useCallback(
     (widget: ViewWidget, event: string, detail: WidgetEventDetail, result: WidgetResult | null) => {
@@ -212,7 +215,7 @@ export function PageViewer({
       {pagesPath === undefined ? (
         <PageHeader title={page.title} subtitle={subtitle} actions={actions} />
       ) : (
-        // Dentro del editor, el título de la pantalla es el suyo: este es uno de segundo nivel.
+        // Inside the editor, the screen title is its own: this is a second-level one.
         <header className="flex flex-col gap-1">
           <h2 className="text-subtitle font-strong">{page.title}</h2>
           {subtitle === null ? null : <p className="text-body text-muted-foreground">{subtitle}</p>}

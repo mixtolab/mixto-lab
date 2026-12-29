@@ -1,12 +1,12 @@
 /**
- * La venta en el exterior: pedidos de sucursales en otras horas locales y otras monedas, con un
- * tipo de cambio que varía en el tiempo (ADR 0219). Las monedas, sus códigos (de la serie X, que
- * no es de ningún país), las sucursales y sus reglas de hora son inventados.
+ * Sales abroad: orders of branches in other local times and other currencies, with an exchange rate
+ * that varies over time (ADR 0219). The currencies, their codes (of the X series, which is of no
+ * country), the branches and their time rules are made up.
  *
- * Trae a propósito lo que rompe un modelo de datos: el día local no es el día UTC, hay códigos de
- * sucursal escritos distinto y uno que no existe, productos que no calzan, moneda sin anotar y
- * días sin tipo de cambio (los fines de semana y algún día suelto). La moneda base no tiene
- * filas de tipo de cambio: una unión por dentro pierde esos pedidos.
+ * It brings on purpose what breaks a data model: the local day is not the UTC day, there are branch
+ * codes written differently and one that does not exist, products that do not match, currency not
+ * noted and days without an exchange rate (weekends and some loose day). The base currency has no
+ * exchange rate rows: an inner join loses those orders.
  */
 import type { ResolvedConfig } from "./config";
 import { demandPercent } from "./demand";
@@ -23,27 +23,27 @@ import {
   weekday,
 } from "./time";
 
-/** Los decimales del tipo de cambio: unidades de la moneda base por una unidad de la otra. */
+/** The decimals of the exchange rate: units of the base currency per one unit of the other. */
 export const RATE_DECIMALS = 6;
 const RATE_SCALE = 10 ** RATE_DECIMALS;
 
 interface Currency {
   readonly code: string;
   readonly name: string;
-  /** `null`: los de la moneda base, que dice la configuración. */
+  /** `null`: those of the base currency, which the configuration says. */
   readonly decimals: number | null;
-  /** Unidades base por una unidad, en millonésimas, al empezar la historia. */
+  /** Base units per one unit, in millionths, at the start of the history. */
   readonly rate: number;
 }
 
 /**
- * Las monedas de la empresa inventada, como sus marcas: la base y tres que no son de ningún país.
- * Cuántos decimales tiene la base lo sigue diciendo la configuración.
+ * The currencies of the made-up company, like its brands: the base and three that are of no
+ * country. How many decimals the base has is still said by the configuration.
  */
 const HOME: Currency = { code: "XAA", name: "Ilvarino", decimals: null, rate: RATE_SCALE };
-// Sin decimales y muy chica.
+// Without decimals and very small.
 const COAST: Currency = { code: "XQB", name: "Corona de la costa", decimals: 0, rate: 7_100 };
-// Con tres decimales y más grande que la base.
+// With three decimals and larger than the base.
 const DINAR: Currency = { code: "XCC", name: "Dinar de Orvela", decimals: 3, rate: 2_850_000 };
 const FRANC: Currency = {
   code: "XDD",
@@ -53,7 +53,7 @@ const FRANC: Currency = {
 };
 
 export const CURRENCIES: readonly Currency[] = [HOME, COAST, DINAR, FRANC];
-/** La moneda en que informa la empresa: no lleva tipos de cambio. */
+/** The currency the company reports in: it has no exchange rates. */
 export const BASE_CURRENCY = HOME.code;
 
 interface Site {
@@ -65,7 +65,7 @@ interface Site {
 }
 
 export const SITES: readonly Site[] = [
-  // Trece horas adelante: casi medio día cae en otra fecha UTC.
+  // Thirteen hours ahead: almost half a day falls on another UTC date.
   {
     id: 1,
     code: "EX-01",
@@ -80,7 +80,7 @@ export const SITES: readonly Site[] = [
     currency: DINAR.code,
     clock: { offsetMinutes: -600 },
   },
-  // Con cambio de hora al revés que en el hemisferio norte: empieza en septiembre.
+  // With a clock change the reverse of the northern hemisphere: it starts in September.
   {
     id: 3,
     code: "EX-03",
@@ -95,7 +95,7 @@ export const SITES: readonly Site[] = [
       },
     },
   },
-  // Media hora de desfase.
+  // Half an hour of offset.
   {
     id: 4,
     code: "EX-04",
@@ -112,7 +112,7 @@ export const SITES: readonly Site[] = [
   },
 ];
 
-/** El código que ninguna sucursal tiene. */
+/** The code no branch has. */
 export const UNKNOWN_SITE_CODE = "EX-99";
 
 export function currencyDecimals(code: string, baseDecimals: number): number {
@@ -136,13 +136,13 @@ export function siteRows(): Row[] {
   ]);
 }
 
-/** Cuántos días antes de la historia empiezan los tipos de cambio: el primer día ya tiene uno. */
+/** How many days before the history the exchange rates start: the first day already has one. */
 const RATE_LEAD_DAYS = 7;
 
 /**
- * El tipo de cada día hábil, por moneda. Es un paseo que sale solo de la semilla y del día: un
- * corte posterior trae las mismas filas y suma las nuevas. El de un día se publica a las 00:00
- * UTC del día anterior, antes de que ese día empiece en cualquier sucursal.
+ * The rate of each business day, per currency. It is a walk that comes only from the seed and the
+ * day: a later cutoff brings the same rows and adds the new ones. That of a day is published at
+ * 00:00 UTC of the previous day, before that day starts in any branch.
  */
 export function rateRows({ config, firstDay, cutoff }: ResolvedConfig): Row[] {
   const last = Math.floor(cutoff / MINUTES_PER_DAY) + 1;
@@ -163,14 +163,14 @@ export function rateRows({ config, firstDay, cutoff }: ResolvedConfig): Row[] {
   return rows;
 }
 
-/** Peso de cada hora local: se vende también de noche, donde la fecha UTC se separa más. */
+/** Weight of each local hour: sales also happen at night, where the UTC date differs more. */
 const HOUR_WEIGHTS = [
   2, 1, 1, 1, 1, 1, 2, 3, 4, 6, 7, 8, 10, 9, 7, 7, 8, 10, 12, 12, 10, 8, 6, 4,
 ] as const;
 
 /**
- * Los pedidos de una sucursal en un día local. Todo el azar de un pedido se saca antes de mirar
- * si ya llegó: así un corte posterior no cambia los que ya estaban.
+ * The orders of a branch on a local day. All the randomness of an order is drawn before looking at
+ * whether it already arrived: that way a later cutoff does not change those already there.
  */
 function ordersOf(resolved: ResolvedConfig, catalog: Catalog, site: Site, day: number): Row[] {
   const { config, cutoff } = resolved;
@@ -197,14 +197,15 @@ function ordersOf(resolved: ResolvedConfig, catalog: Catalog, site: Site, day: n
           : codeDice < 80
             ? ` ${site.code} `
             : site.code;
-    // Sin moneda anotada solo cuando la sucursal dice cuál es: si no, no habría cómo saberlo.
+    // Without a noted currency only when the branch says which it is: if not, there would be no way
+    // of knowing it.
     const withoutCurrency = rng.chance(50) && code !== UNKNOWN_SITE_CODE;
     const productDice = rng.int(0, 999);
     const productCode =
       productDice < 30 ? null : productDice < 45 ? `ZZ-${rng.int(1000, 9999)}` : product.code;
     const loadedAt = soldAt + delay;
     if (loadedAt > cutoff) continue;
-    // El precio de lista, pasado a la moneda de la sucursal con el tipo del comienzo.
+    // The list price, moved to the branch currency with the rate of the start.
     const unit = Math.trunc(
       (product.price * 10 ** decimals * RATE_SCALE) / (startRate * 10 ** config.currencyDecimals),
     );
@@ -225,9 +226,9 @@ function ordersOf(resolved: ResolvedConfig, catalog: Catalog, site: Site, day: n
   return rows;
 }
 
-/** Los pedidos de toda la historia, un día de una sucursal a la vez. */
+/** The orders of the whole history, one day of one branch at a time. */
 export function* internationalOrders(resolved: ResolvedConfig, catalog: Catalog): Generator<Row[]> {
-  // Una sucursal adelantada ya está en el día siguiente cuando llega el corte.
+  // A branch that is ahead is already on the next day when the cutoff arrives.
   const last = Math.floor(resolved.cutoff / MINUTES_PER_DAY) + 1;
   for (let day = resolved.firstDay; day <= last; day += 1) {
     for (const site of SITES) yield ordersOf(resolved, catalog, site, day);

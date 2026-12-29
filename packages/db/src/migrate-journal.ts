@@ -4,35 +4,36 @@ import { AppError } from "@mixto/core";
 import type { MigrationMeta } from "drizzle-orm/migrator";
 
 /**
- * Comparar lo que la base anotó como aplicado con los archivos de esta versión (ADR 0061).
+ * Comparing what the database noted as applied with the files of this version (ADR 0061).
  *
- * Drizzle guarda en `drizzle.__drizzle_migrations` la huella (SHA-256 del archivo `.sql`, tal cual,
- * calculada por `readMigrationFiles`) y la fecha del diario de cada migración que aplica, pero
- * no las compara: aplica lo que tenga una fecha posterior a la última anotada. Esta pieza no
- * recalcula nada: usa la huella que ya trae `readMigrationFiles`, la misma que drizzle anotó.
+ * Drizzle stores in `drizzle.__drizzle_migrations` the fingerprint (SHA-256 of the `.sql` file, as
+ * is, computed by `readMigrationFiles`) and the journal date of each migration it applies, but it
+ * does not compare them: it applies what has a date after the last one noted. This piece recomputes
+ * nothing: it uses the fingerprint that `readMigrationFiles` already brings, the same one drizzle
+ * noted.
  *
- * Es una función pura sobre lo leído, para probar cada caso sin una base. Quien la llama
- * (`applyPending`, en `migrate.ts`) la corre con el turno tomado y antes de aplicar nada.
+ * It is a pure function over what was read, to test each case without a database. The caller
+ * (`applyPending`, in `migrate.ts`) runs it with the turn taken and before applying anything.
  */
 
-/** Una migración de los archivos, con lo que hace falta para compararla y nombrarla. */
+/** A migration of the files, with what is needed to compare and name it. */
 export interface ExpectedMigration {
-  /** El nombre del archivo en el diario (`0003_algo`); vacío si no se pudo leer. */
+  /** The file name in the journal (`0003_algo`); empty if it could not be read. */
   readonly tag: string;
-  /** La fecha del diario, en texto: así se compara exacta con el `bigint` de la base. */
+  /** The journal date, as text: that way it is compared exactly with the database's `bigint`. */
   readonly createdAt: string;
   readonly millis: number;
   readonly hash: string;
 }
 
-/** Una fila del diario de la base. `created_at` puede venir nulo: la columna lo admite. */
+/** A row of the database journal. `created_at` may come null: the column allows it. */
 export interface JournalRow {
   readonly hash: string;
   readonly created_at: string | null;
 }
 
 export type JournalProblem =
-  /** Una migración aplicada cuyo archivo cambió después. */
+  /** An applied migration whose file changed afterwards. */
   | {
       readonly kind: "edited";
       readonly tag: string;
@@ -40,13 +41,15 @@ export type JournalProblem =
       readonly expectedHash: string;
       readonly foundHash: string;
     }
-  /** Una fila aplicada de la que estos archivos no tienen ninguna con su fecha. */
+  /** An applied row for which these files have none with its date. */
   | {
       readonly kind: "unknown";
       readonly createdAt: string | null;
       readonly foundHash: string;
     }
-  /** Un archivo con fecha anterior a la última aplicada, que la base no tiene anotado. */
+  /**
+   * A file with a date earlier than the last applied one, which the database does not have noted.
+   */
   | {
       readonly kind: "skipped";
       readonly tag: string;
@@ -54,9 +57,9 @@ export type JournalProblem =
       readonly expectedHash: string;
     }
   /**
-   * Una migración de los archivos que la base todavía no tiene. `compareJournal` nunca la devuelve
-   * (para `migrate` es lo normal: es lo que va a aplicar); la pide `compareAtStart`, para la app
-   * que no migra (ADR 0065).
+   * A migration of the files that the database does not have yet. `compareJournal` never returns it
+   * (for `migrate` it is normal: it is what it is going to apply); `compareAtStart` asks for it,
+   * for the app that does not migrate (ADR 0065).
    */
   | {
       readonly kind: "pending";
@@ -65,16 +68,22 @@ export type JournalProblem =
       readonly expectedHash: string;
     };
 
-/** Cuántos problemas se escriben en el mensaje: el resto se cuenta, para que no crezca sin fin. */
+/**
+ * How many problems are written in the message: the rest is counted, so that it does not grow
+ * without end.
+ */
 const MESSAGE_LIMIT = 10;
-/** Un hash que no tiene la forma de una huella (una base tocada a mano) se corta antes de mostrarlo. */
+/**
+ * A hash that does not have the shape of a fingerprint (a database touched by hand) is cut before
+ * showing it.
+ */
 const FOREIGN_HASH_LENGTH = 80;
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 /**
- * Los nombres de los archivos, en el orden del diario de la carpeta. `readMigrationFiles` no los
- * devuelve y lee cada migración en el orden de las entradas del diario, así que el lugar de cada
- * una es el mismo. Si la lectura no cuadra, las migraciones se nombran por su fecha.
+ * The names of the files, in the order of the folder's journal. `readMigrationFiles` does not
+ * return them and reads each migration in the order of the journal entries, so the place of each
+ * one is the same. If the reading does not add up, the migrations are named by their date.
  */
 function readTags(migrationsFolder: string): string[] {
   try {
@@ -93,7 +102,7 @@ function readTags(migrationsFolder: string): string[] {
   }
 }
 
-/** Las migraciones de la carpeta, con su nombre, para compararlas con el diario de la base. */
+/** The migrations of the folder, with their name, to compare them with the database journal. */
 export function expectedMigrations(
   migrationsFolder: string,
   migrations: readonly MigrationMeta[],
@@ -109,8 +118,8 @@ export function expectedMigrations(
 }
 
 /**
- * La fecha de la última migración anotada, con la regla de drizzle: la mayor fecha del diario. Sin
- * filas, no hay ninguna y todo está pendiente.
+ * The date of the last noted migration, with drizzle's rule: the greatest date in the journal.
+ * Without rows, there is none and everything is pending.
  */
 export function lastAppliedMillis(rows: readonly JournalRow[]): number | undefined {
   let last: number | undefined;
@@ -123,8 +132,8 @@ export function lastAppliedMillis(rows: readonly JournalRow[]): number | undefin
 }
 
 /**
- * Todo lo que no calza entre el diario de la base y los archivos. Una lista vacía quiere decir que
- * la base es un prefijo exacto de los archivos y lo que falta está pendiente de verdad.
+ * Everything that does not match between the database journal and the files. An empty list means
+ * that the database is an exact prefix of the files and what is missing is really pending.
  */
 export function compareJournal(
   rows: readonly JournalRow[],
@@ -151,8 +160,8 @@ export function compareJournal(
     }
   }
 
-  // Drizzle aplica solo lo que pasa de la última fecha anotada: un archivo con fecha anterior que
-  // la base no tiene no se aplicaría nunca, y nada lo avisaría.
+  // Drizzle applies only what goes past the last noted date: a file with an earlier date that the
+  // database does not have would never be applied, and nothing would warn about it.
   const last = lastAppliedMillis(rows);
   if (last !== undefined) {
     for (const migration of expected) {
@@ -170,9 +179,9 @@ export function compareJournal(
 }
 
 /**
- * Lo que comprueba la app al arrancar sin migrar (ADR 0065): todo lo de `compareJournal` y,
- * además, que no falte ninguna migración. Una migración que falta pero ya quedó "saltada" no se
- * cuenta dos veces. Es pura: no toca la base ni los archivos.
+ * What the app checks when starting without migrating (ADR 0065): everything in `compareJournal`
+ * and, in addition, that no migration is missing. A migration that is missing but was already
+ * "skipped over" is not counted twice. It is pure: it touches neither the database nor the files.
  */
 export function compareAtStart(
   rows: readonly JournalRow[],
@@ -216,7 +225,7 @@ function describeProblem(problem: JournalProblem): string {
   }
 }
 
-/** Qué hacer, solo por las clases de problema que hay. No hay forma de aceptar una diferencia. */
+/** What to do, only by the kinds of problem there are. There is no way to accept a difference. */
 function advice(problems: readonly JournalProblem[]): string[] {
   const kinds = new Set(problems.map((problem) => problem.kind));
   const lines: string[] = [];
@@ -247,8 +256,8 @@ function advice(problems: readonly JournalProblem[]): string[] {
 }
 
 /**
- * La base no es la que describen los archivos. El mensaje lleva solo nombres, fechas y huellas de
- * archivos: nunca el SQL, ni una ruta, ni la dirección de la base.
+ * The database is not the one the files describe. The message carries only names, dates and
+ * fingerprints of files: never the SQL, or a path, or the database address.
  */
 export class MigrationJournalError extends AppError {
   readonly problems: readonly JournalProblem[];

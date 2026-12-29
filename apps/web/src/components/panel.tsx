@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
 /**
- * Una tarjeta con su cabecera: título a la izquierda y acciones a la derecha. Si en el ancho de la
- * tarjeta no caben juntos, las acciones bajan bajo el título (ADR 0240: manda el ancho de la tarjeta).
+ * A card with its header: title on the left and actions on the right. If they do not fit together in
+ * the card width, the actions go down under the title (ADR 0240: the card width rules).
  */
 export function Panel({
   title,

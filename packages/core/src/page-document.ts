@@ -1,25 +1,22 @@
 /**
- * El documento de página, versión 3 (ADR 0151, 0246 y 0274). La 2 deja que un widget pregunte por las
- * medidas de un modelo de datos, y la 3, que calcule una fórmula. Las anteriores se convierten sin
- * cambiar nada. Una página es un documento JSON y es la única
- * fuente de verdad: el visor la dibuja tal cual, el constructor de F3 la edita y el agente de F5
- * la escribe.
+ * The page document, version 3 (ADR 0151, 0246 and 0274). Version 2 lets a widget ask for the
+ * measures of a data model, and 3, compute a formula. Earlier ones are converted without changing
+ * anything. A page is a JSON document and is the only source of truth: the viewer draws it as is, the
+ * F3 builder edits it and the F5 agent writes it.
  *
- * Partes: cabecera (título, descripción, icono, ajustes), datasets (alias local → id del
- * dataset), modelos (alias local → id del modelo), variables, y widgets (cada uno con su
- * disposición por punto de quiebre, su enlace de datos, sus opciones, su visibilidad y sus
- * interacciones).
+ * Parts: header (title, description, icon, settings), datasets (local alias → dataset id), models
+ * (local alias → model id), variables, and widgets (each one with its layout per breakpoint, its data
+ * binding, its options, its visibility and its interactions).
  *
- * Lo que no puede contener: código ni SQL. Ningún campo se ejecuta ni se interpreta como código:
- * los objetos son estrictos, las operaciones sobre los datos son una lista cerrada y las
- * referencias son nombres. Esa es la garantía. `scanForCode` solo avisa de los textos con forma
- * de SQL, de script o de marcado: es una heurística, y una heurística no decide qué página es
- * válida (ADR 0151, «Cambios de la revisión»).
+ * What it cannot contain: code or SQL. No field is run or interpreted as code: objects are strict,
+ * the operations on data are a closed list and references are names. That is the guarantee.
+ * `scanForCode` only warns about texts shaped like SQL, script or markup: it is a heuristic, and a
+ * heuristic does not decide which page is valid (ADR 0151, «Cambios de la revisión»).
  *
- * Los esquemas son llanos (regla de `documents.contract.ts`): lo que no se puede decir sin
- * funciones (nombres que se repiten, referencias, la grilla) lo revisa `checkPage`.
+ * The schemas are plain (rule of `documents.contract.ts`): what cannot be said without functions
+ * (repeated names, references, the grid) is checked by `checkPage`.
  *
- * `validatePage` junta todo y responde con la ruta y la razón de cada problema
+ * `validatePage` puts it all together and answers with the path and reason of each problem
  * (`documents-problems.ts`).
  */
 import { z } from "zod";
@@ -43,9 +40,9 @@ import {
   fitsFormulaLimits,
 } from "./formula/nodes";
 
-// ── Límites ────────────────────────────────────────────────────────────────────────────
+// ── Limits ─────────────────────────────────────────────────────────────────────────────
 
-/** Columnas de la grilla, en todos los puntos de quiebre. */
+/** Columns of the grid, at every breakpoint. */
 export const PAGE_GRID_COLUMNS = 12;
 export const PAGE_BREAKPOINTS = ["phone", "tablet", "desktop"] as const;
 export type PageBreakpoint = (typeof PAGE_BREAKPOINTS)[number];
@@ -53,60 +50,60 @@ export const PAGE_MAX_WIDGETS = 200;
 export const PAGE_MAX_VARIABLES = 50;
 export const PAGE_MAX_DATASETS = 50;
 export const PAGE_MAX_MODELS = 20;
-/** Tamaño máximo del documento, en bytes de su JSON en UTF-8. */
+/** Maximum size of the document, in bytes of its JSON in UTF-8. */
 export const PAGE_MAX_BYTES = 1_048_576;
 /**
- * Profundidad máxima del documento, fuera de sus fórmulas. Ninguna página válida llega a la mitad. Una
- * fórmula tiene su propio tope (`FORMULA_MAX_DEPTH`): una suma de cuarenta partes ya anida ochenta.
+ * Maximum depth of the document, outside its formulas. No valid page reaches half of it. A formula has
+ * its own cap (`FORMULA_MAX_DEPTH`): a sum of forty parts already nests eighty.
  */
 export const PAGE_MAX_DEPTH = 32;
-/** Cada pieza de una fórmula son dos niveles de JSON: ella y la lista de sus partes. */
+/** Each piece of a formula is two levels of JSON: itself and the list of its parts. */
 const FORMULA_MAX_LEVELS = 2 * FORMULA_MAX_DEPTH;
-/** Lo más hondo que puede llegar un documento, con la fórmula de una forma adicional. */
+/** The deepest a document can get, with the formula of an additional shape. */
 export const PAGE_MAX_LEVELS = PAGE_MAX_DEPTH + FORMULA_MAX_LEVELS;
 /**
- * Niveles de anidación dentro de `options` (objetos y listas; `options` mismo es el primero). Un
- * gráfico declarativo con capas o una tabla con formato condicional llegan a nueve o diez. Lo dicen
- * el esquema (un nivel por definición, en `$defs`) y `scanDocument` (`too_deep`, una vez por causa).
+ * Nesting levels inside `options` (objects and lists; `options` itself is the first). A declarative
+ * chart with layers or a table with conditional formatting get to nine or ten. Both the schema (one
+ * level per definition, in `$defs`) and `scanDocument` (`too_deep`, once per cause) say it.
  */
 export const PAGE_OPTIONS_MAX_DEPTH = 16;
 export const PAGE_OPTION_TEXT_MAX = 20_000;
-/** Elementos de una lista dentro de `options`. */
+/** Elements of a list inside `options`. */
 export const PAGE_OPTION_LIST_MAX = 500;
 const MAX_PARAMS = 50;
-/** Ranuras de un resultado: las de `slots`, en la forma principal y en cada adicional. */
+/** Slots of a result: those of `slots`, in the main shape and in each additional one. */
 export const PAGE_MAX_SLOTS = 20;
 const MAX_INTERACTIONS = 20;
-/** Formas adicionales del mismo dataset en un widget (`data.extra`). */
-/** Formas adicionales (`data.extra`) de un widget. */
+/** Additional shapes of the same dataset in a widget (`data.extra`). */
+/** Additional shapes (`data.extra`) of a widget. */
 export const PAGE_MAX_EXTRA_RESULTS = 10;
-/** Candidatos de una variable de campo. */
+/** Candidates of a field variable. */
 const MAX_FIELD_CHOICES = 50;
-/** Elementos del valor por defecto de una variable de lista: como la lista de un filtro. */
+/** Elements of the default value of a list variable: like a filter's list. */
 const MAX_LIST_DEFAULT = 100;
 const MAX_OPTION_KEYS = 100;
 const MAX_ROW = 999;
 const MAX_HEIGHT = 100;
 
-// ── Nombres ────────────────────────────────────────────────────────────────────────────
+// ── Names ──────────────────────────────────────────────────────────────────────────────
 
 /**
- * Un nombre local: alias de dataset, variable, parámetro, ranura, identificador de widget,
- * medida, área de un contenedor, evento, regla de comparación. Igual que los parámetros de un
- * dataset, para que una variable y un parámetro se escriban igual.
+ * A local name: dataset alias, variable, parameter, slot, widget identifier, measure, area of a
+ * container, event, comparison rule. The same as a dataset's parameters, so that a variable and a
+ * parameter are written the same.
  */
 export const PAGE_NAME_PATTERN = /^[a-z][a-z0-9_]{0,39}$/;
 export const nameSchema = z.string().regex(PAGE_NAME_PATTERN);
-/** Tipo de widget: el identificador de su manifiesto (tarea 4), por ejemplo `kpi-card`. */
+/** Widget type: the identifier of its manifest (task 4), for example `kpi-card`. */
 export const WIDGET_TYPE_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
-/** Clave de una opción de widget: la nombra el esquema de opciones de su tipo. */
+/** Key of a widget option: its type's options schema names it. */
 const OPTION_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]{0,63}$/;
 const ICON_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const uuidSchema = z.string().regex(UUID_PATTERN);
-/** Una columna del resultado o una medida: el nombre viene de la fuente, puede ser cualquiera. */
+/** A result column or a measure: the name comes from the source, it can be any. */
 const fieldSchema = z.string().min(1).max(DATASET_COLUMN_NAME_MAX_LENGTH);
-/** Texto de una línea. Que no traiga caracteres de control lo revisa `checkPage`. */
+/** One-line text. That it does not bring control characters is checked by `checkPage`. */
 const lineText = (max: number) => z.string().min(1).max(max);
 const dateText = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -134,7 +131,7 @@ export const dateDefaultSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("relative"), preset: z.enum(DATE_PRESETS) }),
 ]);
 
-/** Igual que el rango por defecto de un parámetro de dataset: `days` solo con `last_days`. */
+/** The same as the default range of a dataset parameter: `days` only with `last_days`. */
 export const rangeDefaultSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("fixed"), from: dateText, to: dateText }),
   z.strictObject({
@@ -145,7 +142,7 @@ export const rangeDefaultSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
-/** Contra qué se compara un período. `rule` nombra una regla guardada del espacio. */
+/** What a period is compared against. `rule` names a saved rule of the workspace. */
 const periodComparisons = [
   z.strictObject({ kind: z.literal("previous_period") }),
   z.strictObject({ kind: z.literal("previous_year") }),
@@ -159,22 +156,22 @@ const periodComparisons = [
 export const comparisonSchema = z.discriminatedUnion("kind", [...periodComparisons]);
 
 const variableCommon = {
-  /** Etiqueta para la persona; sin ella, el control usa el nombre. */
+  /** Label for the person; without it, the control uses the name. */
   label: lineText(80).optional(),
-  /** Recordar el último valor por persona (preferencia por usuario). */
+  /** Remember the last value per person (per-user preference). */
   remember: z.boolean().optional(),
 };
 const choiceValue = z.string().min(1).max(200);
 
 /**
- * Un campo que puede ocupar una variable de tipo `field` (el selector de métrica). La lista es
- * cerrada y está en el documento: el valor de la variable llega por la dirección web y no pasa por
- * esta revisión, así que quien la resuelve (tareas 6 y 8) rechaza un valor que no esté aquí y usa
- * el valor por defecto.
+ * A field that a variable of type `field` (the metric selector) can take. The list is closed and is
+ * in the document: the variable's value arrives through the web address and does not go through
+ * this check, so whoever resolves it (tasks 6 and 8) rejects a value that is not here and uses the
+ * default.
  */
 const fieldChoiceSchema = z.strictObject({
   field: fieldSchema,
-  /** Etiqueta para la persona; sin ella, el control usa la del campo. */
+  /** Label for the person; without it, the control uses that of the field. */
   label: lineText(80).optional(),
 });
 
@@ -209,8 +206,8 @@ export const pageVariableSchema = z.discriminatedUnion("type", [
     ...variableCommon,
     type: z.literal("list"),
     itemType: z.enum(["text", "number"]),
-    // Una sola lista: con dos ramas, el error de un elemento caía en otro. Que cada elemento
-    // calce con `itemType` lo revisa `checkVariable`, con la ruta del elemento.
+    // A single list: with two branches, the error of one element fell on another. That each element
+    // fits `itemType` is checked by `checkVariable`, with the element's path.
     default: z
       .array(z.union([choiceValue, z.number()]))
       .max(MAX_LIST_DEFAULT)
@@ -227,8 +224,8 @@ export const pageVariableSchema = z.discriminatedUnion("type", [
     default: z.enum(GRANULARITIES).nullable(),
   }),
   /**
-   * Qué campo de la forma ocupa un lugar: el selector de métrica. Siempre tiene valor, porque un
-   * widget sin campo no se puede dibujar; el valor por defecto es uno de los candidatos.
+   * Which field of the shape takes a place: the metric selector. It always has a value, because a
+   * widget without a field cannot be drawn; the default value is one of the candidates.
    */
   z.strictObject({
     ...variableCommon,
@@ -239,7 +236,7 @@ export const pageVariableSchema = z.discriminatedUnion("type", [
 ]);
 export type PageVariable = z.output<typeof pageVariableSchema>;
 
-// ── Valores: un literal o una variable ─────────────────────────────────────────────────
+// ── Values: a literal or a variable ────────────────────────────────────────────────────
 
 const literalSchema = z.union([z.string().max(1000), z.number(), z.boolean(), z.null()]);
 const variableValue = z.strictObject({ kind: z.literal("variable"), name: nameSchema });
@@ -247,35 +244,37 @@ const fixedValue = z.strictObject({
   kind: z.literal("value"),
   value: z.union([literalSchema, z.array(literalSchema).max(100)]),
 });
-/** Un valor que entra a un parámetro de dataset. */
+/** A value that goes into a dataset parameter. */
 const valueSchema = z.discriminatedUnion("kind", [variableValue, fixedValue]);
 /**
- * Un campo del punto elegido: la fila del resultado principal del widget sobre la que la persona
- * hizo clic. Lo usan `set_variable.from` y `open_page.pass`. Qué eventos traen un punto lo dice el
- * tipo (tarea 4).
+ * A field of the chosen point: the row of the widget's main result that the person clicked on.
+ * `set_variable.from` and `open_page.pass` use it. Which events bring a point is said by the type
+ * (task 4).
  */
 const pointValue = z.strictObject({ kind: z.literal("point"), field: fieldSchema });
-/** Un valor que pasa a otra página: una variable, un valor fijo o un campo del punto elegido. */
+/**
+ * A value that passes to another page: a variable, a fixed value or a field of the chosen point.
+ */
 const passValueSchema = z.discriminatedUnion("kind", [variableValue, fixedValue, pointValue]);
 
-// ── Enlace de datos ────────────────────────────────────────────────────────────────────
+// ── Data binding ───────────────────────────────────────────────────────────────────────
 
 /**
- * Agregaciones sobre una columna. `count` cuenta los valores no nulos de esa columna, y
- * `count_distinct` los distintos. Contar filas, sin columna, es `count_rows`.
+ * Aggregations over a column. `count` counts the non-null values of that column, and
+ * `count_distinct` the distinct ones. Counting rows, without a column, is `count_rows`.
  */
 export const FIELD_AGGREGATIONS = ["sum", "avg", "count", "count_distinct", "min", "max"] as const;
 export const AGGREGATIONS = [...FIELD_AGGREGATIONS, "count_rows"] as const;
 
 const variableRefSchema = variableValue;
 /**
- * Un campo de salida de la forma, o una variable de tipo `field` que dice cuál (el selector de
- * métrica). Vale en `slots` y en `sort`, que leen la salida de la forma. No vale en las columnas
- * de entrada (`groupBy`, `measures[].field`, `filters[].field`): ahí cambiaría qué se agrupa o se
- * filtra, y eso es el cambio de desglose de la tercera tanda.
+ * An output field of the shape, or a variable of type `field` that says which (the metric
+ * selector). It works in `slots` and in `sort`, which read the output of the shape. It does not
+ * work in the input columns (`groupBy`, `measures[].field`, `filters[].field`): there it would
+ * change what is grouped or filtered, and that is the breakdown change of the third batch.
  */
 const outputFieldSchema = z.union([fieldSchema, variableRefSchema]);
-/** Un valor suelto de un filtro. Sin null: para eso están `is_null` y `not_null`. */
+/** A single value of a filter. No null: that is what `is_null` and `not_null` are for. */
 const scalarSchema = z.union([z.string().max(1000), z.number(), z.boolean()]);
 const filterValue = <T extends z.ZodType>(value: T) =>
   z.discriminatedUnion("kind", [
@@ -285,11 +284,11 @@ const filterValue = <T extends z.ZodType>(value: T) =>
 
 export const FILTER_SCALAR_OPS = ["eq", "ne", "gt", "gte", "lt", "lte"] as const;
 export const FILTER_LIST_OPS = ["in", "not_in"] as const;
-/** Las que piden un par `[desde, hasta]`. */
+/** Those that ask for a `[from, to]` pair. */
 export const FILTER_RANGE_OPS = ["between"] as const;
-/** Las que no piden valor. */
+/** Those that do not ask for a value. */
 export const FILTER_NULL_OPS = ["is_null", "not_null"] as const;
-/** Todas las operaciones de un filtro: las cuatro clases de arriba. */
+/** All the operations of a filter: the four classes above. */
 export const FILTER_OPS = [
   ...FILTER_SCALAR_OPS,
   ...FILTER_LIST_OPS,
@@ -298,9 +297,9 @@ export const FILTER_OPS = [
 ] as const;
 
 /**
- * Cada operación pide su valor: las de comparar, uno suelto; `in` y `not_in`, una lista; y
- * `between`, un par `[desde, hasta]`. Con una variable, su tipo tiene que calzar
- * (`FILTER_VARIABLE_TYPES`). Si la variable vale null (nada elegido), el filtro no se aplica.
+ * Each operation asks for its value: the comparison ones, a single one; `in` and `not_in`, a list;
+ * and `between`, a `[from, to]` pair. With a variable, its type has to fit
+ * (`FILTER_VARIABLE_TYPES`). If the variable is null (nothing chosen), the filter is not applied.
  */
 const filterSchema = z.discriminatedUnion("op", [
   z.strictObject({
@@ -321,14 +320,14 @@ const filterSchema = z.discriminatedUnion("op", [
   z.strictObject({ field: fieldSchema, op: z.literal([...FILTER_NULL_OPS]) }),
 ]);
 
-/** Qué tipos de variable sirven de valor a cada clase de filtro. */
+/** Which variable types serve as the value of each filter class. */
 export const FILTER_VARIABLE_TYPES = {
   scalar: ["text", "number", "boolean", "choice", "date", "granularity"],
   list: ["list"],
   between: ["date_range", "list"],
 } as const satisfies Record<string, readonly PageVariableType[]>;
 
-/** Las variables que puede nombrar una fórmula, las de un solo valor, y de qué tipo es ese valor. */
+/** The variables that a formula can name, the single-value ones, and what type that value is. */
 export const FORMULA_VARIABLE_TYPES = {
   text: "text",
   choice: "text",
@@ -340,16 +339,16 @@ export const FORMULA_VARIABLE_TYPES = {
 
 const measureSchema = z.discriminatedUnion("agg", [
   z.strictObject({ name: nameSchema, agg: z.literal([...FIELD_AGGREGATIONS]), field: fieldSchema }),
-  /** Cuántas filas hay en cada grupo (o en todo el resultado, sin `groupBy`). */
+  /** How many rows there are in each group (or in the whole result, without `groupBy`). */
   z.strictObject({ name: nameSchema, agg: z.literal("count_rows") }),
 ]);
 
-/** Campos calculados de una forma. */
+/** Calculated fields of a shape. */
 const MAX_CALCULATED = 50;
-/** Lo que ve el esquema en lugar de una fórmula que pasó los topes. */
+/** What the schema sees in place of a formula that went over the caps. */
 const EMPTY_FORMULA: FormulaNode = { kind: "value", type: "boolean", value: false };
 
-/** Las cuentas fijas entre campos. */
+/** The fixed calculations between fields. */
 const simpleCalculations = [
   z.strictObject({
     name: nameSchema,
@@ -364,23 +363,27 @@ const calculatedV1Schema = z.discriminatedUnion("op", [...simpleCalculations]);
 const calculatedSchema = z.discriminatedUnion("op", [
   ...simpleCalculations,
   /**
-   * Una fórmula (ADR 0274): su estructura, nunca su texto (ADR 0228). Nombra columnas del dataset, y
-   * medidas y calculados de esta misma forma.
+   * A formula (ADR 0274): its structure, never its text (ADR 0228). It names columns of the dataset,
+   * and measures and calculated fields of this same shape.
    */
   z.strictObject({
     name: nameSchema,
     op: z.literal("formula"),
     formula: formulaNodeSchema,
-    /** Si quien mira el widget ve la fórmula. Sin esto, la ve. No es un permiso. */
+    /**
+     * Whether whoever looks at the widget sees the formula. Without this, they see it. It is not a
+     * permission.
+     */
     showFormula: z.boolean().optional(),
   }),
 ]);
 
 type CalculatedOp = z.infer<typeof calculatedSchema>["op"];
 /**
- * Las operaciones de un calculado, en una lista. Va atada al esquema por los tipos: una operación
- * del esquema que falte aquí (o una de aquí que el esquema no tenga) no compila. Cada una lleva su
- * propio objeto en el esquema para que el motor distinga sus campos.
+ * The operations of a calculated field, in a list. It is tied to the schema by the types: an
+ * operation of the schema that is missing here (or one from here that the schema does not have)
+ * does not compile. Each one has its own object in the schema so that the engine tells its fields
+ * apart.
  */
 export const CALCULATED_OPS = [
   "ratio",
@@ -392,7 +395,7 @@ type MissingCalculatedOp = Exclude<CalculatedOp, (typeof CALCULATED_OPS)[number]
 const everyCalculatedOp: [MissingCalculatedOp] extends [never] ? true : MissingCalculatedOp = true;
 void everyCalculatedOp;
 
-/** La forma: qué se hace con el resultado en caché antes de dárselo al widget (tarea 6). */
+/** The shape: what is done with the cached result before giving it to the widget (task 6). */
 const shapeWith = <T extends z.ZodType>(calculated: T) =>
   z.strictObject({
     filters: z.array(filterSchema).max(50).optional(),
@@ -404,7 +407,7 @@ const shapeWith = <T extends z.ZodType>(calculated: T) =>
       .min(1)
       .max(10)
       .optional(),
-    /** Los N primeros; con `rest`, lo demás se junta en una fila. */
+    /** The first N; with `rest`, the others are joined into one row. */
     limit: z
       .strictObject({ count: z.number().int().min(1).max(100_000), rest: z.boolean() })
       .optional(),
@@ -415,17 +418,17 @@ const shapeSchema = shapeWith(calculatedSchema);
 const compareSchema = z.strictObject({
   against: z.discriminatedUnion("kind", [
     ...periodComparisons,
-    /** Otra medida del mismo resultado: una meta, un presupuesto. */
+    /** Another measure of the same result: a goal, a budget. */
     z.strictObject({ kind: z.literal("measure"), field: fieldSchema }),
-    /** Lo que diga una variable de tipo `comparison` (el alternador de comparación). */
+    /** Whatever a variable of type `comparison` (the comparison toggle) says. */
     z.strictObject({ kind: z.literal("variable"), name: nameSchema }),
   ]),
-  /** El parámetro de rango de fechas que se desplaza, si el dataset tiene más de uno. */
+  /** The date range parameter that is shifted, if the dataset has more than one. */
   rangeParam: nameSchema.optional(),
 });
 
-/** Qué campos van a cada ranura del widget. Las ranuras las declara su tipo (tarea 4). */
-/** Campos de una ranura: siempre al menos uno. */
+/** Which fields go to each slot of the widget. The slots are declared by its type (task 4). */
+/** Fields of a slot: always at least one. */
 export const PAGE_SLOT_MAX_FIELDS = 50;
 const slotsSchema = z.record(
   nameSchema,
@@ -433,11 +436,10 @@ const slotsSchema = z.record(
 );
 
 /**
- * Otra forma del mismo dataset, con los mismos parámetros: el total de una tarjeta con
- * minigráfico, o la fila de totales de una tabla cuando la medida no se suma (un promedio, un
- * conteo distinto, una razón). Es completa y no hereda nada de la principal: una fila de totales
- * repite sus filtros. Qué nombres acepta cada tipo, y con qué ranuras, lo dice su manifiesto
- * (tarea 4).
+ * Another shape of the same dataset, with the same parameters: the total of a card with a
+ * sparkline, or the totals row of a table when the measure does not add up (an average, a distinct
+ * count, a ratio). It is complete and inherits nothing from the main one: a totals row repeats its
+ * filters. Which names each type accepts, and with which slots, is said by its manifest (task 4).
  */
 const extraResultWith = <T extends z.ZodType>(shape: T) =>
   z.strictObject({
@@ -448,24 +450,24 @@ const extraResultWith = <T extends z.ZodType>(shape: T) =>
 
 const dataWith = <T extends z.ZodType>(shape: T) =>
   z.strictObject({
-    /** Alias declarado en `datasets`. */
+    /** Alias declared in `datasets`. */
     dataset: nameSchema,
     params: z.record(nameSchema, valueSchema),
     shape: shape.optional(),
     slots: slotsSchema,
     compare: compareSchema.optional(),
-    /** Nombre → otra forma del mismo dataset. Se calcula sobre el mismo resultado en caché. */
+    /** Name → another shape of the same dataset. It is computed over the same cached result. */
     extra: z.record(nameSchema, extraResultWith(shape)).optional(),
   });
 
 /**
- * El enlace de un widget con las medidas de un modelo de datos (ADR 0246): la pregunta del ADR 0225
- * escrita como la escribe una página. Los filtros nombran dimensiones y pueden tomar su valor de una
- * variable; si la variable no tiene nada elegido, el filtro no se aplica. El resultado trae una
- * columna por cada dimensión de `by` y por cada medida, con esos nombres.
+ * A widget's binding to the measures of a data model (ADR 0246): the question of ADR 0225 written
+ * the way a page writes it. Filters name dimensions and can take their value from a variable; if the
+ * variable has nothing chosen, the filter is not applied. The result brings one column for each
+ * dimension of `by` and for each measure, with those names.
  */
 const modelDataSchema = z.strictObject({
-  /** Alias declarado en `models`. */
+  /** Alias declared in `models`. */
   model: nameSchema,
   measures: z.array(nameSchema).min(1).max(50),
   by: z
@@ -474,9 +476,9 @@ const modelDataSchema = z.strictObject({
     .max(10)
     .optional(),
   filters: z.array(filterSchema).min(1).max(50).optional(),
-  /** Relaciones y otras fechas que se usan en vez de la que vale por defecto. */
+  /** Relationships and other dates that are used instead of the default one. */
   relations: z.array(nameSchema).min(1).max(50).optional(),
-  /** En qué moneda se quiere ver. Sin ella, cada medida va en la suya. */
+  /** In which currency it is to be seen. Without it, each measure goes in its own. */
   currency: z
     .string()
     .regex(/^[A-Z]{3}$/)
@@ -486,7 +488,7 @@ const modelDataSchema = z.strictObject({
     .min(1)
     .max(10)
     .optional(),
-  /** Los N primeros; con `rest`, lo demás se calcula junto en una fila. */
+  /** The first N; with `rest`, the others are computed together in one row. */
   limit: z
     .strictObject({ count: z.number().int().min(1).max(100_000), rest: z.boolean() })
     .optional(),
@@ -494,7 +496,7 @@ const modelDataSchema = z.strictObject({
 });
 export type PageModelData = z.output<typeof modelDataSchema>;
 
-// ── Disposición ────────────────────────────────────────────────────────────────────────
+// ── Layout ─────────────────────────────────────────────────────────────────────────────
 
 const boxSchema = z.strictObject({
   x: z
@@ -508,14 +510,14 @@ const boxSchema = z.strictObject({
 });
 
 const layoutSchema = z.strictObject({
-  /** Dentro de qué widget contenedor (sección, pestañas, panel) y en cuál de sus áreas. */
+  /** Inside which container widget (section, tabs, panel) and in which of its areas. */
   parent: z.strictObject({ widget: nameSchema, area: nameSchema }).optional(),
   phone: boxSchema,
   tablet: boxSchema,
   desktop: boxSchema,
 });
 
-// ── Visibilidad e interacción ──────────────────────────────────────────────────────────
+// ── Visibility and interaction ─────────────────────────────────────────────────────────
 
 const conditionSchema = z.discriminatedUnion("kind", [
   z.strictObject({
@@ -524,17 +526,17 @@ const conditionSchema = z.discriminatedUnion("kind", [
     values: z.array(literalSchema).min(1).max(100),
   }),
   z.strictObject({ kind: z.literal(["variable_set", "variable_empty"]), name: nameSchema }),
-  /** La persona está en alguno de estos grupos. */
+  /** The person is in one of these groups. */
   z.strictObject({ kind: z.literal("group"), groups: z.array(uuidSchema).min(1).max(50) }),
 ]);
 
 const interactionSchema = z.discriminatedUnion("action", [
-  /** Escribe una variable: un control al cambiar, o una selección cruzada. */
+  /** Writes a variable: a control on change, or a cross-selection. */
   z.strictObject({
     on: nameSchema,
     action: z.literal("set_variable"),
     variable: nameSchema,
-    /** Un campo del punto elegido (selección cruzada); sin él, el valor del control. */
+    /** A field of the chosen point (cross-selection); without it, the control's value. */
     from: pointValue.optional(),
   }),
   z.strictObject({
@@ -542,7 +544,7 @@ const interactionSchema = z.discriminatedUnion("action", [
     action: z.literal("clear_variables"),
     variables: z.array(nameSchema).min(1).max(PAGE_MAX_VARIABLES),
   }),
-  /** Navegación con contexto: abre otra página pasándole variables. */
+  /** Navigation with context: opens another page passing it variables. */
   z.strictObject({
     on: nameSchema,
     action: z.literal("open_page"),
@@ -551,19 +553,19 @@ const interactionSchema = z.discriminatedUnion("action", [
   }),
 ]);
 
-// ── Opciones: JSON llano y acotado ─────────────────────────────────────────────────────
+// ── Options: plain, bounded JSON ───────────────────────────────────────────────────────
 
 /**
- * El valor de una opción: JSON llano, con a lo más `levels` niveles de objetos y listas. Cada nivel
- * es una definición con nombre, así que la copia congelada crece con los niveles y no con su
- * potencia (escrito en línea, cada nivel repetía dos veces el de abajo). Se construye una sola vez:
- * dos esquemas con el mismo nombre en un mismo árbol romperían la copia congelada.
+ * The value of an option: plain JSON, with at most `levels` levels of objects and lists. Each level
+ * is a named definition, so the frozen copy grows with the levels and not with their power (written
+ * inline, each level repeated the one below twice). It is built only once: two schemas with the
+ * same name in one same tree would break the frozen copy.
  *
- * Las listas y los objetos van primero: un valor válido pasa en la primera rama que calza. Con el
- * valor suelto primero, cada lista creaba cuatro problemas antes de calzar: un documento de 1 MiB
- * con cadenas de 16 niveles tardaba 2,3 s, y ahora la validación entera tarda unos 0,36 s (ADR
- * 0151, «Costo, medido»). El mismo esquema, regla por regla, lo revisa antes `optionProblems`, que
- * es barato: Zod solo ve las opciones que ya pasaron.
+ * Lists and objects go first: a valid value passes in the first branch that fits. With the loose
+ * value first, each list created four problems before fitting: a 1 MiB document with 16-level
+ * chains took 2.3 s, and now the whole validation takes about 0.36 s (ADR 0151, «Costo, medido»).
+ * The same schema, rule by rule, is checked first by `optionProblems`, which is cheap: Zod only
+ * sees the options that already passed.
  */
 function boundedJson(levels: number): z.ZodType {
   const leaves = [z.string().max(PAGE_OPTION_TEXT_MAX), z.number(), z.boolean(), z.null()] as const;
@@ -581,28 +583,28 @@ function boundedJson(levels: number): z.ZodType {
 }
 const optionValueSchema = boundedJson(PAGE_OPTIONS_MAX_DEPTH - 1);
 
-// ── Widget y página ────────────────────────────────────────────────────────────────────
+// ── Widget and page ────────────────────────────────────────────────────────────────────
 
 const pageWidgetV1Schema = z.strictObject({
   id: nameSchema,
-  /** Tipo y versión del tipo: los resuelve el registro de widgets (tarea 4). */
+  /** Type and version of the type: the widget registry resolves them (task 4). */
   type: z.string().regex(WIDGET_TYPE_PATTERN),
   typeVersion: z.number().int().min(1).max(1000),
   title: lineText(200).optional(),
   layout: layoutSchema,
   data: dataWith(shapeV1Schema).optional(),
-  /** Las valida el esquema de opciones del tipo (tarea 4). Aquí solo se exige JSON llano. */
+  /** The type's options schema validates them (task 4). Here only plain JSON is required. */
   options: z.record(z.string().regex(OPTION_KEY_PATTERN), optionValueSchema),
-  /** Se muestra solo si se cumplen todas. */
+  /** It is shown only if all of them hold. */
   visibleWhen: z.array(conditionSchema).min(1).max(10).optional(),
   interactions: z.array(interactionSchema).min(1).max(MAX_INTERACTIONS).optional(),
 });
 const pageWidgetV2Schema = pageWidgetV1Schema.extend({
-  /** Los datos salen de un modelo en vez de un dataset: un widget usa `data` o esto, no los dos. */
+  /** The data comes from a model instead of a dataset: a widget uses `data` or this, not both. */
   modelData: modelDataSchema.optional(),
 });
 export const pageWidgetSchema = pageWidgetV2Schema.extend({
-  /** Desde la 3, un campo calculado puede ser una fórmula. */
+  /** From 3 on, a calculated field can be a formula. */
   data: dataWith(shapeSchema).optional(),
 });
 export type PageWidget = z.output<typeof pageWidgetSchema>;
@@ -613,19 +615,19 @@ export const pageV1Schema = z.strictObject({
   icon: z.string().regex(ICON_PATTERN).optional(),
   settings: z
     .strictObject({
-      /** Refresco automático, en segundos. */
+      /** Automatic refresh, in seconds. */
       refreshSeconds: z.number().int().min(60).max(86_400).optional(),
-      /** Ancho máximo: un tamaño del tema, nunca una medida fija. */
+      /** Maximum width: a size from the theme, never a fixed measurement. */
       maxWidth: z.enum(["narrow", "medium", "wide", "full"]).optional(),
     })
     .optional(),
-  /** Alias local → dataset. Los widgets nombran el alias; importar cambia solo esta lista. */
+  /** Local alias → dataset. Widgets name the alias; importing changes only this list. */
   datasets: z.record(nameSchema, z.strictObject({ id: uuidSchema })),
   variables: z.record(nameSchema, pageVariableSchema),
   widgets: z.array(pageWidgetV1Schema).max(PAGE_MAX_WIDGETS),
 });
 export const pageV2Schema = pageV1Schema.extend({
-  /** Alias local → modelo de datos publicado, como `datasets`. Sin ninguno, vacío. */
+  /** Local alias → published data model, like `datasets`. Without any, empty. */
   models: z.record(nameSchema, z.strictObject({ id: uuidSchema })),
   widgets: z.array(pageWidgetV2Schema).max(PAGE_MAX_WIDGETS),
 });
@@ -638,94 +640,102 @@ export const pageDocument = defineDocument({
   kind: "page",
   versions: { 1: pageV1Schema, 2: pageV2Schema, 3: pageV3Schema },
   current: pageV3Schema,
-  // Una página de la 1 no nombra modelos. Lo demás nuevo de la 2 es opcional.
-  // La 3 solo suma una clase de campo calculado: la de la 2 vale tal cual.
+  // A version 1 page names no models. The rest of what is new in 2 is optional. 3 only adds one
+  // class of calculated field: the one of 2 is valid as is.
   upgrades: {
     1: (previous) => ({ ...(previous as z.output<typeof pageV1Schema>), models: {} }),
     2: (previous) => previous,
   },
 });
 
-// ── Razones propias de la página ───────────────────────────────────────────────────────
+// ── Reasons specific to the page ───────────────────────────────────────────────────────
 
 export const PAGE_PROBLEM_REASONS = [
-  /** El documento pasa de `PAGE_MAX_BYTES`. */
+  /** The document is over `PAGE_MAX_BYTES`. */
   "document_too_large",
   /**
-   * El documento anida más de `PAGE_MAX_DEPTH` niveles, o un `options` más de
-   * `PAGE_OPTIONS_MAX_DEPTH`. `params.maximum` dice cuál. Lo que el esquema diga dentro de esa
-   * parte no se repite: la causa es una.
+   * The document nests more than `PAGE_MAX_DEPTH` levels, or an `options` more than
+   * `PAGE_OPTIONS_MAX_DEPTH`. `params.maximum` says which. Whatever the schema says inside that
+   * part is not repeated: there is one cause.
    */
   "too_deep",
-  /** Lo recibido no se puede escribir como JSON (un ciclo, un número grande de JS). */
+  /** What was received cannot be written as JSON (a cycle, a big JS number). */
   "not_json",
   /**
-   * Texto con forma de SQL, de script o de marcado. `params.kind`: sql, script o markup. Es un
-   * aviso (`warnings`): nunca rechaza el documento.
+   * Text shaped like SQL, script or markup. `params.kind`: sql, script or markup. It is a warning
+   * (`warnings`): it never rejects the document.
    */
   "code_not_allowed",
-  /** Un texto con U+0000 o con medio par sustituto: no se puede guardar. En cualquier campo. */
+  /** A text with U+0000 or a lone surrogate: it cannot be saved. In any field. */
   "unstorable_text",
-  /** Dos widgets con el mismo identificador. */
+  /** Two widgets with the same identifier. */
   "duplicate_id",
   /**
-   * Dos campos de salida (medidas, calculados) o dos columnas de agrupación iguales. También, sin
-   * `groupBy` ni `measures`, un calculado con el nombre del campo de un filtro de la misma forma:
-   * ese campo es una columna del dataset, y el calculado la repetiría.
+   * Two equal output fields (measures, calculated) or two equal grouping columns. Also, without
+   * `groupBy` or `measures`, a calculated field with the name of the field of a filter of the same
+   * shape: that field is a dataset column, and the calculated one would repeat it.
    */
   "duplicate_name",
-  /** El alias no está en `datasets`. */
+  /** The alias is not in `datasets`. */
   "unknown_dataset",
-  /** El alias no está en `models`. */
+  /** The alias is not in `models`. */
   "unknown_model",
-  /** Un widget toma sus datos de un dataset o de un modelo, no de los dos. */
+  /** A widget takes its data from a dataset or from a model, not from both. */
   "two_data_sources",
-  /** La variable no está en `variables`. */
+  /** The variable is not in `variables`. */
   "unknown_variable",
-  /** La variable existe pero es de otro tipo. `params.expected` (los que sirven), `params.actual`. */
+  /**
+   * The variable exists but is of another type. `params.expected` (the ones that work),
+   * `params.actual`.
+   */
   "wrong_variable_type",
-  /** El widget contenedor no existe. */
+  /** The container widget does not exist. */
   "unknown_widget",
-  /** Un widget queda dentro de sí mismo, directo o a través de otros. */
+  /** A widget ends up inside itself, directly or through others. */
   "parent_cycle",
-  /** La caja se sale de la grilla: `x + w` pasa de `params.columns`. */
+  /** The box goes out of the grid: `x + w` goes over `params.columns`. */
   "outside_grid",
-  /** La caja se cruza con la de otro widget del mismo lugar. `params.widget`, `params.breakpoint`. */
+  /**
+   * The box crosses that of another widget in the same place. `params.widget`, `params.breakpoint`.
+   */
   "overlap",
   /**
-   * El campo no sale de la forma: no está en `groupBy`, `measures` ni `calculated`. También un
-   * calculado que nombra a otro declarado después, o a sí mismo: ahí todavía no existe.
+   * The field does not come out of the shape: it is not in `groupBy`, `measures` or `calculated`.
+   * Also a calculated field that names another declared later, or itself: there it does not exist
+   * yet.
    */
   "unknown_field",
   /**
-   * `limit.rest` sin `groupBy` ni `measures`: sin medidas no hay cómo juntar las filas del resto.
-   * El nombre es el del motor de forma (ADR 0160), que rechaza lo mismo.
+   * `limit.rest` without `groupBy` or `measures`: without measures there is no way to join the rows
+   * of the rest. The name is that of the shape engine (ADR 0160), which rejects the same.
    */
   "rest_needs_measures",
   /**
-   * Orden por un acumulado, o por un calculado que sale de uno: el acumulado se calcula sobre las
-   * filas ya ordenadas. `params.name` es el campo; con una variable de campo, `params.variable`.
+   * Order by a running total, or by a calculated field that comes from one: the running total is
+   * computed over the rows already sorted. `params.name` is the field; with a field variable,
+   * `params.variable`.
    */
   "sort_by_cumulative",
   /**
-   * La fórmula de un campo calculado pasa los topes de tamaño (`FORMULA_MAX_NODES`,
-   * `FORMULA_MAX_DEPTH`). `params.maximum`: cuántas piezas admite.
+   * The formula of a calculated field goes over the size caps (`FORMULA_MAX_NODES`,
+   * `FORMULA_MAX_DEPTH`). `params.maximum`: how many pieces it admits.
    */
   "formula_too_large",
   /**
-   * La fórmula usa algo que un widget no tiene. `params.what`: `table` (la tabla de un modelo) o
-   * `comparison` (`COMPARED` y `CHANGE` en un widget que no se compara con otro período, ADR 0283).
+   * The formula uses something a widget does not have. `params.what`: `table` (the table of a
+   * model) or `comparison` (`COMPARED` and `CHANGE` in a widget that is not compared with another
+   * period, ADR 0283).
    */
   "formula_not_in_widget",
-  /** El rango empieza después de terminar. */
+  /** The range starts after it ends. */
   "range_reversed",
-  /** `days` va solo con `last_days`, y ahí es obligatorio. */
+  /** `days` goes only with `last_days`, and there it is mandatory. */
   "days_mismatch",
-  /** La fecha no existe en el calendario. */
+  /** The date does not exist in the calendar. */
   "invalid_date",
-  /** El valor por defecto no calza con `itemType`. */
+  /** The default value does not fit `itemType`. */
   "item_type_mismatch",
-  /** Un texto de una línea (título, etiqueta) con un salto de línea u otro carácter de control. */
+  /** A one-line text (title, label) with a line break or another control character. */
   "control_character",
 ] as const;
 export type PageProblemReason = StructureProblemReason | (typeof PAGE_PROBLEM_REASONS)[number];
@@ -737,22 +747,22 @@ const problem = (
   params: Record<string, ProblemParam> = {},
 ): PageProblem => ({ path: jsonPointer(path), reason, params });
 
-// ── Código y SQL ───────────────────────────────────────────────────────────────────────
+// ── Code and SQL ───────────────────────────────────────────────────────────────────────
 
 export type CodeKind = "sql" | "script" | "markup";
 
-// Un identificador de SQL: nombre, con esquema, entre comillas o corchetes.
+// An SQL identifier: name, with schema, in quotes or brackets.
 const ID = String.raw`[\w."\`\[\]$]{1,200}`;
-// Lo que sigue a la tabla en una consulta: el fin, `;`, `)` o una cláusula, con o sin alias.
-// Un alias al final o una coma no cuentan: "Select a store from the list" sería SQL.
+// What follows the table in a query: the end, `;`, `)` or a clause, with or without alias. An alias
+// at the end or a comma do not count: "Select a store from the list" would be SQL.
 const AFTER_TABLE = String.raw`(?:\s*(?:$|[;)])|\s+(?:where|join|inner|left|right|full|cross|group|order|limit|having|union)\b|\s+\w{1,60}\s+(?:where|join|inner|left|right|full|cross|group|order|limit|having|union)\b)`;
 
 /**
- * Formas que delatan código. Se comparan con el texto ya con los espacios juntados (`codeKindOf`),
- * y cada cuantificador que avanza sobre texto libre tiene tope (a lo más 400 caracteres, el de la
- * consulta y el de los atributos de una etiqueta; los demás, 200 o menos): por cada
- * posición del texto se prueban a lo más unos cientos de pasos. Están hechas para no confundir prosa
- * común ("Select a store from the list", "Ventas => Margen", "Margen < 5 % y > 2 %").
+ * Forms that give code away. They are compared with the text with the spaces already joined
+ * (`codeKindOf`), and each quantifier that advances over free text has a cap (at most 400
+ * characters, that of the query and that of a tag's attributes; the others, 200 or less): for each
+ * position of the text at most a few hundred steps are tried. They are made not to mistake common
+ * prose ("Select a store from the list", "Ventas => Margen", "Margen < 5 % y > 2 %").
  */
 const CODE_PATTERNS: readonly (readonly [CodeKind, RegExp])[] = [
   ["sql", new RegExp(String.raw`\bselect\s+[\s\S]{1,400}?\s+from\s+${ID}${AFTER_TABLE}`, "i")],
@@ -802,33 +812,33 @@ const CODE_PATTERNS: readonly (readonly [CodeKind, RegExp])[] = [
   ["markup", /<\/?[a-z][a-z0-9-]{0,40}(?:\s[^<>]{0,400})?\/?>/i],
 ];
 
-/** Si un texto tiene forma de código, de qué tipo; si no, null. */
+/** If a text is shaped like code, of what kind; if not, null. */
 export function codeKindOf(text: string): CodeKind | null {
   if (text.length > PAGE_OPTION_TEXT_MAX) return null;
-  // Cada tira de espacios queda en uno solo. Sin esto, dos cuantificadores vecinos que aceptan
-  // espacios vuelven atrás sobre la tira entera: "function" seguido de 5.000 espacios tardaba 22 s.
+  // Each run of spaces becomes a single one. Without this, two neighbouring quantifiers that accept
+  // spaces backtrack over the whole run: "function" followed by 5,000 spaces took 22 s.
   const flat = text.replace(/\s+/g, " ");
   for (const [kind, pattern] of CODE_PATTERNS) if (pattern.test(flat)) return kind;
   return null;
 }
 
 interface DepthLimit {
-  /** Desde cuántos tramos de ruta ya es demasiado. */
+  /** From how many path segments on it is already too many. */
   readonly pathLength: number;
   readonly maximum: number;
-  /** La ruta de la fórmula donde está, si está en una. */
+  /** The path of the formula where it is, if it is in one. */
   readonly formula?: readonly PropertyKey[];
 }
 /**
- * Hasta qué largo de ruta puede haber un objeto o una lista, y cuántos niveles es eso. Dentro de
- * `/widgets/<i>/options`, `options` es el primer nivel; en el resto, la raíz.
+ * Up to what path length there can be an object or a list, and how many levels that is. Inside
+ * `/widgets/<i>/options`, `options` is the first level; elsewhere, the root.
  */
 function depthLimit(path: readonly PropertyKey[]): DepthLimit {
   const inWidget = path[0] === "widgets" && typeof path[1] === "number";
   if (inWidget && path[2] === "options") {
     return { pathLength: 3 + PAGE_OPTIONS_MAX_DEPTH, maximum: PAGE_OPTIONS_MAX_DEPTH };
   }
-  // widgets/N/data[/extra/<nombre>]/shape/calculated/N/formula
+  // widgets/N/data[/extra/<name>]/shape/calculated/N/formula
   const shapeAt = path[3] === "extra" ? 5 : 3;
   if (
     inWidget &&
@@ -848,8 +858,8 @@ function depthLimit(path: readonly PropertyKey[]): DepthLimit {
 }
 
 /**
- * Recorre el documento como llegó, hasta la profundidad máxima de cada parte, y entrega cada texto
- * y cada clave. No baja por lo que pasa del tope: lo de adentro no se mira.
+ * Walks the document as it arrived, down to the maximum depth of each part, and delivers each text
+ * and each key. It does not go down what is over the cap: what is inside is not looked at.
  */
 function walk(
   raw: unknown,
@@ -884,7 +894,7 @@ function walk(
   visit(raw, []);
 }
 
-/** U+0000 o medio par sustituto: Postgres no lo guarda en un `jsonb`. */
+/** U+0000 or a lone surrogate: Postgres does not store it in a `jsonb`. */
 export function isStorableText(text: string): boolean {
   for (let i = 0; i < text.length; i += 1) {
     const code = text.charCodeAt(i);
@@ -899,9 +909,9 @@ export function isStorableText(text: string): boolean {
 }
 
 /**
- * Lo que ningún campo puede traer, lo conozca o no el esquema: más anidación que la máxima, un
- * texto que no se puede guardar, y la clave `__proto__`, que los mapas del esquema descartan sin
- * avisar (aquí sale como `unknown_key`, con su ruta).
+ * What no field may bring, whether the schema knows it or not: more nesting than the maximum, a
+ * text that cannot be saved, and the `__proto__` key, which the schema's maps discard without
+ * warning (here it comes out as `unknown_key`, with its path).
  */
 export function scanDocument(raw: unknown): PageProblem[] {
   const out: PageProblem[] = [];
@@ -913,7 +923,7 @@ export function scanDocument(raw: unknown): PageProblem[] {
       if (key === "__proto__") out.push(problem(path, "unknown_key"));
       else if (!isStorableText(key)) out.push(problem(path, "unstorable_text"));
     },
-    // De una fórmula es el mismo problema que dicen sus topes (`mapProblems`), en el mismo lugar.
+    // For a formula it is the same problem its caps say (`mapProblems`), in the same place.
     tooDeep: (path, { formula, maximum }) =>
       out.push(
         formula
@@ -925,11 +935,11 @@ export function scanDocument(raw: unknown): PageProblem[] {
 }
 
 /**
- * Avisos: los textos del documento con forma de código, en cualquier campo. No rechaza nada. La
- * garantía contra el código es la estructura (ningún campo se ejecuta); esto le dice a quien
- * escribe, persona o agente, que ese texto no va a correr. Es una heurística: marca prosa común
- * («Ventas => Margen (%)», «<Todas las tiendas>») y deja pasar código, así que no puede decidir
- * qué página es válida. Un texto más largo que el máximo del esquema no se revisa.
+ * Warnings: the document's texts shaped like code, in any field. It rejects nothing. The guarantee
+ * against code is the structure (no field is run); this tells whoever writes, person or agent, that
+ * that text is not going to run. It is a heuristic: it flags common prose («Ventas => Margen (%)»,
+ * «<Todas las tiendas>») and lets code through, so it cannot decide which page is valid. A text
+ * longer than the schema's maximum is not checked.
  */
 export function scanForCode(raw: unknown): PageProblem[] {
   const out: PageProblem[] = [];
@@ -942,30 +952,31 @@ export function scanForCode(raw: unknown): PageProblem[] {
   return out;
 }
 
-// ── Opciones, antes del esquema ────────────────────────────────────────────────────────
+// ── Options, before the schema ─────────────────────────────────────────────────────────
 
-/** Lo que vale una opción, en el orden en que lo dice el esquema. */
+/** What an option can be, in the order the schema says it. */
 const OPTION_VALUE_TYPES = ["array", "object", "string", "number", "boolean", "null"];
 
 /**
- * Las reglas del esquema para `options`, revisadas a mano y en una sola pasada: nombre de cada
- * clave, tipo de cada valor, largo de un texto y de una lista, y niveles. Es lo mismo que dice
- * `boundedJson`, y una prueba lo compara con el esquema valor por valor
- * («las opciones se revisan igual que el esquema»).
+ * The schema's rules for `options`, checked by hand and in a single pass: name of each key, type of
+ * each value, length of a text and of a list, and levels. It is the same as what `boundedJson`
+ * says, and a test compares it with the schema value by value («las opciones se revisan igual que
+ * el esquema»).
  *
- * Existe por el costo. Cuando un valor falla en el fondo, Zod junta los problemas de todas las
- * ramas de cada nivel de arriba: un documento de 1 MiB con un problema al fondo de cada cadena de
- * 16 niveles tardaba 4 s, y uno con 125.000 claves inválidas podía hacer caer la validación con
- * `RangeError` (`problemsFromZod` los agregaba con `push(...lista)`). `validatePage`
- * corre esto primero y le entrega a Zod las opciones de un widget solo si aquí pasaron.
+ * It exists because of the cost. When a value fails at the bottom, Zod gathers the problems of all
+ * the branches of each level above: a 1 MiB document with a problem at the bottom of each 16-level
+ * chain took 4 s, and one with 125,000 invalid keys could bring the validation down with
+ * `RangeError` (`problemsFromZod` added them with `push(...list)`). `validatePage` runs this first
+ * and hands Zod a widget's options only if they passed here.
  *
- * Todo widget apartado lleva al menos un problema dicho aquí: la profundidad y `__proto__` también
- * los dice `scanDocument`, con la misma ruta y razón, y la lista final no repite. Para de juntar al
- * pasar el tope de problemas del documento, y aparta los widgets que no alcanzó a revisar.
+ * Every set-aside widget carries at least one problem stated here: depth and `__proto__` are also
+ * stated by `scanDocument`, with the same path and reason, and the final list does not repeat. It
+ * stops gathering on going over the document's problem cap, and sets aside the widgets it did not
+ * get to check.
  */
 export function optionProblems(raw: unknown): {
   problems: PageProblem[];
-  /** Los widgets cuyas opciones no pasaron, o no se alcanzaron a revisar. */
+  /** The widgets whose options did not pass, or were not reached. */
   rejected: ReadonlySet<number>;
 } {
   const problems: PageProblem[] = [];
@@ -985,7 +996,8 @@ export function optionProblems(raw: unknown): {
     }
     if (typeof node === "number" ? Number.isFinite(node) : typeof node === "boolean") return true;
     if (node === null) return true;
-    // Un objeto que no es llano (una fecha, un mapa) no es JSON: el esquema tampoco lo acepta.
+    // An object that is not plain (a date, a map) is not JSON: the schema does not accept it
+    // either.
     const proto = typeof node === "object" ? Object.getPrototypeOf(node) : undefined;
     const plain = Array.isArray(node) || proto === Object.prototype || proto === null;
     if (typeof node !== "object" || !plain) {
@@ -1013,7 +1025,7 @@ export function optionProblems(raw: unknown): {
       return ok;
     }
     for (const [key, value] of Object.entries(node)) {
-      // Zod descarta `__proto__` sin avisar.
+      // Zod discards `__proto__` without warning.
       if (key === "__proto__") {
         problems.push(problem([...path, key], "unknown_key"));
         ok = false;
@@ -1028,7 +1040,7 @@ export function optionProblems(raw: unknown): {
   widgets.forEach((widget: unknown, i) => {
     if (widget === null || typeof widget !== "object" || !("options" in widget)) return;
     const options = widget.options;
-    // Si no es un objeto, lo dice el esquema: es un solo problema y es barato.
+    // If it is not an object, the schema says it: it is a single problem and it is cheap.
     if (options === null || typeof options !== "object" || Array.isArray(options)) return;
     if (problems.length > MAX_DOCUMENT_PROBLEMS || !visit(options, ["widgets", i, "options"])) {
       rejected.add(i);
@@ -1037,27 +1049,28 @@ export function optionProblems(raw: unknown): {
   return { problems, rejected };
 }
 
-// ── Mapas, antes del esquema ───────────────────────────────────────────────────────────
+// ── Maps, before the schema ────────────────────────────────────────────────────────────
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 /**
- * El tope de claves de cada mapa del documento, revisado antes del esquema. Un mapa del esquema no
- * puede decir cuántas claves admite, y el esquema revisa todas las que lleguen: con 9.000 ranuras
- * en un widget juntaba un problema por cada campo, y al pasar de unos 125.000 la validación caía
- * con `RangeError` (Zod los agrega con `push(...lista)`). Una lista con tope no tiene ese problema:
- * el esquema la rechaza por su largo sin mirar sus elementos.
+ * The cap of keys of each map of the document, checked before the schema. A schema map cannot say
+ * how many keys it admits, and the schema checks all that arrive: with 9,000 slots in one widget it
+ * gathered one problem per field, and past about 125,000 the validation fell with `RangeError` (Zod
+ * adds them with `push(...list)`). A list with a cap does not have that problem: the schema rejects
+ * it by its length without looking at its elements.
  *
- * Lo mismo con una fórmula: cuántas piezas y cuántos niveles tiene se mira aquí, sin recursión.
+ * The same with a formula: how many pieces and how many levels it has is checked here, without
+ * recursion.
  *
- * El mapa que pasa de su tope da `too_many` en su ruta y llega vacío al esquema, con las mismas
- * rutas para lo demás. Con todos los mapas y las listas dentro de su tope, lo que un widget puede
- * juntar queda acotado por el esquema y no por el tamaño del documento. Las opciones tienen su
- * propia revisión (`optionProblems`).
+ * The map that goes over its cap gives `too_many` at its path and arrives empty at the schema, with
+ * the same paths for the rest. With all maps and lists within their cap, what a widget can gather
+ * is bounded by the schema and not by the size of the document. The options have their own check
+ * (`optionProblems`).
  *
- * Lee el documento con las rutas de la v1, como `optionProblems` y `checkPage`.
+ * It reads the document with the v1 paths, like `optionProblems` and `checkPage`.
  */
 export function mapProblems(raw: unknown): { problems: PageProblem[]; forSchema: unknown } {
   const problems: PageProblem[] = [];
@@ -1066,14 +1079,14 @@ export function mapProblems(raw: unknown): { problems: PageProblem[]; forSchema:
     problems.push(problem(path, "too_many", { maximum }));
     return {};
   };
-  /** `node` con `key` cambiada por `change`; el mismo objeto si nada cambió. */
+  /** `node` with `key` changed by `change`; the same object if nothing changed. */
   const at = (node: unknown, key: string, change: (value: unknown) => unknown): unknown => {
     if (!isPlainRecord(node) || !Object.hasOwn(node, key)) return node;
     const before = node[key];
     const after = change(before);
     return after === before ? node : { ...node, [key]: after };
   };
-  /** Cada elemento de una lista o cada valor de un mapa, cambiado por `change`. */
+  /** Each element of a list or each value of a map, changed by `change`. */
   const each = (node: unknown, change: (value: unknown, key: PropertyKey) => unknown): unknown => {
     if (Array.isArray(node)) {
       const out = node.map((value: unknown, i) => change(value, i));
@@ -1085,8 +1098,8 @@ export function mapProblems(raw: unknown): { problems: PageProblem[]; forSchema:
     return out.some(([, value], i) => value !== entries[i]?.[1]) ? Object.fromEntries(out) : node;
   };
   /**
-   * Una fórmula que pasa los topes no llega al esquema, que la leería entera: entra una cualquiera en su
-   * lugar, y su problema ya quedó dicho.
+   * A formula over the caps does not reach the schema, which would read it whole: any one goes in its
+   * place, and its problem has already been stated.
    */
   const formulas = (node: unknown, path: PropertyKey[]) =>
     at(node, "shape", (shape) =>
@@ -1112,7 +1125,7 @@ export function mapProblems(raw: unknown): { problems: PageProblem[]; forSchema:
   doc = at(doc, "models", (v) => cap(v, ["models"], PAGE_MAX_MODELS));
   doc = at(doc, "variables", (v) => cap(v, ["variables"], PAGE_MAX_VARIABLES));
   doc = at(doc, "widgets", (widgets) => {
-    // Con más widgets que el tope, el esquema rechaza la lista sin mirar adentro.
+    // With more widgets than the cap, the schema rejects the list without looking inside.
     if (!Array.isArray(widgets) || widgets.length > PAGE_MAX_WIDGETS) return widgets;
     return each(widgets, (widget, i) => {
       const path: PropertyKey[] = ["widgets", i];
@@ -1142,9 +1155,9 @@ export function mapProblems(raw: unknown): { problems: PageProblem[]; forSchema:
   return { problems, forSchema: doc };
 }
 
-// ── Reglas cruzadas ────────────────────────────────────────────────────────────────────
+// ── Cross rules ────────────────────────────────────────────────────────────────────────
 
-/** Caracteres de control de C0 y C1 y los separadores de línea y de párrafo de Unicode. */
+/** C0 and C1 control characters and the Unicode line and paragraph separators. */
 export function hasControlCharacter(text: string): boolean {
   for (const char of text) {
     const code = char.codePointAt(0) ?? 0;
@@ -1156,9 +1169,9 @@ export function hasControlCharacter(text: string): boolean {
 }
 
 /**
- * Una fecha `AAAA-MM-DD` del calendario gregoriano, del año 1 al 9999. Sin `Date`: `Date.UTC` lee
- * los años menores que 100 como 19xx. El año 0 no existe en Postgres, que es adonde llega la fecha
- * como parámetro.
+ * An `YYYY-MM-DD` date of the Gregorian calendar, from year 1 to 9999. Without `Date`: `Date.UTC`
+ * reads years under 100 as 19xx. Year 0 does not exist in Postgres, which is where the date goes as
+ * a parameter.
  */
 function isCalendarDate(text: string): boolean {
   const [y, m, d] = text.split("-").map(Number);
@@ -1220,21 +1233,22 @@ type Result = {
 };
 
 /**
- * Los campos que entrega una forma. Con `groupBy` o `measures` son esos más los calculados. Sin
- * ellos, la forma trabaja sobre las columnas del dataset, que el documento no conoce: devuelve
- * null y nada se compara contra ellas (eso va al guardar, con el registro).
+ * The fields that a shape delivers. With `groupBy` or `measures` they are those plus the calculated
+ * ones. Without them, the shape works on the dataset columns, which the document does not know: it
+ * returns null and nothing is compared against them (that happens when saving, with the registry).
  *
- * Un calculado usa medidas o calculados anteriores, nunca una columna de agrupación. Tampoco uno
- * declarado después, ni a sí mismo. Eso se sabe aunque la forma no conozca sus campos: el motor
- * busca ese nombre entre las columnas del dataset, y si lo encuentra, el calculado de más abajo
- * repite un nombre; si no, el campo no existe. Con cualquier dataset la forma no se puede aplicar
- * (ADR 0163).
+ * A calculated field uses measures or earlier calculated fields, never a grouping column. Nor one
+ * declared later, nor itself. That is known even if the shape does not know its fields: the engine
+ * looks for that name among the dataset columns, and if it finds it, the calculated field further
+ * down repeats a name; if not, the field does not exist. With any dataset the shape cannot be
+ * applied (ADR 0163).
  *
- * Por lo mismo, sin `groupBy` ni `measures` un calculado no puede llamarse como el campo de un
- * filtro de la forma, ni como una columna que nombra una fórmula: con esa columna repite su nombre.
+ * For the same reason, without `groupBy` or `measures` a calculated field cannot be called like the
+ * field of a filter of the shape, or like a column that a formula names: with that column it
+ * repeats its name.
  *
- * Cada campo lleva su papel: `dimension` si sale de `groupBy`, `measure` si es una medida o un
- * calculado. Lo lee el contrato de widget (ADR 0157) para las ranuras.
+ * Each field carries its role: `dimension` if it comes from `groupBy`, `measure` if it is a measure
+ * or a calculated field. The widget contract (ADR 0157) reads it for the slots.
  */
 function shapeOutputs(
   shape: Shape | undefined,
@@ -1244,9 +1258,9 @@ function shapeOutputs(
   if (!shape) return null;
   const known = shape.groupBy !== undefined || shape.measures !== undefined;
   const fields = new Map<string, PageFieldRole>();
-  // Sin `groupBy` ni `measures`, las columnas del dataset que la forma misma dice usar: los campos
-  // de sus filtros y las columnas de sus fórmulas. La salida las trae todas, así que un calculado no
-  // puede repetir su nombre.
+  // Without `groupBy` or `measures`, the dataset columns that the shape itself says it uses: the
+  // fields of its filters and the columns of its formulas. The output brings them all, so a
+  // calculated field cannot repeat their name.
   const columns = new Set(
     known
       ? []
@@ -1259,7 +1273,7 @@ function shapeOutputs(
     if (fields.has(name) || columns.has(name)) {
       out.push(problem(path, "duplicate_name", { name }));
     }
-    // Con un nombre repetido vale el primero: el documento ya no es válido.
+    // With a repeated name the first one counts: the document is no longer valid.
     if (!fields.has(name)) fields.set(name, role);
   };
   shape.groupBy?.forEach((f, i) => {
@@ -1274,9 +1288,9 @@ function shapeOutputs(
   shape.calculated?.forEach((c, i) => {
     const path = [...at, "calculated", i];
     for (const [key, ref] of calculatedRefs(c)) {
-      // Sin `groupBy` ni `measures`, un nombre que no es de un calculado es una columna del
-      // dataset. Uno que sí lo es tiene que estar declarado antes. Una fórmula distingue los dos: lo
-      // que nombra como medida o calculado tiene que serlo.
+      // Without `groupBy` or `measures`, a name that is not a calculated field's is a dataset
+      // column. One that is has to be declared earlier. A formula tells the two apart: what it names
+      // as a measure or calculated field has to be one.
       if (!usable.has(ref) && (known || c.op === "formula" || calculatedNames.has(ref))) {
         out.push(problem([...path, ...key], "unknown_field", { name: ref }));
       }
@@ -1287,7 +1301,7 @@ function shapeOutputs(
   return known ? fields : null;
 }
 
-/** Cada pieza de una fórmula, con su ruta dentro de ella. */
+/** Each piece of a formula, with its path inside it. */
 export function* formulaPieces(
   node: FormulaNode,
   path: readonly PropertyKey[] = [],
@@ -1298,8 +1312,9 @@ export function* formulaPieces(
 }
 
 /**
- * Los campos de la forma que usa un calculado, con la ruta donde los nombra. De una fórmula, las
- * medidas y los calculados; las columnas del dataset que ella nombra son sus nodos `column`.
+ * The fields of the shape that a calculated field uses, with the path where it names them. Of a
+ * formula, the measures and the calculated fields; the dataset columns it names are its `column`
+ * nodes.
  */
 function calculatedRefs(
   c: z.output<typeof calculatedSchema>,
@@ -1315,22 +1330,27 @@ function calculatedRefs(
     node.kind === "measure" ? [[["formula", ...path], node.name] as const] : [],
   );
 }
-/** Las columnas del dataset que nombra una fórmula. */
+/** The dataset columns that a formula names. */
 const formulaColumns = (c: z.output<typeof calculatedSchema>): readonly string[] =>
   c.op !== "formula"
     ? []
     : [...formulaPieces(c.formula)].flatMap(({ node }) =>
         node.kind === "column" ? [node.name] : [],
       );
-/** Los campos de la forma que usa un calculado, cada uno una vez. */
+/** The fields of the shape that a calculated field uses, each one once. */
 export const calculatedInputs = (c: z.output<typeof calculatedSchema>): readonly string[] => [
   ...new Set(calculatedRefs(c).map(([, name]) => name)),
 ];
 
-/** Lo que mira otro período: va solo en un widget que se compara con uno (ADR 0274 y 0283). */
+/**
+ * What looks at another period: it only goes in a widget that is compared with one (ADR 0274 and
+ * 0283).
+ */
 const PERIOD_FUNCTIONS: readonly string[] = ["compared", "change"];
 
-/** Si el calculado mira las filas ya ordenadas por sí mismo, sin contar lo que usa. */
+/**
+ * Whether the calculated field looks at the sorted rows by itself, without counting what it uses.
+ */
 const accumulates = (c: z.output<typeof calculatedSchema>): boolean =>
   c.op === "cumulative" ||
   (c.op === "formula" &&
@@ -1339,8 +1359,9 @@ const accumulates = (c: z.output<typeof calculatedSchema>): boolean =>
     ));
 
 /**
- * Los calculados que miran un acumulado, directo o a través de otro. El motor los calcula después
- * de ordenar, así que no se puede ordenar por ellos. Lo usan el documento y el motor de forma.
+ * The calculated fields that look at a running total, directly or through another. The engine
+ * computes them after sorting, so one cannot sort by them. The document and the shape engine use
+ * it.
  */
 export function orderDependentFields(shape: Shape | undefined): ReadonlySet<string> {
   const late = new Set<string>();
@@ -1350,14 +1371,14 @@ export function orderDependentFields(shape: Shape | undefined): ReadonlySet<stri
   return late;
 }
 
-/** El papel de un campo que entrega una forma: una columna de agrupación o una medida. */
+/** The role of a field that a shape delivers: a grouping column or a measure. */
 export const PAGE_FIELD_ROLES = ["dimension", "measure"] as const;
 export type PageFieldRole = (typeof PAGE_FIELD_ROLES)[number];
 
 /**
- * Los campos que entrega la forma de una página ya validada, con su papel, o null si la forma no
- * conoce sus campos (sin `groupBy` ni `measures`). Es la misma cuenta que usan las reglas
- * cruzadas: una sola fuente para el documento y para el contrato de widget.
+ * The fields that the shape of an already validated page delivers, with their role, or null if the
+ * shape does not know its fields (without `groupBy` or `measures`). It is the same count the cross
+ * rules use: a single source for the document and for the widget contract.
  */
 export function shapeFieldRoles(
   shape: z.output<typeof shapeSchema> | undefined,
@@ -1366,8 +1387,8 @@ export function shapeFieldRoles(
 }
 
 /**
- * Los campos que entrega el enlace con un modelo, con su papel: cada dimensión de `by` y cada
- * medida.
+ * The fields that the binding with a model delivers, with their role: each dimension of `by` and
+ * each measure.
  */
 export function modelDataFieldRoles(data: PageModelData): ReadonlyMap<string, PageFieldRole> {
   return new Map<string, PageFieldRole>([
@@ -1383,24 +1404,24 @@ function boxesCross(
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
-/** Un literal de `values`, como clave: mismo tipo JSON y mismo valor. */
+/** A literal of `values`, as a key: same JSON type and same value. */
 const literalKey = (value: string | number | boolean | null) => `${typeof value}:${String(value)}`;
 
-/** Lo que las condiciones de un widget piden de una variable, juntas. */
+/** What a widget's conditions ask of one variable, together. */
 interface VariableDemand {
   set: boolean;
   empty: boolean;
-  /** Cada `variable_in`, como claves. */
+  /** Each `variable_in`, as keys. */
   inSets: Set<string>[];
-  /** Algún `variable_in` sin null ni texto vacío: con él, la variable no puede estar vacía. */
+  /** Some `variable_in` without null or empty text: with it, the variable cannot be empty. */
   inWithoutEmpty: boolean;
-  /** Todos los `variable_not_in`, juntos. */
+  /** All the `variable_not_in`, together. */
   notIn: Set<string>;
-  /** Los valores comunes a todos los `variable_in`, o null si no hay ninguno. */
+  /** The values common to all the `variable_in`, or null if there are none. */
   allIn: Set<string> | null;
 }
 
-/** Las condiciones de un widget, por variable. Los grupos no cuentan: nunca se sabe. */
+/** A widget's conditions, by variable. Groups do not count: it is never known. */
 function visibilityDemands(widget: PageWidget): Map<string, VariableDemand> {
   const demands = new Map<string, VariableDemand>();
   for (const c of widget.visibleWhen ?? []) {
@@ -1436,25 +1457,25 @@ function visibilityDemands(widget: PageWidget): Map<string, VariableDemand> {
 }
 
 /**
- * Si dos widgets no pueden verse a la vez con ningún valor de las variables, también uno mal tipado
- * que llegue por la dirección web. Con la semántica de `visibleWhen` (ADR 0151):
+ * Whether two widgets cannot be seen at the same time with any value of the variables, also a badly
+ * typed one that arrives through the web address. With the semantics of `visibleWhen` (ADR 0151):
  *
- * - vacío es null, la lista vacía o el texto vacío; `variable_set` es lo contrario de
+ * - empty is null, the empty list or the empty text; `variable_set` is the opposite of
  *   `variable_empty`;
- * - `variable_in` se cumple si el valor es igual a uno de `values` (mismo tipo JSON y mismo valor)
- *   o, con una variable de tipo `list`, si alguno de sus elementos lo es; `variable_not_in` es lo
- *   contrario de `variable_in`.
+ * - `variable_in` holds if the value is equal to one of `values` (same JSON type and same value)
+ *   or, with a variable of type `list`, if any of its elements is; `variable_not_in` is the
+ *   opposite of `variable_in`.
  *
- * Se sabe cuando, sobre una misma variable, lo que pide uno y lo que pide el otro chocan:
+ * It is known when, on one same variable, what one asks and what the other asks clash:
  *
- * 1. uno pide `variable_set` y el otro `variable_empty`;
- * 2. uno pide `variable_empty` y el otro un `variable_in` sin null ni texto vacío;
- * 3. uno pide un `variable_in` cuyos valores están todos en los `variable_not_in` del otro;
- * 4. la variable no es una lista y no hay un valor común a todos los `variable_in` de los dos.
+ * 1. one asks `variable_set` and the other `variable_empty`;
+ * 2. one asks `variable_empty` and the other a `variable_in` without null or empty text;
+ * 3. one asks a `variable_in` whose values are all in the `variable_not_in` of the other;
+ * 4. the variable is not a list and there is no value common to all the `variable_in` of both.
  *
- * Lo demás (grupos, variables distintas, dos `variable_not_in`, una lista en dos `variable_in`) no
- * se sabe sin evaluar, y se trata como si pudieran verse juntos. Cuesta, por par, a lo más los
- * valores de sus condiciones: cada widget se resume una vez (`visibilityDemands`).
+ * The rest (groups, different variables, two `variable_not_in`, a list in two `variable_in`) is not
+ * known without evaluating, and is treated as if they could be seen together. It costs, per pair,
+ * at most the values of their conditions: each widget is summarized once (`visibilityDemands`).
  */
 function demandsExclude(
   a: ReadonlyMap<string, VariableDemand>,
@@ -1479,16 +1500,16 @@ function demandsExclude(
 }
 
 /**
- * Lo que un esquema llano no puede decir. Corre solo sobre una página que ya pasó la estructura:
- * sobre una rota tendría que adivinar, y un problema inventado es peor que una segunda vuelta.
+ * What a plain schema cannot say. It runs only on a page that already passed the structure: on a
+ * broken one it would have to guess, and a made-up problem is worse than a second round.
  *
- * Tampoco mira cuántas claves tiene cada mapa (datasets, variables, parámetros, ranuras, formas
- * adicionales, `pass`): eso lo dice `mapProblems`, antes del esquema.
+ * Nor does it look at how many keys each map has (datasets, variables, parameters, slots,
+ * additional shapes, `pass`): that is said by `mapProblems`, before the schema.
  *
- * No mira lo que vive fuera del documento: que el dataset, sus columnas, sus parámetros, los
- * grupos, la otra página y la regla de comparación existan; ni lo que sabe el tipo de widget
- * (ranuras, formas adicionales, opciones, eventos, áreas). Eso va al guardar, con el registro
- * (ADR 0151).
+ * It does not look at what lives outside the document: that the dataset, its columns, its
+ * parameters, the groups, the other page and the comparison rule exist; nor what the widget type
+ * knows (slots, additional shapes, options, events, areas). That happens when saving, with the
+ * registry (ADR 0151).
  */
 export function checkPage(page: Page): PageProblem[] {
   const out: PageProblem[] = [];
@@ -1512,7 +1533,7 @@ export function checkPage(page: Page): PageProblem[] {
     oneLine(w.title, ["widgets", i, "title"]);
   });
 
-  /** La variable, si existe y es de uno de los tipos que se esperan. */
+  /** The variable, if it exists and is of one of the expected types. */
   const useVariable = (
     name: string,
     path: PropertyKey[],
@@ -1526,7 +1547,7 @@ export function checkPage(page: Page): PageProblem[] {
     return undefined;
   };
 
-  /** El enlace con un modelo: sus variables, y que ranuras y orden nombren lo que pregunta. */
+  /** The binding with a model: its variables, and that slots and order name what it asks. */
   const checkModelData = (
     data: PageModelData,
     at: PropertyKey[],
@@ -1568,9 +1589,9 @@ export function checkPage(page: Page): PageProblem[] {
   };
 
   /**
-   * Un resultado: la forma principal o una de `extra`. Revisa sus filtros, su comparación, y que
-   * las ranuras y el orden nombren campos que la forma entrega. Devuelve esos campos, o null si la
-   * forma no los conoce.
+   * A result: the main shape or one of `extra`. It checks its filters, its comparison, and that the
+   * slots and the order name fields that the shape delivers. It returns those fields, or null if
+   * the shape does not know them.
    */
   const checkResult = (
     result: Result,
@@ -1600,15 +1621,15 @@ export function checkPage(page: Page): PageProblem[] {
         if (node.kind === "table" || (node.kind === "column" && node.table !== undefined)) {
           out.push(problem(here, "formula_not_in_widget", { what: "table" }));
         }
-        // Sin un período con que comparar, la cifra nunca saldría (ADR 0283). Con el alternador,
-        // quien mira puede elegir no comparar: ahí llega vacía y lo dice.
+        // Without a period to compare with, the figure would never come out (ADR 0283). With the
+        // toggle, whoever looks can choose not to compare: there it arrives empty and says so.
         if (node.kind === "call" && PERIOD_FUNCTIONS.includes(node.fn) && !comparesPeriods) {
           out.push(problem(here, "formula_not_in_widget", { what: "comparison" }));
         }
       }
     });
-    // Un campo de salida, o una variable de campo cuyos candidatos tienen que salir todos.
-    // Devuelve los campos que puede nombrar: el escrito, o los candidatos de la variable.
+    // An output field, or a field variable whose candidates all have to come out. It returns the
+    // fields it can name: the written one, or the candidates of the variable.
     const useOutput = (
       ref: z.output<typeof outputFieldSchema>,
       path: PropertyKey[],
@@ -1626,8 +1647,8 @@ export function checkPage(page: Page): PageProblem[] {
       }
       return candidates;
     };
-    // Las dos se saben sin conocer las columnas del dataset, así que valen también cuando la
-    // forma no conoce sus campos (ADR 0163).
+    // Both are known without knowing the dataset columns, so they apply also when the shape does
+    // not know its fields (ADR 0163).
     const limit = result.shape?.limit;
     const aggregated = result.shape?.groupBy !== undefined || result.shape?.measures !== undefined;
     if (limit?.rest === true && !aggregated) {
@@ -1637,7 +1658,7 @@ export function checkPage(page: Page): PageProblem[] {
     result.shape?.sort?.forEach((s, j) => {
       const path = [...at, "shape", "sort", j, "field"];
       const late = useOutput(s.field, path).find((field) => orderDependent.has(field));
-      // Con una variable de campo basta un candidato: la persona puede elegirlo.
+      // With a field variable one candidate is enough: the person can choose it.
       if (late !== undefined) {
         out.push(
           problem(path, "sort_by_cumulative", {
@@ -1681,7 +1702,7 @@ export function checkPage(page: Page): PageProblem[] {
       if (c.kind !== "group") useVariable(c.name, [...at, "visibleWhen", j, "name"]);
     });
 
-    // Los campos del resultado principal: de ahí sale el punto elegido.
+    // The fields of the main result: the chosen point comes from there.
     let outputs: ReadonlyMap<string, PageFieldRole> | null = null;
     const data = w.data;
     if (data) {
@@ -1708,7 +1729,7 @@ export function checkPage(page: Page): PageProblem[] {
       outputs = checkModelData(modelData, dataAt);
     }
 
-    // Un campo del punto elegido: el widget tiene que tener datos, y la forma, ese campo.
+    // A field of the chosen point: the widget has to have data, and the shape, that field.
     const usePoint = (field: string, path: PropertyKey[]) => {
       if ((!data && !modelData) || (outputs && !outputs.has(field))) {
         out.push(problem(path, "unknown_field", { name: field }));
@@ -1734,7 +1755,7 @@ export function checkPage(page: Page): PageProblem[] {
     });
   });
 
-  // Contenedores: que existan y que nadie quede dentro de sí mismo.
+  // Containers: that they exist and that nobody ends up inside itself.
   const parentOf = (index: number): number | undefined => {
     const parent = page.widgets[index]?.layout.parent;
     return parent ? ids.get(parent.widget) : undefined;
@@ -1747,7 +1768,8 @@ export function checkPage(page: Page): PageProblem[] {
       out.push(problem(path, "unknown_widget", { id: parent.widget }));
       return;
     }
-    // Sube por los padres; si vuelve a este widget hay ciclo. A lo más tantos pasos como widgets.
+    // Goes up the parents; if it comes back to this widget there is a cycle. At most as many steps
+    // as widgets.
     let step = parentOf(i);
     for (let n = 0; step !== undefined && n < page.widgets.length; n += 1) {
       if (step === i) {
@@ -1758,9 +1780,9 @@ export function checkPage(page: Page): PageProblem[] {
     }
   });
 
-  // Cruces: entre widgets del mismo lugar (mismo contenedor y área), en cada punto de quiebre.
-  // Dos que nunca se ven a la vez (`demandsExclude`) pueden ocupar la misma caja. Cada widget se
-  // resume una vez, y cada par se decide una vez para los tres puntos de quiebre.
+  // Crossings: between widgets of the same place (same container and area), at each breakpoint. Two
+  // that are never seen at the same time (`demandsExclude`) can take the same box. Each widget is
+  // summarized once, and each pair is decided once for the three breakpoints.
   const demands = new Map<number, Map<string, VariableDemand>>();
   const demandsOf = (i: number, w: PageWidget) => {
     let found = demands.get(i);
@@ -1814,36 +1836,36 @@ export function checkPage(page: Page): PageProblem[] {
   return out;
 }
 
-// ── Validación completa ────────────────────────────────────────────────────────────────
+// ── Complete validation ────────────────────────────────────────────────────────────────
 
 export type PageValidation =
   | {
       readonly ok: true;
       readonly page: Page;
       readonly upgradedFrom: number | null;
-      /** Textos con forma de código (`code_not_allowed`). Avisan; no rechazan. */
+      /** Texts shaped like code (`code_not_allowed`). They warn; they do not reject. */
       readonly warnings: readonly PageProblem[];
     }
   | { readonly ok: false; readonly problems: readonly PageProblem[] };
 
-/** Bytes del JSON del documento, o el motivo por el que no se puede escribir como JSON. */
+/** Bytes of the document's JSON, or the reason why it cannot be written as JSON. */
 function measure(raw: unknown): number | "too_deep" | "not_json" {
   try {
     return new TextEncoder().encode(JSON.stringify(raw) ?? "").length;
   } catch (error) {
-    // Sin espacio en la pila: anida demasiado. Lo demás (un ciclo, un BigInt) no es JSON.
+    // No room in the stack: it nests too deep. The rest (a cycle, a BigInt) is not JSON.
     return error instanceof RangeError ? "too_deep" : "not_json";
   }
 }
 
 /**
- * Valida un documento de página de cualquier versión. Responde con todos los problemas, cada uno
- * con su ruta (JSON Pointer) y su razón, o con la página en la versión actual.
+ * Validates a page document of any version. Answers with all the problems, each with its path (JSON
+ * Pointer) and its reason, or with the page in the current version.
  *
- * En orden: tamaño; versión (una más nueva que la app no se acepta, y se dice); los topes de los
- * mapas (`mapProblems`), las opciones (`optionProblems`), la estructura y lo que ningún campo
- * puede traer (`scanDocument`), juntos; y, si la estructura pasó, las reglas
- * cruzadas de `checkPage`. Una página válida trae además los avisos de `scanForCode`.
+ * In order: size; version (one newer than the app is not accepted, and it is said); the caps of the
+ * maps (`mapProblems`), the options (`optionProblems`), the structure and what no field may bring
+ * (`scanDocument`), together; and, if the structure passed, the cross rules of `checkPage`. A valid
+ * page also brings the warnings of `scanForCode`.
  */
 export function validatePage(raw: unknown): PageValidation {
   const size = measure(raw);
@@ -1861,8 +1883,8 @@ export function validatePage(raw: unknown): PageValidation {
 }
 
 /**
- * Lo que sigue al tamaño. `options` dice qué widgets apartar: sus opciones no pasaron la revisión a
- * mano y llegan vacías al esquema, con las mismas rutas para lo demás.
+ * What follows the size. `options` says which widgets to set aside: their options did not pass the
+ * check by hand and reach the schema empty, with the same paths for the rest.
  */
 function validateBody(raw: unknown, options: ReturnType<typeof optionProblems>): PageValidation {
   const maps = mapProblems(raw);
@@ -1879,7 +1901,7 @@ function validateBody(raw: unknown, options: ReturnType<typeof optionProblems>):
   const structure = checkDocumentStructure(pageDocument, forSchema);
   if (!structure.ok) {
     const reasons = structure.problems.map((p) => p.reason);
-    // Sin versión conocida no hay forma contra la cual mirar: se dice solo eso.
+    // Without a known version there is no shape to look against: only that is said.
     if (
       reasons.some((r) => r === "not_an_object" || r === "missing_version" || r === "newer_version")
     ) {
@@ -1892,16 +1914,17 @@ function validateBody(raw: unknown, options: ReturnType<typeof optionProblems>):
     ...options.problems,
     ...scanDocument(raw),
   ];
-  // Las reglas cruzadas, solo sobre una estructura que pasó entera, mapas y opciones incluidos.
+  // The cross rules, only over a structure that passed whole, maps and options included.
   if (structure.ok && options.rejected.size === 0 && maps.problems.length === 0) {
     for (const found of checkPage(structure.value)) problems.push(found);
   }
   if (problems.length > 0) return { ok: false, problems: finishProblems(problems) };
   if (!structure.ok) return { ok: false, problems: structure.problems };
-  // Una página válida sale solo de un esquema que vio el documento tal como llegó. Si se apartaron
-  // opciones y nadie dijo por qué (la revisión a mano y el esquema dirían cosas distintas), se
-  // valida de nuevo sin apartar nada: nunca se devuelve una página con las opciones vaciadas. Un
-  // mapa vaciado siempre trae su problema, así que aquí `trimmed` es el documento como llegó.
+  // A valid page comes only out of a schema that saw the document as it arrived. If options were
+  // set aside and nobody said why (the check by hand and the schema would say different things), it
+  // is validated again without setting anything aside: a page with its options emptied is never
+  // returned. An emptied map always brings its problem, so here `trimmed` is the document as it
+  // arrived.
   if (forSchema !== raw) return validateBody(raw, { problems: [], rejected: new Set() });
   return {
     ok: true,
@@ -1912,7 +1935,7 @@ function validateBody(raw: unknown, options: ReturnType<typeof optionProblems>):
 }
 
 /**
- * Le pone la versión a una página. Lanza si no calza con el esquema, y nada más: las reglas
- * cruzadas y `scanDocument` las corre `validatePage`, que es lo que llama quien guarda.
+ * Gives a page its version. Throws if it does not fit the schema, and nothing else: the cross rules
+ * and `scanDocument` are run by `validatePage`, which is what whoever saves calls.
  */
 export const serializePage = (page: Page) => pageDocument.serialize(page);

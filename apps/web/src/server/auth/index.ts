@@ -1,13 +1,13 @@
 /**
- * Autenticación para el resto de la app. Todo lo que no esté aquí es interno de esta carpeta.
+ * Authentication for the rest of the app. Everything that is not here is internal to this folder.
  *
- * - `getSession()` y `requireSession()` dicen quién pide. Leen la base en cada petición.
- * - `getPresentedSession()` trae además el token de la cookie: solo para la cuenta (ADR 0117).
- * - `issueSessionCookie` pone la cookie de una sesión que cambió de token (el cambio de
- *   contraseña, ADR 0112).
- * - `createUserWithPassword`, `startSession` y `revokeUserSessions` son para quien crea o quita
- *   personas (puesta en marcha, invitaciones, miembros).
- * - Para entrar y salir desde una pantalla están las acciones de `./actions`.
+ * - `getSession()` and `requireSession()` say who asks. They read the database on each request.
+ * - `getPresentedSession()` also brings the cookie token: only for the account (ADR 0117).
+ * - `issueSessionCookie` sets the cookie of a session that changed token (the password change, ADR
+ *   0112).
+ * - `createUserWithPassword`, `startSession` and `revokeUserSessions` are for whoever creates or
+ *   removes people (first-time setup, invitations, members).
+ * - To sign in and out from a screen there are the actions of `./actions`.
  */
 import { AppError } from "@mixto/core";
 import { cookies, headers } from "next/headers";
@@ -33,30 +33,33 @@ export {
 } from "./users";
 
 /**
- * La sesión de quien pide con el token que trajo su cookie, o nulo. Dentro de una misma petición la
- * base se consulta una sola vez, aunque se llame desde varios lugares. Es para la cuenta, que
- * comprueba que la sesión siga teniendo ese token (ADR 0117); el resto de la app usa `getSession`,
- * que no lo trae.
+ * The session of whoever asks with the token their cookie brought, or null. Within one request the
+ * database is queried only once, even if called from several places. It is for the account, which
+ * checks that the session still has that token (ADR 0117); the rest of the app uses `getSession`,
+ * which does not bring it.
  */
 export const getPresentedSession: () => Promise<PresentedSession | null> = cache(async () => {
-  // Las cabeceras se piden primero: así el marco sabe que la página depende de la petición
-  // antes de que haga falta la configuración, que al construir la app todavía no existe.
+  // The headers are asked for first: that way the framework knows the page depends on the request
+  // before the configuration is needed, which while building the app does not exist yet.
   const requestHeaders = new Headers(await headers());
-  // La cookie sale de `cookies()` y no de la cabecera: si una acción de esta misma petición puso
-  // una cookie de sesión nueva (el cambio de contraseña, ADR 0112), el marco la pone al día ahí
-  // para lo que se dibuja después de la acción, pero no en la cabecera.
+  // The cookie comes from `cookies()` and not from the header: if an action of this same request
+  // set a new session cookie (the password change, ADR 0112), the framework brings it up to date
+  // there for what is drawn after the action, but not in the header.
   const cookie = cookieHeader((await cookies()).getAll());
   if (cookie === "") requestHeaders.delete("cookie");
   else requestHeaders.set("cookie", cookie);
   return getAuthService().readSession(requestHeaders);
 });
 
-/** La sesión de quien pide, o nulo. Es la misma lectura de `getPresentedSession`, sin el token. */
+/**
+ * The session of whoever asks, or null. It is the same read as `getPresentedSession`, without the
+ * token.
+ */
 export async function getSession(): Promise<CurrentSession | null> {
   return (await getPresentedSession())?.current ?? null;
 }
 
-/** La sesión de quien pide. Lanza `unauthenticated` si no hay. */
+/** The session of whoever asks. Throws `unauthenticated` if there is none. */
 export async function requireSession(): Promise<CurrentSession> {
   const current = await getSession();
   if (!current) throw new AppError("unauthenticated", "Sign in required");
@@ -64,8 +67,8 @@ export async function requireSession(): Promise<CurrentSession> {
 }
 
 /**
- * Abre la sesión de una persona recién creada y deja su cookie en la respuesta. Solo funciona
- * donde se pueden escribir cookies: una acción del servidor o una ruta.
+ * Opens the session of a newly created person and leaves their cookie in the response. It only
+ * works where cookies can be written: a server action or a route.
  */
 export async function startSession(userId: string): Promise<void> {
   const requestHeaders = await headers();
@@ -73,9 +76,9 @@ export async function startSession(userId: string): Promise<void> {
 }
 
 /**
- * Deja en la respuesta la cookie de una sesión que ya existe, por su token: la del cambio de
- * contraseña, que estrena token (ADR 0112). Solo donde se pueden escribir cookies. Lanza si la
- * sesión ya no existe.
+ * Leaves in the response the cookie of a session that already exists, by its token: that of the
+ * password change, which gets a new token (ADR 0112). Only where cookies can be written. Throws if
+ * the session no longer exists.
  */
 export async function issueSessionCookie(token: string): Promise<void> {
   const requestHeaders = await headers();

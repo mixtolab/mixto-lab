@@ -1,17 +1,17 @@
 "use client";
 
 /**
- * El idioma, la zona horaria y la moneda **del espacio** para los gráficos (ADR 0164), y el día en
- * que empieza su semana, con el que caen las marcas de un eje de tiempo (ADR 0169). Llegan con la
- * pantalla. Va aparte de `chart-format.tsx` y no importa nada que forme valores: lo monta el
- * armazón, que está en la carga inicial de todas las pantallas del espacio (ADR 0166).
+ * The language, time zone and currency **of the workspace** for charts (ADR 0164), and the day its
+ * week starts, on which the marks of a time axis fall (ADR 0169). They arrive with the screen. It
+ * goes apart from `chart-format.tsx` and imports nothing that forms values: the shell mounts it,
+ * which is in the initial load of all the workspace screens (ADR 0166).
  */
 import type { FormatEnvironment } from "@mixto/core/format";
 import { createContext, type ReactNode, useContext, useMemo } from "react";
 import { engineLocale } from "@/lib/engine-locale";
 
 export type ChartFormatEnvironment = FormatEnvironment & {
-  /** 1 lunes ... 7 domingo. */
+  /** 1 Monday ... 7 Sunday. */
   readonly weekStart: number;
 };
 
@@ -26,11 +26,11 @@ export function ChartFormatProvider({
   children,
 }: {
   locale: string;
-  /** El idioma del espacio: con él se escribe si el navegador no trae `locale`. */
+  /** The workspace language: it is written with it if the browser does not bring `locale`. */
   fallbackLocale: string;
   timeZone: string;
   currency: string;
-  /** 1 lunes ... 7 domingo. */
+  /** 1 Monday ... 7 Sunday. */
   weekStart: number;
   children: ReactNode;
 }) {

@@ -1,11 +1,12 @@
 /**
- * El tiempo de un modelo (ADR 0225 y 0237): qué niveles se pueden pedir sobre una fecha, dónde
- * empieza cada período y cómo se le pide a la fuente que ponga cada fila en el suyo.
+ * The time of a model (ADR 0225 and 0237): which levels can be asked over a date, where each period
+ * starts and how the source is asked to put each row in its own.
  *
- * La fuente no sabe de períodos ni de zonas: el motor calcula los bordes (con la zona del modelo y
- * el mismo lector que los widgets) y los escribe como un árbol de comparaciones. Así una fuente
- * que solo compara fechas agrupa por semana, mes fiscal o día de otra zona igual que el motor.
- * Lo que se escribe en el texto sale de aquí y se revisa antes: nunca un valor de quien pregunta.
+ * The source knows nothing of periods or zones: the engine calculates the edges (with the model's
+ * zone and the same reader as the widgets) and writes them as a tree of comparisons. That way a
+ * source that only compares dates groups by week, fiscal month or day of another zone the same as
+ * the engine. What is written in the text comes from here and is checked before: never a value from
+ * whoever asks.
  */
 import type { SqlDialect } from "@mixto/connectors";
 import { AppError, zoneClock } from "@mixto/core";
@@ -13,13 +14,13 @@ import type { DataModel, DataModelDateKind } from "@mixto/core/data-model";
 import { addDays, dayNumber, isCalendarDate, isoWeekday } from "../dates";
 
 export interface ModelCalendarRules {
-  /** 1 lunes ... 7 domingo. */
+  /** 1 Monday ... 7 Sunday. */
   readonly weekStart: number;
-  /** Mes en que parte el año, 1 a 12. */
+  /** Month the year starts in, 1 to 12. */
   readonly yearStartMonth: number;
 }
 
-/** Cuántos bordes caben en una sentencia. Más días o períodos no se escriben. */
+/** How many edges fit in a statement. More days or periods are not written. */
 export const MODEL_MAX_PERIODS = 40_000;
 
 const PERIOD_LEVELS = ["day", "week", "month", "quarter", "year"] as const;
@@ -29,14 +30,14 @@ export function isPeriodLevel(level: string): level is PeriodLevel {
   return (PERIOD_LEVELS as readonly string[]).includes(level);
 }
 
-/** Los niveles propios del calendario del modelo, del más general al más detallado. */
+/** The own levels of the model's calendar, from the most general to the most detailed. */
 export function calendarLevels(model: DataModel): string[] {
   return model.time?.calendar?.levels.map((level) => level.name) ?? [];
 }
 
 /**
- * Si una tabla con un dato cada `grain` se puede cortar por `level`: cada período del nivel tiene
- * que contener períodos enteros de la tabla. Por hora no se corta en esta versión.
+ * Whether a table with a piece of data every `grain` can be cut by `level`: each period of the
+ * level has to contain whole periods of the table. There is no cutting by hour in this version.
  */
 export function canCut(model: DataModel, grain: string, level: string): boolean {
   if (level === "hour") return false;
@@ -45,7 +46,7 @@ export function canCut(model: DataModel, grain: string, level: string): boolean 
   if (grain === "quarter") return level === "year";
   const own = calendarLevels(model);
   const at = own.indexOf(grain);
-  // Un nivel propio se compone de los de abajo: caben en él los que van antes en la lista.
+  // An own level is composed of those below: those earlier in the list fit in it.
   if (at >= 0) return own.indexOf(level) >= 0 && own.indexOf(level) < at;
   return false;
 }
@@ -61,19 +62,22 @@ function monthStart(year: number, month: number): string {
   return `${String(shifted).padStart(4, "0")}-${String(inYear).padStart(2, "0")}-01`;
 }
 
-/** El primer día del período de `level` en que cae `day`. */
+/** The first day of the period of `level` that `day` falls in. */
 export function periodStart(day: string, level: PeriodLevel, rules: ModelCalendarRules): string {
   if (level === "day") return day;
   if (level === "week") return addDays(day, -((isoWeekday(day) - rules.weekStart + 7) % 7));
   const year = Number(day.slice(0, 4));
   const month = Number(day.slice(5, 7));
   if (level === "month") return monthStart(year, month);
-  // Meses que van desde que empezó el año del negocio.
+  // Months that go since the business year started.
   const into = (month - rules.yearStartMonth + 12) % 12;
   return monthStart(year, month - (level === "quarter" ? into % 3 : into));
 }
 
-/** El primer día del período siguiente al que empieza en `start`, o `null` si no se puede escribir. */
+/**
+ * The first day of the period following the one starting at `start`, or `null` if it cannot be
+ * written.
+ */
 export function nextPeriod(start: string, level: PeriodLevel): string | null {
   if (start >= "9998-01-01") return null;
   if (level === "day") return addDays(start, 1);
@@ -82,7 +86,7 @@ export function nextPeriod(start: string, level: PeriodLevel): string | null {
   return monthStart(Number(start.slice(0, 4)), Number(start.slice(5, 7)) + step);
 }
 
-// ── Lo que se escribe en el texto ──────────────────────────────────────────────────────
+// ── What is written in the text ──────────────────────────────────────────────────────
 
 const DATE_TEXT = /^\d{4}-\d{2}-\d{2}$/;
 const DATETIME_TEXT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z?$/;
@@ -92,7 +96,7 @@ function typeName(dialect: SqlDialect, key: "date" | "datetime" | "instant"): st
   return dialect.parameterTypes?.[key] ?? fallback[key];
 }
 
-/** Una fecha escrita en la consulta. Solo lo que el motor calculó o leyó, con su forma revisada. */
+/** A date written in the query. Only what the engine calculated or read, with its shape checked. */
 export function dateLiteral(dialect: SqlDialect, day: string): string {
   if (!DATE_TEXT.test(day) || !isCalendarDate(day)) {
     throw new AppError("internal", "A date written in the query is not a calendar date");
@@ -100,7 +104,7 @@ export function dateLiteral(dialect: SqlDialect, day: string): string {
   return `CAST('${day}' AS ${typeName(dialect, "date")})`;
 }
 
-/** Una fecha y hora: con `Z`, un instante; sin ella, hora de reloj. */
+/** A date and time: with `Z`, an instant; without it, a clock time. */
 export function datetimeLiteral(dialect: SqlDialect, value: string): string {
   if (!DATETIME_TEXT.test(value)) {
     throw new AppError("internal", "A time written in the query does not have its common form");
@@ -109,7 +113,7 @@ export function datetimeLiteral(dialect: SqlDialect, value: string): string {
   return `CAST('${value}' AS ${typeName(dialect, key)})`;
 }
 
-/** El primer momento de un día: para un instante, en la zona del modelo. */
+/** The first moment of a day: for an instant, in the model's zone. */
 export function dayStartLiteral(
   dialect: SqlDialect,
   day: string,
@@ -121,13 +125,15 @@ export function dayStartLiteral(
   return datetimeLiteral(dialect, start);
 }
 
-/** El día en que cae un valor leído de la fuente (`date`, o `datetime` local o instante). */
+/** The day a value read from the source falls on (`date`, or a local or instant `datetime`). */
 export function localDayOf(value: string, kind: DataModelDateKind, zone: string): string {
   if (kind === "local" || value.length === 10) return value.slice(0, 10);
   return zoneClock(zone).dateAt(new Date(value).getTime());
 }
 
-/** Cada tramo con lo suyo: uno más que los bordes que los separan, y el primero y el último no tienen fin. */
+/**
+ * Each stretch with its own: one more than the edges that separate them, and the first and last have no end.
+ */
 export function labelTree(x: string, bounds: readonly string[], labels: readonly string[]): string {
   const node = (from: number, to: number): string => {
     if (to - from === 1) return labels[from] ?? "NULL";
@@ -138,18 +144,18 @@ export function labelTree(x: string, bounds: readonly string[], labels: readonly
 }
 
 /**
- * La expresión que da, para el valor `x`, la etiqueta del tramo en que cae: `labels[i]` si
- * `bounds[i] <= x < bounds[i + 1]`. Nulo para un nulo y para lo que cae fuera de los bordes; lo
- * de fuera cumple la condición `outside`. Es un árbol: cada fila hace un puñado de comparaciones, haya los
- * tramos que haya.
+ * The expression that gives, for value `x`, the label of the stretch it falls in: `labels[i]` if
+ * `bounds[i] <= x < bounds[i + 1]`. Null for a null and for what falls outside the edges; what is outside
+ * meets the condition `outside`. It is a tree: each row makes a handful of comparisons, however many
+ * stretches there are.
  */
 export function bucketExpression(
   x: string,
   bounds: readonly string[],
   labels: readonly string[],
 ): { readonly value: string; readonly outside: string } {
-  // Sin ningún valor al preguntar por el rango no hay bordes: cualquiera que aparezca quedó fuera.
-  // El nulo dice su tipo: solo, una fuente lo lee como texto y no lo compara con una fecha.
+  // Without any value on asking for the range there are no edges: any that appears was left out.
+  // The null says its type: alone, a source reads it as text and does not compare it with a date.
   const none = { value: "CAST(NULL AS date)", outside: `${x} IS NOT NULL` };
   if (labels.length === 0 && bounds.length === 0) return none;
   if (bounds.length !== labels.length + 1) {
@@ -165,7 +171,7 @@ export function bucketExpression(
   };
 }
 
-/** Los días entre dos, los dos incluidos. */
+/** The days between two, both included. */
 export function daysBetween(from: string, to: string): string[] {
   const first = dayNumber(from);
   const count = dayNumber(to) - first + 1;

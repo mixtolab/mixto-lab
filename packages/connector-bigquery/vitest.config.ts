@@ -3,7 +3,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     environment: "node",
-    // La suite de conformidad genera pares de llaves y espera consultas lentas de mentira.
+    // The conformance suite generates key pairs and waits on fake slow queries.
     hookTimeout: 30_000,
   },
 });

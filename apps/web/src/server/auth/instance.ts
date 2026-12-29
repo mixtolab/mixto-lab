@@ -9,21 +9,21 @@ import { oidcLimitsFrom } from "./rate-limit";
 import { createSecurityLog, type SecurityLog } from "./security-log";
 import { type AuthService, createAuthService } from "./service";
 
-// Igual que la base: una sola instancia por proceso, también cuando los módulos se recargan.
+// The same as the database: a single instance per process, also when modules are reloaded.
 const holder = globalThis as typeof globalThis & {
   __mixtoAuth?: AuthService;
   __mixtoOidc?: Oidc | null;
   __mixtoSecurityLog?: SecurityLog;
 };
 
-/** La dirección de quien pide, para el registro de seguridad: solo si la instalación la configuró. */
+/** The address of whoever asks, for the security log: only if the installation configured it. */
 export function addressOfRequest(headers: Headers): string | null {
   return clientAddress(headers, getConfig());
 }
 
 /**
- * El registro de seguridad de este proceso. Es uno solo para toda la app: el tope de líneas por
- * ventana se cuenta aquí, así que dos instancias contarían cada una por su lado (ADR 0122).
+ * The security log of this process. There is a single one for the whole app: the cap of lines per
+ * window is counted here, so two instances would each count on their own (ADR 0122).
  */
 export function getSecurityLog(): SecurityLog {
   if (!holder.__mixtoSecurityLog) {
@@ -52,7 +52,7 @@ export function getAuthService(): AuthService {
   return holder.__mixtoAuth;
 }
 
-/** La entrada con proveedor de identidad, o nulo si la instalación no configuró uno. */
+/** The sign-in with identity provider, or null if the installation did not configure one. */
 export function getOidc(): Oidc | null {
   if (holder.__mixtoOidc === undefined) {
     const config = getConfig();
@@ -74,7 +74,7 @@ export function getOidc(): Oidc | null {
   return holder.__mixtoOidc;
 }
 
-/** Si las cookies van marcadas como seguras: cuando la app se sirve por https. */
+/** Whether cookies are marked as secure: when the app is served over https. */
 export function usesSecureCookies(): boolean {
   return servedOverHttps();
 }

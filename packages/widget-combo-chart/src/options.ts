@@ -1,6 +1,6 @@
 /**
- * Las opciones del combinado, leídas en el navegador sin Zod. Las listas son las mismas que usa el
- * esquema de `index.ts`; `options.test.ts` comprueba que los dos dan lo mismo.
+ * The combo options, read in the browser without Zod. The lists are the same ones the schema of
+ * `index.ts` uses; `options.test.ts` checks that both give the same.
  */
 import { flag, formOf, option, type ValueForm } from "@mixto/widgets-kit/choices";
 import { MAX_SERIES, type Marks, readMarks, readNames } from "@mixto/widgets-kit/series";
@@ -8,19 +8,19 @@ import { MAX_SERIES, type Marks, readMarks, readNames } from "@mixto/widgets-kit
 export { MAX_SERIES };
 
 export interface ComboOptions {
-  /** Las barras una encima de otra, en vez de lado a lado. */
+  /** The bars one on top of another, instead of side by side. */
   readonly stacked: boolean;
-  /** El nombre de cada serie de barras y de líneas, en el orden de su ranura. */
+  /** The name of each bar and line series, in the order of its slot. */
   readonly barNames: readonly string[];
   readonly lineNames: readonly string[];
   readonly showLegend: boolean;
-  /** La forma del eje de la izquierda (las barras) y la del de la derecha (las líneas). */
+  /** The shape of the left axis (the bars) and that of the right one (the lines). */
   readonly leftForm: ValueForm;
   readonly rightForm: ValueForm;
   readonly marks: Marks;
 }
 
-/** La forma de un eje, por su prefijo: `leftFormat`, `leftDecimals`, `leftAbbreviate`. */
+/** The shape of an axis, by its prefix: `leftFormat`, `leftDecimals`, `leftAbbreviate`. */
 const formAt = (options: unknown, side: "left" | "right"): ValueForm =>
   formOf({
     format: option(options, `${side}Format`),

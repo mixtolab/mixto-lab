@@ -1,27 +1,29 @@
 /**
- * La parte de un todo, escrita (ADR 0204). Es una sola regla para todo el producto: la usa la capa
- * en la etiqueta de una marca (un rectángulo, un tramo de una pila) y la usan los widgets en lo que
- * escriben fuera del lienzo (la lista de una dona), para que el mismo número se lea igual en los
- * dos lugares.
+ * The share of a whole, written (ADR 0204). It is a single rule for the whole product: the layer
+ * uses it in the label of a mark (a rectangle, a segment of a stack) and the widgets use it in what
+ * they write outside the canvas (the list of a donut), so that the same number reads the same in
+ * both places.
  */
 import { roundAsWritten, type ValueFormat } from "@mixto/core/format";
 
-/** Una parte se escribe como porcentaje con un decimal, como todo porcentaje calculado (ADR 0173). */
+/**
+ * A share is written as a percentage with one decimal, like every calculated percentage (ADR 0173).
+ */
 export const SHARE_SHAPE: ValueFormat = {
   kind: "percent",
   decimals: 1,
   compact: false,
 };
 
-/** Los decimales de la fracción que corresponden al porcentaje con los de `SHARE_SHAPE`. */
+/** The decimals of the fraction that correspond to the percentage with those of `SHARE_SHAPE`. */
 const FRACTION_DIGITS = 3;
-/** La mayor parte escrita que no es el todo: 99,9 %. */
+/** The largest written share that is not the whole: 99.9%. */
 const BELOW_WHOLE = 1 - 10 ** -FRACTION_DIGITS;
 
 /**
- * La parte como se lee: redondeada como se escribe, salvo que una parte que no es el todo nunca se
- * lee «100,0 %» (al lado de otra que diría «0,1 %», sumarían más de lo que hay). 99,96 % se lee
- * «99,9 %». Lo que no es un número finito se devuelve igual.
+ * The share as it is read: rounded as it is written, except that a share that is not the whole is
+ * never read "100.0%" (next to another that would say "0.1%", they would add up to more than there
+ * is). 99.96% reads "99.9%". What is not a finite number is returned as is.
  */
 export function shownShare(share: number): number {
   const rounded = roundAsWritten(share, FRACTION_DIGITS);

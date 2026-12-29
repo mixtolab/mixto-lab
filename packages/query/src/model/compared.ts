@@ -1,11 +1,11 @@
 /**
- * El período con que se compara una pregunta a un modelo (ADR 0162 y 0255): de qué rango sale, qué rango se
- * le pide a la fuente y con qué día actual se junta cada día del otro período.
+ * The period a question to a model is compared with (ADR 0162 and 0255): which range it comes from, which
+ * range is requested from the source and with which current day each day of the other period is joined.
  *
- * Las filas del otro período se leen como si hubieran pasado el día con que se comparan: así un corte por
- * día, semana, mes o nivel de un calendario propio cae en la misma fila de la respuesta, y un filtro del
- * calendario mira los mismos días en los dos. Nada más se mueve: el permiso, la vigencia de una relación y la
- * tasa de cambio son los del día verdadero de la fila.
+ * The rows of the other period are read as if they had happened on the day they are compared with: that way a
+ * cut by day, week, month or level of an own calendar falls in the same row of the response, and a calendar
+ * filter looks at the same days in both. Nothing else moves: the permission, the validity of a relationship
+ * and the exchange rate are those of the true day of the row.
  */
 import type { CommonType, SqlDialect } from "@mixto/connectors";
 import type { DataModelDateKind } from "@mixto/core/data-model";
@@ -26,42 +26,51 @@ import {
   periodStart,
 } from "./time";
 
-/** Una regla de comparación guardada, ya leída para el rango que se compara. */
+/** A stored comparison rule, already read for the range being compared. */
 export type ModelComparisonRule =
   | ShiftRule
   | { readonly kind: "calendar"; readonly alignment: CalendarAlignment };
 
-/** Cómo cae un día del otro período en un corte: el período de `level`, o el día con que se compara. */
+/**
+ * How a day of the other period falls in a cut: the period of `level`, or the day it is compared with.
+ */
 export type ComparedLevel = PeriodLevel | null;
 
 export interface ComparedPeriod {
   readonly current: DateRange;
-  /** Lo que se le pide a la fuente. `null`: ninguna fecha tiene con qué compararse. */
+  /** What is requested from the source. `null`: no date has anything to be compared with. */
   readonly fetch: DateRange | null;
-  /** El período actual todavía no termina. */
+  /** The current period has not ended yet. */
   readonly inProgress: boolean;
   readonly unpaired: {
-    /** Fechas del rango que no tienen con qué compararse: el 29 de febrero contra un año sin él. */
+    /**
+     * Dates of the range that have nothing to be compared with: 29 February against a year without
+     * it.
+     */
     readonly current: readonly string[];
-    /** Fechas del otro período que no se comparan con ninguna: del 29 al 31 de enero contra febrero. */
+    /**
+     * Dates of the other period that are not compared with any: from 29 to 31 January against February.
+     */
     readonly compared: readonly string[];
   };
-  /** Solo cuentan los días que son pareja de alguno: un calendario con parejas salteadas. */
+  /** Only the days that are the pair of some count: a calendar with scattered pairs. */
   readonly onlyPaired: boolean;
-  /** El día actual de cada día del otro período. */
+  /** The current day of each day of the other period. */
   readonly exact: ReadonlyMap<string, string>;
-  /** Lo mismo, con los días que sobran al final de un mes puestos en su último día. */
+  /** The same, with the days left over at the end of a month placed on its last day. */
   readonly near: ReadonlyMap<string, string>;
 }
 
-/** Los niveles hechos de meses enteros: ahí un mes se compara entero, tenga los días que tenga. */
+/** The levels made of whole months: there a month is compared whole, however many days it has. */
 const OF_MONTHS: ReadonlySet<string> = new Set(["month", "quarter", "year"]);
 
-/** Si un corte de ese nivel deja fuera los días que no se comparan con ninguno. */
+/** Whether a cut of that level leaves out the days that are not compared with any. */
 export const dropsUnpaired = (level: ComparedLevel): boolean =>
   level === null || !OF_MONTHS.has(level);
 
-/** El rango de días que pide la pregunta en la fecha común. Hace falta con principio y fin. */
+/**
+ * The range of days the question asks for in the common date. It is needed with a start and an end.
+ */
 function questionRange({ model, question }: Prepared): DateRange {
   const field = model.time?.dimension ?? "";
   let from: string | null = null;
@@ -100,7 +109,7 @@ function questionRange({ model, question }: Prepared): DateRange {
         until(day(filter.value[1]));
         break;
       default:
-        // Una lista de días sueltos, o todos menos uno, no es un período que se pueda mover.
+        // A list of loose days, or all but one, is not a period that can be moved.
         refuse();
     }
   }
@@ -130,16 +139,19 @@ async function planFor(prepared: Prepared, current: DateRange): Promise<PeriodPl
   }
 }
 
-/** El período de comparación de la pregunta, o `null` si no compara. `today`: en la zona del modelo. */
+/**
+ * The comparison period of the question, or `null` if it does not compare. `today`: in the model's
+ * zone.
+ */
 export async function comparedPeriod(
   prepared: Prepared,
   today: string,
 ): Promise<ComparedPeriod | null> {
   if (prepared.question.compare === null) return null;
   const current = questionRange(prepared);
-  // Un rango al revés no tiene ningún día: tampoco con qué compararse.
+  // A reversed range has no day: nor anything to be compared with.
   const empty = rangeLength(current) < 1;
-  // Antes de recorrer los días: que quepan.
+  // Before walking the days: that they fit.
   const days = empty ? [] : daysBetween(current.from, current.to);
   const plan = empty ? null : await planFor(prepared, current);
   const fetch = plan?.fetch ?? null;
@@ -160,10 +172,11 @@ export async function comparedPeriod(
       last = pair;
       continue;
     }
-    // Con parejas salteadas, los días de en medio no son parte de la comparación.
+    // With scattered pairs, the days in between are not part of the comparison.
     if (plan?.only !== null) continue;
     left.push(day);
-    // Al correr por meses solo sobran días al final de uno, detrás de los que sí tienen pareja.
+    // On shifting by months days are only left over at the end of one, after those that do have a
+    // pair.
     if (last !== null) near.set(day, last);
   }
   return {
@@ -177,7 +190,7 @@ export async function comparedPeriod(
   };
 }
 
-/** El día actual que lleva en un corte un día del otro período, o `null` si no va en ninguno. */
+/** The current day a day of the other period takes in a cut, or `null` if it goes in none. */
 function placed(
   period: ComparedPeriod,
   level: ComparedLevel,
@@ -191,7 +204,7 @@ function placed(
   };
 }
 
-/** Los valores del corte que tienen algún día con que compararse. */
+/** The values of the cut that have some day to be compared with. */
 export function comparedLabels(
   period: ComparedPeriod,
   level: ComparedLevel,
@@ -203,8 +216,9 @@ export function comparedLabels(
 }
 
 /**
- * Si los períodos de una tabla con un dato cada `grain` se comparan enteros: cada período del otro lado
- * tiene que caer, completo, en uno solo de este. Un mes contra siete días atrás no.
+ * Whether the periods of a table with a piece of data every `grain` are compared whole: each period of
+ * the other side has to fall, complete, in a single one of this one. A month against seven days back
+ * does not.
  */
 export function keepsGrain(
   period: ComparedPeriod,
@@ -223,7 +237,9 @@ export function keepsGrain(
   });
 }
 
-/** Una fecha de la fuente, corrida tantos días. `null`: la fuente no dice cómo se escribe. */
+/**
+ * A date of the source, shifted so many days. `null`: the source does not say how it is written.
+ */
 function shifted(dialect: SqlDialect): ((date: string, days: number) => string) | null {
   const { whole, add_days: add } = dialect.formulas ?? {};
   if (whole === undefined || add === undefined) return null;
@@ -233,15 +249,20 @@ function shifted(dialect: SqlDialect): ((date: string, days: number) => string) 
   };
 }
 
-/** La fecha de las filas del otro período, como la entrega la fuente. */
+/** The date of the rows of the other period, as the source delivers it. */
 export interface RawDate {
   readonly type: CommonType;
   readonly kind: DataModelDateKind;
-  /** El primer y el último día con filas al preguntar, o `null` si no había: fuera de ellos no se escribe nada. */
+  /**
+   * The first and last day with rows on asking, or `null` if there were none: nothing outside them is
+   * written.
+   */
   readonly within: readonly [string, string] | null;
 }
 
-/** Los días que se escriben: los del otro período que además tienen filas. Ninguno si termina antes de empezar. */
+/**
+ * The days that are written: those of the other period that also have rows. None if it ends before starting.
+ */
 function written(fetch: DateRange | null, within: RawDate["within"]): DateRange {
   if (fetch === null || within === null) return { from: "9999-12-31", to: "0001-01-01" };
   const [first, last] = within;
@@ -250,7 +271,7 @@ function written(fetch: DateRange | null, within: RawDate["within"]): DateRange 
   return { from, to };
 }
 
-/** Cómo se lee la fecha de una fila para saber su día, y desde dónde empieza cada día escrito igual que ella. */
+/** How the date of a row is read to know its day, and from where each day written the same as it starts. */
 function dayReader(dialect: SqlDialect, zone: string, { type, kind }: RawDate) {
   const instant = type === "datetime" && kind === "instant";
   const named = dialect.parameterTypes?.date ?? "date";
@@ -262,9 +283,10 @@ function dayReader(dialect: SqlDialect, zone: string, { type, kind }: RawDate) {
 }
 
 /**
- * Una expresión sobre la fecha de una fila del otro período: `write` de lo que `at` dice de su día. Los días
- * seguidos con lo mismo van en un solo tramo. Se escriben solo los que tienen filas, porque un rango de décadas
- * sobre dos años de datos serían miles de tramos vacíos; `outside` dice si llegó una fila que quedó fuera.
+ * An expression over the date of a row of the other period: `write` of what `at` says of its day. Consecutive
+ * days with the same go in a single stretch. Only those that have rows are written, because a range of
+ * decades over two years of data would be thousands of empty stretches; `outside` says whether a row arrived
+ * that was left outside.
  */
 function byRuns<T extends string | number>(
   dialect: SqlDialect,
@@ -293,16 +315,16 @@ function byRuns<T extends string | number>(
       value === null ? `CAST(NULL AS ${named})` : write(value, x),
     );
     const { value, outside } = bucketExpression(x, bounds, labels);
-    // Sin período con que comparar no se lee ninguna fila, y ninguna puede haber quedado fuera.
+    // Without a period to compare with no row is read, and none can have been left outside.
     return { value, outside: fetch === null ? null : outside };
   };
 }
 
 /**
- * Cómo se escribe, para la fuente, en qué corte cae una fecha del otro período. Por día se escribe cuántos
- * días se corre, y no cada día: una condición por día se copia en cada lugar que la usa, y una fuente que
- * compila sus consultas tarda más en prepararla que en sumar. Un instante no se corre: su día lo dicen los
- * bordes de la zona del modelo, como en todo corte por día.
+ * How it is written, for the source, in which cut a date of the other period falls. By day, how many days
+ * it shifts is written, and not each day: a condition per day is copied in each place that uses it, and a
+ * source that compiles its queries takes longer to prepare it than to add up. An instant is not shifted:
+ * its day is said by the edges of the model's zone, as in every cut by day.
  */
 export function comparedDay(
   dialect: SqlDialect,
@@ -326,9 +348,9 @@ export function comparedDay(
 }
 
 /**
- * Uno en las filas que se comparan con algún día, y cero en las demás. `null` si todos los días tienen pareja.
- * Los que no la tienen se escriben solo si tienen filas (`value` es `null` si ninguno): una fila de otro día
- * llegó después de preguntar por el rango, y `outside` la marca.
+ * One in the rows that are compared with some day, and zero in the rest. `null` if every day has a pair.
+ * Those that do not are written only if they have rows (`value` is `null` if none): a row of another day
+ * arrived after asking for the range, and `outside` marks it.
  */
 export function hasPair(
   dialect: SqlDialect,

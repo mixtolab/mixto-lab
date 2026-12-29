@@ -1,57 +1,59 @@
 /**
- * Cómo se guarda una contraseña (ADR 0096). Es el único lugar que la transforma o la compara: la
- * librería de autenticación, crear una cuenta, cambiar la contraseña y usar un enlace pasan por
- * aquí.
+ * How a password is stored (ADR 0096). It is the only place that transforms or compares it: the
+ * authentication library, creating an account, changing the password and using a link go through
+ * here.
  *
- * - **Formato de hoy.** scrypt con el costo que recomienda OWASP (N = 2^17, r = 8, p = 1, unos
- *   128 MiB por intento), una sal al azar de 16 bytes y 32 bytes de resultado. Se guarda en el
- *   formato PHC, con los parámetros a la vista: `$scrypt$ln=17,r=8,p=1$<sal>$<resultado>`, en
- *   base64 sin relleno. Comparar lee los parámetros de lo guardado, así que subir el costo mañana
- *   no exige migrar nada: lo guardado con el costo de antes sigue entrando y se rehace al entrar.
- * - **Formato viejo**, el que dejaba la librería hasta el ADR 0096: `<sal>:<resultado>`, en hex,
- *   con N = 16384, r = 16, p = 1 y 64 bytes, y la sal usada como texto (sus 32 caracteres hex, no
- *   los 16 bytes). Sigue entrando, y `needsRehash` dice que hay que rehacerlo.
- * - Antes de transformarla, la contraseña pasa por NFKC, igual que en el formato viejo: la misma
- *   contraseña escrita con otro teclado da lo mismo.
- * - Toda comparación hace el trabajo de una de hoy, sea cual sea lo guardado: el formato viejo, un
- *   formato de hoy con menos costo o algo que no se reconoce. Lo que le falta a lo guardado se
- *   completa con otra transformación, a continuación (ver `fill`). Si no, el tiempo de la entrada
- *   diría qué correos tienen cuenta: la librería, cuando el correo no existe, transforma la
- *   contraseña con el costo de hoy (SA-05).
- * - Cada transformación o comparación toma un turno y lo tiene hasta terminar (ver `createTurns`).
- *   Hay `PASSWORD_TURNS` turnos por proceso; las demás esperan en fila, en el orden en que
- *   llegaron. Así nada se mete entre los dos pasos de una comparación, y los hilos que no son de
- *   un turno quedan para el resto del proceso.
- * - La fila tiene un largo máximo, `PASSWORD_QUEUE_MAX` (ADR 0133). Lo que llega con la fila
- *   llena se rechaza en el acto con `PasswordQueueFull`, sin transformar nada: nadie espera detrás
- *   de más de `PASSWORD_QUEUE_MAX` otras. Es lo que pasa por omisión; quien ya probó quién es (una
- *   sesión abierta, un enlace, una invitación) puede pedir esperar su turno (`whenFull: "wait"`).
+ * - **Today's format.** scrypt with the cost OWASP recommends (N = 2^17, r = 8, p = 1, about 128
+ *   MiB per attempt), a random 16-byte salt and a 32-byte result. It is stored in the PHC format,
+ *   with the parameters in sight: `$scrypt$ln=17,r=8,p=1$<salt>$<result>`, in base64 without
+ *   padding. Comparing reads the parameters of what is stored, so raising the cost tomorrow does
+ *   not require migrating anything: what is stored with the earlier cost still gets in and is
+ *   redone on signing in.
+ * - **Old format**, the one the library left until ADR 0096: `<salt>:<result>`, in hex, with N =
+ *   16384, r = 16, p = 1 and 64 bytes, and the salt used as text (its 32 hex characters, not the 16
+ *   bytes). It still gets in, and `needsRehash` says it has to be redone.
+ * - Before transforming it, the password goes through NFKC, the same as in the old format: the same
+ *   password typed with another keyboard gives the same.
+ * - Every comparison does the work of one of today, whatever is stored: the old format, a today's
+ *   format with less cost or something not recognized. What the stored one lacks is completed with
+ *   another transformation, right after (see `fill`). If not, the sign-in time would say which
+ *   emails have an account: the library, when the email does not exist, transforms the password
+ *   with today's cost (SA-05).
+ * - Each transformation or comparison takes a turn and holds it until it finishes (see
+ *   `createTurns`). There are `PASSWORD_TURNS` turns per process; the others wait in a queue, in
+ *   the order they arrived. That way nothing gets in between the two steps of a comparison, and the
+ *   threads not of a turn are left for the rest of the process.
+ * - The queue has a maximum length, `PASSWORD_QUEUE_MAX` (ADR 0133). What arrives with the queue
+ *   full is rejected right away with `PasswordQueueFull`, without transforming anything: nobody
+ *   waits behind more than `PASSWORD_QUEUE_MAX` others. That is what happens by default; whoever
+ *   already proved who they are (an open session, a link, an invitation) may ask to wait their turn
+ *   (`whenFull: "wait"`).
  */
 import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { brandErrorClass, hasErrorBrand } from "@mixto/core";
 import { SCRYPT_COST, type ScryptCost, scryptWork as work } from "./password-cost";
 
-// El costo vive en `password-cost.ts`, que no importa nada (ver allí por qué); aquí se vuelve a
-// exportar, y el `vi.mock` del costo chico reemplaza este `SCRYPT_COST`.
+// The cost lives in `password-cost.ts`, which imports nothing (see there why); here it is exported
+// again, and the `vi.mock` of the small cost replaces this `SCRYPT_COST`.
 export { SCRYPT_COST, type ScryptCost } from "./password-cost";
 
 const SALT_BYTES = 16;
 const KEY_BYTES = 32;
 
 /**
- * Lo que se acepta al leer un formato de hoy. Fuera de esto no se compara: unos parámetros
- * absurdos en la base no deben pedirle al proceso gigas de memoria ni minutos de trabajo.
+ * What is accepted on reading a today's format. Outside this it is not compared: absurd parameters
+ * in the database must not ask the process for gigabytes of memory or minutes of work.
  */
 const LIMITS = { ln: [10, 22], r: [1, 32], p: [1, 16] } as const;
 
 /**
- * Tope del trabajo al comparar: 8 veces el de hoy, unos 1 GiB de memoria a lo más. Deja subir el
- * costo más adelante (sube con `SCRYPT_COST`) y corta, por ejemplo, ln = 22 con r = 32, que está
- * dentro de los rangos pero pediría 16 GiB.
+ * Cap of the work on comparing: 8 times today's, about 1 GiB of memory at most. It lets the cost be
+ * raised later (it rises with `SCRYPT_COST`) and cuts, for example, ln = 22 with r = 32, which is
+ * within the ranges but would ask for 16 GiB.
  */
 const MAX_WORK = 8 * work(SCRYPT_COST);
 
-/** El formato que dejaba la librería: N = 16384, r = 16, p = 1, 64 bytes. */
+/** The format the library left: N = 16384, r = 16, p = 1, 64 bytes. */
 const LEGACY = { N: 16_384, r: 16, p: 1, keyBytes: 64 } as const;
 const LEGACY_FORMAT = /^([0-9a-f]{32}):([0-9a-f]{128})$/;
 
@@ -59,45 +61,47 @@ const CURRENT_FORMAT =
   /^\$scrypt\$ln=(\d{1,2}),r=(\d{1,2}),p=(\d{1,2})\$([A-Za-z0-9+/]{1,64})\$([A-Za-z0-9+/]{1,128})$/;
 
 /**
- * Cuántas contraseñas se transforman o comparan a la vez en el proceso (propuesta de la revisión,
- * ADR 0096). Cada turno ocupa un hilo de libuv y hasta 128 MiB mientras dura.
+ * How many passwords are transformed or compared at once in the process (proposal of the review,
+ * ADR 0096). Each turn takes a libuv thread and up to 128 MiB while it lasts.
  *
- * Son 2 de los 4 hilos que libuv trae de fábrica. Con un turno por hilo, el segundo paso de una
- * comparación encuentra su hilo libre apenas termina el primero, y quedan 2 hilos para lo demás
- * que los usa (leer archivos, resolver nombres). Supone que libuv tiene por lo menos 2 hilos; con
- * `UV_THREADPOOL_SIZE=1` dos turnos se reparten el hilo, y lo que tarda una comparación vuelve a
- * depender, en hasta una transformación, de lo que había guardado. No se pierde nada.
+ * They are 2 of the 4 threads libuv brings from the factory. With one turn per thread, the second
+ * step of a comparison finds its thread free as soon as the first ends, and 2 threads are left for
+ * the other things that use them (reading files, resolving names). It assumes libuv has at least 2
+ * threads; with `UV_THREADPOOL_SIZE=1` two turns share the thread, and what a comparison takes
+ * depends again, by up to one transformation, on what was stored. Nothing is lost.
  */
 export const PASSWORD_TURNS = 2;
 
 /**
- * Cuántas pueden esperar en la fila del proceso, además de las `PASSWORD_TURNS` que corren (ADR
- * 0133). Pasado esto, una entrada se rechaza en el acto.
+ * How many can wait in the process queue, besides the `PASSWORD_TURNS` running (ADR 0133). Past
+ * this, a sign-in is rejected right away.
  *
- * Tiene que caber lo que una sola dirección puede lanzar a la vez antes de que la frene su límite
- * (`ADDRESS_THROTTLE.maxFailures`, 30, contados antes de comparar): así una dirección sola no llena
- * la fila y deja afuera a las demás (la regla del ADR 0125: ningún cupo compartido cabe en el de
- * una sola fuente). Lo exige una prueba. Con el costo de hoy una entrada tarda unos 270 ms; con 2
- * turnos, la última de la fila espera 16 rondas, unos 4,6 s.
+ * It has to fit what a single address can throw at once before its limit slows it
+ * (`ADDRESS_THROTTLE.maxFailures`, 30, counted before comparing): that way a single address does
+ * not fill the queue and leave the others out (the rule of ADR 0125: no shared quota fits within
+ * that of a single source). A test demands it. With today's cost a sign-in takes about 270 ms; with
+ * 2 turns, the last one of the queue waits 16 rounds, about 4.6 s.
  */
 export const PASSWORD_QUEUE_MAX = 32;
 
-/** La marca de un `PasswordQueueFull`, la misma en cada copia de este módulo (ver `AppError`). */
+/** The brand of a `PasswordQueueFull`, the same in every copy of this module (see `AppError`). */
 const QUEUE_FULL_BRAND = Symbol.for("mixto.auth.PasswordQueueFull");
 
 /**
- * La fila estaba llena: no se transformó ni se comparó nada.
+ * The queue was full: nothing was transformed or compared.
  *
- * Se reconoce por su marca y no por la identidad de la clase. La fila es una sola por proceso (la
- * de la copia de este módulo que se cargó primero), pero la app carga este módulo más de una vez:
- * el paso previo, las pantallas y las rutas traen cada una su copia. El rechazo lo lanza la copia
- * dueña de la fila y lo atrapa la que armó la entrada, que puede ser otra. Sin la marca, esa otra
- * no lo reconocería: la entrada terminaría en un error sin atrapar y el intento quedaría contado.
+ * It is recognized by its brand and not by the identity of the class. There is a single queue per
+ * process (that of the copy of this module that loaded first), but the app loads this module more
+ * than once: the pre-step, the screens and the routes each bring their copy. The copy that owns the
+ * queue throws the rejection and the one that built the sign-in catches it, which may be another.
+ * Without the brand, that other one would not recognize it: the sign-in would end in an uncaught
+ * error and the attempt would stay counted.
  */
 export class PasswordQueueFull extends Error {
   /**
-   * `instanceof PasswordQueueFull` mira la marca, así vale entre copias del módulo. La clase no tiene
-   * hijas: una hija heredaría esta misma pregunta y tendría que declarar su propia marca.
+   * `instanceof PasswordQueueFull` looks at the brand, so it holds between copies of the module. The
+   * class has no children: a child would inherit this same question and would have to declare its own
+   * brand.
    */
   static override [Symbol.hasInstance](value: unknown): boolean {
     return hasErrorBrand(value, QUEUE_FULL_BRAND);
@@ -112,25 +116,25 @@ export class PasswordQueueFull extends Error {
 brandErrorClass(PasswordQueueFull.prototype, QUEUE_FULL_BRAND);
 
 /**
- * Qué hacer si la fila está llena: rechazar (`"reject"`, lo de siempre) o esperar el turno igual
- * (`"wait"`), solo para quien ya probó quién es por otro lado.
+ * What to do if the queue is full: reject (`"reject"`, the usual) or wait for the turn anyway
+ * (`"wait"`), only for whoever already proved who they are by another way.
  */
 export interface TurnOptions {
   whenFull?: "reject" | "wait";
 }
 
 /**
- * Corre algo dentro de un turno: espera el suyo, corre y lo entrega al que sigue. Con la fila
- * llena rechaza con `PasswordQueueFull` sin correr nada, salvo que se pida esperar.
+ * Runs something inside a turn: waits for its own, runs and hands it to the next one. With the
+ * queue full it rejects with `PasswordQueueFull` without running anything, unless asked to wait.
  */
 export type Turns = <T>(run: () => Promise<T>, options?: TurnOptions) => Promise<T>;
 
 /**
- * Turnos en fila. A lo más `limit` corren a la vez; los demás esperan en el orden en que llegaron,
- * y quien termina le entrega su turno al primero de la fila (nadie se cuela). El turno se entrega
- * también si lo que corría falló. En la fila esperan a lo más `maxWaiting`: mirar el largo y
- * ponerse en la fila pasan en el mismo paso, sin nada entre medio, así que lo que llega a la vez
- * no la pasa de largo.
+ * Turns in a queue. At most `limit` run at once; the others wait in the order they arrived, and
+ * whoever finishes hands their turn to the first of the queue (nobody cuts in). The turn is handed
+ * over also if what was running failed. At most `maxWaiting` wait in the queue: looking at the
+ * length and joining the queue happen in the same step, with nothing in between, so what arrives at
+ * once does not go past it.
  */
 export function createTurns(limit: number, maxWaiting: number): Turns {
   let free = limit;
@@ -150,8 +154,8 @@ export function createTurns(limit: number, maxWaiting: number): Turns {
   };
 }
 
-// Igual que la base y la sesión: una sola fila por proceso, también cuando el módulo se carga más
-// de una vez.
+// The same as the database and the session: a single queue per process, also when the module is
+// loaded more than once.
 const holder = globalThis as typeof globalThis & { __mixtoPasswordTurns?: Turns };
 
 function processTurns(): Turns {
@@ -159,7 +163,7 @@ function processTurns(): Turns {
   return holder.__mixtoPasswordTurns;
 }
 
-/** Transforma con scrypt. Es la pieza que las pruebas cuentan; todo lo demás llama a esta. */
+/** Transforms with scrypt. It is the piece the tests count; everything else calls this one. */
 export type Derive = (
   password: string,
   salt: Buffer | string,
@@ -168,7 +172,7 @@ export type Derive = (
 
 export const deriveWithScrypt: Derive = (password, salt, { N, r, p, keyBytes }) =>
   new Promise((resolve, reject) => {
-    // scrypt pide 128·r·(N + p + 2) bytes; Node corta en 32 MiB si no se le dice otra cosa.
+    // scrypt asks for 128·r·(N + p + 2) bytes; Node cuts at 32 MiB if not told otherwise.
     const maxmem = 128 * r * (N + p + 2) + 1024 * 1024;
     scrypt(password.normalize("NFKC"), salt, keyBytes, { N, r, p, maxmem }, (error, key) => {
       if (error) reject(error);
@@ -195,7 +199,9 @@ function within(value: number, [min, max]: readonly [number, number]): boolean {
   return Number.isInteger(value) && value >= min && value <= max;
 }
 
-/** Lee lo guardado. Nulo si no es ninguno de los dos formatos o trae parámetros fuera de rango. */
+/**
+ * Reads what is stored. Null if it is neither of the two formats or brings parameters out of range.
+ */
 function parse(stored: string): Parsed | ParsedLegacy | null {
   const legacy = LEGACY_FORMAT.exec(stored);
   if (legacy?.[1] && legacy[2]) {
@@ -227,23 +233,25 @@ const sameBytes = (a: Buffer, b: Buffer) => a.length === b.length && timingSafeE
 
 export interface PasswordHasher {
   /**
-   * Transforma una contraseña nueva con el costo de hoy, con su sal y sus parámetros. Con la fila
-   * llena lanza `PasswordQueueFull`, salvo `whenFull: "wait"`.
+   * Transforms a new password with today's cost, with its salt and its parameters. With the queue
+   * full it throws `PasswordQueueFull`, unless `whenFull: "wait"`.
    */
   hashPassword(password: string, options?: TurnOptions): Promise<string>;
   /**
-   * Dice si la contraseña es la guardada, en cualquiera de los dos formatos. Con la fila llena
-   * lanza `PasswordQueueFull`, salvo `whenFull: "wait"`; nada más la hace lanzar.
+   * Says whether the password is the stored one, in either of the two formats. With the queue full
+   * it throws `PasswordQueueFull`, unless `whenFull: "wait"`; nothing else makes it throw.
    */
   verifyPassword(stored: string, password: string, options?: TurnOptions): Promise<boolean>;
-  /** Dice si lo guardado no está en el formato de hoy con el costo de hoy: hay que rehacerlo. */
+  /**
+   * Says whether what is stored is not in today's format with today's cost: it has to be redone.
+   */
   needsRehash(stored: string): boolean;
 }
 
 /**
- * Arma el transformador con un costo. La app usa el de `SCRYPT_COST`; las pruebas que cuentan
- * intentos, uno menor (`./testing/cheap-password-hash`), con el mismo código. Todos comparten los
- * turnos del proceso, salvo que se les pasen otros.
+ * Builds the transformer with a cost. The app uses that of `SCRYPT_COST`; tests that count
+ * attempts, a smaller one (`./testing/cheap-password-hash`), with the same code. All share the
+ * process turns, unless others are passed.
  */
 export function createPasswordHasher(
   cost: ScryptCost = SCRYPT_COST,
@@ -254,24 +262,24 @@ export function createPasswordHasher(
   const today = work(cost);
 
   /**
-   * Completa el trabajo de una comparación de hoy. `done` es el trabajo (N·r·p) que ya se hizo con
-   * lo guardado; lo que falta se transforma con el N y el p de hoy y un r más chico, y se descarta.
-   * Con el formato viejo, que hace la cuarta parte, el r es 6 de 8.
+   * Completes the work of a today's comparison. `done` is the work (N·r·p) already done with what
+   * is stored; what is missing is transformed with today's N and p and a smaller r, and discarded.
+   * With the old format, which does a quarter, r is 6 of 8.
    *
-   * Va después de la comparación y no a la vez, dentro del mismo turno. Así cada comparación
-   * ocupa un solo hilo y suma el mismo trabajo que una de hoy, y ninguna otra transformación se le
-   * mete entre los dos pasos. Las dos cosas hacen falta:
-   * - a la vez, un formato viejo hacía 1,25 veces el trabajo en dos hilos, y tardaba lo mismo solo
-   *   si había un hilo libre;
-   * - a continuación pero sin turno, el segundo paso quedaba detrás de todo lo que hubiera llegado
-   *   mientras corría el primero, y una ráfaga lanzada justo después lo delataba.
+   * It goes after the comparison and not at the same time, inside the same turn. That way each
+   * comparison takes a single thread and adds the same work as one of today, and no other
+   * transformation gets in between the two steps. Both things are needed:
+   * - at the same time, an old format did 1.25 times the work on two threads, and took the same
+   *   only if there was a free thread;
+   * - right after but without a turn, the second step was left behind everything that had arrived
+   *   while the first ran, and a burst launched right after gave it away.
    *
-   * El r se redondea hacia arriba: nunca se hace menos trabajo que hoy. Lo guardado con más
-   * trabajo que el de hoy no se completa con nada.
+   * r is rounded up: less work than today is never done. What is stored with more work than today's
+   * is not completed with anything.
    *
-   * scrypt solo acepta N menor que 2^(16·r). Si falta poco y el r sale tan chico que el N de hoy
-   * no cabe, se baja N a la mitad y se dobla r: es el mismo trabajo, y el relleno nunca lanza por
-   * sus parámetros.
+   * scrypt only accepts N smaller than 2^(16·r). If little is missing and r comes out so small that
+   * today's N does not fit, N is halved and r is doubled: it is the same work, and the filler never
+   * throws because of its parameters.
    */
   const fill = async (password: string, done: number): Promise<void> => {
     let { N } = current;
@@ -303,7 +311,7 @@ export function createPasswordHasher(
         const params =
           parsed.kind === "current" ? scryptParams(parsed.cost, parsed.key.length) : LEGACY;
         const key = await derive(password, parsed.salt, params);
-        // Entre o no entre: lo que tarda no dice con qué costo estaba guardada.
+        // Whether it gets in or not: how long it takes does not say with what cost it was stored.
         await fill(password, params.N * params.r * params.p);
         return sameBytes(key, parsed.key);
       }, options);

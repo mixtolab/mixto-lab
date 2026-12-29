@@ -8,13 +8,13 @@ import { currentMode } from "@/server/preferences";
 import "./globals.css";
 
 /**
- * Las letras de fábrica, servidas desde la app (ADR 0144 y 0222). No se aplican aquí: qué letra se
- * usa lo dice el tema guardado, que las nombra como `Geist` y `GeistMono`. Next toma el nombre de
- * familia del nombre de la constante, así que no se cambian sin cambiar el tema de fábrica (lo
- * comparan `src/factory-font.test.ts` y el recorrido `e2e/letra.spec.ts`).
+ * The factory fonts, served from the app (ADR 0144 and 0222). They are not applied here: which font
+ * is used is said by the saved theme, which names them as `Geist` and `GeistMono`. Next takes the
+ * family name from the constant name, so they are not changed without changing the factory theme
+ * (`src/factory-font.test.ts` and the `e2e/letra.spec.ts` walkthrough compare them).
  *
- * `optional`: el texto nunca salta de una letra a otra. Si el archivo, que va precargado, no
- * llega a tiempo, ese documento se queda con la letra de respaldo; el siguiente ya lo tiene.
+ * `optional`: the text never jumps from one font to another. If the file, which is preloaded, does
+ * not arrive in time, that document stays with the fallback font; the next one already has it.
  */
 const Geist = localFont({
   src: "../fonts/geist/geist-variable.woff2",
@@ -24,7 +24,7 @@ const Geist = localFont({
   adjustFontFallback: false,
 });
 
-/** La de código y consultas: no se precarga, solo se pide donde se usa. */
+/** That of code and queries: it is not preloaded, it is only requested where used. */
 const GeistMono = localFont({
   src: "../fonts/geist/geist-mono-variable.woff2",
   weight: "100 900",
@@ -34,14 +34,14 @@ const GeistMono = localFont({
   preload: false,
 });
 
-/** La de Tinta: un tema de las versiones 1 o 2 que cambió algo la conserva (ADR 0213). */
+/** Tinta's: a theme of versions 1 or 2 that changed something keeps it (ADR 0213). */
 const Outfit = localFont({
   src: "../fonts/outfit/outfit-variable.woff2",
   weight: "100 900",
   display: "optional",
   variable: "--font-tinta",
   adjustFontFallback: false,
-  // Solo la piden los temas que la nombran: precargarla la haría bajar a todos.
+  // Only the themes that name it ask for it: preloading it would make everyone download it.
   preload: false,
 });
 
@@ -51,8 +51,8 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /**
- * Raíz de la app: idioma y modo de color de la persona. El tema (los colores) lo pone cada
- * grupo de pantallas, porque depende del espacio de trabajo.
+ * App root: language and color mode of the person. The theme (the colors) is set by each group of
+ * screens, because it depends on the workspace.
  */
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const [locale, mode] = await Promise.all([getLocale(), currentMode()]);

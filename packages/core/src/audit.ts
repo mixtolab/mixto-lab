@@ -1,7 +1,7 @@
 /**
- * Acciones que dejan una fila en el registro de auditoría. Es una lista cerrada: cada tarea que
- * agrega un cambio nuevo suma aquí su acción y su texto en los dos idiomas. Los nombres no
- * cambian una vez publicados, porque las filas viejas los conservan.
+ * Actions that leave a row in the audit log. It is a closed list: each task that adds a new change
+ * adds its action here, and its text in both languages. The names do not change once published,
+ * because the old rows keep them.
  */
 export const AUDIT_ACTIONS = [
   "workspace.created",
@@ -32,31 +32,31 @@ export const AUDIT_ACTIONS = [
   "dataset.schema_changed",
   "file_upload.created",
   "file_upload.deleted",
-  // Tarea 19 de F1 (ADR 0043): la lista de acciones de F1 se cierra aquí.
+  // F1 task 19 (ADR 0043): the list of F1 actions is closed here.
   "cache.invalidated",
   "connection.tested",
   "connection.catalog_refreshed",
   "dataset.prewarm_changed",
   "query_run.pruned",
   "file_upload.expired",
-  // Pantalla de cuenta (ADR 0060).
+  // Account screen (ADR 0060).
   "account.password_changed",
   "account.sessions_closed",
   "member.sessions_closed",
-  // Umbral de aviso de lectura (ADR 0090): corrió sobre el umbral sin nadie que confirmara.
+  // Read warning threshold (ADR 0090): it ran over the threshold with nobody to confirm.
   "query_run.read_unconfirmed",
-  // Recifrado de los secretos guardados al rotar la llave maestra (ADR 0113).
+  // Re-encryption of the stored secrets when the master key is rotated (ADR 0113).
   "secrets.resealed",
-  // F2, tarea 5 (ADR 0159).
+  // F2, task 5 (ADR 0159).
   "page.created",
   "page.version_saved",
   "page.published",
-  // Cambiar la ficha de una página (ADR 0252).
+  // Changing a page's details (ADR 0252).
   "page.renamed",
-  // Borrar una página y traerla de vuelta (ADR 0252).
+  // Deleting a page and bringing it back (ADR 0252).
   "page.deleted",
   "page.restored",
-  // F2, tarea 7 (ADR 0162).
+  // F2, task 7 (ADR 0162).
   "comparison_rule.created",
   "comparison_rule.updated",
   "comparison_rule.deleted",
@@ -68,16 +68,16 @@ export const AUDIT_ACTIONS = [
   "data_model.open_tables_changed",
   "data_model.measure_verified",
   "data_model.measure_unverified",
-  // Autorizaciones de agentes (F2b, tarea 2, ADR 0259).
+  // Agent grants (F2b, task 2, ADR 0259).
   "agent_grant.created",
   "agent_grant.revoked",
   "agent_grant.all_revoked",
-  // Datasets guardados (F4, tarea 3, ADR 0269).
+  // Saved datasets (F4, task 3, ADR 0269).
   "dataset.saved_changed",
   "dataset.saved_refreshed",
-  // Un tema con cambios pasa al tema de fábrica de hoy (ADR 0276).
+  // A theme with changes moves to today's factory theme (ADR 0276).
   "theme.factory_accepted",
-  // El interruptor y los límites de los agentes (F2b, tarea 12, ADR 0281).
+  // The agents' switch and limits (F2b, task 12, ADR 0281).
   "agent_settings.changed",
   // The model of the analyst on the screen (ADR 0300).
   "analyst_settings.changed",

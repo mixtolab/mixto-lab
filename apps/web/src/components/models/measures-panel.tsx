@@ -52,7 +52,7 @@ import {
   titlesOf,
 } from "./shared";
 
-/** «Métricas»: los números con nombre que todos calculan igual. */
+/** «Métricas»: the named numbers everyone calculates the same. */
 export function MeasuresPanel({
   model,
   datasets,
@@ -75,17 +75,17 @@ export function MeasuresPanel({
     });
   };
 
-  /** Cómo se ve la cifra, con su moneda si la métrica la fija. */
+  /** How the figure looks, with its currency if the metric fixes it. */
   const shownAs = (measure: DataModelMeasure): string => {
     const format = measure.format;
     if (format === undefined) return t("auto");
-    // Una fórmula lleva su moneda en el valor; un resumen, en el formato.
+    // A formula carries its currency in the value; a summary, in the format.
     const money = isFormulaMeasure(measure)
       ? measure.value.currency
       : "currency" in format
         ? format.currency
         : undefined;
-    // Una fórmula guarda la moneda de sus montos aunque se muestre como otra cosa.
+    // A formula keeps the currency of its amounts even if it is shown as something else.
     return format.kind === "currency" && money?.kind === "fixed"
       ? `${t(format.kind)} · ${money.currency}`
       : t(format.kind);
@@ -188,10 +188,10 @@ function MeasureDialog({
   const columns = datasetOf(datasets, model, form.table)?.columns ?? [];
   const usable =
     form.agg === "sum" || form.agg === "avg" ? columns.filter(isNumberColumn) : columns;
-  // Una columna de otra tabla (ya guardada) no está en la lista de la tabla: se muestra igual.
+  // A column of another table (already saved) is not in the table list: it is shown all the same.
   const elsewhere = form.column !== "" && !usable.some((one) => one.name === form.column);
   const savedName = name ?? nameFor(form.label, askedNames(model));
-  // Un resumen de una columna lo dice su tabla; una fórmula, lo que lee.
+  // Whether a summary of a column is said by its table; a formula, by what it reads.
   const overSnapshots =
     form.mode === "simple"
       ? model.tables[form.table]?.kind === "snapshot"
@@ -203,12 +203,12 @@ function MeasureDialog({
   const build = buildMeasure(form, before, overSnapshots, readColumn);
 
   const save = () => {
-    // Lo que no se entiende ya lo marca el editor, en su lugar.
+    // What is not understood is already marked by the editor, in its place.
     if (!build.ok) return;
     onSave(savedName, build.measure);
   };
 
-  /** Lo que se puede meter en una fórmula, escrito como ella lo nombra. */
+  /** What can be put in a formula, written as it names it. */
   const references: FormulaName[] = [
     ...Object.entries(model.measures)
       .filter(([other]) => other !== name)
@@ -277,8 +277,8 @@ function MeasureDialog({
         </>
       }
     >
-      {/* Se desplaza por dentro para que los botones de abajo queden a la vista. Deja a cada lado el lugar del
-          contorno de foco del tema (su ancho más su separación): sin él, el borde que se desplaza lo corta. */}
+      {/* It scrolls inside so that the buttons below stay in view. It leaves on each side the room of the
+          theme focus outline (its width plus its offset): without it, the scrolling edge cuts it. */}
       <div className="-m-[calc(var(--mx-border-focus-width)+var(--mx-border-focus-offset))] flex flex-col gap-3 overflow-y-auto p-[calc(var(--mx-border-focus-width)+var(--mx-border-focus-offset))]">
         <TextField
           label={t("label")}

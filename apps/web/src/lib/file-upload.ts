@@ -1,10 +1,10 @@
 /**
- * Subir un archivo y cargarlo, desde el navegador. Las pantallas usan las mismas rutas que
- * cualquier otro cliente (el agente incluido): este módulo solo las llama y traduce lo que
- * responden a algo que se muestra.
+ * Upload a file and load it, from the browser. The screens use the same routes as any other client
+ * (the agent included): this module only calls them and translates what they answer into something
+ * that is shown.
  *
- * Un archivo se sube por trozos (cada uno en su petición) para poder mostrar el avance real, no
- * pasar de lo que una petición admite y no tener el archivo entero en memoria.
+ * A file is uploaded in chunks (each in its own request) to be able to show real progress, not go
+ * past what a request admits and not hold the whole file in memory.
  */
 import { type LoadEvent, parseLoadEvent } from "./file-api";
 
@@ -12,17 +12,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// ── Problemas ──────────────────────────────────────────────────────────────────────────
+// ── Problems ──────────────────────────────────────────────────────────────────────────
 
-/** Lo que la pantalla le dice a la persona: una clave de `files.errors` y sus datos. */
+/** What the screen tells the person: a `files.errors` key and its data. */
 export interface FileProblem {
   key: string;
   values: Record<string, string | number>;
-  /** El detalle de la fuente (qué fila y qué columna), para quien administra la conexión. */
+  /**
+   * The detail of the source (which row and which column), for whoever administers the connection.
+   */
   detail?: string;
   /**
-   * La tabla que ya tiene el nombre elegido (`table_exists`): con su id la pantalla ofrece
-   * reemplazarla, y la carga se repite diciendo cuál reemplaza.
+   * The table that already has the chosen name (`table_exists`): with its id the screen offers to
+   * replace it, and the load is repeated saying which one it replaces.
    */
   tableId?: string;
 }
@@ -35,7 +37,7 @@ function sourceKey(errorClass: string): string {
     : "source.other";
 }
 
-/** Traduce el cuerpo de error de la API (`{ error: { code, details } }`) a un problema. */
+/** Translates the API error body (`{ error: { code, details } }`) into a problem. */
 export function fileProblemOf(
   body: unknown,
   context: { maxRows?: number; maxBytes?: number; formatSize?: (bytes: number) => string } = {},
@@ -50,7 +52,8 @@ export function fileProblemOf(
   };
   switch (error.code) {
     case "forbidden":
-      // Administra la conexión, pero hay filas protegidas que no ve: es otro mensaje.
+      // Administers the connection, but there are protected rows they do not see: it is another
+      // message.
       return { key: reason === "data_access_restricted" ? reason : "forbidden", values: {} };
     case "not_found":
       return { key: "notFound", values: {} };
@@ -60,7 +63,8 @@ export function fileProblemOf(
       if (reason === "table_taken" || reason === "loading" || reason === "upload_incomplete") {
         return { key: reason, values: {} };
       }
-      // El nombre ya es de una tabla cargada de esta conexión: no se reemplaza sin decirlo.
+      // The name already belongs to a loaded table of this connection: it is not replaced without
+      // saying it.
       if (reason === "table_exists") {
         return {
           key: "table_exists",
@@ -97,7 +101,7 @@ export function fileProblemOf(
     case "source_error": {
       const errorClass = typeof details.errorClass === "string" ? details.errorClass : "other";
       const problem = sourceProblem(errorClass, context.maxRows);
-      // La vista previa manda además lo que dijo el conector: dónde está la falla.
+      // The preview also sends what the connector said: where the failure is.
       const source = isRecord(body) && isRecord(body.source) ? body.source : null;
       return typeof source?.sourceMessage === "string"
         ? { ...problem, detail: source.sourceMessage }
@@ -115,7 +119,7 @@ function sourceProblem(errorClass: string, maxRows: number | undefined): FilePro
   return { key: sourceKey(errorClass), values: {} };
 }
 
-/** El problema de una carga que terminó con un error (la última línea de la respuesta). */
+/** The problem of a load that ended with an error (the last line of the response). */
 export function loadProblemOf(
   event: Extract<LoadEvent, { type: "error" }>,
   context: { maxRows?: number } = {},
@@ -128,13 +132,13 @@ export function loadProblemOf(
   return fileProblemOf({ error: event.error }, context);
 }
 
-// ── Pedir a la API ─────────────────────────────────────────────────────────────────────
+// ── Ask the API ─────────────────────────────────────────────────────────────────────
 
 type Sent = { ok: true; body: unknown } | { ok: false; aborted: boolean; body: unknown };
 
 /**
- * Pide a una ruta de la API y devuelve el cuerpo tal cual, también el de un error: de él salen el
- * motivo y los datos que explican el problema. Nunca lanza.
+ * Asks an API route and returns the body as is, also that of an error: from it come the reason and
+ * the data that explain the problem. It never throws.
  */
 export async function sendJson(
   url: string,
@@ -168,7 +172,7 @@ export async function sendJson(
   return response.ok ? { ok: true, body: parsed } : { ok: false, aborted: false, body: parsed };
 }
 
-// ── Subir ──────────────────────────────────────────────────────────────────────────────
+// ── Upload ──────────────────────────────────────────────────────────────────────────────
 
 export interface UploadInfo {
   id: string;
@@ -206,7 +210,7 @@ function uploadOf(body: unknown): UploadInfo | null {
   };
 }
 
-/** Manda un trozo y cuenta los bytes que van saliendo. No lanza: devuelve cómo terminó. */
+/** Sends a chunk and counts the bytes going out. It does not throw: it returns how it ended. */
 function sendPart(
   url: string,
   blob: Blob,
@@ -242,17 +246,17 @@ function sendPart(
 }
 
 /**
- * Sube un archivo: lo anuncia, manda cada trozo y cierra la subida. `onProgress` recibe los
- * bytes que ya salieron y el total. Si se cancela, lo subido hasta ahí queda en el servidor y se
- * limpia solo al día siguiente.
+ * Uploads a file: announces it, sends each chunk and closes the upload. `onProgress` receives the
+ * bytes that have already gone out and the total. If cancelled, what was uploaded up to there stays
+ * on the server and is cleaned up by itself the next day.
  */
 export async function uploadFile(options: {
-  /** `/api/w/<espacio>/connections/<id>/files` */
+  /** `/api/w/<workspace>/connections/<id>/files` */
   base: string;
   file: File;
   signal: AbortSignal;
   onProgress: (sent: number, total: number) => void;
-  /** Para escribir los tamaños en el idioma de la pantalla. */
+  /** To write sizes in the screen language. */
   formatSize?: (bytes: number) => string;
 }): Promise<UploadOutcome> {
   const { base, file, signal } = options;
@@ -306,29 +310,29 @@ export async function uploadFile(options: {
   return stored ? { ok: true, upload: stored } : { ok: false, aborted: false, problem: OTHER };
 }
 
-// ── Cargar ─────────────────────────────────────────────────────────────────────────────
+// ── Load ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * Pide la carga y va entregando el avance a medida que llega. Termina con la última línea:
- * `done` con la tabla, o `error`. Si la ruta responde un error antes de empezar (permiso, nombre),
- * sale como `error` también.
+ * Asks for the load and hands out the progress as it arrives. It ends with the last line: `done`
+ * with the table, or `error`. If the route answers an error before starting (permission, name), it
+ * comes out as `error` too.
  */
 export async function runLoad(options: {
   url: string;
-  /** Sin cuerpo (refrescar una tabla que ya sabe de dónde viene) no se manda nada. */
+  /** Without a body (refreshing a table that already knows where it comes from) nothing is sent. */
   body?: {
     table?: string;
     options?: Record<string, string | number | boolean>;
     typeOverrides?: Record<string, string>;
-    /** El id de la tabla que esta carga reemplaza, si la persona lo dijo. */
+    /** The id of the table this load replaces, if the person said so. */
     replaces?: string;
   };
   signal: AbortSignal;
   onEvent: (event: LoadEvent) => void;
   context?: { maxRows?: number; maxBytes?: number; formatSize?: (bytes: number) => string };
   /**
-   * Cómo se traduce lo que sale mal a lo que se muestra. Por defecto, lo de un archivo; la carga
-   * de un recurso trae lo suyo (ADR 0091).
+   * How what goes wrong is translated into what is shown. By default, that of a file; loading a
+   * resource brings its own (ADR 0091).
    */
   problems?: {
     ofBody: (body: unknown, context: { maxRows?: number }) => FileProblem;
@@ -388,6 +392,6 @@ export async function runLoad(options: {
   if (last?.type === "error") {
     return { ok: false, aborted: false, problem: ofEvent(last, options.context ?? {}) };
   }
-  // La respuesta se cortó sin decir cómo terminó.
+  // The response was cut without saying how it ended.
   return { ok: false, aborted: false, problem: { key: "network", values: {} } };
 }

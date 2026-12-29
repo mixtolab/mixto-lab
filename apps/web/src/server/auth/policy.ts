@@ -1,6 +1,6 @@
 /**
- * Reglas de la autenticación en un solo lugar. Los números son valores de partida (ver el ADR
- * 0007); cambiarlos no exige tocar nada más.
+ * Authentication rules in a single place. The numbers are starting values (see ADR 0007); changing
+ * them does not require touching anything else.
  */
 import type { ThrottlePolicy } from "@mixto/db";
 
@@ -10,7 +10,7 @@ export const PASSWORD_MAX_LENGTH = 128;
 const MINUTE = 60_000;
 const DAY = 24 * 60 * 60;
 
-/** Diez fallos seguidos con el mismo correo bloquean el siguiente intento por un rato. */
+/** Ten failures in a row with the same email block the next attempt for a while. */
 export const EMAIL_THROTTLE: ThrottlePolicy = {
   maxFailures: 10,
   windowMs: 15 * MINUTE,
@@ -18,8 +18,8 @@ export const EMAIL_THROTTLE: ThrottlePolicy = {
 };
 
 /**
- * Límite más holgado por dirección de origen, para quien prueba muchos correos distintos.
- * Solo corre si la instalación dice de qué cabecera sale la dirección (CLIENT_IP_HEADER).
+ * A looser limit by origin address, for whoever tries many different emails. It only runs if the
+ * installation says from which header the address comes (CLIENT_IP_HEADER).
  */
 export const ADDRESS_THROTTLE: ThrottlePolicy = {
   maxFailures: 30,
@@ -27,13 +27,13 @@ export const ADDRESS_THROTTLE: ThrottlePolicy = {
   lockMs: 15 * MINUTE,
 };
 
-/** Un enlace para elegir otra contraseña sirve una vez y vence a los 30 minutos. */
+/** A link to choose another password serves once and expires after 30 minutes. */
 export const PASSWORD_RESET_TTL_MS = 30 * MINUTE;
 
 /**
- * Pedidos de recuperación por correo: tres seguidos para un mismo correo frenan el siguiente
- * durante una hora. Se cuenta todo pedido, exista o no la cuenta, para que el freno no delate
- * nada y para que nadie use la recuperación para llenarle la casilla a otra persona.
+ * Recovery requests by email: three in a row for the same email hold back the next one for an hour.
+ * Every request is counted, whether the account exists or not, so that the brake gives nothing away
+ * and so that nobody uses recovery to fill another person's mailbox.
  */
 export const RESET_REQUEST_EMAIL_THROTTLE: ThrottlePolicy = {
   maxFailures: 3,
@@ -41,7 +41,7 @@ export const RESET_REQUEST_EMAIL_THROTTLE: ThrottlePolicy = {
   lockMs: 60 * MINUTE,
 };
 
-/** Tope por dirección de origen, para quien pide la recuperación de muchos correos distintos. */
+/** Cap by origin address, for whoever asks for the recovery of many different emails. */
 export const RESET_REQUEST_ADDRESS_THROTTLE: ThrottlePolicy = {
   maxFailures: 20,
   windowMs: 60 * MINUTE,
@@ -49,10 +49,10 @@ export const RESET_REQUEST_ADDRESS_THROTTLE: ThrottlePolicy = {
 };
 
 /**
- * Probar quién se es desde una sesión abierta: escribir la contraseña para volver a identificarse
- * o para cambiarla (ADR 0117). Cuenta en una clave de esa sesión, no en la del correo ni en la de la
- * dirección: los fallos que cualquiera provoca en la pantalla de entrada no le cierran esta salida
- * al dueño. Diez fallos entre las dos cosas bloquean las dos en esa sesión por un rato.
+ * Proving who one is from an open session: typing the password to identify again or to change it
+ * (ADR 0117). It counts in a key of that session, not in that of the email or of the address: the
+ * failures anyone provokes on the sign-in screen do not close this way out for the owner. Ten
+ * failures between the two things block both in that session for a while.
  */
 export const SESSION_PROOF_THROTTLE: ThrottlePolicy = {
   maxFailures: 10,
@@ -61,77 +61,78 @@ export const SESSION_PROOF_THROTTLE: ThrottlePolicy = {
 };
 
 /**
- * Ventanas del límite de peticiones (ADR 0125). Son constantes y solo los topes se
- * configuran: la limpieza de `auth_throttle` corta a `LONGEST_THROTTLE_WINDOW_MS`, y una ventana
- * configurable más larga que ese corte perdería su cuenta antes de cerrar.
+ * Windows of the request limit (ADR 0125). They are constants and only the caps are configured: the
+ * cleanup of `auth_throttle` cuts at `LONGEST_THROTTLE_WINDOW_MS`, and a configurable window longer
+ * than that cut would lose its count before closing.
  */
-/** Cuántas veces se puede volver con la misma cookie de flujo: la cookie vive diez minutos. */
+/** How many times one can return with the same flow cookie: the cookie lives ten minutes. */
 export const OIDC_FLOW_WINDOW_MS = 10 * MINUTE;
-/** Ventana de las vueltas del proveedor que no terminaron en entrada, por dirección y en total. */
+/** Window of the provider returns that did not end in a sign-in, by address and in total. */
 export const OIDC_CALLBACK_WINDOW_MS = 15 * MINUTE;
 /**
- * Ventana de los inicios de la entrada con el proveedor que no terminaron en entrada, por dirección
+ * Window of the starts of the sign-in with the provider that did not end in a sign-in, by address
  * (ADR 0133).
  */
 export const OIDC_START_WINDOW_MS = 15 * MINUTE;
-/** Ventana de todas las pruebas de conexión, guardadas o borradores. */
+/** Window of all the connection tests, saved ones or drafts. */
 export const CONNECTION_TEST_WINDOW_MS = 60 * MINUTE;
 /**
- * La puerta de los agentes (ADR 0262): ventana y tope de los intentos con una llave que no vale,
- * por dirección. Una llave no se adivina (32 bytes al azar): el tope cuida la base y el registro.
+ * The agents' door (ADR 0262): window and cap of the attempts with a key that does not hold, by
+ * address. A key is not guessed (32 random bytes): the cap looks after the database and the log.
  */
 export const AGENT_KEY_WINDOW_MS = 15 * MINUTE;
 export const AGENT_KEY_MAX_FAILURES_PER_ADDRESS = 100;
-/** Las llamadas a una herramienta se cuentan por minuto. */
+/** Calls to a tool are counted per minute. */
 export const AGENT_CALL_WINDOW_MS = MINUTE;
-/** Cuántas veces por minuto puede una llave nombrar una herramienta que no existe. */
+/** How many times a minute a key can name a tool that does not exist. */
 export const AGENT_UNKNOWN_TOOL_PER_MINUTE = 10;
 
 /**
- * Topes de la vuelta del proveedor de identidad (ADR 0125). Se cuenta justo antes de la primera
- * llamada al proveedor (ADR 0133): lo que la librería rechaza antes de llamar no gasta nada.
+ * Caps of the identity provider return (ADR 0125). It is counted just before the first call to the
+ * provider (ADR 0133): what the library rejects before calling spends nothing.
  */
 export interface OidcCallbackLimits {
-  /** Veces que sirve una misma cookie de flujo, entre buenas y malas. */
+  /** Times a same flow cookie serves, counting good and bad. */
   perFlow: number;
-  /** Vueltas que no terminaron en entrada, por dirección de origen (solo con `CLIENT_IP_HEADER`). */
+  /** Returns that did not end in a sign-in, by origin address (only with `CLIENT_IP_HEADER`). */
   perAddress: number;
-  /** Vueltas que no terminaron en entrada, de todos. Mayor que `perAddress`. */
+  /** Returns that did not end in a sign-in, from everyone. Greater than `perAddress`. */
   global: number;
 }
 
 /**
- * Los topes de la entrada con el proveedor: los de la vuelta y el del inicio (ADR 0133). El inicio
- * no tiene tope de todos: uno así lo agotaría una sola fuente y nadie podría empezar a entrar.
+ * The caps of the sign-in with the provider: those of the return and that of the start (ADR 0133).
+ * The start has no cap for everyone: a single source would exhaust one like that and nobody could
+ * start signing in.
  */
 export interface OidcLimits extends OidcCallbackLimits {
   /**
-   * Inicios que no terminaron en entrada, por dirección de origen. Sin dirección conocida no
-   * corre; con `CLIENT_IP_HEADER` y una petición que no la trae, todas esas comparten una llave.
+   * Starts that did not end in a sign-in, by origin address. Without a known address it does not
+   * run; with `CLIENT_IP_HEADER` and a request that does not bring it, all of those share a key.
    */
   startPerAddress: number;
 }
 
 /**
- * Topes de las pruebas de conexión, por ventana (ADR 0125). Cada compartido es mayor que lo que
- * puede gastar una sola persona de él: nadie le deja a otro sin su salida.
+ * Caps of the connection tests, per window (ADR 0125). Each shared one is greater than what a
+ * single person can spend of it: nobody leaves another without their way out.
  */
 export interface ConnectionTestLimits {
-  /** Toda prueba de una persona, de conexiones guardadas y de borradores, en todos sus espacios. */
+  /** Every test of a person, of saved connections and of drafts, in all their workspaces. */
   perPerson: number;
-  /** Pruebas de una persona a una misma conexión guardada. */
+  /** Tests of a person against a same saved connection. */
   perPersonAndConnection: number;
-  /** Pruebas de todos a una misma conexión guardada. Mayor que `perPersonAndConnection`. */
+  /** Everyone's tests against a same saved connection. Greater than `perPersonAndConnection`. */
   perConnection: number;
-  /** Borradores de una persona, en todos sus espacios. */
+  /** A person's drafts, in all their workspaces. */
   draftPerPerson: number;
-  /** Borradores de todo un espacio. Mayor que `draftPerPerson`. */
+  /** Drafts of a whole workspace. Greater than `draftPerPerson`. */
   draftPerWorkspace: number;
 }
 
 /**
- * La ventana más larga de todas las cuentas de `auth_throttle`. La limpieza de filas viejas
- * no borra nada más nuevo que esto, para no acortarle la cuenta a ninguna regla.
+ * The longest window of all the counts of `auth_throttle`. The cleanup of old rows deletes nothing
+ * newer than this, so as not to shorten any rule's count.
  */
 export const LONGEST_THROTTLE_WINDOW_MS = Math.max(
   EMAIL_THROTTLE.windowMs,
@@ -147,60 +148,61 @@ export const LONGEST_THROTTLE_WINDOW_MS = Math.max(
   AGENT_CALL_WINDOW_MS,
 );
 
-/** La sesión dura siete días sin uso; con uso se renueva sola, a lo más una vez por día. */
+/** The session lasts seven days without use; with use it renews itself, at most once a day. */
 export const SESSION_EXPIRES_IN_SECONDS = 7 * DAY;
 export const SESSION_UPDATE_AGE_SECONDS = DAY;
 
 /**
- * Ver y cerrar las sesiones propias pide que la sesión que pide haya vuelto a identificarse hace a
- * lo más esto (SA-15, ADR 0117): con la contraseña en la cuenta o con una identificación nueva en
- * el proveedor. Entrar no cuenta. Las dos puntas las mide la base con su hora.
+ * Seeing and closing one's own sessions asks that the asking session has identified itself again at
+ * most this long ago (SA-15, ADR 0117): with the password on the account or with a new
+ * identification at the provider. Signing in does not count. The database measures both ends with
+ * its time.
  */
 export const REAUTH_WINDOW_MS = 10 * MINUTE;
 
-/** El correo se compara y se guarda sin espacios alrededor y en minúsculas. */
+/** The email is compared and stored without surrounding spaces and in lowercase. */
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
-/** Cuánto dura cada ventana del límite del registro de seguridad (`./security-log`, ADR 0122). */
+/** How long each window of the security log limit lasts (`./security-log`, ADR 0122). */
 export const SECURITY_LOG_WINDOW_MS = MINUTE;
 
 /**
- * Cuántos sujetos distintos recuerda el límite a la vez. Pasado esto, los nuevos comparten una
- * sola cubeta común: la memoria no crece con quien tantea.
+ * How many different subjects the limit remembers at once. Past this, the new ones share a single
+ * common bucket: memory does not grow with whoever probes.
  */
 export const SECURITY_LOG_MAX_SUBJECTS = 10_000;
 
-/** Cuántas líneas con detalle deja un evento por ventana, por sujeto y en total. */
+/** How many lines with detail an event leaves per window, by subject and in total. */
 export interface SecurityLogLimit {
   readonly perSubject: number;
   readonly global: number;
 }
 
 /**
- * Los topes de cada evento del registro de seguridad, por proceso y por ventana. Cada evento tiene
- * los suyos: una rociada de uno no gasta el cupo de los demás. Lo que pasa del tope no se escribe
- * una por una: se cuenta y sale en la línea de resumen de la ventana.
+ * The caps of each event of the security log, per process and per window. Each event has its own: a
+ * spray of one does not spend the quota of the others. What goes past the cap is not written one by
+ * one: it is counted and comes out in the summary line of the window.
  */
 export const SECURITY_LOG_LIMITS = {
   "auth.signed_in": { perSubject: 10, global: 1000 },
   "auth.signed_out": { perSubject: 10, global: 1000 },
   "auth.sign_in_failed": { perSubject: 10, global: 200 },
   "auth.sign_in_blocked": { perSubject: 1, global: 100 },
-  // Las dos que siguen salían una por intento de entrada, sin tope. El aviso de
-  // dirección sin resolver comparte un solo cupo; la librería tiene uno por mensaje.
+  // The two that follow came out one per sign-in attempt, without a cap. The notice of an
+  // unresolved address shares a single quota; the library has one per message.
   "auth.address_unresolved": { perSubject: 10, global: 10 },
   "auth.library": { perSubject: 10, global: 100 },
   "authz.denied": { perSubject: 10, global: 200 },
   // A write sent from another site. The sender picks the `Origin` header, so there is a single
   // budget: changing it does not open new ones.
   "request.cross_site_rejected": { perSubject: 20, global: 20 },
-  // Una llave de agente que no vale (ADR 0262). Nunca lleva la llave.
+  // An agent key that does not hold (ADR 0262). It never carries the key.
   "auth.agent_key_rejected": { perSubject: 10, global: 200 },
-  // El límite de peticiones. Las llaves de una persona, una dirección o un flujo van en un
-  // evento y las compartidas (la global de OIDC, la de una conexión, la de un espacio) en otro: una
-  // rociada de llaves personales no tapa la línea que dice que se agotó lo compartido.
+  // The request limit. The keys of a person, an address or a flow go in one event and the shared
+  // ones (the global OIDC one, that of a connection, that of a workspace) in another: a spray of
+  // personal keys does not cover the line that says the shared one ran out.
   "request.rate_limited": { perSubject: 1, global: 100 },
   "request.rate_limited_shared": { perSubject: 1, global: 100 },
 } as const satisfies Record<string, SecurityLogLimit>;

@@ -1,8 +1,9 @@
 /**
- * Los valores con que trabaja el motor de forma (ADR 0160): cómo se leen `integer` y `decimal` (la
- * aritmética exacta está en `@mixto/core/exact`), la llave que dice cuándo dos valores son el mismo, y el orden de cada tipo común.
+ * The values the shape engine works with (ADR 0160): how `integer` and `decimal` are read (the exact
+ * arithmetic is in `@mixto/core/exact`), the key that says when two values are the same, and the order of
+ * each common type.
  *
- * Un `decimal` viaja como texto y un `integer` grande también (`@mixto/connectors`).
+ * A `decimal` travels as text and a large `integer` too (`@mixto/connectors`).
  */
 import type { CommonType, CommonValue, JsonValue } from "@mixto/connectors";
 import { AppError } from "@mixto/core";
@@ -13,14 +14,14 @@ export * from "@mixto/core/exact";
 const EXACT_TEXT = /^-?\d+(?:\.\d+)?$/;
 
 /**
- * Lo guardado no tiene la forma de su tipo: la caché solo revisa el ancho de cada fila. Es una
- * falla interna, nunca un cero ni un `NaN`. El mensaje no lleva el valor.
+ * What is stored does not have the shape of its type: the cache only checks the width of each row.
+ * It is an internal failure, never a zero or a `NaN`. The message does not carry the value.
  */
 export function badValue(type: CommonType): AppError {
   return new AppError("internal", `A result value does not match its column type (${type})`);
 }
 
-/** Un `integer` o un `decimal` en su forma común. */
+/** An `integer` or a `decimal` in its common form. */
 export function parseExact(type: CommonType, value: CommonValue): Exact {
   if (typeof value === "number") {
     if (type === "integer" && Number.isSafeInteger(value)) {
@@ -55,9 +56,9 @@ function stableJson(value: JsonValue): string {
 }
 
 /**
- * La llave de un valor dentro de su columna: dos valores son el mismo si, y solo si, su llave lo
- * es. `1.5` y `1.50` son uno; dos objetos JSON con las claves en otro orden, también. El texto va
- * tal cual: no se juntan mayúsculas, acentos ni espacios. `null` para el nulo.
+ * The key of a value inside its column: two values are the same if, and only if, their key is.
+ * `1.5` and `1.50` are one; two JSON objects with the keys in another order, too. Text goes as is:
+ * case, accents and spaces are not merged. `null` for null.
  */
 export function valueKey(type: CommonType, value: CommonValue): string | null {
   if (value === null) return null;
@@ -71,7 +72,7 @@ export function valueKey(type: CommonType, value: CommonValue): string | null {
   return String(value);
 }
 
-/** Un valor no nulo, preparado una vez para compararlo muchas. */
+/** A non-null value, prepared once to compare it many times. */
 export type Sortable = Exact | number | string;
 
 export interface Ordering {
@@ -88,15 +89,16 @@ function textOf(type: CommonType, value: CommonValue): string {
 }
 
 /**
- * Un `datetime` sin su `Z`. Como texto, `…:00.5Z` quedaría antes que `…:00Z`; sin la `Z`, el
- * orden del texto es el del tiempo, porque la fracción no lleva ceros al final.
+ * A `datetime` without its `Z`. As text, `…:00.5Z` would sort before `…:00Z`; without the `Z`, the
+ * order of the text is that of time, because the fraction carries no trailing zeros.
  */
 export const clockOf = (datetime: string): string =>
   datetime.endsWith("Z") ? datetime.slice(0, -1) : datetime;
 
 /**
- * El orden de un tipo, o `null` si no tiene (`json` y `binary`). El texto se ordena con el idioma
- * del espacio; lo que ese idioma da por igual se desempata por sus códigos, así el orden es total.
+ * The order of a type, or `null` if it has none (`json` and `binary`). Text is ordered with the
+ * workspace's language; what that language gives as equal is broken by its codes, so the order is
+ * total.
  */
 export function orderingOf(type: CommonType, collator: Intl.Collator): Ordering | null {
   switch (type) {

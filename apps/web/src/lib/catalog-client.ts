@@ -1,7 +1,7 @@
 /**
- * Lo que el explorador del catálogo hace en el navegador, sin pantalla: armar las direcciones de
- * la API y leer sus respuestas. Las respuestas llegan por la red y no se dan por buenas: lo que
- * no tiene la forma esperada se descarta.
+ * What the catalog explorer does in the browser, without a screen: build the API addresses and read
+ * their answers. Answers arrive over the network and are not taken for granted: what does not have
+ * the expected shape is discarded.
  */
 import { z } from "zod";
 import {
@@ -12,10 +12,10 @@ import {
 } from "./catalog-api";
 import type { CatalogColumnsHint, CatalogLookup, CatalogTableHint } from "./sql-autocomplete";
 
-/** Cuántos recursos pide el explorador por página. */
+/** How many resources the explorer asks for per page. */
 export const EXPLORER_PAGE_SIZE = 50;
 
-/** Cuánto espera el explorador, tras la última tecla, para buscar. */
+/** How long the explorer waits, after the last key, to search. */
 export const SEARCH_DEBOUNCE_MS = 250;
 
 function base(slug: string, connectionId: string): string {
@@ -47,17 +47,17 @@ export function catalogRefreshUrl(slug: string, connectionId: string) {
   return `${base(slug, connectionId)}/refresh`;
 }
 
-/** Una clave estable para una ruta de recurso. Sirve para recordar cuáles están abiertos. */
+/** A stable key for a resource path. It serves to remember which are open. */
 export function pathKey(path: readonly string[]): string {
   return JSON.stringify(path);
 }
 
-/** El nombre que se muestra de un recurso: su ruta con puntos. */
+/** The name shown of a resource: its path with dots. */
 export function pathLabel(path: readonly string[]): string {
   return path.join(".");
 }
 
-// Por la red las fechas llegan como texto.
+// Over the network dates arrive as text.
 const pageSchema = catalogPageDto.extend({ readAt: z.coerce.date() });
 const summarySchema = catalogSummaryDto.extend({ readAt: z.coerce.date() });
 
@@ -65,7 +65,9 @@ export type CatalogPageView = z.output<typeof pageSchema>;
 export type CatalogSummaryView = z.output<typeof summarySchema>;
 export type CatalogResourceView = z.output<typeof catalogResourceDto>;
 
-/** `undefined` si la respuesta no tiene la forma esperada; `null` si el catálogo no se leyó. */
+/**
+ * `undefined` if the answer does not have the expected shape; `null` if the catalog was not read.
+ */
 export function readCatalogPage(body: unknown): CatalogPageView | null | undefined {
   const parsed = z.object({ catalog: pageSchema.nullable() }).safeParse(body);
   return parsed.success ? parsed.data.catalog : undefined;
@@ -81,7 +83,9 @@ export function readCatalogResource(body: unknown): CatalogResourceView | undefi
   return parsed.success ? parsed.data.resource : undefined;
 }
 
-/** Junta una página nueva a lo que ya se mostraba, sin repetir recursos si la fuente cambió. */
+/**
+ * Joins a new page to what was already shown, without repeating resources if the source changed.
+ */
 export function appendPage<T extends { path: readonly string[] }>(
   shown: readonly T[],
   next: readonly T[],
@@ -90,7 +94,7 @@ export function appendPage<T extends { path: readonly string[] }>(
   return [...shown, ...next.filter((item) => !seen.has(pathKey(item.path)))];
 }
 
-// ── Los nombres del editor de datasets (tarea 31) ───────────────────────────────────────────────
+// ── The names of the dataset editor (task 31) ───────────────────────────────────────────────
 
 const hintsSchema = catalogHintsDto.extend({ readAt: z.coerce.date() });
 export type CatalogHintsView = z.output<typeof hintsSchema>;
@@ -109,21 +113,25 @@ export function catalogHintsUrl(
   return `${base(slug, connectionId)}/hints?${params}`;
 }
 
-/** `undefined` si la respuesta no tiene la forma esperada; `null` si el catálogo no se leyó. */
+/**
+ * `undefined` if the answer does not have the expected shape; `null` if the catalog was not read.
+ */
 export function readCatalogHints(body: unknown): CatalogHintsView | null | undefined {
   const parsed = z.object({ hints: hintsSchema.nullable() }).safeParse(body);
   return parsed.success ? parsed.data.hints : undefined;
 }
 
-/** Cuánto se recuerda lo que respondió el servidor: el catálogo es una foto y cambia poco. */
+/**
+ * How long what the server answered is remembered: the catalog is a snapshot and changes little.
+ */
 export const HINTS_MEMORY_MS = 60_000;
 
 /**
- * De dónde saca el editor los nombres del catálogo. Pregunta al servidor lo mínimo (las tablas que
- * calzan con lo escrito, y las columnas de las tablas que la consulta ya nombra) y recuerda la
- * respuesta un rato. Si el servidor se niega (la persona no ve toda la conexión, o ya no puede
- * editar) deja de preguntar y no ofrece ningún nombre; un fallo de red tampoco ofrece nada ni se
- * lo muestra a nadie: completar es una ayuda, no una función de la que dependa guardar.
+ * Where the editor takes the catalog names from. It asks the server the minimum (the tables that
+ * match what is typed, and the columns of the tables the query already names) and remembers the
+ * answer for a while. If the server refuses (the person does not see the whole connection, or can
+ * no longer edit) it stops asking and offers no name; a network failure offers nothing either nor
+ * shows it to anyone: completing is a help, not a function saving depends on.
  */
 export function createCatalogLookup(
   slug: string,

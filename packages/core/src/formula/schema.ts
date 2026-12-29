@@ -1,7 +1,7 @@
 /**
- * El esquema de una fórmula guardada (ADR 0228, punto 1). Lo que acepta es lo que se puede escribir
- * y volver a leer igual: si no, una fórmula llegada por la API se abriría en el editor y no se podría
- * guardar de nuevo.
+ * The schema of a saved formula (ADR 0228, point 1). What it accepts is what can be written and read
+ * back the same: otherwise, a formula arriving through the API would open in the editor and could not
+ * be saved again.
  */
 import { z } from "zod";
 import { FORMULA_FUNCTIONS, isSignFunction } from "./catalog";
@@ -9,7 +9,7 @@ import { formulaNodeSchema } from "./node-schema";
 import { FORMULA_MAX_TEXT, type FormulaNode, fitsFormulaLimits, letterCount } from "./nodes";
 import { printFormula } from "./print";
 
-/** Un signo tiene sus lados y ninguno más: `a + b` no tiene dónde escribir un tercero. */
+/** A sign has its sides and no more: `a + b` has nowhere to write a third one. */
 function signsAreWhole(node: FormulaNode): boolean {
   if (node.kind !== "call") return true;
   const fn = FORMULA_FUNCTIONS.get(node.fn);
@@ -20,7 +20,7 @@ function signsAreWhole(node: FormulaNode): boolean {
 export const fitsFormulaText = (formula: FormulaNode): boolean =>
   letterCount(printFormula(formula)) <= FORMULA_MAX_TEXT;
 
-/** Por qué una fórmula con buena forma no se podría escribir y volver a leer igual, o `null`. */
+/** Why a well-shaped formula could not be written and read back the same, or `null`. */
 export function formulaStorageProblem(
   formula: FormulaNode,
 ): "wrong_arguments" | "too_large" | null {
@@ -28,7 +28,7 @@ export function formulaStorageProblem(
   return fitsFormulaText(formula) ? null : "too_large";
 }
 
-/** El esquema de una fórmula guardada, entero, para una que llega suelta. */
+/** The schema of a saved formula, whole, for one that arrives on its own. */
 export const formulaSchema: z.ZodType<FormulaNode> = z
   .unknown()
   .superRefine((value, ctx) => {

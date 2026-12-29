@@ -1,11 +1,13 @@
-/** Qué fórmulas entregan una cifra que sale de una división (`WidgetColumn.divided`, ADR 0261). */
+/**
+ * Which formulas deliver a figure that comes out of a division (`WidgetColumn.divided`, ADR 0261).
+ */
 import type { FormulaNode } from "./nodes";
 
-/** Entregan una cifra con los decimales de una división. */
+/** They deliver a figure with the decimals of a division. */
 const DIVIDING = new Set(["divide", "average", "change"]);
 /**
- * Lo que entregan no arrastra los decimales de lo que leen: se cuenta, se compara o, al redondear,
- * los decimales ya los eligió quien escribió la fórmula.
+ * What they deliver does not carry over the decimals of what they read: it is counted, compared or,
+ * when rounding, the decimals were already chosen by whoever wrote the formula.
  */
 const OWN_DECIMALS = new Set([
   "round",
@@ -21,8 +23,8 @@ const OWN_DECIMALS = new Set([
 ]);
 
 /**
- * Si la cifra de una fórmula sale de una división: divide, promedia o usa una medida que lo hace, y nada le fija
- * después sus decimales. `measureDivides` responde por las medidas que nombra.
+ * Whether a formula's figure comes out of a division: it divides, averages or uses a measure that does, and
+ * nothing fixes its decimals afterwards. `measureDivides` answers for the measures it names.
  */
 export function formulaDivides(
   node: FormulaNode,

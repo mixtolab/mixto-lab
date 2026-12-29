@@ -1,8 +1,9 @@
 "use client";
 
 /**
- * El aviso de que hay un tema de fábrica nuevo y el tema del espacio sigue sobre el anterior
- * (ADR 0276). Antes de aceptar muestra qué textos quedarían sin leerse bien y qué valores cambian.
+ * The notice that there is a new factory theme and the workspace theme is still on the previous one
+ * (ADR 0276). Before accepting it shows which texts would be left not reading well and which values
+ * change.
  */
 import { MIN_TEXT_CONTRAST } from "@mixto/core";
 import { Button, Notice } from "@mixto/ui";
@@ -25,14 +26,14 @@ export interface OfferView {
   comparison: ThemeComparison;
 }
 
-/** Hacia abajo: 4,498 no llega al mínimo de 4,5 y no puede escribirse como si llegara. */
+/** Downwards: 4.498 does not reach the minimum of 4.5 and cannot be written as if it did. */
 const truncated = (ratio: number) => Math.floor(ratio * 100) / 100;
 
 export function FactoryThemeOffer({
   offer,
   action,
 }: {
-  /** `null` si no hay nada que aceptar. Se monta igual, para decir que quedó aceptado. */
+  /** `null` if there is nothing to accept. It is mounted all the same, to say it was accepted. */
   offer: OfferView | null;
   action: (state: OfferState, form: FormData) => Promise<OfferState>;
 }) {
@@ -79,7 +80,10 @@ export function FactoryThemeOffer({
   );
 }
 
-/** Los textos que no llegarían al mínimo, con su contraste de hoy y el que tendrían. */
+/**
+ * The texts that would not reach the minimum, with their contrast of today and the one they would
+ * have.
+ */
 function Unreadable({ comparison }: { comparison: ThemeComparison }) {
   const t = useTranslations("settings.appearance");
   const format = useAppFormat();
@@ -117,7 +121,7 @@ function Unreadable({ comparison }: { comparison: ThemeComparison }) {
   );
 }
 
-/** Los colores y los ajustes que cambiarían. */
+/** The colors and settings that would change. */
 function Changes({ comparison }: { comparison: ThemeComparison }) {
   const t = useTranslations("settings.appearance");
   const format = useAppFormat();

@@ -1,11 +1,12 @@
 /**
- * De los puntos de una línea solo se ve el último, con un anillo del color del fondo (ADR 0198 y
- * 0215). Un tema no puede decirlo: le habla a la serie entera, no a un punto. Aquí, después de que
- * la librería reparte los colores, cada punto recibe su propio estilo: el último, opaco y con su
- * anillo; los demás, transparentes.
+ * Of the points of a line only the last is seen, with a ring of the background color (ADR 0198 and
+ * 0215). A theme cannot say it: it speaks to the whole series, not to a point. Here, after the
+ * library hands out the colors, each point receives its own style: the last one, opaque and with
+ * its ring; the others, transparent.
  *
- * Los demás siguen estando: un punto transparente todavía recibe el cursor y el toque, así que se
- * puede elegir (ADR 0205), y bajo el cursor aparece, porque el resaltado del tema lo vuelve opaco.
+ * The others are still there: a transparent point still receives the cursor and touch, so it can be
+ * picked (ADR 0205), and under the cursor it appears, because the theme highlight makes it opaque
+ * again.
  */
 import { chartScale } from "@mixto/core";
 
@@ -15,7 +16,7 @@ interface PointStyle {
   lineWidth?: number;
 }
 
-/** Lo que se usa del modelo de la librería para el relleno. */
+/** What is used of the library's model for the fill. */
 export interface LineAreaModels {
   eachSeriesByType(
     type: "line",
@@ -24,19 +25,19 @@ export interface LineAreaModels {
 }
 
 /**
- * El relleno bajo una línea deja ver la grilla (ADR 0198). Solo se toca la serie que lo pidió: una
- * línea sin `areaStyle` sigue sin relleno.
+ * The fill under a line lets the grid be seen (ADR 0198). Only the series that asked for it is
+ * touched: a line without `areaStyle` stays without fill.
  */
 export function softenLineAreas(models: LineAreaModels): void {
   models.eachSeriesByType("line", (series) => {
     const area = series.option.areaStyle;
     if (area === undefined || area === null) return;
-    // Un objeto nuevo: el que está es el de la opción del widget.
+    // A new object: the one there is that of the widget option.
     series.option.areaStyle = { ...area, opacity: chartScale.areaOpacity };
   });
 }
 
-/** Lo que se usa del modelo de la librería. */
+/** What is used of the library's model. */
 export interface LineEndModels {
   get(key: "backgroundColor"): unknown;
   eachSeriesByType(
@@ -44,18 +45,18 @@ export interface LineEndModels {
     each: (series: {
       getData(): {
         count(): number;
-        /** El nombre de la dimensión que lleva el valor. */
+        /** The name of the dimension that carries the value. */
         mapDimension(axis: string): string;
         get(dimension: string, index: number): unknown;
         ensureUniqueItemVisual(index: number, key: "style"): PointStyle;
       };
-      /** El eje de las categorías o del tiempo: el valor va en el otro. */
+      /** The category or time axis: the value goes on the other. */
       getBaseAxis(): { dim: string };
     }) => void,
   ): void;
 }
 
-/** El último punto con valor de la serie, o -1 si no tiene ninguno. */
+/** The last point with a value of the series, or -1 if it has none. */
 function lastWithValue(count: number, valueAt: (index: number) => unknown): number {
   for (let index = count - 1; index >= 0; index -= 1) {
     const value = valueAt(index);

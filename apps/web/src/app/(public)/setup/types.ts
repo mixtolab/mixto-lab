@@ -1,8 +1,8 @@
 import type { FieldErrors } from "@/lib/workspace-settings";
 
 /**
- * Estado del formulario de primer arranque entre envíos: errores por campo (claves de idioma)
- * y lo escrito, para no perderlo. Las contraseñas nunca vuelven a la pantalla.
+ * State of the first-run form between submissions: errors per field (language keys) and what was
+ * typed, so as not to lose it. Passwords never go back to the screen.
  */
 export interface SetupState {
   errors: FieldErrors;

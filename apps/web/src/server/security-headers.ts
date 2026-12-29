@@ -1,48 +1,52 @@
 /**
- * Lo que el servidor le dice al navegador en cada respuesta (S2, ADR 0058): la política de
- * contenido, que no adivine tipos, qué dirección de origen manda a otros sitios, que vuelva
- * siempre por https y que no guarde copia de lo que no es un archivo estático.
+ * What the server tells the browser on each response (S2, ADR 0058): the content policy, not to
+ * guess types, which origin address to send to other sites, to always come back over https and not
+ * to keep a copy of what is not a static file.
  *
- * Todo sale de aquí y lo pone `proxy.ts`, en los dos modos. No depende del marco web para poder
- * probarlo directo.
+ * Everything comes from here and is set by `proxy.ts`, in both modes. It does not depend on the web
+ * framework so that it can be tested directly.
  */
 
-/** Cabecera de la petición con el nonce, para lo que el servidor escribe en la página. */
+/** Request header with the nonce, for what the server writes in the page. */
 export const NONCE_HEADER = "x-nonce";
 
-/** Un año, también para los subdominios. Solo bajo https: por http el navegador la ignora. */
+/** One year, also for subdomains. Only under https: over http the browser ignores it. */
 export const HSTS = "max-age=31536000; includeSubDomains";
 
 /**
- * La dirección completa viaja solo dentro de la app. Afuera no se manda nada: ni la ruta (que
- * dice qué espacio y qué dataset se mira) ni el origen.
+ * The full address travels only inside the app. Nothing is sent outside: neither the path (which
+ * says which workspace and which dataset is being looked at) nor the origin.
  *
- * No es `no-referrer` para toda la app: con esa política el navegador manda `Origin: null` al
- * enviar un formulario sin JavaScript, y tanto la guarda de `proxy.ts` como la del marco web lo
- * rechazan como si viniera de otro sitio.
+ * It is not `no-referrer` for the whole app: with that policy the browser sends `Origin: null` on
+ * submitting a form without JavaScript, and both the guard of `proxy.ts` and that of the web
+ * framework reject it as if it came from another site.
  */
 export const REFERRER_POLICY = "same-origin";
 
-/** En las rutas con un token de un solo uso no se manda la dirección a nadie, ni a la propia app. */
+/**
+ * On routes with a single-use token the address is not sent to anyone, not even to the app itself.
+ */
 export const TOKEN_REFERRER_POLICY = "no-referrer";
 export const TOKEN_ROBOTS = "noindex, nofollow";
 
 export const NO_STORE = "no-store";
 
-/** Lo que pide salir: que el navegador borre la caché y lo guardado por la app (ver ADR 0058). */
+/**
+ * What signing out asks: that the browser delete the cache and what the app saved (see ADR 0058).
+ */
 export const CLEAR_SITE_DATA = '"cache", "storage"';
 
-/** Que el aviso de una violación traiga los primeros caracteres de lo bloqueado. */
+/** That the report of a violation bring the first characters of what was blocked. */
 const REPORT_SAMPLE = "'report-sample'";
 
 export interface PolicyOptions {
-  /** La app se sirve por https (`APP_URL`). */
+  /** The app is served over https (`APP_URL`). */
   https: boolean;
-  /** `next dev`: el marco necesita `eval` y estilos en línea para mostrar sus errores. */
+  /** `next dev`: the framework needs `eval` and inline styles to show its errors. */
   development: boolean;
 }
 
-/** Un nonce nuevo: 16 bytes al azar en base64. Uno por petición. */
+/** A new nonce: 16 random bytes in base64. One per request. */
 export function newNonce(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
@@ -50,33 +54,33 @@ export function newNonce(): string {
 }
 
 /**
- * La política de contenido. Con nonce, solo corren los scripts y los estilos en línea que lo
- * llevan, y lo que esos scripts carguen (`'strict-dynamic'`). Sin nonce (archivos estáticos), no
- * corre nada en línea.
+ * The content policy. With a nonce, only the inline scripts and styles that carry it run, and what
+ * those scripts load (`'strict-dynamic'`). Without a nonce (static files), nothing inline runs.
  */
 export function contentSecurityPolicy(nonce: string | null, options: PolicyOptions): string {
   const scripts = nonce ? ["'self'", `'nonce-${nonce}'`, "'strict-dynamic'"] : ["'self'"];
   const styles = nonce ? ["'self'", `'nonce-${nonce}'`] : ["'self'"];
   if (options.development) {
     scripts.push("'unsafe-eval'");
-    // Con un nonce en la lista, el navegador no hace caso de 'unsafe-inline': en desarrollo va solo.
+    // With a nonce in the list, the browser ignores 'unsafe-inline': in development it goes alone.
     styles.splice(0, styles.length, "'self'", "'unsafe-inline'");
   }
   const directives: Array<[string, ...string[]]> = [
     ["default-src", "'self'"],
-    // 'report-sample' no deja pasar nada: pide que el aviso de lo bloqueado traiga su comienzo,
-    // para saber qué fue. Los recorridos lo usan para reconocer lo que inyectan a propósito.
+    // 'report-sample' lets nothing through: it asks that the report of what was blocked bring its
+    // beginning, to know what it was. The walkthroughs use it to recognize what they inject on
+    // purpose.
     ["script-src", ...scripts, REPORT_SAMPLE],
     ["style-src", ...styles, REPORT_SAMPLE],
-    // Los dibujos de los conectores van como imagen `data:` (`ConnectorIcon`): como imagen, un SVG
-    // no corre nada ni pide nada a la red. Solo las imágenes abren `data:`.
+    // The drawings of the connectors go as a `data:` image (`ConnectorIcon`): as an image, an SVG
+    // runs nothing and asks nothing of the network. Only images open `data:`.
     ["img-src", "'self'", "data:"],
     ["font-src", "'self'"],
     ["connect-src", "'self'"],
     ["object-src", "'none'"],
     ["base-uri", "'none'"],
-    // Los formularios solo van a la app. Entrar con el proveedor de identidad también empieza
-    // en una ruta de la app, que responde una página y no una redirección (`providerHandoff`).
+    // Forms only go to the app. Signing in with the identity provider also starts on a route of the
+    // app, which answers a page and not a redirect (`providerHandoff`).
     ["form-action", "'self'"],
     ["frame-ancestors", "'none'"],
   ];
@@ -84,20 +88,20 @@ export function contentSecurityPolicy(nonce: string | null, options: PolicyOptio
   return directives.map((parts) => parts.join(" ")).join("; ");
 }
 
-/** Archivos que el marco sirve tal cual desde la construcción: llevan su propia caché, para siempre. */
+/** Files the framework serves as is from the build: they carry their own cache, forever. */
 export function isStaticAsset(pathname: string): boolean {
   return pathname.startsWith("/_next/static/");
 }
 
 export interface ResponseContext {
   pathname: string;
-  /** El nonce de esta petición; nulo en un archivo estático. */
+  /** The nonce of this request; null on a static file. */
   nonce: string | null;
-  /** La ruta lleva un token de un solo uso (`/invite/…`, `/reset-password/…`). */
+  /** The route carries a single-use token (`/invite/…`, `/reset-password/…`). */
   tokenPath: boolean;
 }
 
-/** Las cabeceras de seguridad de una respuesta, en minúsculas. */
+/** The security headers of a response, in lowercase. */
 export function securityHeaders(
   response: ResponseContext,
   options: PolicyOptions,
@@ -109,7 +113,7 @@ export function securityHeaders(
   ];
   if (response.tokenPath) headers.push(["x-robots-tag", TOKEN_ROBOTS]);
   if (options.https) headers.push(["strict-transport-security", HSTS]);
-  // Todo lo que no es un archivo de la construcción sale de la base o depende de quién pide.
+  // Everything that is not a build file comes from the database or depends on who asks.
   if (!isStaticAsset(response.pathname)) headers.push(["cache-control", NO_STORE]);
   return headers;
 }

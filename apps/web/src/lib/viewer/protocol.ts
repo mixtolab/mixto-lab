@@ -1,15 +1,15 @@
 /**
- * Cómo pide los datos el visor y cómo los recibe (ADR 0166). Es el contrato que la ruta de datos en
- * lote (tarea 8) cumple del lado del servidor.
+ * How the viewer asks for data and how it receives it (ADR 0166). It is the contract the batch data
+ * route (task 8) fulfills on the server side.
  *
- * Petición: `POST /api/w/[slug]/pages/[pageId]/data` con un `WidgetDataRequest` en JSON. Nunca
- * lleva enlaces, filtros ni columnas: el servidor lee el enlace de cada widget de la versión
- * publicada que la petición nombra.
+ * Request: `POST /api/w/[slug]/pages/[pageId]/data` with a `WidgetDataRequest` in JSON. It never
+ * carries links, filters or columns: the server reads each widget's link from the published version
+ * the request names.
  *
- * Respuesta: `200` con `application/x-ndjson`, una `WidgetDataPart` en JSON por línea, en
- * cualquier orden y cada una cuando está lista. Una línea vacía mantiene viva la respuesta.
+ * Response: `200` with `application/x-ndjson`, one `WidgetDataPart` in JSON per line, in any order
+ * and each one when it is ready. An empty line keeps the response alive.
  *
- * Lo escriben el navegador y el servidor. No usa Zod: el navegador no lo carga.
+ * The browser and the server write it. It does not use Zod: the browser does not load it.
  */
 import type { WidgetData, WidgetResult } from "@mixto/widgets";
 
@@ -18,18 +18,18 @@ export const DATA_CONTENT_TYPE = "application/x-ndjson";
 
 export interface WidgetDataRequest {
   readonly protocol: typeof DATA_PROTOCOL;
-  /** La versión publicada que el visor está dibujando. */
+  /** The published version the viewer is drawing. */
   readonly versionId: string;
   /**
-   * El valor de cada variable de la página, con la forma de su `default` en el documento (ADR
-   * 0178). El servidor lo revisa de nuevo contra la versión publicada: no confía en él.
+   * The value of each page variable, with the shape of its `default` in the document (ADR 0178).
+   * The server checks it again against the published version: it does not trust it.
    */
   readonly variables: Readonly<Record<string, unknown>>;
-  /** Los widgets que piden datos, sin repetir. */
+  /** The widgets that ask for data, without repeating. */
   readonly widgets: readonly string[];
 }
 
-/** La clase de un error de la fuente (`SOURCE_ERROR_CLASSES` de `@mixto/connectors`). */
+/** The class of a source error (`SOURCE_ERROR_CLASSES` from `@mixto/connectors`). */
 export const DATA_SOURCE_CLASSES = [
   "configuration",
   "authentication",
@@ -42,10 +42,10 @@ export const DATA_SOURCE_CLASSES = [
 export type DataSourceClass = (typeof DATA_SOURCE_CLASSES)[number];
 
 /**
- * Por qué no se pudo calcular, cuando decirlo le sirve a quien mira: el resultado pasa el tope de
- * filas, de tamaño o de memoria de la instalación, y volver a intentar no lo cambia; o el dataset
- * solo se consulta guardado y no tiene una copia que valga (ADR 0269); o las tablas de un modelo no
- * se pueden leer en un mismo lugar sin guardarlas (ADR 0272).
+ * Why it could not be calculated, when saying it helps whoever looks: the result goes past the
+ * installation's cap of rows, size or memory, and retrying does not change it; or the dataset is
+ * only queried saved and has no copy that counts (ADR 0269); or the tables of a model cannot be
+ * read in one place without saving them (ADR 0272).
  */
 export const DATA_ERROR_CAUSES = [
   "too_much_data",
@@ -54,7 +54,7 @@ export const DATA_ERROR_CAUSES = [
 ] as const;
 export type DataErrorCause = (typeof DATA_ERROR_CAUSES)[number];
 
-/** Las causas de una forma sin calcular que la persona lee con su propio texto (ADR 0226). */
+/** The causes of an uncalculated shape that the person reads with its own text (ADR 0226). */
 export const DATA_SHAPE_CAUSES = [
   "source_cannot_group",
   "query_order_not_kept",
@@ -64,7 +64,7 @@ export const DATA_SHAPE_CAUSES = [
 ] as const;
 export type DataShapeCause = (typeof DATA_SHAPE_CAUSES)[number];
 
-/** Una fórmula del widget, escrita como en el editor (ADR 0274). */
+/** A widget formula, written as in the editor (ADR 0274). */
 export interface WidgetFormula {
   readonly field: string;
   readonly text: string;
@@ -82,10 +82,10 @@ export interface WithheldFromAgent {
 
 export type WidgetDataPart =
   /**
-   * El resultado de un widget. Sin filas en la forma principal, el visor dice «sin datos». Con
-   * `truncated` en alguna forma, lo dice junto a lo que dibuja. Con `stale`, es un resultado
-   * anterior: puede venir otra parte del mismo widget después, y la última manda. También lo lleva
-   * la copia de un dataset guardado que pasó de la frescura que se espera de ella (ADR 0269).
+   * The result of a widget. Without rows in the main shape, the viewer says «sin datos». With
+   * `truncated` in any shape, it says so next to what it draws. With `stale`, it is an earlier
+   * result: another part of the same widget can come afterwards, and the last one rules. The copy
+   * of a saved dataset that went past the freshness expected of it also carries it (ADR 0269).
    */
   | {
       readonly widget: string;
@@ -94,11 +94,11 @@ export type WidgetDataPart =
       readonly stale?: boolean | undefined;
       /** The oldest moment these data were read from their source, ISO 8601 (ADR 0296). */
       readonly asOf?: string | undefined;
-      /** Lo que la cifra de un modelo tiene de particular (ADR 0246): solo los códigos. */
+      /** What a model's figure has that is particular (ADR 0246): only the codes. */
       readonly notices?: readonly string[] | undefined;
-      /** Las fórmulas que usa, si quien armó la página deja verlas. */
+      /** The formulas it uses, if whoever built the page lets them be seen. */
       readonly formulas?: readonly WidgetFormula[] | undefined;
-      /** Las variables sin nada elegido que dejan vacía una fórmula, por su nombre. */
+      /** The variables with nothing chosen that leave a formula empty, by their name. */
       readonly emptyVariables?: readonly string[] | undefined;
       /**
        * Only when an agent reads the page (ADR 0300), and only in the results that miss something:
@@ -112,8 +112,8 @@ export type WidgetDataPart =
         | undefined;
     }
   /**
-   * No se pudo. `code` es el de `AppError`; `sourceClass`, si falló la fuente; `cause`, arriba;
-   * `shapeCause`, si la tabla no cabe y la causa tiene texto propio.
+   * It could not be done. `code` is that of `AppError`; `sourceClass`, if the source failed;
+   * `cause`, above; `shapeCause`, if the table does not fit and the cause has its own text.
    */
   | {
       readonly widget: string;
@@ -123,7 +123,7 @@ export type WidgetDataPart =
       readonly cause?: DataErrorCause | undefined;
       readonly shapeCause?: DataShapeCause | undefined;
     }
-  /** Quien mira no puede ver los datos de este widget. */
+  /** Whoever looks cannot see this widget's data. */
   | { readonly widget: string; readonly status: "forbidden" };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -163,7 +163,7 @@ function isData(value: unknown): value is WidgetData {
   );
 }
 
-/** Una línea de la respuesta, o `null` si no es una parte bien formada. */
+/** A line of the response, or `null` if it is not a well-formed part. */
 export function parsePart(line: string): WidgetDataPart | null {
   let value: unknown;
   try {
@@ -203,5 +203,5 @@ export function parsePart(line: string): WidgetDataPart | null {
   return null;
 }
 
-/** La línea de una parte, con su salto. */
+/** The line of a part, with its newline. */
 export const encodePart = (part: WidgetDataPart): string => `${JSON.stringify(part)}\n`;

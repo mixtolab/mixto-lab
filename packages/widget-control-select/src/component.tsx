@@ -21,12 +21,12 @@ const ALL = "all";
 const keyOf = (value: OptionValue) => `${typeof value}:${value}`;
 
 /**
- * El selector: una ficha que dice la etiqueta de la variable y lo elegido, y abre un cuadro con la
- * búsqueda (si hay muchas opciones) y la lista (ADR 0292). Con una variable de lista se eligen
- * varias y el cuadro sigue abierto; con las demás, una, y se cierra al elegir. Elegir emite
- * `change` con el valor nuevo; qué se escribe y qué se limpia lo resuelve el visor con el
- * documento (ADR 0195). Todo texto sale de las claves de idioma y todo valor, de la función de
- * formato.
+ * The picker: a chip that says the variable's label and what is chosen, and opens a box with the
+ * search (if there are many options) and the list (ADR 0292). With a list variable several are
+ * chosen and the box stays open; with the others, one, and it closes on choosing. Choosing emits
+ * `change` with the new value; what is written and what is cleared is resolved by the viewer with
+ * the document (ADR 0195). Every text comes from the language keys and every value, from the format
+ * function.
  */
 export default function ControlSelect(props: WidgetViewProps<ReactNode>) {
   const { data, format, options, interactions } = props;
@@ -40,8 +40,8 @@ export default function ControlSelect(props: WidgetViewProps<ReactNode>) {
   }
   const { options: all } = controlChoices(variable, data?.main, write.of);
   const picked = chosenValues(variable);
-  // Lo elegido puede no estar entre las opciones que llegaron (vino de la dirección): se escribe
-  // igual, tal como llega.
+  // What is chosen may not be among the options that arrived (it came from the address): it is
+  // written all the same, as it arrives.
   const labelOf = (value: unknown) => all.find((o) => o.value === value)?.label ?? String(value);
   const summary =
     picked.length === 0
@@ -65,14 +65,14 @@ export default function ControlSelect(props: WidgetViewProps<ReactNode>) {
 }
 
 /**
- * Lo que tiene el cuadro del selector: la búsqueda (si hay muchas opciones) y la lista. Con una
- * sola opción por elegir, `onPicked` avisa al elegir para cerrarlo.
+ * What the picker box holds: the search (if there are many options) and the list. With a single
+ * option to choose, `onPicked` reports on choosing to close it.
  */
 export function SelectChoices({
   view,
   onPicked,
 }: {
-  /** Lo mismo que recibe el widget. */
+  /** The same thing the widget receives. */
   readonly view: WidgetViewProps<ReactNode>;
   readonly onPicked?: () => void;
 }) {

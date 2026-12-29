@@ -1,12 +1,16 @@
 /**
- * Qué fórmulas usa un widget, para que quien lo mira pueda leerlas (ADR 0274, punto 5). Se arma después de
- * calcular: una fórmula que nombra una columna oculta para quien mira falla antes, y su texto no sale.
+ * Which formulas a widget uses, so that whoever looks at it can read them (ADR 0274, point 5). It is built
+ * after calculating: a formula that names a column hidden for whoever looks fails before, and its text
+ * does not come out.
  */
 import { printFormula } from "@mixto/core/formula";
 import type { ShapeRequest } from "@mixto/query";
 import type { WidgetFormula } from "@/lib/viewer/protocol";
 
-/** Las fórmulas de las formas de un widget, sin repetir, en el orden en que la página las declara. */
+/**
+ * The formulas of the shapes of a widget, without repeating, in the order in which the page declares
+ * them.
+ */
 export function widgetFormulas(requests: readonly ShapeRequest[]): WidgetFormula[] {
   const found = new Map<string, WidgetFormula>();
   for (const { shape } of requests) {

@@ -1,11 +1,11 @@
 /**
- * La forma de lo que entra y sale de las rutas del catálogo de una conexión. Una ruta nunca
- * devuelve más de lo que dice su esquema de salida. La interfaz y el agente leen lo mismo.
+ * The shape of what goes into and comes out of the catalog routes of a connection. A route never
+ * returns more than its output schema says. The interface and the agent read the same.
  */
 import { CATALOG_NAME_MAX_LENGTH, CATALOG_RESOURCE_KINDS, DATASET_COLUMN_TYPES } from "@mixto/core";
 import { z } from "zod";
 
-/** Lo que se sabe de la foto del catálogo sin abrirla. */
+/** What is known of the catalog snapshot without opening it. */
 export const catalogSummaryDto = z.object({
   connectionId: z.string(),
   connectorId: z.string(),
@@ -36,7 +36,7 @@ export const catalogPageDto = catalogSummaryDto.extend({
 
 export const catalogColumnDto = z.object({
   name: z.string(),
-  /** Uno de los diez tipos comunes: la pantalla lo nombra con las claves de idioma. */
+  /** One of the ten common types: the screen names it with the language keys. */
   type: z.enum(DATASET_COLUMN_TYPES),
   sourceType: z.string().nullable(),
   nullable: z.boolean().nullable(),
@@ -51,7 +51,7 @@ export const catalogResourceDto = z.object({
   columns: z.array(catalogColumnDto),
 });
 
-/** `catalog` es `null` mientras la foto no se haya leído de la fuente. */
+/** `catalog` is `null` while the snapshot has not been read from the source. */
 export const catalogResponse = z.object({ catalog: catalogPageDto.nullable() });
 export const catalogSummaryResponse = z.object({ catalog: catalogSummaryDto });
 export const catalogResourceResponse = z.object({
@@ -64,7 +64,7 @@ const intText = z
   .regex(/^\d{1,9}$/)
   .transform(Number);
 
-/** Lo que acepta la dirección de `GET catalog`: búsqueda, grupo y página. */
+/** What the address of `GET catalog` accepts: search, group and page. */
 export const catalogQuery = z.strictObject({
   q: z.string().max(200).optional(),
   group: z.string().max(CATALOG_NAME_MAX_LENGTH).optional(),
@@ -72,7 +72,7 @@ export const catalogQuery = z.strictObject({
   limit: intText.optional(),
 });
 
-/** Lo que acepta la dirección de `GET catalog/resource`: la ruta como una lista en JSON. */
+/** What the address of `GET catalog/resource` accepts: the path as a list in JSON. */
 export const catalogResourceQuery = z.strictObject({
   path: z
     .string()
@@ -87,7 +87,7 @@ export const catalogResourceQuery = z.strictObject({
           .safeParse(parsed);
         if (list.success) return list.data;
       } catch {
-        // Cae al problema de abajo.
+        // Falls to the problem below.
       }
       ctx.addIssue({ code: "custom", message: "path must be a JSON list of names" });
       return z.NEVER;
@@ -95,9 +95,9 @@ export const catalogResourceQuery = z.strictObject({
 });
 
 /**
- * Los nombres que ofrece el editor de datasets (tarea 31): tablas que calzan con lo que se escribe
- * y las columnas de las tablas que la consulta ya nombra. Sin descripción, filas ni tipos de la
- * fuente: solo lo que hace falta para completar.
+ * The names the dataset editor offers (task 31): tables that match what is typed and the columns of
+ * the tables the query already names. Without description, rows or source types: only what is
+ * needed to complete.
  */
 export const catalogHintsDto = z.object({
   readAt: z.date(),
@@ -110,10 +110,12 @@ export const catalogHintsDto = z.object({
     }),
   ),
 });
-/** `hints` es `null` mientras la foto no se haya leído de la fuente. */
+/** `hints` is `null` while the snapshot has not been read from the source. */
 export const catalogHintsResponse = z.object({ hints: catalogHintsDto.nullable() });
 
-/** Lo que acepta la dirección de `GET catalog/hints`: la búsqueda y las rutas cuyas columnas se piden. */
+/**
+ * What the address of `GET catalog/hints` accepts: the search and the paths whose columns are asked for.
+ */
 export const catalogHintsQuery = z.strictObject({
   q: z.string().max(200).optional(),
   tables: z
@@ -128,7 +130,7 @@ export const catalogHintsQuery = z.strictObject({
           .safeParse(parsed);
         if (list.success) return list.data;
       } catch {
-        // Cae al problema de abajo.
+        // Falls to the problem below.
       }
       ctx.addIssue({ code: "custom", message: "tables must be a JSON list of paths" });
       return z.NEVER;

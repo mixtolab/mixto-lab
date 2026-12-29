@@ -1,34 +1,35 @@
 /**
- * Lo que se guarda de un conector: los datos de una conexión y las opciones de un recurso.
- * Igual que todo documento guardado, lleva su versión (`settingsVersion`), y cambiar sus campos
- * exige subir la versión y entregar la conversión desde la anterior.
+ * What is stored of a connector: the data of a connection and the options of a resource. Like every
+ * stored document, it carries its version (`settingsVersion`), and changing its fields demands
+ * raising the version and delivering the conversion from the previous one.
  *
- * Al leer:
- * - Lo guardado con una versión anterior se convierte paso a paso hasta la actual y después se
- *   valida contra los campos de hoy.
- * - Lo guardado con una versión más nueva que el conector instalado se rechaza
- *   (`newer_version`): no se adivina ni se recorta, y no se guarda encima.
+ * On reading:
+ * - What was stored with an earlier version is converted step by step up to the current one and
+ *   then validated against today's fields.
+ * - What was stored with a version newer than the installed connector is rejected
+ *   (`newer_version`): it is not guessed or trimmed, and not saved over.
  *
- * La conversión recibe los valores completos, secretos incluidos, ya abiertos. Ningún error de
- * aquí trae un valor.
+ * The conversion receives the complete values, secrets included, already opened. No error here
+ * brings a value.
  */
 import { AppError, isAppError } from "@mixto/core";
 import type { AnyConnector, SettingsUpgrade } from "./connector";
 import { type ConnectorField, type FieldValues, parseFieldValues, secretKeysOf } from "./fields";
 import type { ConnectorManifest } from "./manifest";
 
-/** Lo guardado, con la versión con que se escribió. */
+/** What is stored, with the version it was written with. */
 export interface StoredSettings {
   readonly settingsVersion: number;
   readonly values: unknown;
 }
 
 /**
- * Por qué se rechazó lo guardado. Va en `details.reason` del error.
- * - `missing_version`: no trae versión, o no es un entero desde 1.
- * - `newer_version`: lo escribió una versión más nueva del conector. Se arregla actualizando.
- * - `invalid_fields`: no calza con los campos del conector.
- * - `upgrade_failed`: la conversión falló. Es un error del conector, no de lo guardado.
+ * Why what was stored was rejected. It goes in the error's `details.reason`.
+ * - `missing_version`: it brings no version, or it is not an integer from 1.
+ * - `newer_version`: a newer version of the connector wrote it. It is fixed by updating.
+ * - `invalid_fields`: it does not match the connector fields.
+ * - `upgrade_failed`: the conversion failed. It is an error of the connector, not of what was
+ *   stored.
  */
 export type SettingsErrorReason =
   | "missing_version"
@@ -43,7 +44,7 @@ const REASONS: ReadonlySet<string> = new Set<SettingsErrorReason>([
   "upgrade_failed",
 ]);
 
-/** El motivo por el que se rechazó lo guardado, o null si es otro error. */
+/** The reason what was stored was rejected, or null if it is another error. */
 export function settingsErrorReason(error: unknown): SettingsErrorReason | null {
   if (!isAppError(error)) return null;
   const reason = error.details.reason;
@@ -87,7 +88,7 @@ function readStored(
   let values: unknown = stored.values;
   for (let step = version; step < current; step += 1) {
     const upgrade: SettingsUpgrade | undefined = connector.upgrades[step]?.[part];
-    // Un paso sin función para esta parte dice que esta parte no cambió.
+    // A step without a function for this part says this part did not change.
     if (!upgrade) continue;
     if (!isRecord(values)) throw upgradeFailed(step, "stored settings are not an object");
     try {
@@ -104,12 +105,12 @@ function readStored(
   });
 }
 
-/** Los datos de una conexión, convertidos a la versión actual y validados. */
+/** The data of a connection, converted to the current version and validated. */
 export function readStoredConfig(connector: AnyConnector, stored: StoredSettings): FieldValues {
   return readStored(connector, "config", connector.manifest.config.fields, stored);
 }
 
-/** Las opciones de un recurso, convertidas a la versión actual y validadas. */
+/** The options of a resource, converted to the current version and validated. */
 export function readStoredResourceOptions(
   connector: AnyConnector,
   stored: StoredSettings,
@@ -120,8 +121,8 @@ export function readStoredResourceOptions(
 }
 
 /**
- * Separa los datos de una conexión en lo que se guarda legible y lo que se guarda cifrado,
- * según lo que el manifiesto marca como secreto.
+ * Splits the data of a connection into what is stored readable and what is stored encrypted,
+ * according to what the manifest marks as secret.
  */
 export function splitSecrets(
   manifest: ConnectorManifest,

@@ -1,10 +1,10 @@
 /**
- * Firma de peticiones del protocolo S3 (versión 4 de su esquema de firma), escrita aquí para no
- * cargar un cliente completo de un proveedor. Solo cubre lo que usa el almacén de archivos:
- * peticiones con el cuerpo completo en memoria y su huella en la cabecera.
+ * Request signing of the S3 protocol (version 4 of its signature scheme), written here so as not to
+ * load a provider's complete client. It only covers what the file store uses: requests with the
+ * whole body in memory and its fingerprint in the header.
  *
- * Los nombres fijos (`AWS4-HMAC-SHA256`, `aws4_request`, las cabeceras `x-amz-*`) son parte
- * del protocolo, que hablan muchos servicios distintos; no nombran a ninguno en particular.
+ * The fixed names (`AWS4-HMAC-SHA256`, `aws4_request`, the `x-amz-*` headers) are part of the
+ * protocol, which many different services speak; they do not name any in particular.
  */
 import { createHash, createHmac } from "node:crypto";
 
@@ -17,14 +17,14 @@ export interface SigningCredentials {
 
 export interface RequestToSign {
   method: string;
-  /** Ruta ya codificada, tal como viaja en la petición. */
+  /** Already encoded path, as it travels in the request. */
   path: string;
-  /** Parámetros sin codificar. */
+  /** Unencoded parameters. */
   query: Readonly<Record<string, string>>;
-  /** Cabeceras que se firman, incluida `host`. */
+  /** Headers that are signed, including `host`. */
   headers: Readonly<Record<string, string>>;
   payloadHash: string;
-  /** Fecha en forma `20300101T000000Z`. */
+  /** Date in the form `20300101T000000Z`. */
   amzDate: string;
 }
 
@@ -38,7 +38,7 @@ function hmac(key: string | Buffer, data: string): Buffer {
   return createHmac("sha256", key).update(data, "utf8").digest();
 }
 
-/** Codifica como pide el protocolo: todo menos letras, dígitos y `-._~`. */
+/** Encodes as the protocol asks: everything but letters, digits and `-._~`. */
 export function encodeRfc3986(value: string): string {
   return encodeURIComponent(value).replace(
     /[!'()*]/g,
@@ -46,7 +46,7 @@ export function encodeRfc3986(value: string): string {
   );
 }
 
-/** Fecha del protocolo a partir de una hora: `20300101T000000Z`. */
+/** Protocol date from a time: `20300101T000000Z`. */
 export function toAmzDate(at: Date): string {
   return at
     .toISOString()
@@ -93,7 +93,7 @@ export function signingKey(
   return hmac(kService, "aws4_request");
 }
 
-/** Devuelve el valor de la cabecera `authorization` para la petición. */
+/** Returns the value of the `authorization` header for the request. */
 export function authorizationHeader(
   request: RequestToSign,
   credentials: SigningCredentials,

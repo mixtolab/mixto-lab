@@ -1,7 +1,7 @@
 /**
- * Lee el tema guardado en la base en cada petición: así un cambio se ve en la petición
- * siguiente, sin recompilar ni reiniciar. Combinarlo con el de fábrica y armar sus variables CSS
- * se guarda en caché por versión (`lib/compiled-theme.ts`).
+ * Reads the theme saved in the database on each request: that way a change is seen on the next
+ * request, without recompiling or restarting. Combining it with the factory one and building its
+ * CSS variables is saved in cache per version (`lib/compiled-theme.ts`).
  */
 import {
   type Actor,
@@ -21,7 +21,7 @@ import { type CompiledTheme, createThemeCompiler, themeVersion } from "@/lib/com
 
 const compiler = createThemeCompiler();
 
-/** El tema de fábrica: un tema guardado sin diferencias. */
+/** The factory theme: a saved theme without differences. */
 export function factoryCompiledTheme(): CompiledTheme {
   return compiler.compile({ schemaVersion: 2 });
 }
@@ -29,7 +29,7 @@ export function factoryCompiledTheme(): CompiledTheme {
 const isDefaultOf = (workspaceId: string) =>
   and(eq(theme.workspaceId, workspaceId), eq(theme.isDefault, true));
 
-/** Tema por defecto de un espacio, compilado. Si falta, el de fábrica. */
+/** Default theme of a workspace, compiled. If missing, the factory one. */
 export async function workspaceCompiledTheme(
   db: Database,
   workspaceId: string,
@@ -41,8 +41,8 @@ export async function workspaceCompiledTheme(
     .limit(1);
   const row = rows[0];
   if (!row) return factoryCompiledTheme();
-  // Un tema dañado no puede dejar la app sin pantalla: se usa lo que se pueda leer, el resto es
-  // lo de fábrica, y se avisa.
+  // A damaged theme cannot leave the app without a screen: what can be read is used, the rest is
+  // the factory one, and a warning is given.
   return compiler.compile(row.tokens, (ignored, error) =>
     createLogger().error("theme.unreadable", { themeId: row.id, ignored, error }),
   );
@@ -53,9 +53,8 @@ export async function workspaceTheme(db: Database, workspaceId: string): Promise
 }
 
 /**
- * Tema de las pantallas que están fuera de un espacio (primer arranque, entrar, aceptar una
- * invitación): el del primer espacio creado en la instalación o, si no hay ninguno, el de
- * fábrica.
+ * Theme of the screens that are outside a workspace (first run, sign in, accept an invitation):
+ * that of the first workspace created in the installation or, if there is none, the factory one.
  */
 export async function installationCompiledTheme(db: Database): Promise<CompiledTheme> {
   const rows = await db
@@ -73,9 +72,9 @@ export async function installationTheme(db: Database): Promise<ThemeTokens> {
 }
 
 /**
- * El tema de la instalación o, si no se puede leer (falta la configuración de la base, o la base
- * no responde), el de fábrica: una pantalla fuera de un espacio nunca queda sin colores. Recibe
- * cómo abrir la base, porque abrirla también puede fallar.
+ * The installation theme or, if it cannot be read (the database configuration is missing, or the
+ * database does not answer), the factory one: a screen outside a workspace is never left without
+ * colors. It receives how to open the database, because opening it can also fail.
  */
 export async function installationCompiledThemeOrFactory(
   db: () => Database,
@@ -91,21 +90,21 @@ export async function installationThemeOrFactory(db: () => Database): Promise<Th
   return (await installationCompiledThemeOrFactory(db)).tokens;
 }
 
-/** Un tema de fábrica nuevo que un espacio con cambios propios todavía no acepta (ADR 0276). */
+/** A new factory theme that a workspace with its own changes does not accept yet (ADR 0276). */
 export interface FactoryThemeOffer {
-  /** La versión del tema guardado que se miró: aceptar vale solo para esa. */
+  /** The version of the saved theme that was looked at: accepting holds only for that one. */
   version: string;
-  /** El número del tema de fábrica que se ofrece. */
+  /** The number of the factory theme on offer. */
   target: number;
-  /** Cómo se ve hoy y cómo se vería al aceptar. */
+  /** How it looks today and how it would look on accepting. */
   now: ThemeTokens;
   next: ThemeTokens;
 }
 
 /**
- * Lo guardado sobre el tema de fábrica de hoy, o `null` si no hay nada que aceptar. Un tema que no
- * se leyó entero tampoco se ofrece: aceptar lo guardaría de nuevo, y lo que no se pudo leer se
- * perdería. Ese ya se avisa en el registro (`theme.unreadable`).
+ * What is saved over today's factory theme, or `null` if there is nothing to accept. A theme that
+ * was not read whole is not offered either: accepting would save it again, and what could not be
+ * read would be lost. That one is already warned about in the log (`theme.unreadable`).
  */
 function onOffer(stored: unknown) {
   const read = readStoredTheme(stored);
@@ -114,7 +113,7 @@ function onOffer(stored: unknown) {
   return next ? { now: read.theme, next } : null;
 }
 
-/** El tema de fábrica nuevo que el espacio puede aceptar, o `null` si no hay ninguno. */
+/** The new factory theme the workspace can accept, or `null` if there is none. */
 export async function factoryThemeOffer(
   db: Database,
   workspaceId: string,
@@ -135,10 +134,10 @@ export async function factoryThemeOffer(
 }
 
 /**
- * Pasa el tema de un espacio al tema de fábrica de hoy, con sus cambios intactos. Pide
- * `appearance.edit`. Vale solo para lo que la persona miró: si el tema guardado o el de fábrica
- * cambiaron mientras tanto, no cambia nada y lo dice (`theme_changed`). Deja su fila de auditoría en
- * la misma transacción, con el tema entero de antes.
+ * Moves the theme of a workspace to today's factory theme, with its changes intact. It asks for
+ * `appearance.edit`. It holds only for what the person looked at: if the saved theme or the factory
+ * one changed meanwhile, it changes nothing and says so (`theme_changed`). It leaves its audit row
+ * in the same transaction, with the whole theme from before.
  */
 export async function acceptFactoryTheme(
   db: Database,
@@ -168,7 +167,7 @@ export async function acceptFactoryTheme(
       action: "theme.factory_accepted",
       entityType: "theme",
       entityId: row.id,
-      // Bajo `theme` y no `tokens`: la auditoría tapa lo que tiene nombre de secreto.
+      // Under `theme` and not `tokens`: the audit covers what has the name of a secret.
       before: { theme: row.tokens },
       after: { theme: tokens },
     });

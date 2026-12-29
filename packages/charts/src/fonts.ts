@@ -1,32 +1,33 @@
 /**
- * La capa no mide texto con una letra del tema que todavía no cargó. La librería de dibujo guarda
- * las medidas por cada cadena de letra y no ofrece borrarlas: una sola medida tomada con la de
- * reemplazo se queda para toda la página, aunque después llegue la verdadera.
+ * The layer does not measure text with a theme font that has not loaded yet. The drawing library
+ * keeps the measurements for each font string and offers no way to erase them: a single measurement
+ * taken with the fallback stays for the whole page, even if the real one arrives later.
  *
- * Por eso, antes del primer dibujo y de cada cambio de letra se esperan sus archivos. Y si hay
- * que dibujar sin ellos (la carga falló, o no terminó en el plazo), se dibuja con la lista **sin**
- * esas familias: es otra cadena, así que sus medidas son las de lo que se ve y la cadena del tema
- * queda sin medir. Si la letra llega después, se redibuja con ella y se mide recién entonces. Eso
- * vale tarde lo que tarde: el plazo solo decide cuándo se deja de esperar (ADR 0142).
+ * That is why, before the first drawing and each font change its files are waited for. And if one
+ * has to draw without them (the load failed, or did not finish in the deadline), it is drawn with
+ * the list **without** those families: it is another string, so its measurements are those of what
+ * is seen and the theme string is left unmeasured. If the font arrives later, it is redrawn with it
+ * and only then measured. That holds however late it arrives: the deadline only decides when to
+ * stop waiting (ADR 0142).
  */
 import type { ChartHandle, ChartSettings } from "./chart";
 import { checkChartOption } from "./option";
 
-/** Lo que se usa de una cara de `document.fonts`. */
+/** What is used of a `document.fonts` face. */
 export interface FontFaceLike {
   readonly family: string;
-  /** `unloaded`, `loading`, `loaded` o `error`. */
+  /** `unloaded`, `loading`, `loaded` or `error`. */
   readonly status: string;
   load(): Promise<unknown>;
 }
 
-/** Cuánto se espera, como máximo, antes de dibujar con la letra de reemplazo. */
+/** How long it waits, at most, before drawing with the fallback font. */
 export const FONT_WAIT_MS = 3000;
 
-/** Con qué se dibuja si ninguna familia de la lista se puede usar: la genérica de CSS. */
+/** What is drawn with if no family of the list can be used: the CSS generic one. */
 export const LAST_RESORT_FAMILY = "sans-serif";
 
-/** Una familia de la lista: entre comillas (que pueden llevar comas) o palabras sueltas. */
+/** A family of the list: in quotes (which may carry commas) or loose words. */
 const FAMILY = /"[^"]*"|'[^']*'|[^,"']+/g;
 
 const bare = (family: string) =>
@@ -39,15 +40,15 @@ function familiesOf(list: string): string[] {
   return (list.match(FAMILY) ?? []).map((f) => f.trim()).filter((f) => f !== "");
 }
 
-/** Las caras declaradas en la página para una familia. Una letra del sistema no tiene ninguna. */
+/** The faces declared on the page for a family. A system font has none. */
 function facesOf(family: string, faces: readonly FontFaceLike[]): FontFaceLike[] {
   return faces.filter((face) => bare(face.family) === bare(family));
 }
 
 /**
- * La lista con que se puede dibujar ahora: sin las familias que tienen alguna cara sin cargar. Se
- * piden todas las caras de la familia, no solo las que pide un texto: una que llegara después (otro
- * grosor, otro tramo de caracteres) dejaría medidas tomadas sin ella.
+ * The list one can draw with now: without the families that have some face not loaded. All the
+ * faces of the family are asked for, not only those a text asks for: one that arrived later
+ * (another weight, another character range) would leave measurements taken without it.
  */
 export function drawableFamily(list: string, faces: readonly FontFaceLike[]): string {
   const all = familiesOf(list);
@@ -59,8 +60,8 @@ export function drawableFamily(list: string, faces: readonly FontFaceLike[]): st
 }
 
 /**
- * Pide las caras que faltan de la lista y avisa cuando todas terminaron, bien o mal. Nulo si no
- * falta ninguna: una cara que ya falló no se vuelve a pedir.
+ * Asks for the faces missing from the list and tells when all finished, well or badly. Null if none
+ * is missing: a face that already failed is not asked for again.
  */
 export function pendingFonts(list: string, faces: readonly FontFaceLike[]): Promise<void> | null {
   const missing = familiesOf(list)
@@ -71,9 +72,9 @@ export function pendingFonts(list: string, faces: readonly FontFaceLike[]): Prom
 }
 
 /**
- * Un gráfico que se dibuja cuando su letra está. El manejo se entrega al instante: lo que llegue
- * mientras se espera (otros datos, otro tema, soltarlo) se aplica al dibujar. Mientras se espera
- * la letra de un tema nuevo, sigue en pantalla el dibujo anterior.
+ * A chart that is drawn when its font is there. The handle is delivered at once: what arrives while
+ * waiting (other data, another theme, releasing it) is applied on drawing. While the font of a new
+ * theme is awaited, the previous drawing stays on screen.
  */
 export function chartAfterFonts(
   settings: ChartSettings,
@@ -81,14 +82,17 @@ export function chartAfterFonts(
   faces: () => readonly FontFaceLike[],
   waitMs: number = FONT_WAIT_MS,
 ): ChartHandle {
-  // Una opción que no se dibuja se rechaza al pedirla, no cuando llegue la letra.
+  // An option that cannot be drawn is rejected when asked for, not when the font arrives.
   checkChartOption(settings.option);
   let latest = settings;
   let chart: ChartHandle | null = null;
   let disposed = false;
-  /** Cada pedido de dibujo; la llegada de una letra solo vale para el último. */
+  /** Each drawing request; the arrival of a font is only good for the last one. */
   let turn = 0;
-  /** La letra del tema que se está esperando o se esperó, y si ya se dejó de esperar. */
+  /**
+   * The theme font being waited for or that was waited for, and whether it already stopped being
+   * waited for.
+   */
   let asked: string | null = null;
   let gaveUp = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -115,8 +119,8 @@ export function chartAfterFonts(
       return;
     }
     if (list !== asked) {
-      // Una letra nueva: se espera, con un solo plazo para ella. Otro cambio de tema con la misma
-      // letra no lo vuelve a empezar, así que el gráfico no puede quedar esperando para siempre.
+      // A new font: it is waited for, with a single deadline for it. Another theme change with the
+      // same font does not start it again, so the chart cannot be left waiting forever.
       asked = list;
       gaveUp = false;
       clearTimeout(timer);

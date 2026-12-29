@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * Casilla e interruptor: son el `<input type="checkbox">` del navegador, así que el teclado, el
- * formulario y el lector de pantalla ya funcionan. Se dibujan sin la apariencia propia del
- * sistema (`appearance-none`), que pintaría colores ajenos al tema.
+ * Checkbox and switch: they are the browser's `<input type="checkbox">`, so the keyboard, the form
+ * and the screen reader already work. They are drawn without the system's own appearance
+ * (`appearance-none`), which would paint colors foreign to the theme.
  */
 import { type ComponentProps, useEffect, useId, useRef } from "react";
 import { cn } from "./cn";
@@ -32,8 +32,8 @@ export function Checkbox({
 }: ToggleProps & { indeterminate?: boolean }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
-  // El estado intermedio no tiene atributo: se pone en el elemento. El navegador lo borra al
-  // marcar, así que se repone si quien manda lo sigue pidiendo.
+  // The intermediate state has no attribute: it is set on the element. The browser erases it on
+  // checking, so it is put back if whoever rules keeps asking for it.
   const apply = () => {
     if (input.current) input.current.indeterminate = indeterminate;
   };
@@ -84,13 +84,13 @@ export function Switch({
           <input
             {...props}
             type="checkbox"
-            // biome-ignore lint/a11y/useAriaPropsForRole: en una casilla del navegador el estado lo da `checked`; HTML-ARIA pide no escribir `aria-checked`
+            // biome-ignore lint/a11y/useAriaPropsForRole: in a browser checkbox the state is given by `checked`; HTML-ARIA asks not to write `aria-checked`
             role="switch"
             aria-busy={loading || undefined}
             aria-disabled={loading || undefined}
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? id : undefined}
-            // Mientras guarda no cambia de nuevo, sin perder el foco.
+            // While saving it does not change again, without losing focus.
             onClick={(event) => {
               if (loading) event.preventDefault();
               else onClick?.(event);

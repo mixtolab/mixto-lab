@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; datasetId: string }> };
 
-/** Cómo se guarda el dataset, la copia que tiene y cómo va su refresco (ADR 0269). */
+/** How the dataset is saved, the copy it has and how its refresh is going (ADR 0269). */
 export async function GET(request: Request, { params }: Params) {
   const { slug, datasetId } = await params;
   return handleApi(request, slug, async (ctx) =>
@@ -24,7 +24,10 @@ export async function GET(request: Request, { params }: Params) {
   );
 }
 
-/** Elige si se consulta en vivo o guardado, con qué límites y cada cuánto se espera al día. */
+/**
+ * Chooses whether it is queried live or saved, with which limits and how often it is expected up to
+ * date.
+ */
 export async function PUT(request: Request, { params }: Params) {
   const { slug, datasetId } = await params;
   return handleApi(request, slug, async (ctx) => {

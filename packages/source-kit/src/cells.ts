@@ -1,31 +1,31 @@
 /**
- * De texto a valores con tipo: los nombres de las columnas, qué tipo tiene cada una y cómo se
- * lee cada valor.
+ * From text to values with a type: the column names, which type each one has and how each value is
+ * read.
  *
- * Los tipos se infieren mirando todos los valores de la columna, no una muestra: así uno que
- * aparece en la fila un millón no rompe la carga después. Quedan fuera a propósito `float`,
- * `json` y `binary`: un texto que parece número se guarda exacto (`decimal`), y el resto lo
- * elige una persona.
+ * Types are inferred looking at all the values of the column, not a sample: that way one that
+ * appears in row one million does not break the load afterwards. `float`, `json` and `binary` are
+ * left out on purpose: a text that looks like a number is kept exact (`decimal`), and the rest is
+ * chosen by a person.
  *
- * Qué se infiere, en este orden y solo si todos los valores de la columna lo cumplen:
- * - `boolean`: `true` o `false`, sin mirar mayúsculas.
- * - `integer`: hasta 18 dígitos, sin ceros a la izquierda (un código como `007` es texto).
- * - `decimal`: con punto o coma decimal, sin ceros a la izquierda en la parte entera.
- * - `date`: `AAAA-MM-DD`, y también `31/12/2026` o `12/31/2026` (con `/`, `-` o `.`) si el orden
- *   se sabe.
- * - `datetime`: `AAAA-MM-DD HH:mm[:ss[.fracción]]` con `T` o espacio, con zona (instante) o sin
- *   ella (mezclar las dos formas en una columna la deja como texto), y las fechas de arriba con su
- *   hora.
- * - `time`: `HH:mm[:ss[.fracción]]`.
- * - `text`: todo lo demás, y una columna que no trae ningún valor.
+ * What is inferred, in this order and only if all the values of the column meet it:
+ * - `boolean`: `true` or `false`, regardless of case.
+ * - `integer`: up to 18 digits, without leading zeros (a code like `007` is text).
+ * - `decimal`: with a decimal point or comma, without leading zeros in the integer part.
+ * - `date`: `YYYY-MM-DD`, and also `31/12/2026` or `12/31/2026` (with `/`, `-` or `.`) if the order
+ *   is known.
+ * - `datetime`: `YYYY-MM-DD HH:mm[:ss[.fraction]]` with `T` or space, with zone (instant) or
+ *   without it (mixing both forms in a column leaves it as text), and the dates above with their
+ *   time.
+ * - `time`: `HH:mm[:ss[.fraction]]`.
+ * - `text`: everything else, and a column that brings no value.
  *
- * **La marca decimal y el orden de las fechas no se suponen** (ADR 0224). En automático salen de
- * los valores: los de la columna y, si ella sola no alcanza, los del resto del archivo, que escribe
- * todo igual. Si nada lo dice (`1.234` puede ser mil doscientos treinta y cuatro; `03/04/2026`,
- * marzo o abril), la columna queda como texto.
+ * **The decimal mark and the order of dates are not assumed** (ADR 0224). In automatic they come
+ * from the values: those of the column and, if it alone is not enough, those of the rest of the
+ * file, which writes everything the same. If nothing says it (`1.234` may be one thousand two
+ * hundred thirty-four; `03/04/2026`, March or April), the column stays as text.
  *
- * Un valor vacío (sin comillas, o el texto que se eligió como vacío) es nulo en cualquier tipo.
- * Entre comillas y vacío es un texto vacío en `text` y `binary`, y nulo en los demás.
+ * An empty value (without quotes, or the text chosen as empty) is null in any type. In quotes and
+ * empty it is an empty text in `text` and `binary`, and null in the rest.
  */
 import {
   type ColumnInfo,
@@ -37,15 +37,15 @@ import {
 } from "@mixto/connectors";
 import { type Cell, MAX_CELL_CHARS, MAX_ROW_CHARS } from "./limits";
 
-/** Lo más largo que puede ser el nombre de una columna en el almacén, en bytes UTF-8. */
+/** The longest a column name may be in the store, in UTF-8 bytes. */
 const MAX_NAME_BYTES = 63;
 
-// ── Nombres ────────────────────────────────────────────────────────────────────────────
+// ── Names ────────────────────────────────────────────────────────────────────────────
 
-// Caracteres de control y separadores de línea: no se ven y no se pueden escribir en una consulta.
+// Control characters and line separators: they are not seen and cannot be written in a query.
 const CONTROL = /[\p{Cc}\p{Zl}\p{Zp}\p{Cs}]/gu;
 
-/** Corta un texto a lo más `max` bytes sin partir un carácter. */
+/** Cuts a text to at most `max` bytes without splitting a character. */
 function clipBytes(text: string, max: number): string {
   if (Buffer.byteLength(text, "utf8") <= max) return text;
   let out = "";
@@ -60,9 +60,9 @@ function clipBytes(text: string, max: number): string {
 }
 
 /**
- * Los nombres de las columnas de una fila de encabezado. Se limpian para que sirvan en el
- * almacén: sin caracteres de control, sin espacios en los bordes, a lo más 63 bytes, y los
- * vacíos y los repetidos reciben un nombre propio (`column_3`, `ventas_2`).
+ * The names of the columns of a header row. They are cleaned so that they serve in the store:
+ * without control characters, without spaces at the edges, at most 63 bytes, and the empty and
+ * repeated ones receive a name of their own (`column_3`, `ventas_2`).
  */
 export function columnNames(header: readonly Cell[], width: number): string[] {
   const used = new Set<string>();
@@ -86,31 +86,33 @@ export function columnNames(header: readonly Cell[], width: number): string[] {
   return names;
 }
 
-// ── Cómo se escriben los números y las fechas ──────────────────────────────────────────
+// ── How numbers and dates are written ──────────────────────────────────────────
 
 export type DecimalMark = "point" | "comma";
 export type DayOrder = "dmy" | "mdy";
 
 export interface CellOptions {
   /**
-   * La marca decimal. `canonical` es como escribe un programa: punto y sin separador de miles.
-   * `plain` es lo mismo elegido por una persona (o conservado de una carga antigua), y el error lo
-   * dice. Con `point` o `comma` la otra marca separa miles. Con `auto` la dicen los valores.
+   * The decimal mark. `canonical` is how a program writes: a point and no thousands separator.
+   * `plain` is the same chosen by a person (or kept from an old load), and the error says so. With
+   * `point` or `comma` the other mark separates thousands. With `auto` the values say it.
    */
   readonly decimalSeparator: "canonical" | "plain" | "auto" | DecimalMark;
-  /** El orden de una fecha como `31/12/2026`. Sin él (o con `iso`) solo se leen `AAAA-MM-DD`. */
+  /**
+   * The order of a date like `31/12/2026`. Without it (or with `iso`) only `YYYY-MM-DD` is read.
+   */
   readonly dateOrder?: "iso" | "auto" | DayOrder;
-  /** Un valor escrito exactamente así se lee como vacío. */
+  /** A value written exactly like this is read as empty. */
   readonly nullText: string | null;
 }
 
-/** Cómo se lee una columna. `null`: el archivo no lo dice, y no se adivina. */
+/** How a column is read. `null`: the file does not say it, and it is not guessed. */
 export interface ColumnReading {
   readonly mark: "canonical" | DecimalMark | null;
   readonly order: "iso" | DayOrder | null;
 }
 
-/** Qué marcas y qué órdenes mostró sin duda alguna columna del archivo. */
+/** Which marks and which orders some column of the file showed without doubt. */
 export interface Evidence {
   readonly point: boolean;
   readonly comma: boolean;
@@ -118,20 +120,22 @@ export interface Evidence {
   readonly mdy: boolean;
 }
 
-/** Lo que dice el archivo cuando las columnas solas no alcanzan: nada, si se contradicen. */
+/**
+ * What the file says when the columns alone are not enough: nothing, if they contradict each other.
+ */
 function only<T>(first: T, hasFirst: boolean, second: T, hasSecond: boolean): T | null {
   if (hasFirst === hasSecond) return null;
   return hasFirst ? first : second;
 }
 
-/** Un número con separador de miles: grupos de tres, sin cero adelante. */
+/** A number with a thousands separator: groups of three, without a leading zero. */
 const GROUPED: Record<DecimalMark, RegExp> = {
   point: /^-?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/,
   comma: /^-?[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?$/,
 };
 const SEPARATOR = /[.,]/;
 
-/** Un número como lo entiende `toCommonValue`, o `null` si no se escribe como número. */
+/** A number as `toCommonValue` understands it, or `null` if it is not written as a number. */
 function numberText(text: string, mark: ColumnReading["mark"]): string | null {
   if (mark === "canonical") return text;
   if (mark === null) return SEPARATOR.test(text) ? null : text;
@@ -144,11 +148,11 @@ function numberText(text: string, mark: ColumnReading["mark"]): string | null {
   return mark === "comma" ? plain.replace(",", ".") : plain;
 }
 
-/** Día, mes y año (o mes, día y año), con o sin hora de reloj. */
+/** Day, month and year (or month, day and year), with or without a clock time. */
 const WRITTEN_DATE =
   /^(\d{1,2})([/.-])(\d{1,2})\2(\d{4})(?:[ T](\d{1,2})(:\d{2}(?::\d{2}(?:\.\d{1,9})?)?))?$/;
 
-/** La fecha escrita como `AAAA-MM-DD`, con su hora; `null` si el texto no tiene esa forma. */
+/** The date written as `YYYY-MM-DD`, with its time; `null` if the text does not have that shape. */
 function isoOf(text: string, order: DayOrder): string | null {
   const match = WRITTEN_DATE.exec(text);
   if (match === null) return null;
@@ -158,16 +162,16 @@ function isoOf(text: string, order: DayOrder): string | null {
   return hour === undefined ? date : `${date}T${hour.padStart(2, "0")}${rest}`;
 }
 
-/** El texto de una fecha como lo entiende `toCommonValue`; lo que no se sabe leer queda igual. */
+/** The text of a date as `toCommonValue` understands it; what cannot be read stays the same. */
 function dateText(text: string, order: ColumnReading["order"]): string {
   if (order === "iso") return text;
   if (order !== null) return isoOf(text, order) ?? text;
-  // Sin saber el orden solo vale lo que se lee igual de las dos formas (`05/05/2026`).
+  // Without knowing the order only what reads the same both ways is good (`05/05/2026`).
   const dmy = isoOf(text, "dmy");
   return dmy !== null && dmy === isoOf(text, "mdy") ? dmy : text;
 }
 
-// ── Tipos ──────────────────────────────────────────────────────────────────────────────
+// ── Types ──────────────────────────────────────────────────────────────────────────────
 
 const BOOLEAN = /^(?:true|false)$/i;
 const INTEGER = /^-?(?:0|[1-9]\d{0,17})$/;
@@ -184,10 +188,10 @@ const MAYBE_DATE = 8;
 const MAYBE_DATETIME = 16;
 const MAYBE_TIME = 32;
 
-/** Hasta este largo y sin exponente, un número bien escrito siempre cabe como decimal. */
+/** Up to this length and without an exponent, a well written number always fits as a decimal. */
 const SURELY_DECIMAL_CHARS = 100;
 
-/** Dice si `toCommonValue` acepta el texto como ese tipo y no pierde el valor. */
+/** Says whether `toCommonValue` accepts the text as that type and does not lose the value. */
 function fits(type: "decimal" | "date" | "datetime" | "time", text: string): boolean {
   try {
     return toCommonValue(type, text) !== null;
@@ -196,27 +200,27 @@ function fits(type: "decimal" | "date" | "datetime" | "time", text: string): boo
   }
 }
 
-/** Lo que todavía puede ser una columna, con cada marca y cada orden posibles. */
+/** What a column can still be, with each possible mark and order. */
 interface Seen {
   plain: number;
-  /** Los bits de número con cada marca de `marks`. */
+  /** The number bits with each mark of `marks`. */
   readonly numbers: number[];
-  /** Los bits de fecha con cada orden de `orders`. */
+  /** The date bits with each order of `orders`. */
   readonly dates: number[];
   seen: boolean;
   zoned: boolean;
   clock: boolean;
-  /** Algún valor trae punto o coma: la marca cambia lo que se lee. */
+  /** Some value has a point or a comma: the mark changes what is read. */
   separated: boolean;
-  /** Con cada marca de `marks`, si algún valor mostró esa marca haciendo de decimal. */
+  /** With each mark of `marks`, whether some value showed that mark acting as the decimal one. */
   readonly fraction: boolean[];
-  /** Alguna fecha se lee distinto según el orden. */
+  /** Some date reads differently depending on the order. */
   mixed: boolean;
 }
 
 /**
- * Va viendo los valores de cada columna y al final dice de qué tipo es y cómo se lee. Guarda solo
- * qué sigue siendo posible: no recuerda los valores.
+ * It goes seeing the values of each column and at the end says what type it is and how it is read.
+ * It keeps only what is still possible: it does not remember the values.
  */
 export function createTypeInferrer(width: number, options: CellOptions) {
   const marks: readonly ("canonical" | DecimalMark)[] =
@@ -247,8 +251,8 @@ export function createTypeInferrer(width: number, options: CellOptions) {
         (number.length > SURELY_DECIMAL_CHARS || /[eE]/.test(number)) &&
         !fits("decimal", number)
       ) {
-        // Bien escrito, pero con más cifras de las que un decimal guarda (o un exponente que las
-        // daría): como decimal no se podría leer, y la carga fallaría después.
+        // Well written, but with more digits than a decimal keeps (or an exponent that would give
+        // them): it could not be read as a decimal, and the load would fail afterwards.
         bits &= ~MAYBE_DECIMAL;
       }
     }
@@ -282,7 +286,7 @@ export function createTypeInferrer(width: number, options: CellOptions) {
       const still = column.numbers[i] ?? 0;
       if (still === 0) return;
       column.numbers[i] = numberBits(still, cell, mark);
-      // `numberText` deja la marca decimal como punto, y quita la de miles.
+      // `numberText` leaves the decimal mark as a point, and removes the thousands one.
       column.fraction[i] ||= numberText(cell, mark)?.includes(".") === true;
     });
     orders.forEach((order, i) => {
@@ -294,14 +298,15 @@ export function createTypeInferrer(width: number, options: CellOptions) {
     }
   }
 
-  /** La columna solo se lee con la primera de dos opciones (`true`) o solo con la segunda. */
+  /** The column is only read with the first of two options (`true`) or only with the second. */
   const onlyWith = (bits: readonly number[], index: number): boolean =>
     bits.length > 1 && bits[index] !== 0 && bits[1 - index] === 0;
 
   /**
-   * Para las otras columnas solo cuenta una marca vista haciendo de decimal (`12,5`). Agrupar de a
-   * tres no dice nada de ellas: así se escriben también cuentas y direcciones (`1.101.001`,
-   * `192.168.100.200`), y por una de esas un `1.125` se leería mil ciento veinticinco.
+   * For the other columns only a mark seen acting as the decimal one counts (`12,5`). Grouping by
+   * threes says nothing about them: accounts and addresses are also written that way (`1.101.001`,
+   * `192.168.100.200`), and because of one of those a `1.125` would be read one thousand one
+   * hundred twenty-five.
    */
   function evidence(): Evidence {
     const said = (mark: 0 | 1) => (c: Seen) =>
@@ -314,14 +319,14 @@ export function createTypeInferrer(width: number, options: CellOptions) {
     };
   }
 
-  /** El tipo de una columna y con qué se lee, sabiendo lo que dice el resto del archivo. */
+  /** The type of a column and what it is read with, knowing what the rest of the file says. */
   function read(column: Seen, file: Evidence): { type: CommonType; reading: ColumnReading } {
-    /** Cuál de las opciones vale: la única que sirve, o la que dice el archivo. */
+    /** Which of the options holds: the only one that serves, or the one the file says. */
     function choose(bits: readonly number[], ambiguous: boolean, said: number | null) {
       if (bits.length === 1) return 0;
       const viable = [0, 1].filter((i) => bits[i] !== 0);
       if (viable.length === 1) return viable[0] ?? null;
-      // Sirven las dos y se leen igual: da lo mismo cuál.
+      // Both serve and read the same: it does not matter which.
       if (viable.length === 2 && !ambiguous) return 0;
       return said;
     }
@@ -337,7 +342,7 @@ export function createTypeInferrer(width: number, options: CellOptions) {
       if (still & MAYBE_INTEGER) return "integer";
       if (still & MAYBE_DECIMAL) return "decimal";
       if (still & MAYBE_DATE) return "date";
-      // Una columna con instantes y con horas de reloj a la vez no es de un solo tipo.
+      // A column with instants and clock times at once is not of a single type.
       if (still & MAYBE_DATETIME && !(column.zoned && column.clock)) return "datetime";
       if (still & MAYBE_TIME) return "time";
       return "text";
@@ -352,7 +357,7 @@ export function createTypeInferrer(width: number, options: CellOptions) {
   }
 
   return {
-    /** Mira una fila de datos. */
+    /** Looks at a data row. */
     observe(row: readonly Cell[]): void {
       columns.forEach((column, index) => {
         const cell = row[index];
@@ -364,8 +369,8 @@ export function createTypeInferrer(width: number, options: CellOptions) {
     evidence,
 
     /**
-     * El tipo de cada columna y cómo se lee, con lo visto hasta ahora. `file`: lo que dice el
-     * archivo entero, si las columnas se miran en más de un lector.
+     * The type of each column and how it is read, with what has been seen so far. `file`: what the
+     * whole file says, if the columns are looked at in more than one reader.
      */
     resolve(file: Evidence = evidence()) {
       const all = columns.map((column) => read(column, file));
@@ -374,9 +379,9 @@ export function createTypeInferrer(width: number, options: CellOptions) {
   };
 }
 
-// ── Valores ────────────────────────────────────────────────────────────────────────────
+// ── Values ────────────────────────────────────────────────────────────────────────────
 
-/** Lo que `toCommonValue` devuelve como nulo porque el valor no es finito, no porque falle. */
+/** What `toCommonValue` returns as null because the value is not finite, not because it fails. */
 const NON_FINITE = /^[+-]?(?:nan|inf|infinity)$/i;
 const SAFE_INTEGER = /^-?(?:0|[1-9]\d{0,14})$/;
 const BOOLEAN_WORDS = new Map<string, boolean>([
@@ -424,19 +429,19 @@ function fail(): never {
   throw unreadable();
 }
 
-// ── Cuánto pesa un valor ya convertido ─────────────────────────────────────────────────
+// ── How much an already converted value weighs ─────────────────────────────────────────
 
-/** Lo más que ocupa un número escrito (`-1.7976931348623157e+308`). */
+/** The most a written number takes up (`-1.7976931348623157e+308`). */
 export const NUMBER_CHARS = 24;
-/** Lo que ocupa un booleano escrito (`false`). */
+/** What a written boolean takes up (`false`). */
 export const BOOLEAN_CHARS = 5;
 
 /**
- * Cuánto pesa un valor ya convertido, en caracteres: lo que ocupa como viaja. Un texto, un
- * decimal, una fecha o un entero grande pesan su largo; un número y un booleano, un peso fijo; y
- * un JSON, el largo de su texto. Es lo que decide cuándo se corta un lote, no el texto crudo del
- * archivo: una conversión puede dar un valor mucho más largo que la celda (un `1e999` decimal son
- * mil dígitos).
+ * How much an already converted value weighs, in characters: what it takes up as it travels. A
+ * text, a decimal, a date or a large integer weigh their length; a number and a boolean, a fixed
+ * weight; and a JSON, the length of its text. It is what decides when a batch is cut, not the raw
+ * text of the file: a conversion can give a much longer value than the cell (a decimal `1e999` is a
+ * thousand digits).
  */
 export function valueChars(value: CommonValue): number {
   if (value === null) return 0;
@@ -452,18 +457,18 @@ export function valueChars(value: CommonValue): number {
   }
 }
 
-/** Una fila ya convertida y lo que pesa, en caracteres. */
+/** An already converted row and what it weighs, in characters. */
 export interface ConvertedRow {
   readonly values: Row;
   readonly chars: number;
 }
 
-/** Con qué se lee un número cuando la marca está elegida. */
+/** What a number is read with when the mark is chosen. */
 function markOf(chosen: "canonical" | "plain" | DecimalMark): "canonical" | DecimalMark {
   return chosen === "plain" ? "canonical" : chosen;
 }
 
-/** Con qué se lee una columna cuando solo se sabe lo que se eligió. */
+/** What a column is read with when only what was chosen is known. */
 function chosenReading(options: CellOptions): ColumnReading {
   const { decimalSeparator, dateOrder = "iso" } = options;
   return {
@@ -472,7 +477,10 @@ function chosenReading(options: CellOptions): ColumnReading {
   };
 }
 
-/** Qué le falta saber al archivo, si por eso no se pudo leer el valor. Nunca lleva el valor. */
+/**
+ * What the file still needs to know, if that is why the value could not be read. It never carries
+ * the value.
+ */
 function missingHint(
   type: CommonType,
   cell: string,
@@ -501,18 +509,18 @@ function missingHint(
 }
 
 /**
- * Convierte filas de texto a filas de valores, con un tipo por columna, y dice cuánto pesa cada
- * fila ya convertida. Un valor que no cabe en el tipo de su columna es un error de
- * `configuration`: se arregla eligiendo otro tipo. El mismo error sale si el valor convertido
- * pesa más que `MAX_CELL_CHARS`: ninguna conversión da un valor sin tope. Y una fila que ya
- * convertida pesa más que `MAX_ROW_CHARS` tampoco se lee: el lector acota la fila como viene en
- * el archivo, pero una conversión puede hacerla crecer. El mensaje del error nombra la fila y la
- * columna, nunca el valor.
+ * Converts text rows into value rows, with a type per column, and says how much each converted row
+ * weighs. A value that does not fit in its column's type is a `configuration` error: it is fixed by
+ * choosing another type. The same error comes out if the converted value weighs more than
+ * `MAX_CELL_CHARS`: no conversion gives a value without a cap. And a row that once converted weighs
+ * more than `MAX_ROW_CHARS` is not read either: the reader bounds the row as it comes in the file,
+ * but a conversion can make it grow. The error message names the row and the column, never the
+ * value.
  */
 export function createRowConverter(
   columns: readonly ColumnInfo[],
   options: CellOptions,
-  /** Cómo se lee cada columna, si se averiguó mirando el archivo. */
+  /** How each column is read, if it was found out by looking at the file. */
   readings?: readonly ColumnReading[],
 ): (row: readonly Cell[], rowNumber: number) => ConvertedRow {
   const width = columns.length;
@@ -545,19 +553,21 @@ export function createRowConverter(
       const reading = readings?.[index] ?? chosen;
       try {
         const value = convert(type, cell, reading);
-        // Un valor que existe y sale nulo se perdería: solo `NaN` e infinitos son nulos de verdad.
+        // A value that exists and comes out null would be lost: only `NaN` and infinities are
+        // really null.
         if (value === null && !NON_FINITE.test(cell)) throw unreadable();
         const weight = valueChars(value);
         if (weight > MAX_CELL_CHARS) throw unreadable();
         chars += weight;
         values[index] = value;
       } catch {
-        // Lo que lance la conversión puede traer el valor: el error de aquí no lo lleva.
+        // What the conversion throws may bring the value: the error here does not carry it.
         throw new SourceError("configuration", unreadable().message, {
           sourceMessage: `row ${rowNumber}, column "${columns[index]?.name ?? index + 1}" cannot be read as ${type}${missingHint(type, cell, reading, options)}`,
         });
       }
-      // Se mira valor a valor: no hace falta convertir la fila entera para saber que no cabe.
+      // It is looked at value by value: there is no need to convert the whole row to know it does
+      // not fit.
       if (chars > MAX_ROW_CHARS) {
         throw new SourceError("configuration", "A row is longer than allowed", {
           sourceMessage: `row ${rowNumber} is longer than ${MAX_ROW_CHARS} characters once its values are read`,

@@ -1,22 +1,23 @@
 /**
- * Responder una sentencia con un resumen en lugar de su detalle (F5a tarea 7, ADR 0286).
+ * Answering a statement with a summary instead of its detail (F5a task 7, ADR 0286).
  *
- * Un resumen declara de qué dataset sale, por qué columnas agrupa y qué cuenta trae cada columna
- * (ADR 0275, punto 7). Quien llama solo lo ofrece si está al día: si salió de la misma copia del
- * detalle que la pregunta lee. Aquí se decide si responde una sentencia, y la respuesta tiene que
- * ser la misma que daría el detalle:
+ * A summary declares which dataset it comes from, by which columns it groups and which count each
+ * column brings (ADR 0275, point 7). The caller only offers it if it is up to date: if it came from
+ * the same copy of the detail the question reads. Here it is decided whether it answers a
+ * statement, and the answer has to be the same the detail would give:
  *
- * - Cada columna del detalle que la sentencia lee sale igual del resumen: una por la que agrupa tal
- *   cual. Una fecha cortada por período sirve solo para cortar por un período que se compone de los
- *   suyos, en la misma zona y el mismo calendario, o para filtrar entre bordes de esos períodos.
- * - Cada cuenta sale de otra: una suma, de la suma de sus sumas; un conteo, de la suma de sus
- *   conteos; el menor y el mayor, del menor y el mayor; el promedio, de su suma y su conteo. Lo que
- *   no se suma (los distintos de una columna que no agrupa) no sale de un resumen.
- * - A quien pide el resumen no le quita nada: su política le deja todas las filas y columnas.
+ * - Each column of the detail the statement reads comes out the same from the summary: one it
+ *   groups by as is. A date cut by period serves only to cut by a period composed of its own, in
+ *   the same zone and the same calendar, or to filter between edges of those periods.
+ * - Each count comes from another: a sum, from the sum of its sums; a count, from the sum of its
+ *   counts; the minimum and maximum, from the minimum and maximum; the average, from its sum and
+ *   its count. What is not added (the distinct values of a column it does not group by) does not
+ *   come out of a summary.
+ * - The summary takes nothing from whoever asks: its policy leaves them all the rows and columns.
  *
- * Lo que no calza deja la sentencia en el detalle. Si algo que no se miró antes aparece al armarla,
- * el armado lo dice con `SummaryMiss` y la sentencia se arma de nuevo con el detalle, antes de
- * correr nada con el resumen.
+ * What does not fit leaves the statement on the detail. If something not looked at before shows up
+ * on building it, the building says so with `SummaryMiss` and the statement is built again with the
+ * detail, before running anything with the summary.
  */
 import type { CommonType } from "@mixto/connectors";
 import { type DatasetSummaryCut, decideAccess } from "@mixto/core";
@@ -28,50 +29,56 @@ import type { GroupRequest } from "./fact-query";
 import { type ModelCalendarRules, type PeriodLevel, periodStart } from "./time";
 import type { ModelSummary } from "./types";
 
-/** La sentencia pidió algo que el resumen no tiene: se arma con el detalle. */
+/** The statement asked for something the summary does not have: it is built with the detail. */
 export class SummaryMiss extends Error {
   constructor() {
     super("The summary does not answer this statement");
   }
 }
 
-/** Cómo sale del resumen una columna del detalle. */
+/** How a column of the detail comes out of the summary. */
 export type SummaryColumn =
-  /** Agrupa por ella tal cual: en cada fila del resumen vale lo mismo que en las del detalle. */
+  /**
+   * It groups by it as is: in each row of the summary it is worth the same as in those of the
+   * detail.
+   */
   | { readonly kind: "same"; readonly column: string; readonly type: CommonType }
-  /** Agrupa por el período en que cae: vale el primer día del período. */
+  /** It groups by the period it falls in: the first day of the period is what holds. */
   | {
       readonly kind: "periods";
       readonly column: string;
       readonly cut: Exclude<DatasetSummaryCut, { grain: "hour" }>;
     };
 
-/** Una cuenta del detalle, escrita con columnas del resumen. */
+/** A count of the detail, written with columns of the summary. */
 export interface SummaryMeasure {
-  /** Lo que se pide al resumen: una o dos cuentas (el promedio). */
+  /** What is asked of the summary: one or two counts (the average). */
   readonly over: readonly { readonly agg: SourceMeasure["agg"]; readonly column: string }[];
 }
 
-/** Un resumen que responde una sentencia, y cómo sale de él cada cosa. */
+/** A summary that answers a statement, and how each thing comes out of it. */
 export interface SummaryPick {
   readonly summary: ModelSummary;
-  /** Por nombre de columna del detalle. */
+  /** By column name of the detail. */
   readonly columns: ReadonlyMap<string, SummaryColumn>;
-  /** Qué cuenta del resumen trae cada `agg` sobre una columna del detalle (`count_rows`, sin columna). */
+  /**
+   * Which count of the summary brings each `agg` over a column of the detail (`count_rows`, without a
+   * column).
+   */
   readonly counts: ReadonlyMap<string, string>;
-  /** La política del resumen no le quita nada a quien pide, pero existe. */
+  /** The summary's policy takes nothing from whoever asks, but it exists. */
   readonly governed: boolean;
 }
 
 const countKey = (agg: string, source: string | null) => JSON.stringify([agg, source]);
 
-/** La columna del resumen que cuenta las filas del detalle de cada grupo. */
+/** The column of the summary that counts the detail rows of each group. */
 export const rowsColumn = (pick: Pick<SummaryPick, "counts">): string | undefined =>
   pick.counts.get(countKey("count", null));
 
 const EXACT: ReadonlySet<CommonType> = new Set(["integer", "decimal"]);
 
-/** Lo que el resumen declara, leído contra sus propias columnas. `null` si no se puede usar. */
+/** What the summary declares, read against its own columns. `null` if it cannot be used. */
 function readSummary(summary: ModelSummary): Omit<SummaryPick, "governed"> | null {
   const types = new Map<string, CommonType>();
   for (const column of summary.columns) {
@@ -86,7 +93,7 @@ function readSummary(summary: ModelSummary): Omit<SummaryPick, "governed"> | nul
     if (rule.kind === "group") {
       if (columns.has(rule.source)) return null;
       if (rule.cut === null) columns.set(rule.source, { kind: "same", column: rule.column, type });
-      // El primer día de un período es una fecha. Uno por hora no dice en qué zona está su hora.
+      // The first day of a period is a date. One by hour does not say in which zone its hour is.
       else if (rule.cut.grain !== "hour" && type === "date") {
         columns.set(rule.source, { kind: "periods", column: rule.column, cut: rule.cut });
       }
@@ -98,7 +105,10 @@ function readSummary(summary: ModelSummary): Omit<SummaryPick, "governed"> | nul
   return { summary, columns, counts };
 }
 
-/** Las mismas columnas, con los tipos del resumen: así se sabe si la cuenta sale igual. */
+/**
+ * The same columns, with the types of the summary: that way it is known whether the count comes out
+ * the same.
+ */
 function countFits(
   agg: SourceMeasure["agg"],
   detail: CommonType,
@@ -107,7 +117,7 @@ function countFits(
   if (own === undefined) return false;
   switch (agg) {
     case "sum":
-      // Una suma exacta sale de sumas exactas; una aproximada, de aproximadas.
+      // An exact sum comes from exact sums; an approximate one, from approximate ones.
       return detail === "float" ? own === "float" : EXACT.has(detail) && EXACT.has(own);
     case "count":
     case "count_rows":
@@ -117,7 +127,7 @@ function countFits(
   }
 }
 
-/** Si los períodos de `level` del modelo se componen de los del corte. */
+/** Whether the periods of the model's `level` are composed of those of the cut. */
 export function fitsLevel(
   cut: SummaryColumn & { kind: "periods" },
   level: PeriodLevel,
@@ -139,7 +149,7 @@ export function fitsLevel(
   }
 }
 
-/** El calendario con que se cortó: el del corte, no el del modelo. */
+/** The calendar it was cut with: that of the cut, not that of the model. */
 function cutRules(cut: SummaryColumn & { kind: "periods" }): ModelCalendarRules {
   const { cut: by } = cut;
   return {
@@ -149,8 +159,8 @@ function cutRules(cut: SummaryColumn & { kind: "periods" }): ModelCalendarRules 
 }
 
 /**
- * Si un filtro sobre la fecha del detalle deja pasar las mismas filas si mira el período: sus
- * bordes son bordes de los períodos del corte. Un período de un día admite cualquier día.
+ * Whether a filter over the date of the detail lets the same rows through if it looks at the
+ * period: its edges are edges of the periods of the cut. A period of one day admits any day.
  */
 export function fitsFilter(cut: SummaryColumn & { kind: "periods" }, filter: Filter): boolean {
   if (!("value" in filter)) return true;
@@ -183,8 +193,8 @@ export function fitsFilter(cut: SummaryColumn & { kind: "periods" }, filter: Fil
 }
 
 /**
- * Si el corte se hizo con la zona con que el modelo lee esa fecha: una fecha o una hora de reloj, sin
- * convertir; un momento, con la zona del modelo.
+ * Whether the cut was made with the zone the model reads that date with: a date or a clock time,
+ * without converting; a moment, with the model's zone.
  */
 function sameZone(engine: Engine, table: string, column: string, cut: SummaryColumn): boolean {
   if (cut.kind !== "periods") return true;
@@ -195,7 +205,7 @@ function sameZone(engine: Engine, table: string, column: string, cut: SummaryCol
   return kind === "instant" ? zone === engine.zone : zone === null;
 }
 
-/** Cómo sale del resumen la cuenta de una medida, o `null` si no sale. */
+/** How the count of a measure comes out of the summary, or `null` if it does not. */
 export function summaryMeasure(
   engine: Engine,
   pick: Pick<SummaryPick, "columns" | "counts" | "summary">,
@@ -211,13 +221,13 @@ export function summaryMeasure(
     return { over: [{ agg: "sum", column }] };
   }
   if (value.kind !== "column" || value.day !== null) return null;
-  // Lo de otra tabla se lee de ella por la unión, que el armado revisa.
+  // That of another table is read from it through the join, which the building checks.
   if (value.path.length > 0) {
     return agg === "min" || agg === "max" || agg === "count_distinct" ? { over: [] } : null;
   }
   const detail = engine.columnType(plan.table, value.column);
   const own = pick.columns.get(value.column);
-  // El menor, el mayor y los distintos de una columna por la que agrupa son los mismos.
+  // The minimum, the maximum and the distinct values of a column it groups by are the same.
   if (own?.kind === "same" && (agg === "min" || agg === "max" || agg === "count_distinct")) {
     return { over: [] };
   }
@@ -251,8 +261,9 @@ export function summaryMeasure(
 }
 
 /**
- * Si un corte (`filter` nulo) o un filtro de la sentencia sale igual del resumen. Lo que va por una
- * relación lo revisa el armado: la llave de la unión tiene que estar tal cual.
+ * Whether a cut (`filter` null) or a filter of the statement comes out the same from the summary.
+ * What goes through a relationship is checked by the building: the key of the join has to be there
+ * as is.
  */
 export function fitsTarget(
   engine: Engine,
@@ -264,7 +275,7 @@ export function fitsTarget(
   if (target === null) return true;
   if (target.kind === "calendar") {
     if (target.date.path.length > 0) return true;
-    // Al calendario se llega por el día de la fila: tiene que estar tal cual.
+    // The calendar is reached through the day of the row: it has to be there as is.
     const own = pick.columns.get(target.date.column);
     return own?.kind === "same" && own.type === "date";
   }
@@ -273,14 +284,15 @@ export function fitsTarget(
   if (own === undefined) return false;
   if (own.kind === "same") return true;
   if (!sameZone(engine, table, target.column, own)) return false;
-  // Un filtro mira la fecha de la fila: deja pasar lo mismo si sus bordes son bordes de los períodos.
+  // A filter looks at the date of the row: it lets the same through if its edges are edges of the
+  // periods.
   if (filter !== null) return fitsFilter(own, filter);
-  // Como corte, solo por un período que se compone de los suyos: tal cual daría el primer día.
+  // As a cut, only by a period composed of its own: as is it would give the first day.
   const rules = engine.prepared.model.time;
   return target.kind === "bucket" && rules !== undefined && fitsLevel(own, target.level, rules);
 }
 
-/** Si el resumen responde la sentencia entera, sin mirar los datos. */
+/** Whether the summary answers the whole statement, without looking at the data. */
 function answers(
   engine: Engine,
   pick: Omit<SummaryPick, "governed">,
@@ -291,7 +303,7 @@ function answers(
   if (plans.length === 0 || fact.table.definition.kind !== "rows" || fact.compared !== null) {
     return false;
   }
-  // Cuántas filas tiene cada grupo: lo dicen los avisos de «sin dato».
+  // How many rows each group has: the "without data" warnings say it.
   if (!pick.counts.has(countKey("count", null))) return false;
   if (plans.some((plan) => plan.table !== table || summaryMeasure(engine, pick, plan) === null)) {
     return false;
@@ -306,7 +318,7 @@ function answers(
   return true;
 }
 
-/** Si la política del resumen le deja a quien pide todas sus filas y columnas. */
+/** Whether the summary's policy leaves whoever asks all its rows and columns. */
 function seesWhole(engine: Engine, summary: ModelSummary): boolean | "governed" {
   const { policy } = summary;
   const decision = decideAccess(policy, engine.prepared.input.subject);
@@ -317,14 +329,14 @@ function seesWhole(engine: Engine, summary: ModelSummary): boolean | "governed" 
 }
 
 /**
- * El resumen con que se responde la sentencia, o `null` si va con el detalle. Entre los que
- * responden, el de menos filas.
+ * The summary the statement is answered with, or `null` if it goes with the detail. Among those
+ * that answer, the one with fewest rows.
  */
 export function chooseSummary(engine: Engine, request: GroupRequest): SummaryPick | null {
   const { table } = request.fact;
   const offered = table.dataset?.summaries ?? [];
   if (offered.length === 0 || table.broken || request.plans.length === 0) return null;
-  // El resumen salió de la copia del detalle: solo responde donde se lee esa copia.
+  // The summary came from the copy of the detail: it only answers where that copy is read.
   const { place } = engine.use(table.name);
   if (!place.saved) return null;
   const { location } = place;

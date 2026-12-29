@@ -1,6 +1,6 @@
 import type { DatasetColumn, DatasetParameter } from "@mixto/core";
 
-/** Un dataset que se puede poner como tabla de un modelo, con las columnas que publica. */
+/** A dataset that can be put as a table of a model, with the columns it publishes. */
 export interface ModelDataset {
   id: string;
   name: string;

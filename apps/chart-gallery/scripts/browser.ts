@@ -1,4 +1,4 @@
-/** Abre el sitio armado en un navegador sin ventana y espera a que la galería avise que terminó. */
+/** Opens the built site in a headless browser and waits for the gallery to report it finished. */
 import type { Browser, Page } from "@playwright/test";
 import { chromium } from "@playwright/test";
 

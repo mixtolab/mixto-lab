@@ -1,18 +1,18 @@
 /**
- * La suite de contrato de un tipo de widget (ADR 0157). Todo tipo, del catálogo o de un tercero,
- * la pasa en su propia prueba. Responde con problemas en el formato del documento de página:
- * `{ path, reason, params }`, con la ruta dentro de la definición o del arnés.
+ * The contract suite of a widget type (ADR 0157). Every type, from the catalog or from a third
+ * party, passes it in its own test. It answers with problems in the format of the page document:
+ * `{ path, reason, params }`, with the path inside the definition or the harness.
  *
- * Qué mira, en orden:
- * 1. La definición (`checkWidgetDefinition`) y que su nombre sea de su espacio, sacado del nombre
- *    (`x-` es de afuera). Si falla, no sigue: lo demás la supone válida.
- * 2. Que cada versión sea igual a su copia congelada: opciones, ranuras, formas adicionales,
- *    eventos y áreas. Cambiar una versión publicada falla: hay que sumar otra con su conversión.
- * 3. Que cada versión tenga al menos un ejemplo, y que cada ejemplo valide dentro de una página,
- *    contra el registro, en su versión y sin convertir: la conversión es el paso 4.
- * 4. Que la conversión de cada ejemplo de la versión N dé exactamente su par de la N+1 (mismo
- *    nombre), y que no le quite áreas a un contenedor: sus hijos quedarían sin lugar.
- * 5. Que el componente cargue, dentro de `loadTimeoutMs`.
+ * What it looks at, in order:
+ * 1. The definition (`checkWidgetDefinition`) and that its name is of its space, taken from the
+ *    name (`x-` is from outside). If it fails, it does not go on: the rest assumes it valid.
+ * 2. That each version is the same as its frozen copy: options, slots, additional shapes, events
+ *    and areas. Changing a published version fails: another has to be added with its conversion.
+ * 3. That each version has at least one example, and that each example validates inside a page,
+ *    against the registry, in its version and without converting: the conversion is step 4.
+ * 4. That the conversion of each example of version N gives exactly its pair of N+1 (same name),
+ *    and that it does not take areas from a container: its children would be left without a place.
+ * 5. That the component loads, within `loadTimeoutMs`.
  */
 import { jsonPointer, PAGE_BREAKPOINTS } from "@mixto/core";
 import {
@@ -29,43 +29,43 @@ import { validatePageWidgetsInVersion } from "./page";
 import { createWidgetRegistry } from "./registry";
 
 export const WIDGET_SUITE_REASONS = [
-  /** Falta la copia congelada del esquema de opciones de una versión. `params.expected` la trae. */
+  /** The frozen copy of a version's options schema is missing. `params.expected` brings it. */
   "missing_frozen",
-  /** Una copia congelada de una versión que no existe. */
+  /** A frozen copy of a version that does not exist. */
   "unknown_frozen",
-  /** La versión no es su copia congelada (`freezeVersion`): cambió una versión publicada. */
+  /** The version is not its frozen copy (`freezeVersion`): a published version changed. */
   "frozen_mismatch",
-  /** Una versión sin ejemplos. */
+  /** A version without examples. */
   "missing_example",
-  /** Un ejemplo de la versión N sin su par en la N+1. */
+  /** An example of version N without its pair in N+1. */
   "missing_upgraded_example",
-  /** La conversión de un ejemplo no da su par. */
+  /** The conversion of an example does not give its pair. */
   "upgrade_mismatch",
-  /** La conversión lanzó un error con un ejemplo. `params.example`. */
+  /** The conversion threw an error with an example. `params.example`. */
   "upgrade_failed",
-  /** La conversión le quita un área a un contenedor. `params.area`. */
+  /** The conversion takes an area from a container. `params.area`. */
   "area_removed",
-  /** El componente no cargó. `params.detail`: `rejected`, `timeout` o `empty`. */
+  /** The component did not load. `params.detail`: `rejected`, `timeout` or `empty`. */
   "load_failed",
 ] as const;
 export type WidgetSuiteReason = (typeof WIDGET_SUITE_REASONS)[number];
 
-/** Un ejemplo de widget en una versión: sus partes y las variables de página que nombra. */
+/** A widget example in a version: its parts and the page variables it names. */
 export interface WidgetExample {
   readonly parts: WidgetParts;
   readonly variables?: Readonly<Record<string, unknown>>;
 }
 
 export interface WidgetHarness {
-  /** La copia congelada de cada versión: `schemas/<tipo>.v<N>.json` del paquete del widget. */
+  /** The frozen copy of each version: `schemas/<type>.v<N>.json` of the widget package. */
   readonly frozen: Readonly<Record<number, unknown>>;
-  /** Ejemplos por versión y nombre. */
+  /** Examples by version and name. */
   readonly examples: Readonly<Record<number, Readonly<Record<string, WidgetExample>>>>;
-  /** Plazo de la carga del componente. Por defecto, 5 s; lo corta la suite. */
+  /** Deadline of the component load. By default, 5 s; the suite cuts it. */
   readonly loadTimeoutMs?: number;
 }
 
-/** El dataset que la suite le da a un ejemplo con datos. Inventado. */
+/** The dataset the suite gives an example with data. Invented. */
 const EXAMPLE_DATASET_ID = "0195f3a0-0000-7000-8000-000000000001";
 const DEFAULT_LOAD_TIMEOUT_MS = 5000;
 
@@ -81,7 +81,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** Dos valores JSON iguales, sin mirar el orden de las claves. Sin `node:`: el paquete va al navegador. */
+/**
+ * Two equal JSON values, without looking at key order. Without `node:`: the package goes to the browser.
+ */
 function sameJson(a: unknown, b: unknown): boolean {
   if (Array.isArray(a) || Array.isArray(b)) {
     return (
@@ -101,7 +103,7 @@ function sameJson(a: unknown, b: unknown): boolean {
   return a === b;
 }
 
-/** Una página de un solo widget alrededor del ejemplo, con el tamaño recomendado. */
+/** A page of a single widget around the example, with the recommended size. */
 function examplePage(definition: WidgetDefinition, version: number, example: WidgetExample) {
   const decl = definition.versions[version];
   const layout = Object.fromEntries(
@@ -129,9 +131,9 @@ function examplePage(definition: WidgetDefinition, version: number, example: Wid
 }
 
 /**
- * La ruta de un problema de la página de ejemplo, llevada al ejemplo. Lo que está en las partes o
- * en las variables tiene su lugar en el arnés; lo demás lo armó la suite (identidad, disposición),
- * y va al ejemplo entero, sin inventar una ruta que el arnés no tiene.
+ * The path of a problem of the example page, taken to the example. What is in the parts or in the
+ * variables has its place in the harness; the rest was built by the suite (identity, layout), and
+ * goes to the whole example, without inventing a path the harness does not have.
  */
 function examplePath(path: string, at: string): string {
   const parts = /^\/widgets\/0(\/(?:options|data|interactions)(?:\/.*)?)$/.exec(path);
@@ -158,14 +160,14 @@ async function loadProblems(
     ]);
     return result === "ok" ? [] : [problem(["load"], "load_failed", { detail: result })];
   } catch {
-    // `load` lanzó antes de devolver una promesa.
+    // `load` threw before returning a promise.
     return [problem(["load"], "load_failed", { detail: "rejected" })];
   } finally {
     clearTimeout(timer);
   }
 }
 
-/** Corre la suite sobre un tipo. Sin problemas, el tipo cumple el contrato. */
+/** Runs the suite over a type. Without problems, the type meets the contract. */
 export async function checkWidgetContract(
   definition: WidgetDefinition,
   harness: WidgetHarness,
@@ -180,7 +182,7 @@ export async function checkWidgetContract(
   const current = definition.manifest.version;
   const versions = Array.from({ length: current }, (_, i) => i + 1);
 
-  // 2. Copias congeladas.
+  // 2. Frozen copies.
   for (const v of versions) {
     const decl = definition.versions[v];
     if (!decl) continue;
@@ -195,7 +197,8 @@ export async function checkWidgetContract(
     if (!versions.includes(Number(key))) out.push(problem(["frozen", key], "unknown_frozen"));
   }
 
-  // 3. Ejemplos que validan en su versión. Se validan con la copia del registro, como una página.
+  // 3. Examples that validate in their version. They are validated with the registry's copy, like a
+  //    page.
   const registry = createWidgetRegistry();
   registry.register(definition, widgetTypeOrigin(type));
   const registered = registry.require(type);
@@ -211,7 +214,7 @@ export async function checkWidgetContract(
     }
   }
 
-  // 4. Conversiones: cada ejemplo da su par, y no le quita áreas a un contenedor.
+  // 4. Conversions: each example gives its pair, and takes no areas from a container.
   for (const v of versions.slice(0, -1)) {
     const upgrade = registered.upgrades[v];
     const from = registered.versions[v];
@@ -248,7 +251,7 @@ export async function checkWidgetContract(
     }
   }
 
-  // 5. El componente carga.
+  // 5. The component loads.
   out.push(...(await loadProblems(definition, harness.loadTimeoutMs ?? DEFAULT_LOAD_TIMEOUT_MS)));
   return out;
 }

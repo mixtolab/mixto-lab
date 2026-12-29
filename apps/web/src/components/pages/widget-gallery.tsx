@@ -1,8 +1,9 @@
 "use client";
 
 /**
- * La galería de widgets instalados (tarea 21 de F2, ADR 0236): se elige un tipo, con qué datos y en
- * qué ranuras, y queda escrito en el documento. Ningún tipo se nombra: todo sale de su definición.
+ * The gallery of installed widgets (F2 task 21, ADR 0236): a type is chosen, with which data and in
+ * which slots, and it is left written in the document. No type is named: everything comes from its
+ * definition.
  */
 import { type WrittenNumbers, writtenNumbers } from "@mixto/core/format";
 import {
@@ -58,7 +59,7 @@ import {
 } from "@/lib/page-editor/model-widget";
 import { ModelFields } from "./model-fields";
 
-/** El dibujo y el tinte con que se reconoce cada categoría; las clases van enteras para Tailwind. */
+/** The drawing and tint by which each category is recognized; the classes go whole for Tailwind. */
 const CATEGORY_LOOKS: Readonly<Record<string, { Icon: LucideIcon; tint: string }>> = {
   indicators: { Icon: Gauge, tint: "bg-muted text-chart-1" },
   series: { Icon: ChartColumn, tint: "bg-muted text-chart-2" },
@@ -85,13 +86,13 @@ export function WidgetGallery({
   widgets: readonly EditorWidgetType[];
   datasets: readonly EditorDataset[];
   models: readonly EditorModel[];
-  /** Las variables del documento: dicen qué parámetros ya tienen valor. */
+  /** The document variables: they say which parameters already have a value. */
   variables: unknown;
-  /** El formato regional del espacio: con él se leen los números escritos (ADR 0229). */
+  /** The regional format of the workspace: written numbers are read with it (ADR 0229). */
   formatLocale: { data: string; space: string };
-  /** El texto no es JSON: no hay documento al que agregar. */
+  /** The text is not JSON: there is no document to add to. */
   disabled: boolean;
-  /** Se está guardando o publicando: agregar guarda, así que espera. */
+  /** It is being saved or published: adding saves, so it waits. */
   busy: boolean;
   onAdd: (type: EditorWidgetType, choice: WidgetChoice) => void;
 }) {
@@ -103,9 +104,9 @@ export function WidgetGallery({
     [formatLocale.data, formatLocale.space],
   );
   const [chosen, setChosen] = useState<EditorWidgetType | null>(null);
-  /** El último widget agregado: su aviso se muestra junto a su botón, donde queda la persona. */
+  /** The last added widget: its notice is shown next to its button, where the person is. */
   const [added, setAdded] = useState<{ type: string; name: string } | null>(null);
-  // Al volver a la lista, el foco vuelve al widget desde el que se salió.
+  // On going back to the list, focus goes back to the widget one left from.
   const [returnTo, setReturnTo] = useState<string | null>(null);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   useEffect(() => {
@@ -143,7 +144,7 @@ export function WidgetGallery({
     );
   }
   const categories = [...new Set(widgets.map((w) => w.category))];
-  // La categoría la declara el tipo de widget; hay una prueba de que cada una tiene su nombre.
+  // The category is declared by the widget type; there is a test that each one has its name.
   const categoryName = (category: string) => {
     const key = `categories.${category}` as Parameters<typeof t>[0];
     return t.has(key) ? t(key) : category;
@@ -189,7 +190,8 @@ export function WidgetGallery({
                       </span>
                     </button>
                     {added?.type === w.type ? (
-                      // Se ve aquí, sin subir; al lector de pantalla se lo dice el aviso de arriba.
+                      // It is seen here, without scrolling up; the screen reader is told by the
+                      // notice above.
                       <p aria-hidden className="px-4 pb-2.5 text-caption text-success">
                         {t("added", { name: added.name })}
                       </p>
@@ -231,15 +233,15 @@ function WidgetForm({
   const [fields, setFields] = useState<Readonly<Record<string, readonly FieldPick[]>>>({});
   const [asked, setAsked] = useState<ModelChoice | null>(null);
   const [written, setWritten] = useState<Readonly<Record<string, string>>>({});
-  // `null`: lo que se propone para el dataset elegido; la persona puede cambiarlo o quitarlo.
+  // `null`: what is proposed for the chosen dataset; the person can change it or remove it.
   const [against, setAgainst] = useState<CompareChoice["against"] | "none">("previous_period");
   const [period, setPeriod] = useState<string | null>(null);
   const [followed, setFollowed] = useState<string | null>(null);
-  /** Lo cambiado de las opciones del widget entero; lo de cada campo va en el campo. */
+  /** What was changed of the options of the whole widget; that of each field goes in the field. */
   const [options, setOptions] = useState<Readonly<Record<string, AskedValue>>>({});
   const titleField = useRef<HTMLInputElement | null>(null);
   useEffect(() => titleField.current?.focus(), []);
-  // Un modelo sin métricas no tiene nada que preguntarle.
+  // A model without metrics has nothing to be asked.
   const usable =
     type.data?.model === true
       ? models.filter((m) => m.fields.some((f) => f.role === "measure"))
@@ -259,8 +261,8 @@ function WidgetForm({
     trend: trend === "" ? undefined : trend,
     asked: options,
   };
-  // Lo que el tipo pide preguntar de cada cosa que de verdad se va a poner: sin medidas no hay
-  // qué comparar ni qué seguir en el tiempo.
+  // What the type asks to ask of each thing that is really going to be put: without measures there
+  // is nothing to compare or to follow over time.
   const mainSlot = type.data?.slots[0]?.name ?? "";
   const mainPicks = fields[mainSlot] ?? [];
   const measured = Object.values(fields).some((list) => list.some((p) => p.agg !== null));
@@ -284,7 +286,7 @@ function WidgetForm({
   );
   const missing = asked === null ? missingSlots(type, choice) : missingModelSlots(type, asked);
   const needsData = type.data?.required === true;
-  // Solo hacen falta si el widget va a leer datos.
+  // Only needed if the widget is going to read data.
   const usesData = Object.values(asked?.picks ?? fields).some((list) => list.length > 0);
   const pending = dataset === null || !usesData ? [] : pendingParameters(variables, dataset);
   const values = Object.fromEntries(
@@ -308,7 +310,7 @@ function WidgetForm({
     setPeriod(null);
     setFollowed(null);
     setOptions({});
-    // Los campos son del dataset: con otro, se proponen de nuevo.
+    // The fields belong to the dataset: with another, they are proposed again.
     setFields(next ? initialPicks(type, next) : {});
   };
 
@@ -491,7 +493,7 @@ function WidgetForm({
   );
 }
 
-/** El valor de partida de un parámetro que el dataset exige: queda en la variable de la página. */
+/** The starting value of a parameter the dataset requires: it stays in the page variable. */
 function ParameterField({
   parameter,
   value,
@@ -501,7 +503,7 @@ function ParameterField({
 }: {
   parameter: EditorParameter;
   value: string;
-  /** Hay algo escrito que no se puede leer como el tipo del parámetro. */
+  /** There is something written that cannot be read as the parameter type. */
   unreadable: boolean;
   numbers: WrittenNumbers;
   onChange: (value: string) => void;
@@ -565,8 +567,8 @@ function ParameterField({
 }
 
 /**
- * Las opciones que el tipo pide preguntar (`askOnAdd`): cada control sale de su esquema y de los
- * nombres que el tipo les da. Las de una lista se preguntan una vez por cada medida elegida.
+ * The options the type asks to ask (`askOnAdd`): each control comes from its schema and from the
+ * names the type gives them. Those of a list are asked once per chosen measure.
  */
 function AskedFields({
   asked,
@@ -588,7 +590,7 @@ function AskedFields({
   const t = useTranslations("pages.gallery");
   const nameOf = (pick: FieldPick) => {
     const name = columns.find((c) => c.name === pick.column)?.label ?? pick.column;
-    // La misma columna puede ir dos veces con otra cuenta: entonces se dice cuál.
+    // The same column may go twice with another count: then which one is said.
     const repeated = picks.filter((p) => p.column === pick.column).length > 1;
     return repeated && pick.agg !== null ? `${name} (${t(`agg.${pick.agg}`)})` : name;
   };
@@ -597,8 +599,8 @@ function AskedFields({
       picks.map((pick, index) =>
         pick.agg === null ? null : (
           <AskedField
-            // El lugar en la lista es la identidad del campo: la columna puede repetirse.
-            // biome-ignore lint/suspicious/noArrayIndexKey: ver arriba
+            // The place in the list is the identity of the field: the column may repeat.
+            // biome-ignore lint/suspicious/noArrayIndexKey: see above
             key={`${option.path}:${index}`}
             option={option}
             label={`${local(option.label)}: ${nameOf(pick)}`}
@@ -692,8 +694,8 @@ function SlotFields({
         const column = columns.find((c) => c.name === pick.column);
         const set = (value: FieldPick) => onChange(picks.map((p, i) => (i === index ? value : p)));
         return (
-          // El lugar en la lista es la identidad del campo: la columna puede repetirse.
-          // biome-ignore lint/suspicious/noArrayIndexKey: ver arriba
+          // The place in the list is the identity of the field: the column may repeat.
+          // biome-ignore lint/suspicious/noArrayIndexKey: see above
           <div key={index} className="flex flex-col gap-2 rounded-theme border p-2">
             <select
               className={inputClass}

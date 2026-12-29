@@ -1,9 +1,9 @@
 /**
- * Lleva lo que falla en la librería de MySQL a las siete clases de error del contrato.
+ * Carries what fails in the MySQL library to the seven error classes of the contract.
  *
- * El mensaje fijo es nuestro y no repite nada de lo que se le mandó a la fuente: ni la consulta,
- * ni nombres, ni valores. El mensaje original de la fuente va aparte (`sourceMessage`) y solo lo
- * ve quien administra la conexión.
+ * The fixed message is ours and repeats nothing of what was sent to the source: not the query, not
+ * names, not values. The original message of the source goes apart (`sourceMessage`) and only
+ * whoever administers the connection sees it.
  */
 import { isSourceError, SourceError, type SourceErrorClass } from "@mixto/connectors";
 
@@ -11,7 +11,7 @@ function read(error: unknown, key: string): unknown {
   return error !== null && typeof error === "object" ? Reflect.get(error, key) : undefined;
 }
 
-/** El número de error del servidor, si el error es una respuesta suya (trae `sqlState`). */
+/** The server error number, if the error is a response of its own (brings `sqlState`). */
 export function serverErrorOf(error: unknown): { errno: number; sqlState: string } | undefined {
   const errno = read(error, "errno");
   const sqlState = read(error, "sqlState");
@@ -48,31 +48,31 @@ const BAD_QUERY: Classified = {
   message: "The source could not run the query",
 };
 
-/** Los números de error del servidor que no son un problema de la consulta. */
+/** The server error numbers that are not a problem of the query. */
 const BY_ERRNO: ReadonlyMap<number, Classified> = new Map([
-  // Acceso denegado (también con autenticación por el sistema) y contraseña vencida.
+  // Access denied (also with system authentication) and expired password.
   [1045, REJECTED],
   [1698, REJECTED],
   [1820, REJECTED],
   [1862, REJECTED],
-  // La base, la tabla, la columna, un privilegio o una rutina no permitida; y un equipo que no
-  // puede conectarse.
+  // The database, the table, the column, a privilege or a routine not permitted; and a machine that
+  // cannot connect.
   [1044, NOT_ALLOWED],
   [1130, NOT_ALLOWED],
   [1142, NOT_ALLOWED],
   [1143, NOT_ALLOWED],
   [1227, NOT_ALLOWED],
   [1370, NOT_ALLOWED],
-  // Escribir en una transacción de solo lectura, o en un servidor que no escribe.
+  // Writing in a read-only transaction, or on a server that does not write.
   [1290, READ_ONLY],
   [1792, READ_ONLY],
   [1836, READ_ONLY],
   [1049, { errorClass: "configuration", message: "The database does not exist" }],
-  // Cortado por su plazo (MySQL, MariaDB) o por un pedido de corte.
+  // Cut off by its deadline (MySQL, MariaDB) or by a cut request.
   [1317, TOO_SLOW],
   [1969, TOO_SLOW],
   [3024, TOO_SLOW],
-  // Demasiadas conexiones, sin memoria o sin disco.
+  // Too many connections, out of memory or out of disk.
   [1021, NO_RESOURCE],
   [1037, NO_RESOURCE],
   [1038, NO_RESOURCE],
@@ -81,7 +81,7 @@ const BY_ERRNO: ReadonlyMap<number, Classified> = new Map([
   [1114, NO_RESOURCE],
   [1203, NO_RESOURCE],
   [1226, NO_RESOURCE],
-  // Apagándose, o un bloqueo que no dejó terminar.
+  // Shutting down, or a lock that did not let it finish.
   [1053, NOT_AVAILABLE],
   [1205, { errorClass: "unavailable", message: "The source could not finish the query" }],
   [1213, { errorClass: "unavailable", message: "The source could not finish the query" }],
@@ -91,8 +91,8 @@ function byServerError(errno: number, sqlState: string): Classified {
   const known = BY_ERRNO.get(errno);
   if (known) return known;
   if (sqlState.startsWith("08") || sqlState.startsWith("40")) return NOT_AVAILABLE;
-  // Lo demás que contesta el servidor es algo que no pudo hacer con la consulta (mal escrita, un
-  // dato que no calza, una función que no admite esos tipos).
+  // Anything else the server answers is something it could not do with the query (badly written, a
+  // value that does not match, a function that does not admit those types).
   return BAD_QUERY;
 }
 
@@ -128,12 +128,12 @@ function byClientError(error: unknown, text: string): Classified | undefined {
   return undefined;
 }
 
-/** Los errores que nacieron de una respuesta del servidor, y no de la red ni de la librería. */
+/** The errors born from a response of the server, and not from the network or the library. */
 const FROM_SERVER = new WeakSet<object>();
 
 /**
- * Convierte cualquier falla en un error de la fuente. Lo que ya lo es pasa tal cual; lo que no
- * se reconoce se trata como una fuente que no está disponible, con el mensaje original aparte.
+ * Turns any failure into a source error. What already is one passes as is; what is not recognized
+ * is treated as a source that is not available, with the original message apart.
  */
 export function toSourceError(error: unknown): SourceError {
   if (isSourceError(error) && error instanceof SourceError) return error;
@@ -144,16 +144,16 @@ export function toSourceError(error: unknown): SourceError {
     errorClass: "unavailable" as const,
     message: "The source failed",
   };
-  // No se guarda el error original como causa: trae la consulta y datos de la fuente que nadie
-  // debe arrastrar por el registro.
+  // The original error is not kept as cause: it brings the query and data of the source that no one
+  // should drag around in the log.
   const converted = new SourceError(errorClass, message, { sourceMessage: text });
   if (server) FROM_SERVER.add(converted);
   return converted;
 }
 
 /**
- * Cierto si el error es una respuesta del servidor: se llegó hasta él y fue él quien dijo que no.
- * La prueba de conexión lo usa para saber hasta qué paso se avanzó.
+ * True if the error is a response of the server: it was reached and it was the one that said no.
+ * The connection test uses it to know up to which step it got.
  */
 export function answeredByServer(error: unknown): boolean {
   return error !== null && typeof error === "object" && FROM_SERVER.has(error);
@@ -167,7 +167,7 @@ export function timedOut(): SourceError {
   return new SourceError("timeout", "The source took too long");
 }
 
-/** La consulta no es una lectura: no se ejecuta. */
+/** The query is not a read: it is not run. */
 export function notARead(): SourceError {
   return new SourceError("permission", "The session is read-only", {
     sourceMessage: "Only a read can run here: select, with, show, describe, values or table",

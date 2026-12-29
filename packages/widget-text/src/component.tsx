@@ -4,9 +4,9 @@ import { type ReactNode, useMemo } from "react";
 import { readOptions, type TextLine } from "./options";
 
 /**
- * El texto: cada bloque es un elemento de React y cada trozo, un nodo de texto. Nada se lee como
- * HTML ni como Markdown, y el componente no escribe ningún atributo que venga de las opciones
- * (ADR 0208): un `<script>` o un `[x](javascript:…)` se ven tal cual, como letras.
+ * The text: each block is a React element and each piece, a text node. Nothing is read as HTML or
+ * as Markdown, and the component writes no attribute that comes from the options (ADR 0208): a
+ * `<script>` or a `[x](javascript:…)` are seen as they are, as letters.
  */
 export default function TextWidget({ data, format, options }: WidgetViewProps<ReactNode>) {
   const { blocks } = readOptions(options);
@@ -18,7 +18,7 @@ export default function TextWidget({ data, format, options }: WidgetViewProps<Re
   };
   const line = (content: TextLine): ReactNode =>
     content.map((run, index) => {
-      // Los trozos y bloques no tienen identidad propia: su lugar es su clave.
+      // Pieces and blocks have no identity of their own: their place is their key.
       const key = index;
       if (run.kind === "value") {
         return (
@@ -45,7 +45,7 @@ export default function TextWidget({ data, format, options }: WidgetViewProps<Re
         }
         if (block.kind === "list") {
           const items = block.items.map((item, at) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: los elementos no tienen identidad propia
+            // biome-ignore lint/suspicious/noArrayIndexKey: the elements have no identity of their own
             <li key={at}>{line(item)}</li>
           ));
           return block.ordered ? (

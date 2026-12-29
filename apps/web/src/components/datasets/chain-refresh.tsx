@@ -23,9 +23,9 @@ interface Waiting {
 }
 
 /**
- * Refresca varios datasets en orden, cada fuente antes de quien la lee (ADR 0275). Una falla deja
- * sin refrescar solo a lo que depende del que falló. Cada uno se pide con su propia ruta, así que
- * valen sus permisos, sus límites y su aviso de lectura.
+ * Refreshes several datasets in order, each source before whoever reads it (ADR 0275). A failure
+ * leaves unrefreshed only what depends on the one that failed. Each one is asked through its own
+ * route, so its permissions, limits and read warning hold.
  */
 export function ChainRefresh({
   client,
@@ -150,7 +150,7 @@ export function ChainRefresh({
             })
           }
           onCancel={() => {
-            // No aceptar la lectura deja ese sin refrescar, y lo que depende de él.
+            // Not accepting the read leaves that one unrefreshed, and what depends on it.
             const done = new Map(outcomes).set(waiting.datasetId, "failed");
             setOutcomes(done);
             void run(started, done, new Map(failures));

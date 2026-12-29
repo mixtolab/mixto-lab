@@ -1,26 +1,28 @@
 /**
- * La opción del gráfico del árbol de rectángulos, armada con lo que leyó el modelo. Solo dice
- * datos, disposición y lo que dice cada rectángulo (`labelShows`, ADR 0204): los colores, la letra
- * y cómo se escribe cada valor los pone la capa (ADR 0194). Solo una hoja declara su fila (`row`,
- * ADR 0205): un grupo no es una fila, y su clic no debe salir igual que el de su primera hoja.
- * `nodeClick` va apagado: el clic elige, no acerca.
+ * The treemap chart option, built with what the model read. It only says data, layout and what each
+ * rectangle says (`labelShows`, ADR 0204): colors, font and how each value is written are set by
+ * the layer (ADR 0194). Only a leaf declares its row (`row`, ADR 0205): a group is not a row, and
+ * its click must not come out the same as that of its first leaf. `nodeClick` is off: the click
+ * chooses, it does not zoom.
  */
 import type { ChartOption } from "@mixto/charts";
 import type { ValueFormat } from "@mixto/core/format";
 import type { TreemapModel } from "./model";
 import type { Labels } from "./options";
 
-/** Los nombres ya escritos: el de cada grupo y el de cada rectángulo, en el orden del modelo. */
+/**
+ * The already written names: that of each group and that of each rectangle, in the model's order.
+ */
 export interface TreemapNames {
   readonly groups: readonly string[];
   readonly leaves: readonly (readonly string[])[];
 }
 
 /**
- * Cómo se llama la serie: `label`, el rótulo de la columna del valor, o `null` si no tiene; y
- * `value`, la clave neutra que dice el aviso en su lugar. Con dos niveles, la librería le pone
- * encabezado a la raíz con el nombre de la serie: va el rótulo, y sin rótulo no va encabezado
- * (ni una franja vacía). El nombre técnico de la columna no se dibuja nunca (ADR 0193).
+ * What the series is called: `label`, the label of the value column, or `null` if it has none; and
+ * `value`, the neutral key the tooltip says in its place. With two levels, the library puts a
+ * header on the root with the series name: the label goes, and without a label no header goes (nor
+ * an empty band). The column's technical name is never drawn (ADR 0193).
  */
 export interface TreemapSeriesName {
   readonly label: string | null;
@@ -44,7 +46,7 @@ export function treemapOption(
     model.levels === 1
       ? leavesOf(0)
       : model.groups.map((group, index) =>
-          // «Otros» es un rectángulo suelto al final: no es un grupo con partes que nombrar.
+          // «Otros» is a loose rectangle at the end: it is not a group with parts to name.
           group.rest
             ? { name: names.groups[index] ?? "", value: group.value }
             : { name: names.groups[index] ?? "", value: group.value, children: leavesOf(index) },

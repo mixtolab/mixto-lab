@@ -69,7 +69,7 @@ export const tool = defineTool<AgentToolServices>()({
           .map((row) => picked.map(({ at }) => cellOf(row[at]))),
         savedCopy: savedCopyOf(result.saved),
       },
-      // Un resultado que cortó el motor tiene más filas, y no se sabe cuántas.
+      // A result the engine cut has more rows, and it is not known how many.
       total: result.truncated ? null : result.rows.length,
       sources: [{ kind: "dataset", id: dataset }],
     };

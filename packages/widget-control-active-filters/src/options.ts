@@ -1,16 +1,16 @@
 /**
- * Las opciones de las etiquetas de filtros activos, leídas en el navegador sin Zod.
- * `options.test.ts` comprueba que dan lo mismo que el esquema de `index.ts`.
+ * The options of the active filter tags, read in the browser without Zod. `options.test.ts` checks
+ * that they give the same as the schema of `index.ts`.
  */
 import { flag, option } from "@mixto/widgets-kit/choices";
 
-/** El evento que emite: vuelve variables al valor de la página (`clear_variables`). */
+/** The event it emits: it returns variables to the page value (`clear_variables`). */
 export const CLEAR_EVENT = "clear";
 
 export interface ActiveFiltersOptions {
-  /** Ofrecer «Restablecer», que vuelve todas a la vez. */
+  /** Offer «Restablecer», which returns all at once. */
   readonly showReset: boolean;
-  /** Sin filtros activos, decirlo; si no, el control queda en blanco. */
+  /** Without active filters, say so; if not, the control is left blank. */
   readonly showEmpty: boolean;
 }
 

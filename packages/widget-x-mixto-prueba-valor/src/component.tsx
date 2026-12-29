@@ -2,7 +2,7 @@ import { formatResultText, resolveFormat, tolerantFormatter } from "@mixto/core/
 import type { WidgetColumn, WidgetFormat, WidgetViewProps } from "@mixto/widgets";
 import { type ReactNode, useMemo } from "react";
 
-/** Cómo se escribe cada valor de una columna. La forma se prepara una vez, no por celda. */
+/** How each value of a column is written. The shape is prepared once, not per cell. */
 function writers(
   columns: readonly WidgetColumn[],
   { environment, reasonText }: WidgetFormat,
@@ -10,7 +10,7 @@ function writers(
   const formatter = tolerantFormatter(environment);
   return columns.map((column) => {
     const shape = resolveFormat(column);
-    // Texto, booleano, JSON y binario no tienen forma: se muestran como vienen.
+    // Text, boolean, JSON and binary have no shape: they are shown as they come.
     if (shape === null) {
       return (value) => (value === null ? reasonText("missing") : String(value));
     }
@@ -20,9 +20,9 @@ function writers(
 }
 
 /**
- * Dibuja las filas que le llegan, escritas con la función de formato del producto (ADR 0164) y
- * los ajustes del espacio. La marca de abajo la buscan las pruebas para saber si este trozo se
- * cargó (ADR 0166).
+ * It draws the rows that reach it, written with the product's format function (ADR 0164) and the
+ * workspace settings. The mark below is looked for by the tests to know whether this chunk was
+ * loaded (ADR 0166).
  */
 export default function TestValue({ data, format }: WidgetViewProps<ReactNode>) {
   const columns = data?.main.columns;
@@ -42,7 +42,7 @@ export default function TestValue({ data, format }: WidgetViewProps<ReactNode>) 
       </thead>
       <tbody>
         {rows.map((row, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: las filas no tienen identificador.
+          // biome-ignore lint/suspicious/noArrayIndexKey: the rows have no identifier.
           <tr key={i}>
             {data.main.columns.map((column, j) => (
               <td key={column.name} className="text-muted-foreground">

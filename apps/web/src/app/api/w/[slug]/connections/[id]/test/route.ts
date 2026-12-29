@@ -9,8 +9,9 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ slug: string; id: string }> };
 
 /**
- * Prueba la conexión guardada, paso por paso, y anota cuándo y cómo salió. El diagnóstico trae
- * el mensaje original de la fuente en cada paso que falló: es para quien administra la conexión.
+ * Tests the saved connection, step by step, and notes when and how it went. The diagnosis brings
+ * the original message of the source on each step that failed: it is for whoever administers the
+ * connection.
  */
 export async function POST(request: Request, { params }: Params) {
   const { slug, id } = await params;

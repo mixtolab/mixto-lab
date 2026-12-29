@@ -1,34 +1,34 @@
 /**
- * Cómo se lee un archivo con filas y columnas: los campos que lo dicen (el separador, si la primera
- * fila trae los nombres, la codificación, cómo se escriben los números, qué texto es vacío, en un
- * libro de Excel qué hoja y en un JSON dónde están las filas y cuánto se aplanan) y esas opciones ya validadas, en la forma en que las usa el lector
- * (`file-reader.ts`).
+ * How a file with rows and columns is read: the fields that say it (the separator, whether the first row
+ * brings the names, the encoding, how numbers are written, which text is empty, in an Excel workbook which
+ * sheet and in a JSON where the rows are and how much they are flattened) and those options already
+ * validated, in the form the reader uses them (`file-reader.ts`).
  *
- * Los comparten los conectores que leen un archivo, lo suba una persona o se lea de afuera: el
- * mismo archivo se lee con las mismas opciones y da la misma tabla. Los campos son del recurso, y
- * de ellos sale el formulario de cada conector, que no trae pantalla propia.
+ * They are shared by the connectors that read a file, whether a person uploads it or it is read from outside:
+ * the same file is read with the same options and gives the same table. The fields belong to the resource,
+ * and from them comes the form of each connector, which brings no screen of its own.
  */
 import type { ResourceField } from "@mixto/connectors";
 
 export const DELIMITERS = ["auto", "comma", "semicolon", "tab", "pipe"] as const;
 export type Delimiter = (typeof DELIMITERS)[number];
 
-/** Las codificaciones que el lector de texto sabe leer, con su nombre del estándar de la web. */
+/** The encodings the text reader knows how to read, with their name of the web standard. */
 export const ENCODINGS = ["utf-8", "windows-1252"] as const;
 export type Encoding = (typeof ENCODINGS)[number];
 
-/** `plain`: punto decimal y sin separador de miles, así que `2,500` no es un número. */
+/** `plain`: decimal point and no thousands separator, so `2,500` is not a number. */
 export const DECIMAL_SEPARATORS = ["auto", "point", "comma", "plain"] as const;
 export type DecimalSeparator = (typeof DECIMAL_SEPARATORS)[number];
-/** `iso`: solo se leen las fechas año-mes-día. */
+/** `iso`: only year-month-day dates are read. */
 export const DATE_ORDERS = ["auto", "dmy", "mdy", "iso"] as const;
 export type DateOrder = (typeof DATE_ORDERS)[number];
 
 /**
- * Lo guardado antes de que la marca decimal y el orden de las fechas se pudieran sacar de los
- * valores (ADR 0238). «Punto» venía puesto, así que nadie sabe si se eligió: la carga se sigue
- * leyendo como entonces (sin separador de miles y solo fechas año-mes-día) hasta que alguien elija.
- * Un `2,500` en una columna numérica sigue fallando y avisa, en vez de pasar a leerse 2500.
+ * What was stored before the decimal mark and the order of dates could be taken from the values
+ * (ADR 0238). "Point" came set, so nobody knows whether it was chosen: the load is still read as
+ * then (without a thousands separator and only year-month-day dates) until someone chooses. A
+ * `2,500` in a numeric column still fails and warns, instead of coming to be read 2500.
  */
 export function readAsBefore(stored: Readonly<Record<string, unknown>>): Record<string, unknown> {
   return {
@@ -38,25 +38,25 @@ export function readAsBefore(stored: Readonly<Record<string, unknown>>): Record<
   };
 }
 
-/** Los niveles de objetos de un JSON que se abren en columnas si no se dice otra cosa. */
+/** The levels of objects of a JSON that are opened into columns if nothing else is said. */
 export const DEFAULT_FLATTEN_DEPTH = 3;
 
-/** Las extensiones de un archivo de texto con filas y columnas. Van sin punto. */
+/** The extensions of a text file with rows and columns. They go without a dot. */
 export const TEXT_FILE_EXTENSIONS = ["csv", "tsv", "txt"] as const;
-/** Las extensiones de un libro de Excel que se lee. Van sin punto. */
+/** The extensions of an Excel workbook that is read. They go without a dot. */
 export const WORKBOOK_FILE_EXTENSIONS = ["xlsx"] as const;
 
-/** Las extensiones de un documento JSON y de un archivo JSON Lines. Van sin punto. */
+/** The extensions of a JSON document and of a JSON Lines file. They go without a dot. */
 export const JSON_FILE_EXTENSIONS = ["json"] as const;
 export const JSON_LINES_FILE_EXTENSIONS = ["jsonl", "ndjson"] as const;
 
 /**
- * Cómo se lee un archivo: como texto separado por un carácter, como libro de Excel, como un
- * documento JSON o como JSON Lines (un objeto por línea).
+ * How a file is read: as text separated by a character, as an Excel workbook, as a JSON document or
+ * as JSON Lines (one object per line).
  */
 export type FileKind = "text" | "workbook" | "json" | "jsonl";
 
-/** Cómo se lee un archivo por la extensión de su nombre, o `undefined` si no se sabe. */
+/** How a file is read by the extension of its name, or `undefined` if it is not known. */
 export function fileKindOf(name: string): FileKind | undefined {
   const dot = name.lastIndexOf(".");
   const extension = dot <= 0 ? "" : name.slice(dot + 1).toLowerCase();
@@ -67,7 +67,7 @@ export function fileKindOf(name: string): FileKind | undefined {
   return undefined;
 }
 
-/** Los campos con que se dice cómo leer un archivo de texto con filas y columnas. */
+/** The fields that say how to read a text file with rows and columns. */
 export const FILE_READ_FIELDS = [
   {
     key: "delimiter",
@@ -214,7 +214,7 @@ export const FILE_READ_FIELDS = [
   },
 ] as const satisfies readonly ResourceField[];
 
-/** Las opciones de un archivo, ya validadas por el contrato contra los campos del manifiesto. */
+/** The options of a file, already validated by the contract against the manifest fields. */
 export interface FileOptions {
   readonly delimiter: Delimiter;
   readonly header: boolean;
@@ -222,11 +222,11 @@ export interface FileOptions {
   readonly decimalSeparator: DecimalSeparator;
   readonly dateOrder: DateOrder;
   readonly nullText: string | null;
-  /** La hoja de un libro que se lee, o `null` para la primera visible. */
+  /** The sheet of a workbook that is read, or `null` for the first visible one. */
   readonly sheet: string | null;
-  /** El camino a la lista de filas de un JSON, separado por puntos. Sin él, la lista es el archivo. */
+  /** The path to the list of rows of a JSON, separated by dots. Without it, the list is the file. */
   readonly recordsPath?: string | null;
-  /** Cuántos niveles de objetos de un JSON se abren en columnas. */
+  /** How many levels of objects of a JSON are opened into columns. */
   readonly flattenDepth?: number;
 }
 

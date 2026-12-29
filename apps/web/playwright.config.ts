@@ -12,32 +12,33 @@ import {
 } from "./e2e/env";
 
 /**
- * El navegador dentro de la imagen fijada de Playwright (`scripts/navegador-de-recorridos.mjs`,
- * ADR 0260). Sin esta variable se usa el del equipo, como en un Mac.
+ * The browser inside the pinned Playwright image (`scripts/navegador-de-recorridos.mjs`, ADR 0260).
+ * Without this variable that of the machine is used, as on a Mac.
  */
 const BROWSER_WS = process.env.FLOWS_BROWSER_WS;
 
 /**
- * Recorridos de punta a punta (F0, tareas 16 y 20). Corren contra la app ya construida y una
- * base propia que `e2e/serve.ts` crea desde cero. Van de a uno: comparten la misma instalación
- * y cada recorrido la deja vacía antes de empezar.
+ * End-to-end walkthroughs (F0, tasks 16 and 20). They run against the already built app and a
+ * database of their own that `e2e/serve.ts` creates from scratch. They go one at a time: they share
+ * the same installation and each walkthrough leaves it empty before starting.
  *
- * Se levantan cinco instalaciones: la de siempre, sin correo; una con correo configurado que solo
- * usa el recorrido de recuperar la contraseña por correo; una con un conector de mentira en lugar
- * de los instalados, que solo usa el recorrido del secreto de varias líneas; una configurada con
- * una dirección https, para las cabeceras que solo van con https; y una con un proveedor de
- * identidad, para el recorrido de entrar con proveedor. Con un servicio S3 de pruebas
- * (`TEST_S3_*`) se levantan además dos en modo serverless: una para las consultas largas por la
- * cola y otra configurada con una dirección https, para las cabeceras.
+ * Five installations are raised: the usual one, without mail; one with mail configured that only
+ * the walkthrough of recovering the password by mail uses; one with a fake connector instead of the
+ * installed ones, which only the multi-line secret walkthrough uses; one configured with an https
+ * address, for the headers that only go with https; and one with an identity provider, for the
+ * walkthrough of signing in with a provider. With a test S3 service (`TEST_S3_*`) two more are
+ * raised in serverless mode: one for long queries through the queue and another configured with an
+ * https address, for the headers.
  *
- * Cada corrida toma puertos libres al arrancar (`e2e/puertos.ts`), así que dos copias del repo
- * pueden correr a la vez, cada una con su Postgres. Si comparten Postgres, la segunda no arranca:
- * las bases de las instalaciones se llaman igual (ADR 0235).
+ * Each run takes free ports on starting (`e2e/puertos.ts`), so two copies of the repo can run at
+ * once, each with its Postgres. If they share Postgres, the second does not start: the installation
+ * databases are named the same (ADR 0235).
  */
 function server(which: FlowsInstance, argument: string) {
   return {
-    // Con `node --import tsx` y no con el comando `tsx`: ese deja un proceso en medio que mata a
-    // `serve.ts` si no contesta el aviso de cierre en 30 ms, y quedan sus carpetas temporales.
+    // With `node --import tsx` and not with the `tsx` command: that one leaves a process in between
+    // that kills `serve.ts` if it does not answer the shutdown notice within 30 ms, and its
+    // temporary folders are left.
     command: `node --import tsx e2e/serve.ts ${argument}`.trim(),
     url: `${which.url}/login`,
     reuseExistingServer: false,
@@ -45,18 +46,19 @@ function server(which: FlowsInstance, argument: string) {
     stdout: "pipe" as const,
     stderr: "pipe" as const,
     env: { PORT: String(which.port) },
-    // Con aviso antes de matarlo, `serve.ts` cierra su app y borra sus carpetas temporales.
+    // With notice before killing it, `serve.ts` closes its app and deletes its temporary folders.
     gracefulShutdown: { signal: "SIGTERM" as const, timeout: 10_000 },
   };
 }
 
 export default defineConfig({
   testDir: "./e2e",
-  // Antes del primer recorrido: que el usuario de la base pueda lo que los recorridos piden. Si
-  // no, se dice qué le falta en vez de fallar (o pasar sin mirar) recorrido por recorrido.
+  // Before the first walkthrough: that the database user can do what the walkthroughs ask. If not,
+  // what is missing is said instead of failing (or passing without looking) walkthrough by
+  // walkthrough.
   globalSetup: ["./e2e/permisos.ts", "./e2e/roles-antes.ts"],
-  // Después del último recorrido, también si alguno falló: borra lo que dejaron y comprueba que
-  // los roles de lectura del servidor no crecieron.
+  // After the last walkthrough, also if one failed: deletes what they left and checks that the
+  // server's read roles did not grow.
   globalTeardown: "./e2e/roles-despues.ts",
   testMatch: "**/*.spec.ts",
   fullyParallel: false,
@@ -66,8 +68,8 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 10_000 },
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
-  // Las capturas llevan el sistema donde se dibujan, no el de quien corre los recorridos: con el
-  // navegador de la imagen son las de Linux, también al regenerarlas desde un Mac.
+  // The captures carry the system where they are drawn, not that of whoever runs the walkthroughs:
+  // with the image browser they are Linux ones, also on regenerating them from a Mac.
   ...(BROWSER_WS
     ? {
         snapshotPathTemplate:
@@ -79,11 +81,12 @@ export default defineConfig({
     locale: "es-ES",
     trace: "off",
     screenshot: "only-on-failure",
-    // El navegador de la imagen llega a las instalaciones de este equipo por la misma conexión.
+    // The image browser reaches the installations of this machine through the same connection.
     ...(BROWSER_WS
       ? { connectOptions: { wsEndpoint: BROWSER_WS, exposeNetwork: "<loopback>" } }
       : {}),
-    // En un equipo con el navegador ya instalado en otra ruta se indica con FLOWS_CHROMIUM_PATH.
+    // On a machine with the browser already installed at another path it is indicated with
+    // FLOWS_CHROMIUM_PATH.
     launchOptions: process.env.FLOWS_CHROMIUM_PATH
       ? { executablePath: process.env.FLOWS_CHROMIUM_PATH }
       : {},

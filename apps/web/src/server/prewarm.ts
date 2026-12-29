@@ -1,25 +1,25 @@
 /**
- * Precalentado (tarea 19 de F1, ADR 0043): recalcular la versión publicada de un dataset, con sus
- * valores por defecto, justo después de que vence lo guardado, sin que nadie lo pida.
+ * Prewarming (F1 task 19, ADR 0043): recalculating the published version of a dataset, with its
+ * default values, right after what was saved expires, without anyone asking for it.
  *
- * Corre por la cola de la instalación (una tarea de `job`, cada minuto) y por `runQuery`, el único
- * camino que ejecuta: con el actor de la persona que encendió el precalentado, vuelta a leer en
- * cada corrida, y con los mismos límites que el camino directo, para que la llave sea la que
- * pedirá un lector. No hay un actor del sistema (ADR 0006): si esa persona ya no es miembro, o ya
- * no puede editar consultas, el dataset se salta y queda en el registro.
+ * It runs through the installation queue (a `job` task, every minute) and through `runQuery`, the
+ * only path that runs: with the actor of the person who turned on prewarming, read again on each
+ * run, and with the same limits as the direct path, so that the key is the one a reader will ask
+ * for. There is no system actor (ADR 0006): if that person is no longer a member, or can no longer
+ * edit queries, the dataset is skipped and stays in the log.
  *
- * Cada corrida revisa, y solo calcula si no hay nada vigente (`cache: "fill"`): un minuto sin
- * novedad no deja nada en el historial. Lo que sí calcula queda con `origin: "prewarm"`; también
- * así se detecta antes de que lo vea un lector un cambio de esquema de la fuente (ADR 0038).
- * Una falla (la fuente caída, un valor sin defecto) anota su ejecución fallida y espera 15
- * minutos antes de volver a intentar: un dataset roto no llena el historial.
+ * Each run checks, and only calculates if there is nothing current (`cache: "fill"`): a minute
+ * without news leaves nothing in the history. What it does calculate is left with
+ * `origin: "prewarm"`; that way a source schema change is also detected before a reader sees it
+ * (ADR 0038). A failure (the source down, a value without a default) notes its failed run and waits
+ * 15 minutes before trying again: a broken dataset does not fill the history.
  *
- * Un dataset con un parámetro obligatorio sin valor por defecto en su versión publicada no se
- * calcula (ADR 0116): no hay consulta, no hay ejecución fallida y se vuelve a mirar en diez
- * minutos, con lo que haya publicado entonces. La regla es la de `prewarm-rule.ts`, la misma que
- * rechaza encenderlo; aquí cubre lo que ya estaba encendido y lo que deja de cumplir al publicar
- * otra versión. Queda encendido y sin hacer nada: al publicar una versión con valores por
- * defecto vuelve solo.
+ * A dataset with a mandatory parameter without a default value in its published version is not
+ * calculated (ADR 0116): there is no query, no failed run and it is looked at again in ten minutes,
+ * with whatever is published then. The rule is that of `prewarm-rule.ts`, the same that rejects
+ * turning it on; here it covers what was already on and what stops complying on publishing another
+ * version. It stays on and doing nothing: on publishing a version with default values it comes back
+ * on its own.
  */
 import { type Actor, can, type Logger } from "@mixto/core";
 import { type Database, dataset, findActor } from "@mixto/db";
@@ -28,33 +28,33 @@ import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { checkPrewarm } from "./prewarm-rule";
 import { QueryPrewarmSkipped, type QueryRunDeps, runQuery } from "./query-run";
 
-/** Cada cuánto corre la tarea. */
+/** How often the task runs. */
 export const PREWARM_SCHEDULE = "every 1m";
 export const PREWARM_KIND = "query.prewarm";
-/** Cuántos datasets mira una corrida. Lo que quede, lo toma la siguiente. */
+/** How many datasets one run looks at. What is left is taken by the next. */
 export const PREWARM_BATCH = 10;
-/** Cuánto espera un dataset que falló, que no tiene política que guarde o cuya persona no puede. */
+/** How long a dataset that failed, that has no policy that saves or whose person cannot waits. */
 const FAILED_BACKOFF_MS = 15 * 60_000;
 const NO_CACHE_BACKOFF_MS = 10 * 60_000;
 const NOT_ALLOWED_BACKOFF_MS = 60 * 60_000;
-/** Lo que espera un dataset al que le falta un valor por defecto (ADR 0116). */
+/** How long a dataset missing a default value waits (ADR 0116). */
 const NEEDS_VALUES_BACKOFF_MS = 10 * 60_000;
 /**
- * Cuántas versiones recuerda la tarea como ya avisadas (ADR 0116). Pasado el tope se olvidan
- * todas: a lo más se repite un aviso por versión, nunca crece la memoria sin fin.
+ * How many versions the task remembers as already warned (ADR 0116). Past the cap all are
+ * forgotten: at most a warning per version is repeated, memory never grows without end.
  */
 const ANNOUNCED_MAX = 10_000;
-/** Lo que espera un dataset que se revisó sin novedad. */
+/** How long a dataset that was checked without news waits. */
 const CHECK_EVERY_MS = 60_000;
 
 export interface PrewarmResult {
-  /** Datasets que se miraron. */
+  /** Datasets that were looked at. */
   checked: number;
-  /** Los que se calcularon de nuevo. */
+  /** Those that were calculated again. */
   warmed: number;
-  /** Los que tenían algo vigente. */
+  /** Those that had something current. */
   fresh: number;
-  /** Los que no se calcularon: su política no guarda, o su persona ya no puede. */
+  /** Those that were not calculated: their policy does not save, or their person no longer can. */
   skipped: number;
   failed: number;
 }
@@ -66,8 +66,8 @@ interface Claimed {
 }
 
 /**
- * Toma los datasets que tocan, sin pisar a otra instancia (`for update skip locked`), y mueve su
- * próximo turno en la misma transacción: dos llamadas a la vez no toman el mismo.
+ * Takes the datasets that are due, without stepping on another instance (`for update skip locked`),
+ * and moves their next turn in the same transaction: two calls at once do not take the same one.
  */
 async function claim(db: Database, now: Date, batch: number): Promise<Claimed[]> {
   return db.transaction(async (tx) => {
@@ -121,8 +121,9 @@ export async function runPrewarm(
     batch?: number;
     logger?: Logger;
     /**
-     * Las versiones publicadas por las que ya se avisó que faltan valores (`dataset:versión`).
-     * El aviso sale una vez por versión publicada y no en cada vuelta; sin esto sale siempre.
+     * The published versions already warned that values are missing (`dataset:version`). The
+     * warning comes out once per published version and not on every turn; without this it always
+     * comes out.
      */
     announced?: Set<string>;
   },
@@ -193,7 +194,7 @@ export async function runPrewarm(
         }
         continue;
       }
-      // La ejecución fallida ya quedó en el historial (`runQuery`). Aquí solo se espera más.
+      // The failed run was already left in the history (`runQuery`). Here it is only waited longer.
       result.failed += 1;
       log.warn("query.prewarm.failed", { datasetId: row.id, error });
       await wait(deps.db, row.id, later(FAILED_BACKOFF_MS)).catch(() => {});
@@ -202,9 +203,10 @@ export async function runPrewarm(
   return result;
 }
 
-/** La tarea de la cola. `deps` se pide en cada corrida: la configuración se lee de nuevo. */
+/** The queue task. `deps` is asked for on each run: the configuration is read again. */
 export function prewarmJob(getDeps: () => QueryRunDeps): AppJob {
-  // Lo que ya se avisó vive en el proceso: tras un reinicio el aviso sale otra vez, una por versión.
+  // What was already warned lives in the process: after a restart the warning comes out again, one
+  // per version.
   const announced = new Set<string>();
   const definition: JobDefinition = {
     kind: PREWARM_KIND,

@@ -1,12 +1,16 @@
 /**
- * Guarda lo que la persona elige en las variables que se recuerdan (ADR 0178). Va una petición a la
- * vez: dos cambios seguidos no pueden llegar al servidor al revés y dejar el anterior. Lo que se
- * elige mientras hay una abierta se junta en una sola pendiente, que no pasa de las variables de
- * la página. Una que falla no se repite sola: se avisa, y el cambio siguiente guarda lo suyo.
+ * Saves what the person chooses in the variables that are remembered (ADR 0178). One request at a
+ * time: two changes in a row cannot reach the server the other way round and leave the earlier one.
+ * What is chosen while one is open is joined into a single pending one, which does not go past the
+ * page variables. One that fails is not repeated on its own: it is warned, and the next change
+ * saves its own.
  */
 import type { PageVariableValue } from "@mixto/core";
 
-/** Cuánto se espera al servidor antes de cortar. Sin corte, una colgada dejaría todo sin guardar. */
+/**
+ * How long the server is waited for before cutting. Without a cut, a hung one would leave everything
+ * unsaved.
+ */
 export const PREFERENCE_SAVE_MS = 20_000;
 
 export interface PreferenceEdit {
@@ -14,7 +18,7 @@ export interface PreferenceEdit {
   readonly forget: readonly string[];
 }
 
-/** Lo que `later` agrega a `earlier`: en cada variable manda lo último. */
+/** What `later` adds to `earlier`: in each variable the last one rules. */
 function merge(earlier: PreferenceEdit, later: PreferenceEdit): PreferenceEdit {
   const kept = Object.entries(earlier.changes).filter(([name]) => !later.forget.includes(name));
   return {
@@ -56,7 +60,7 @@ export function createPreferenceSaver(
   };
 }
 
-/** La petición de verdad. `keepalive`: irse de la página no la corta. */
+/** The real request. `keepalive`: leaving the page does not cut it. */
 export const sendPreference =
   (url: string, versionId: string) =>
   async (edit: PreferenceEdit): Promise<boolean> => {

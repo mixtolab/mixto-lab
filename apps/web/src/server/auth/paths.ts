@@ -1,29 +1,31 @@
-/** A dónde va quien entra y dónde está la pantalla de entrada. */
+/** Where whoever signs in goes and where the sign-in screen is. */
 export const LOGIN_PATH = "/login";
 export const HOME_PATH = "/";
-/** La cuenta de quien tiene sesión: su contraseña, sus sesiones abiertas y su idioma (ADR 0060). */
+/**
+ * The account of whoever has a session: their password, their open sessions and their language (ADR
+ * 0060).
+ */
 export const ACCOUNT_PATH = "/account";
-/** Pedir el enlace para elegir otra contraseña, y la pantalla que abre ese enlace. */
+/** Asking for the link to choose another password, and the screen that link opens. */
 export const FORGOT_PASSWORD_PATH = "/forgot-password";
 export const RESET_PASSWORD_PATH = "/reset-password";
 /**
- * Salir: una ruta que recibe un formulario normal, no una acción del servidor, porque su respuesta
- * lleva `Clear-Site-Data` (ADR 0058).
+ * Signing out: a route that receives a normal form, not a server action, because its response
+ * carries `Clear-Site-Data` (ADR 0058).
  */
 export const SIGN_OUT_PATH = "/api/auth/sign-out";
 /**
- * A dónde lleva una salida que no pudo borrar la sesión (ADR 0245). Se arma sin leer la base: es
- * lo que puede estar caído.
+ * Where a sign-out that could not delete the session leads (ADR 0245). It is built without reading
+ * the database: that is what may be down.
  */
 export const SIGN_OUT_FAILED_PATH = "/sign-out-failed";
 /**
- * Empezar la entrada con el proveedor de identidad: una ruta que recibe un formulario normal y
- * responde una página de la app que manda a la persona al proveedor (ADR 0058, cambios de la
- * revisión).
+ * Starting the sign-in with the identity provider: a route that receives a normal form and answers
+ * a page of the app that sends the person to the provider (ADR 0058, review changes).
  */
 export const OIDC_START_PATH = "/api/auth/oidc/start";
 
-/** Rutas cuyo último tramo es un token de un solo uso: quien lo tiene, entra. */
+/** Routes whose last segment is a single-use token: whoever has it gets in. */
 const TOKEN_PATHS = [RESET_PASSWORD_PATH, "/invite"];
 
 function tokenPrefixOf(pathname: string): string | null {
@@ -34,23 +36,23 @@ function tokenPrefixOf(pathname: string): string | null {
 }
 
 /**
- * Dice si la ruta lleva un token de un solo uso. Esas páginas no mandan su dirección a nadie ni
- * se indexan (ADR 0058).
+ * Says whether the route carries a single-use token. Those pages do not send their address to
+ * anyone and are not indexed (ADR 0058).
  */
 export function isTokenPath(pathname: string): boolean {
   return tokenPrefixOf(pathname) !== null;
 }
 
 /**
- * La ruta tal como puede ir al registro. En las rutas de enlace de un solo uso, el token se
- * cambia por una marca: quien lee el registro no tiene por qué poder usar el enlace.
+ * The route as it may go to the log. In single-use link routes, the token is changed for a
+ * placeholder: whoever reads the log has no reason to be able to use the link.
  */
 export function pathForLog(pathname: string): string {
   const prefix = tokenPrefixOf(pathname);
   return prefix ? `${prefix}/[token]` : pathname;
 }
 
-/** Saltos de línea, tabulaciones y parecidos: los navegadores los quitan al leer una dirección. */
+/** Line breaks, tabs and the like: browsers remove them on reading an address. */
 function hasControlCharacter(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
     const code = value.charCodeAt(i);
@@ -60,9 +62,9 @@ function hasControlCharacter(value: string): boolean {
 }
 
 /**
- * Devuelve la ruta a la que volver después de entrar, solo si es una ruta de esta misma app.
- * Cualquier otra cosa (otro sitio, `//otro.sitio`, barras invertidas) se cambia por el inicio,
- * para que un enlace a la pantalla de entrada no sirva para mandar a la gente a otro lado.
+ * Returns the route to go back to after signing in, only if it is a route of this same app.
+ * Anything else (another site, `//otro.sitio`, backslashes) is changed for the home, so that a link
+ * to the sign-in screen does not serve to send people elsewhere.
  */
 export function safeReturnPath(value: unknown): string {
   if (typeof value !== "string" || value.length > 2000) return HOME_PATH;

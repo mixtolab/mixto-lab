@@ -1,12 +1,11 @@
-// El caso de este conector para la prueba de la imagen del modo servidor
-// (`deploy/server/image-connectors.test.mjs`). Corre dentro de la imagen real: comprueba que
-// el conector carga, abre una conexión y lee de un MongoDB de verdad con lo que la imagen instaló
-// (`mongodb` incluido), y que lo cargado se consulta. Qué tiene que probar un caso:
-// `docs/connectors/guide.md`.
+// This connector's case for the server mode image test (`deploy/server/image-connectors.test.mjs`).
+// It runs inside the real image: it checks that the connector loads, opens a connection and reads
+// from a real MongoDB with what the image installed (`mongodb` included), and that what is loaded
+// can be queried. What a case has to test: `docs/connectors/guide.md`.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 
-/** El `id` del manifiesto del conector. */
+/** The `id` of the connector manifest. */
 export const connectorId = "mongodb";
 
 const rootPassword = randomBytes(16).toString("hex");
@@ -27,11 +26,11 @@ const shell = (script, database) => [
   `mongodb://127.0.0.1:27017/${database}`,
 ];
 
-/** El MongoDB de la fuente: la prueba de la imagen lo levanta en su red. */
+/** The source's MongoDB: the image test brings it up on its network. */
 export const servicio = {
   imagen: "mongo:8.0",
   entorno: { MONGO_INITDB_ROOT_USERNAME: "raiz", MONGO_INITDB_ROOT_PASSWORD: rootPassword },
-  // Con la cuenta: mientras la imagen prepara la base, todavía no existe.
+  // With the account: while the image prepares the database, it does not exist yet.
   listo: shell("db.runCommand({ ping: 1 }).ok", "admin"),
 };
 
@@ -76,7 +75,7 @@ export async function run(ctx) {
   assert.equal(created.status, 201, created.text);
   const connectionId = created.json.connection.id;
 
-  // El nombre de una tabla es único en el espacio, y los casos de todos los conectores lo comparten.
+  // The name of a table is unique in the workspace, and the cases of all connectors share it.
   const loaded = await ctx.api(
     `/connections/${connectionId}/resources/load`,
     json({ table: "pedidos_mongodb", options: { collection: "pedidos" }, typeOverrides: {} }),

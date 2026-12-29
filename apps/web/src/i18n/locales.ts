@@ -1,28 +1,28 @@
 /**
- * Idiomas de la interfaz. Elegir el idioma es una regla pura para poder probarla sin servidor.
+ * Interface languages. Choosing the language is a pure rule so it can be tested without a server.
  *
- * El orden de preferencia es: lo que la persona eligió (su cuenta o, sin sesión, la cookie de
- * este navegador), el idioma del espacio de trabajo, lo que pide el navegador y, al final, el
- * primero de la lista.
+ * The order of preference is: what the person chose (their account or, without a session, the
+ * cookie of this browser), the workspace language, what the browser asks and, at the end, the first
+ * of the list.
  */
 export const LOCALES = ["es", "en"] as const;
 export type Locale = (typeof LOCALES)[number];
 
-/** Cookie que guarda el idioma elegido en este navegador. */
+/** Cookie that keeps the language chosen in this browser. */
 export const LOCALE_COOKIE = "mixto-locale";
 
 export function isLocale(value: unknown): value is Locale {
   return typeof value === "string" && (LOCALES as readonly string[]).includes(value);
 }
 
-/** Lleva una etiqueta como `es-CL` o `EN_us` al idioma de la interfaz que le corresponde. */
+/** Takes a tag like `es-CL` or `EN_us` to the interface language that corresponds to it. */
 export function toLocale(tag: string | null | undefined): Locale | null {
   if (!tag) return null;
   const language = tag.trim().toLowerCase().split(/[-_]/)[0];
   return isLocale(language) ? language : null;
 }
 
-/** Idiomas de una cabecera Accept-Language, en el orden de preferencia que declara. */
+/** Languages of an Accept-Language header, in the order of preference it declares. */
 export function fromAcceptLanguage(header: string | null | undefined): Locale[] {
   if (!header) return [];
   return header
@@ -40,13 +40,13 @@ export function fromAcceptLanguage(header: string | null | undefined): Locale[] 
 }
 
 export interface LocaleSources {
-  /** Idioma guardado en la cuenta de la persona. */
+  /** Language saved in the person's account. */
   user?: string | null | undefined;
-  /** Idioma elegido en este navegador. */
+  /** Language chosen in this browser. */
   cookie?: string | null | undefined;
-  /** Idioma del espacio de trabajo. */
+  /** Workspace language. */
   workspace?: string | null | undefined;
-  /** Cabecera Accept-Language del navegador. */
+  /** Accept-Language header of the browser. */
   acceptLanguage?: string | null | undefined;
 }
 

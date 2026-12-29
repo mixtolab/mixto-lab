@@ -1,11 +1,11 @@
 /**
- * Lo que el conector de API declara de sí mismo. Del manifiesto salen el formulario de la
- * conexión, el de las opciones de cada recurso, la validación y qué campo se guarda cifrado: este
- * conector no trae pantalla propia.
+ * What the API connector declares about itself. From the manifest come the connection form, that of
+ * each resource's options, the validation and which field is stored encrypted: this connector
+ * brings no screen of its own.
  *
- * Una conexión es un servicio (dirección base y credencial). Qué se lee de él lo dicen las
- * opciones del recurso: la ruta, dónde están los registros dentro de la respuesta y cómo se
- * pagina. No tiene catálogo: un servicio HTTP genérico no dice qué rutas tiene.
+ * A connection is a service (base address and credential). What is read from it is said by the
+ * resource options: the path, where the records are inside the response and how it is paginated. It
+ * has no catalog: a generic HTTP service does not say which paths it has.
  */
 import type { ConnectorField, ConnectorManifest, ResourceField } from "@mixto/connectors";
 
@@ -258,8 +258,9 @@ export const API_MANIFEST = {
   settingsVersion: 1,
   config: { fields: API_CONNECTION_FIELDS },
   resource: { fields: API_RESOURCE_FIELDS },
-  // Sin `catalog`: un servicio HTTP genérico no dice qué rutas tiene. Cancelar corta la petición
-  // en curso y no pide más páginas. Lee página a página, sin tener todo en memoria.
+  // Without `catalog`: a generic HTTP service does not say which paths it has. Cancelling cuts the
+  // request in progress and asks for no more pages. It reads page by page, without holding
+  // everything in memory.
   capabilities: ["cancel", "streaming"],
   requirements: ["outbound_network"],
 } as const satisfies ConnectorManifest;

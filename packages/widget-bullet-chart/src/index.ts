@@ -1,6 +1,6 @@
 /**
- * El indicador con viñeta (ADR 0209): un valor como barra, su meta como una raya y, de fondo, los
- * rangos que dicen si el valor es malo, regular o bueno.
+ * The bullet indicator (ADR 0209): a value as a bar, its goal as a stripe and, in the background,
+ * the ranges that say whether the value is bad, fair or good.
  */
 import type { LocalizedText, SlotDeclaration, WidgetDefinition } from "@mixto/widgets";
 import { ACCENTS, GOOD_WHEN } from "@mixto/widgets-kit/choices";
@@ -41,8 +41,8 @@ export const widget: WidgetDefinition = {
   versions: {
     1: {
       size: {
-        // Una fila de la grilla mide 100 px en el tema de fábrica: en dos caben la cifra, el dibujo,
-        // la escala y la meta. Pide más ancho que la tarjeta: la barra se lee por su largo.
+        // A grid row measures 100 px in the factory theme: two fit the figure, the drawing, the
+        // scale and the goal. It asks for more width than the card: the bar is read by its length.
         phone: { min: { w: 6, h: 2 }, recommended: { w: 12, h: 2 } },
         tablet: { min: { w: 4, h: 2 }, recommended: { w: 6, h: 2 } },
         desktop: { min: { w: 3, h: 2 }, recommended: { w: 4, h: 2 } },

@@ -1,7 +1,7 @@
 /**
- * La lista de ranking (ADR 0191): los primeros de un resultado, uno por renglón, con su lugar, su
- * nombre, su valor, la barra contra el mayor y su variación. El orden es el del resultado: lo
- * decide la forma de datos (orden y límite), no el widget.
+ * The ranking list (ADR 0191): the first ones of a result, one per line, with their place, their
+ * name, their value, the bar against the largest and their change. The order is that of the result:
+ * the data shape decides it (order and limit), not the widget.
  */
 import type { LocalizedText, WidgetDefinition, WidgetVersion } from "@mixto/widgets";
 import { ABBREVIATE, ACCENTS, FORMATS, GOOD_WHEN, MAX_DECIMALS } from "@mixto/widgets-kit/choices";
@@ -14,14 +14,14 @@ const NUMERIC = ["integer", "decimal", "float"] as const;
 
 const v1 = {
   size: {
-    // Diez renglones de fábrica: el alto es un mínimo (0166) y la celda crece con la lista.
+    // Ten lines from factory: the height is a minimum (0166) and the cell grows with the list.
     phone: { min: { w: 12, h: 2 }, recommended: { w: 12, h: 4 } },
     tablet: { min: { w: 4, h: 2 }, recommended: { w: 6, h: 4 } },
     desktop: { min: { w: 3, h: 2 }, recommended: { w: 4, h: 4 } },
   },
   data: {
     required: true,
-    // La comparación de período es de la tarea 7: aquí se compara contra otra medida.
+    // Period comparison is task 7: here it is compared against another measure.
     compare: false,
     slots: {
       label: {

@@ -1,18 +1,19 @@
 /**
- * El catálogo: las tablas y vistas de la base de la conexión que la credencial puede leer, con las
- * columnas que puede leer. Sale de `information_schema`, que ya filtra por permisos.
+ * The catalog: the tables and views of the connection's database that the credential can read, with
+ * the columns it can read. It comes from `information_schema`, which already filters by
+ * permissions.
  */
 import type { Catalog, CatalogResource, ColumnInfo, CommonType } from "@mixto/connectors";
 import type { Connection } from "mysql2";
 import { ownExecute, ownQuery } from "./connection";
 
-/** El texto de una celda de `information_schema`, que algunos servidores mandan como bytes. */
+/** The text of an `information_schema` cell, which some servers send as bytes. */
 function textOf(cell: unknown): string {
   if (cell === null || cell === undefined) return "";
   return cell instanceof Uint8Array ? Buffer.from(cell).toString("utf8") : String(cell);
 }
 
-/** Una columna de la que se puede leer. */
+/** A column that can be read from. */
 const READABLE = "find_in_set('select', privileges) > 0";
 
 function resourcesSql(limit: number): string {
@@ -35,7 +36,7 @@ where table_schema = database() and table_name in (${Array(tables).fill("?").joi
 order by table_name, ordinal_position`;
 }
 
-/** MariaDB guarda JSON como texto con una restricción `json_valid` sobre la columna. */
+/** MariaDB stores JSON as text with a `json_valid` constraint on the column. */
 const MARIADB_JSON_SQL = `
 select table_name, constraint_name, check_clause
 from information_schema.check_constraints
@@ -73,10 +74,10 @@ const TYPE_BY_NAME: ReadonlyMap<string, CommonType> = new Map<string, CommonType
   ["vector", "binary"],
 ]);
 
-/** El tipo común de una columna del catálogo: el mismo que da su resultado (`values.ts`). */
+/** The common type of a catalog column: the same its result gives (`values.ts`). */
 export function commonTypeOfColumn(dataType: string, columnType: string): CommonType {
   if (dataType === "bit") return columnType === "bit(1)" ? "boolean" : "binary";
-  // Lo demás es texto, también `time`: una duración de hasta ±838 horas.
+  // The rest is text, also `time`: a duration of up to ±838 hours.
   return TYPE_BY_NAME.get(dataType) ?? "text";
 }
 
@@ -128,7 +129,7 @@ export async function readCatalog(
     const [schema, table, tableType] = [textOf(row[0]), textOf(row[1]), textOf(row[2])];
     const kind = kindOf(tableType);
     const estimated = row[3] === null || row[3] === undefined ? undefined : Number(row[3]);
-    // De una vista, el comentario que da el servidor es la palabra `VIEW`.
+    // Of a view, the comment the server gives is the word `VIEW`.
     const description = kind === "table" ? textOf(row[4]) : "";
     return {
       path: [schema, table],

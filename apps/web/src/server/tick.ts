@@ -1,7 +1,7 @@
 /**
- * Punto de entrada de las tareas programadas. El programador de la instalación (el cron del
- * sistema, el de la plataforma o uno externo) llama a `POST /api/internal/tick` con el secreto
- * de la instalación, tan seguido como pueda; cada llamada corre las tareas vencidas.
+ * Entry point of the scheduled tasks. The installation scheduler (the system cron, that of the
+ * platform or an external one) calls `POST /api/internal/tick` with the installation secret, as
+ * often as it can; each call runs the due tasks.
  */
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { Logger, SecretBox } from "@mixto/core";
@@ -19,8 +19,9 @@ import { convertSharedStore, reappearedFailure, STORE_CONVERSION_KIND } from "./
 const BEARER = /^Bearer (.+)$/;
 
 /**
- * Dice si la cabecera `authorization` trae el secreto de las tareas. Compara huellas de igual
- * largo en tiempo constante, para no dar pistas del secreto por lo que tarda la respuesta.
+ * Says whether the `authorization` header carries the tasks secret. It compares fingerprints of
+ * equal length in constant time, so as not to give hints of the secret through how long the answer
+ * takes.
  */
 export function isTickAuthorized(header: string | null, secret: string): boolean {
   const given = header === null ? undefined : BEARER.exec(header)?.[1];
@@ -29,7 +30,7 @@ export function isTickAuthorized(header: string | null, secret: string): boolean
   return timingSafeEqual(digest(given), digest(secret));
 }
 
-/** Lo que responde una llamada de tareas: las de la instalación y, aparte, las consultas largas. */
+/** What a task call answers: those of the installation and, apart, the long queries. */
 export type TickResponse = TickResult & { queryJobs?: QueryJobsResult };
 
 export type TickOutcome = { status: 401 } | { status: 200; result: TickResponse };
@@ -37,20 +38,20 @@ export type TickOutcome = { status: 401 } | { status: 200; result: TickResponse 
 export interface TickDeps {
   db: Database;
   cache: Cache;
-  /** Para que la limpieza borre restos de escrituras cortadas, si el almacén los deja. */
+  /** So that the cleanup deletes leftovers of cut writes, if the store leaves them. */
   files?: FileStore;
-  /** Para dejar lista la comprobación de la llave maestra. */
+  /** To have the check of the master key ready. */
   secretBox?: SecretBox;
   secret: string;
   logger: Logger;
-  /** Hora de la llamada. Sin ella se usa la de la base; las pruebas la fijan. */
+  /** Time of the call. Without it that of the database is used; tests fix it. */
   now?: Date;
   /**
-   * Las consultas largas que esperan en la cola (tarea 11 de F1). Cada llamada toma las que
-   * toquen junto con las tareas de la instalación, sin que unas esperen a las otras.
+   * The long queries waiting in the queue (F1 task 11). Each call takes those that are due together
+   * with the installation tasks, without some waiting for the others.
    */
   queryJobs?: () => QueryJobDeps;
-  /** Días que se guarda el historial de ejecuciones (`QUERY_RUN_RETENTION_DAYS`, ADR 0043). */
+  /** Days the run history is kept (`QUERY_RUN_RETENTION_DAYS`, ADR 0043). */
   queryRunRetentionDays?: number;
 }
 
@@ -60,14 +61,13 @@ export const IMAGE_COPY_SWEEP_KIND = "image_copy.sweep";
 export const SAVED_COPY_SWEEP_KIND = "saved_copy.sweep";
 
 /**
- * Las tareas de la app que corren por la misma cola que las de la instalación (ADR 0043): el
- * precalentado, cada minuto; la limpieza de subidas vencidas, cada hora; el fin del borrado de
- * las conexiones que quedaron "en borrado", cada cinco minutos (ADR 0056); y el paso del almacén
- * de archivos al formato por conexión, cada hora (ADR 0064); y la limpieza de las copias de
- * imágenes vencidas, cada hora (ADR 0212); y la de las copias de datasets que ya nadie usa, cada
- * cinco minutos (ADR 0269). Se arman con lo que necesitan las consultas largas, que
- * ya trae la base, el almacén de archivos y el motor, y con la caché de la instalación, donde vive
- * la entrada de cada copia.
+ * The app tasks that run through the same queue as those of the installation (ADR 0043):
+ * prewarming, every minute; the cleanup of expired uploads, every hour; finishing the deletion of
+ * the connections left "en borrado", every five minutes (ADR 0056); and the step of the file store
+ * to the per-connection format, every hour (ADR 0064); and the cleanup of expired image copies,
+ * every hour (ADR 0212); and that of the dataset copies nobody uses any more, every five minutes
+ * (ADR 0269). They are built with what long queries need, which already brings the database, the
+ * file store and the engine, and with the installation cache, where the entry of each copy lives.
  */
 export function appJobsOf(queryJobs: () => QueryJobDeps, cache: Cache): AppJob[] {
   return [
@@ -102,7 +102,7 @@ export function appJobsOf(queryJobs: () => QueryJobDeps, cache: Cache): AppJob[]
         maxDurationMs: 10 * 60_000,
         async run({ signal, logger }) {
           const deps = queryJobs();
-          // Solo un almacén que tuvo el formato anterior tiene algo que pasar.
+          // Only a store that had the earlier format has something to move.
           const legacy = deps.store?.legacy;
           if (legacy === undefined) return;
           const converted = await convertSharedStore(
@@ -112,7 +112,7 @@ export function appJobsOf(queryJobs: () => QueryJobDeps, cache: Cache): AppJob[]
           if (converted.workspaces > 0) {
             logger.info("materialization.convert_swept", { ...converted });
           }
-          // El código anterior volvió a aparecer: la corrida queda fallida, con el motivo.
+          // The earlier code appeared again: the run is left failed, with the reason.
           const failure = reappearedFailure(converted);
           if (failure !== undefined) throw failure;
         },
@@ -186,7 +186,7 @@ export async function handleTick(
         : { queryRunsMs: deps.queryRunRetentionDays * 24 * 60 * 60_000 }),
       ...(deps.queryJobs ? { appJobs: appJobsOf(deps.queryJobs, deps.cache) } : {}),
     }),
-    // Una falla de las consultas largas no le quita su respuesta a las tareas de la instalación.
+    // A failure of the long queries does not take the installation tasks' answer away from them.
     deps.queryJobs
       ? runQueryJobs(deps.queryJobs()).catch((error: unknown) => {
           deps.logger.error("query.job.tick_failed", { error });

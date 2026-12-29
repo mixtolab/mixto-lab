@@ -1,27 +1,27 @@
 /**
- * Conjunto de datos (dataset): una consulta guardada que consumen las páginas y el agente. Este
- * archivo define lo que acompaña al texto de la consulta en cada versión: los parámetros
- * declarados y el esquema del resultado. Es un documento guardado, con su versión de esquema
- * (ADR 0005), y lo leen igual el editor, el motor de consultas y el agente.
+ * Dataset: a saved query that pages and the agent consume. This file defines what goes with the
+ * query text in each version: the declared parameters and the result schema. It is a saved
+ * document, with its schema version (ADR 0005), and the editor, the query engine and the agent all
+ * read it the same way.
  *
- * El texto de la consulta no va aquí: se guarda aparte, como texto, para poder buscarlo.
+ * The query text does not go here: it is stored apart, as text, so that it can be searched.
  *
- * Los esquemas son llanos, sin validaciones con funciones: la copia congelada de cada versión
- * los describe completos. Lo que un esquema llano no puede decir (nombres que no se repiten,
- * un valor por defecto que no calza con su tipo, un mínimo mayor que el máximo) lo revisa
- * `checkDatasetDefinition`, que se llama al guardar.
+ * The schemas are plain, with no validations with functions: the frozen copy of each version
+ * describes them in full. What a plain schema cannot say (names that do not repeat, a default value
+ * that does not fit its type, a minimum higher than the maximum) is checked by
+ * `checkDatasetDefinition`, which is called when saving.
  */
 import { z } from "zod";
 import { defineDocument } from "./documents";
 import { DATASET_COLUMN_MAX_DECIMALS } from "./format";
 import { isKnownTimeZone, isZoneName } from "./zone-clock";
 
-// ── Límites ────────────────────────────────────────────────────────────────────────────
+// ── Limits ─────────────────────────────────────────────────────────────────────────────
 
 export const DATASET_NAME_MAX_LENGTH = 120;
 export const DATASET_DESCRIPTION_MAX_LENGTH = 1000;
 export const DATASET_NOTE_MAX_LENGTH = 500;
-/** Largo máximo del texto de una consulta. Más que esto no es una consulta, es un archivo. */
+/** Maximum length of a query text. More than this is not a query, it is a file. */
 export const DATASET_QUERY_MAX_LENGTH = 100_000;
 export const DATASET_FOLDER_MAX_DEPTH = 4;
 export const DATASET_FOLDER_SEGMENT_MAX_LENGTH = 60;
@@ -32,10 +32,10 @@ const MAX_OPTIONS = 200;
 const MAX_LIST_ITEMS = 100;
 const TEXT_MAX = 1000;
 
-/** Los nombres con que el servidor llena las variables de contexto: no se declaran. */
+/** The names the server fills the context variables with: they are not declared. */
 export const RESERVED_PARAMETER_NAMES = ["user", "workspace", "now"] as const;
 
-// ── Parámetros declarados ──────────────────────────────────────────────────────────────
+// ── Declared parameters ────────────────────────────────────────────────────────────────
 
 export const DATASET_PARAMETER_TYPES = [
   "text",
@@ -48,14 +48,14 @@ export const DATASET_PARAMETER_TYPES = [
 ] as const;
 export type DatasetParameterType = (typeof DATASET_PARAMETER_TYPES)[number];
 
-/** Se escribe `{{nombre}}` en la consulta: minúsculas, dígitos y guion bajo. */
+/** It is written `{{name}}` in the query: lowercase letters, digits and underscore. */
 const nameSchema = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/, "must be a plain lowercase name");
 const labelSchema = z.string().min(1).max(80).nullable();
 const dateText = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "must be YYYY-MM-DD");
 const nullableInt = z.number().int().min(0).max(1_000_000).nullable();
 const nullableNumber = z.number().min(-1e15).max(1e15).nullable();
 
-/** Una fecha por defecto: fija o relativa a hoy, en la zona horaria del espacio. */
+/** A default date: fixed or relative to today, in the workspace's time zone. */
 export const DATE_PRESETS = ["today", "yesterday"] as const;
 const dateDefaultSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("fixed"), value: dateText }),
@@ -63,9 +63,9 @@ const dateDefaultSchema = z.discriminatedUnion("kind", [
 ]);
 
 /**
- * Un rango por defecto: fijo, o relativo a hoy. Los relativos se resuelven en la zona horaria
- * del espacio y llegan a la consulta como dos fechas concretas. `days` solo cuenta con
- * `last_days`, y va vacío en los demás.
+ * A default range: fixed, or relative to today. Relative ones are resolved in the workspace's time
+ * zone and reach the query as two concrete dates. `days` only counts with `last_days`, and goes
+ * empty in the others.
  */
 export const RANGE_PRESETS = [
   "today",
@@ -81,7 +81,7 @@ const rangeDefaultSchema = z.discriminatedUnion("kind", [
     kind: z.literal("relative"),
     preset: z.enum(RANGE_PRESETS),
     days: z.number().int().min(1).max(3660).nullable(),
-    /** `false`: el período en curso. `true`: el anterior de igual largo (semana pasada, ...). */
+    /** `false`: the current period. `true`: the previous one of equal length (last week, ...). */
     previous: z.boolean(),
   }),
 ]);
@@ -149,9 +149,9 @@ const choiceParameter = z.strictObject({
 });
 
 /**
- * Un parámetro como lo lee el motor de consultas: nombre, tipo, valor por defecto y límites. Es
- * el parámetro de las versiones 1 y 2 de la definición, y el que guardan las consultas largas y
- * piden las consultas sueltas: nada de lo que el motor necesita cambió en la versión 3.
+ * A parameter as the query engine reads it: name, type, default value and limits. It is the
+ * parameter of versions 1 and 2 of the definition, and the one that long queries store and one-off
+ * queries ask for: nothing the engine needs changed in version 3.
  */
 export const queryParameterSchema = z.discriminatedUnion("type", [
   textParameter,
@@ -166,11 +166,11 @@ export const queryParameterSchema = z.discriminatedUnion("type", [
 export type QueryParameter = z.output<typeof queryParameterSchema>;
 
 /**
- * Un parámetro de la definición del dataset, la versión 3 (ADR 0176). El rango de fechas
- * suma `column`: la columna del resultado que trae la fecha que el rango filtra, o el tramo que
- * sale de ella (la semana, el mes). `null`: no se sabe, y una comparación de período no se puede
- * hacer sobre una serie de fechas, solo sobre totales. Lo sabe quien escribe la consulta: por
- * eso va en el dataset y no en la página.
+ * A parameter of the dataset definition, version 3 (ADR 0176). The date range adds `column`: the
+ * result column that brings the date the range filters, or the stretch that comes out of it (the
+ * week, the month). `null`: it is not known, and a period comparison cannot be done over a date
+ * series, only over totals. Whoever writes the query knows it: that is why it goes in the dataset
+ * and not in the page.
  */
 export const datasetParameterSchema = z.discriminatedUnion("type", [
   textParameter,
@@ -187,18 +187,18 @@ export const datasetParameterSchema = z.discriminatedUnion("type", [
 
 export type DatasetParameter = z.output<typeof datasetParameterSchema>;
 
-/** Lo que el motor lee de un parámetro: el mismo, sin lo que solo dice la definición. */
+/** What the engine reads from a parameter: the same one, without what only the definition says. */
 export function queryParameterOf(parameter: DatasetParameter): QueryParameter {
   if (parameter.type !== "date_range") return parameter;
   const { column: _column, ...rest } = parameter;
   return rest;
 }
 
-// ── Esquema del resultado ──────────────────────────────────────────────────────────────
+// ── Result schema ──────────────────────────────────────────────────────────────────────
 
 /**
- * Los tipos comunes del contrato de los conectores. Se repiten aquí porque `core` no importa a
- * nadie; una prueba de la app comprueba que sigan siendo los mismos.
+ * The common types of the connector contract. They are repeated here because `core` imports nobody;
+ * a test of the app checks that they stay the same.
  */
 export const DATASET_COLUMN_TYPES = [
   "text",
@@ -215,8 +215,8 @@ export const DATASET_COLUMN_TYPES = [
 export type DatasetColumnType = (typeof DATASET_COLUMN_TYPES)[number];
 
 /**
- * Cómo se muestra el valor de una columna. Solo dice la forma: la moneda, el idioma y la zona
- * horaria salen de la configuración del espacio cuando se muestra (nada va fijo aquí).
+ * How a column's value is shown. It only says the form: the currency, the language and the time
+ * zone come from the workspace configuration when it is shown (nothing is fixed here).
  */
 export const DATASET_COLUMN_FORMATS = [
   "number",
@@ -224,25 +224,25 @@ export const DATASET_COLUMN_FORMATS = [
   "currency",
   "date",
   "datetime",
-  /** Número sin separador de miles: un año, un código. */
+  /** Number without a thousands separator: a year, a code. */
   "plain",
 ] as const;
 export type DatasetColumnFormat = (typeof DATASET_COLUMN_FORMATS)[number];
 
-/** Una columna es dimensión (se agrupa, se filtra) o medida (se suma, se promedia). */
+/** A column is a dimension (it is grouped, filtered) or a measure (it is added up, averaged). */
 export const DATASET_COLUMN_ROLES = ["dimension", "measure"] as const;
 export type DatasetColumnRole = (typeof DATASET_COLUMN_ROLES)[number];
 
 export const DATASET_COLUMN_LABEL_MAX_LENGTH = 80;
 export const DATASET_COLUMN_UNIT_MAX_LENGTH = 16;
 
-/** La columna como la dio la fuente, la versión 1 del documento. */
+/** The column as the source gave it, version 1 of the document. */
 const datasetColumnV1Schema = z.strictObject({
   name: z.string().min(1).max(DATASET_COLUMN_NAME_MAX_LENGTH),
   type: z.enum(DATASET_COLUMN_TYPES),
 });
 
-/** La columna de las versiones 2 y 3: sus formatos de entonces, sin moneda ni unidad. */
+/** The column of versions 2 and 3: their formats back then, without currency or unit. */
 const datasetColumnV2Schema = z.strictObject({
   name: z.string().min(1).max(DATASET_COLUMN_NAME_MAX_LENGTH),
   type: z.enum(DATASET_COLUMN_TYPES),
@@ -253,21 +253,26 @@ const datasetColumnV2Schema = z.strictObject({
 });
 
 export const datasetColumnSchema = z.strictObject({
-  /** Nombre como lo da la fuente (ver `normalizeResultColumns` para vacíos y largos). */
+  /** Name as the source gives it (see `normalizeResultColumns` for empty and long ones). */
   name: z.string().min(1).max(DATASET_COLUMN_NAME_MAX_LENGTH),
   type: z.enum(DATASET_COLUMN_TYPES),
-  /** Cómo se llama la columna para quien mira; vacío, se muestra el nombre. */
+  /** What the column is called for whoever looks; empty, the name is shown. */
   label: z.string().min(1).max(DATASET_COLUMN_LABEL_MAX_LENGTH).nullable(),
-  /** Vacío, se muestra según el tipo. */
+  /** Empty, it is shown according to the type. */
   format: z.enum(DATASET_COLUMN_FORMATS).nullable(),
-  /** Decimales con que se muestra un número; vacío, los que traiga. */
+  /** Decimals a number is shown with; empty, whatever it brings. */
   decimals: z.number().int().min(0).max(DATASET_COLUMN_MAX_DECIMALS).nullable(),
-  /** La moneda de un monto (ISO 4217); vacío, la del espacio. Solo con el formato `currency`. */
+  /**
+   * The currency of an amount (ISO 4217); empty, the workspace's. Only with the `currency` format.
+   */
   currency: z
     .string()
     .regex(/^[A-Z]{3}$/)
     .nullable(),
-  /** En qué se mide un número (`kg`, `km`, `cajas`), escrito por quien edita. Solo con `number`. */
+  /**
+   * What a number is measured in (`kg`, `km`, `cajas`), written by whoever edits. Only with
+   * `number`.
+   */
   unit: z.string().min(1).max(DATASET_COLUMN_UNIT_MAX_LENGTH).nullable(),
   role: z.enum(DATASET_COLUMN_ROLES),
 });
@@ -276,12 +281,12 @@ export type DatasetColumn = z.output<typeof datasetColumnSchema>;
 const NUMERIC_TYPES: readonly DatasetColumnType[] = ["integer", "decimal", "float"];
 const DATE_TYPES: readonly DatasetColumnType[] = ["date", "datetime"];
 
-/** Los números son medidas por defecto; todo lo demás, dimensiones. */
+/** Numbers are measures by default; everything else, dimensions. */
 export function defaultColumnRole(type: DatasetColumnType): DatasetColumnRole {
   return NUMERIC_TYPES.includes(type) ? "measure" : "dimension";
 }
 
-/** Una columna sin ajustes: lo que sale de medir un resultado. */
+/** A column without settings: what comes out of measuring a result. */
 export function plainColumn(name: string, type: DatasetColumnType): DatasetColumn {
   return {
     name,
@@ -295,67 +300,67 @@ export function plainColumn(name: string, type: DatasetColumnType): DatasetColum
   };
 }
 
-/** ¿Este formato tiene sentido para este tipo? Un número no se muestra como fecha. */
+/** Does this format make sense for this type? A number is not shown as a date. */
 export function formatFitsType(format: DatasetColumnFormat, type: DatasetColumnType): boolean {
   if (format === "date") return DATE_TYPES.includes(type);
   if (format === "datetime") return type === "datetime";
   return NUMERIC_TYPES.includes(type);
 }
 
-/** Los formatos de número: los únicos con los que valen los decimales. */
+/** The number formats: the only ones decimals are valid with. */
 export function isNumberFormat(format: DatasetColumnFormat): boolean {
   return format === "number" || format === "percent" || format === "currency" || format === "plain";
 }
 
-// ── El documento ───────────────────────────────────────────────────────────────────────
+// ── The document ───────────────────────────────────────────────────────────────────────
 
 const datasetDefinitionV1Schema = z.strictObject({
   parameters: z.array(queryParameterSchema).max(DATASET_MAX_PARAMETERS),
-  /** Columnas del último resultado medido. Vacío mientras no se haya medido ninguno. */
+  /** Columns of the last measured result. Empty as long as none has been measured. */
   columns: z.array(datasetColumnV1Schema).max(DATASET_MAX_COLUMNS),
 });
 
 /**
- * Versión 2 (tarea 14): cada columna lleva sus ajustes (etiqueta, formato, decimales y si es
- * dimensión o medida).
+ * Version 2 (task 14): each column carries its settings (label, format, decimals and whether it is
+ * a dimension or a measure).
  */
 const datasetDefinitionV2Schema = z.strictObject({
   parameters: z.array(queryParameterSchema).max(DATASET_MAX_PARAMETERS),
-  /** Columnas del último resultado medido. Vacío mientras no se haya medido ninguno. */
+  /** Columns of the last measured result. Empty as long as none has been measured. */
   columns: z.array(datasetColumnV2Schema).max(DATASET_MAX_COLUMNS),
 });
 
 /**
- * Versión 3 (ADR 0176): cada rango de fechas dice qué columna del resultado trae la fecha
- * que filtra (`column`).
+ * Version 3 (ADR 0176): each date range says which result column brings the date it filters
+ * (`column`).
  */
 const datasetDefinitionV3Schema = z.strictObject({
   parameters: z.array(datasetParameterSchema).max(DATASET_MAX_PARAMETERS),
-  /** Columnas del último resultado medido. Vacío mientras no se haya medido ninguno. */
+  /** Columns of the last measured result. Empty as long as none has been measured. */
   columns: z.array(datasetColumnV2Schema).max(DATASET_MAX_COLUMNS),
 });
 
 /**
- * Versión 4 (ADR 0223): cada columna dice su moneda o su unidad, y suma el número sin separador de
- * miles.
+ * Version 4 (ADR 0223): each column says its currency or its unit, and adds the number without a
+ * thousands separator.
  */
 const datasetDefinitionV4Schema = z.strictObject({
   parameters: z.array(datasetParameterSchema).max(DATASET_MAX_PARAMETERS),
-  /** Columnas del último resultado medido. Vacío mientras no se haya medido ninguno. */
+  /** Columns of the last measured result. Empty as long as none has been measured. */
   columns: z.array(datasetColumnSchema).max(DATASET_MAX_COLUMNS),
 });
 
-// ── Datasets que leen de otros (F4 tarea 4, ADR 0275) ──────────────────────────────────
+// ── Datasets that read from others (F4 task 4, ADR 0275) ───────────────────────────────
 
 export const DATASET_MAX_REFERENCES = 50;
-/** El largo de un nombre de tabla en el almacén, en bytes: es el de la base. */
+/** The length of a table name in the store, in bytes: it is that of the database. */
 export const DATASET_REFERENCE_NAME_MAX_BYTES = 63;
 
 /**
- * El nombre con que la consulta lee otro dataset: se escribe como una tabla, sin comillas, con
- * las letras de cualquier idioma. Sin mayúsculas, porque la base las pasa a minúsculas. El
- * documento guardado admite lo que la base toma como nombre; lo que se puede elegir lo mira
- * `checkDatasetDefinition` al guardar (un documento no puede guardar reglas con marcas Unicode).
+ * The name a query reads another dataset by: it is written like a table, without quotes, with the
+ * letters of any language. No capitals, because the database turns them into lowercase. The saved
+ * document admits what the database takes as a name; what can be chosen is checked by
+ * `checkDatasetDefinition` when saving (a document cannot store rules with Unicode marks).
  */
 export const DATASET_REFERENCE_NAME_PATTERN = /^[a-z_\u0080-\uFFFF][a-z0-9_\u0080-\uFFFF]{0,62}$/;
 const REFERENCE_NAME_LETTERS = /^[\p{Ll}\p{Lm}\p{Lo}_][\p{Ll}\p{Lm}\p{Lo}\p{M}\p{Nd}_]*$/u;
@@ -371,27 +376,27 @@ export const datasetReferenceSchema = z.strictObject({
 });
 export type DatasetReference = z.output<typeof datasetReferenceSchema>;
 
-/** La zona con que se cortó un instante, por su nombre; `null` si era una fecha o una hora de reloj. */
+/** The zone an instant was cut with, by its name; `null` if it was a date or a clock time. */
 const cutZoneSchema = z.string().min(1).max(64).nullable();
 
 /**
- * Cómo se cortó la fecha de una columna de un resumen: el nivel y el calendario con que se cortó.
- * Nada se da por supuesto, porque otra semana u otro año fiscal dan otras cifras. El valor de la
- * columna es el primer día del período (con `hour`, la hora).
+ * How the date of a column of a summary was cut: the level and the calendar it was cut with.
+ * Nothing is taken for granted, because another week or another fiscal year give other figures. The
+ * column's value is the first day of the period (with `hour`, the hour).
  */
 export const datasetSummaryCutSchema = z.discriminatedUnion("grain", [
   z.strictObject({ grain: z.literal("hour"), zone: cutZoneSchema }),
   z.strictObject({ grain: z.literal("day"), zone: cutZoneSchema }),
   z.strictObject({
     grain: z.literal("week"),
-    /** 1 lunes ... 7 domingo. */
+    /** 1 Monday ... 7 Sunday. */
     weekStart: z.number().int().min(1).max(7),
     zone: cutZoneSchema,
   }),
   z.strictObject({ grain: z.literal("month"), zone: cutZoneSchema }),
   z.strictObject({
     grain: z.literal("quarter"),
-    /** Mes en que parte el año, 1 a 12: de él salen los trimestres. */
+    /** Month in which the year starts, 1 to 12: the quarters come from it. */
     yearStartMonth: z.number().int().min(1).max(12),
     zone: cutZoneSchema,
   }),
@@ -404,10 +409,10 @@ export const datasetSummaryCutSchema = z.discriminatedUnion("grain", [
 export type DatasetSummaryCut = z.output<typeof datasetSummaryCutSchema>;
 
 /**
- * Qué trae una columna de un resumen. `group`: una columna del detalle por la que se agrupa (una
- * fecha, además, con cómo se cortó; `null`, tal cual). Lo demás es una cuenta sobre una columna
- * del detalle. El promedio no se guarda: se guardan la suma y el conteo. `count` sin columna del
- * detalle cuenta las filas de cada grupo.
+ * What a column of a summary brings. `group`: a detail column it is grouped by (a date, besides,
+ * with how it was cut; `null`, as is). The rest is a calculation over a detail column. The average
+ * is not stored: the sum and the count are stored. `count` without a detail column counts the rows
+ * of each group.
  */
 export const datasetSummaryColumnSchema = z.discriminatedUnion("kind", [
   z.strictObject({
@@ -427,7 +432,10 @@ export const datasetSummaryColumnSchema = z.discriminatedUnion("kind", [
 ]);
 export type DatasetSummaryColumn = z.output<typeof datasetSummaryColumnSchema>;
 
-/** Qué dataset resume este, y qué trae cada columna. Las columnas que no se nombran no dicen nada. */
+/**
+ * Which dataset this one summarizes, and what each column brings. The columns that are not named say
+ * nothing.
+ */
 export const datasetSummaryOfSchema = z.strictObject({
   datasetId: datasetIdSchema,
   columns: z.array(datasetSummaryColumnSchema).min(1).max(DATASET_MAX_COLUMNS),
@@ -435,23 +443,23 @@ export const datasetSummaryOfSchema = z.strictObject({
 export type DatasetSummaryOf = z.output<typeof datasetSummaryOfSchema>;
 
 /**
- * Versión 5 (F4 tarea 4, ADR 0275): el dataset puede leer de otros datasets guardados
- * (`references`, cada uno con el nombre de tabla con que se escribe en la consulta) y declararse
- * resumen de uno (`summaryOf`). Si más adelante suma un formato `duration` (ADR 0164), va en una
- * versión 6 con su conversión.
+ * Version 5 (F4 task 4, ADR 0275): the dataset can read from other saved datasets (`references`,
+ * each with the table name it is written with in the query) and declare itself a summary of one
+ * (`summaryOf`). If later it adds a `duration` format (ADR 0164), that goes in a version 6 with its
+ * conversion.
  */
 export const datasetDefinitionSchema = z.strictObject({
   parameters: z.array(datasetParameterSchema).max(DATASET_MAX_PARAMETERS),
-  /** Columnas del último resultado medido. Vacío mientras no se haya medido ninguno. */
+  /** Columns of the last measured result. Empty as long as none has been measured. */
   columns: z.array(datasetColumnSchema).max(DATASET_MAX_COLUMNS),
-  /** Vacío en un dataset que consulta una conexión. */
+  /** Empty in a dataset that queries a connection. */
   references: z.array(datasetReferenceSchema).max(DATASET_MAX_REFERENCES),
   summaryOf: datasetSummaryOfSchema.nullable(),
 });
 
 export type DatasetDefinition = z.output<typeof datasetDefinitionSchema>;
 
-/** De la 1 a la 2: las columnas siguen igual y parten sin ajustes. */
+/** From 1 to 2: the columns stay the same and start without settings. */
 function upgradeDefinitionV1(previous: unknown): unknown {
   const old = datasetDefinitionV1Schema.parse(previous);
   return {
@@ -464,10 +472,10 @@ function upgradeDefinitionV1(previous: unknown): unknown {
 }
 
 /**
- * De la 2 a la 3: todo rango de fechas parte sin columna (`column: null`). Nadie la dijo, y
- * adivinarla por el tipo o el nombre sería suponer justo lo que la versión 3 viene a no suponer.
- * Con `null` una comparación de período sigue comparando totales, y niega las series de fechas
- * (`date_dimension_unproven`) hasta que quien escribe la consulta elija la columna.
+ * From 2 to 3: every date range starts without a column (`column: null`). Nobody said it, and
+ * guessing it from the type or the name would be assuming just what version 3 comes not to assume.
+ * With `null`, a period comparison still compares totals, and refuses date series
+ * (`date_dimension_unproven`) until whoever writes the query chooses the column.
  */
 function upgradeDefinitionV2(previous: unknown): unknown {
   const old = datasetDefinitionV2Schema.parse(previous);
@@ -477,13 +485,16 @@ function upgradeDefinitionV2(previous: unknown): unknown {
   };
 }
 
-/** De la 3 a la 4: ninguna columna dice moneda ni unidad, así que se escriben como antes. */
+/** From 3 to 4: no column says currency or unit, so they are written as before. */
 function upgradeDefinitionV3(previous: unknown): unknown {
   const old = datasetDefinitionV3Schema.parse(previous);
   return { ...old, columns: old.columns.map((c) => ({ ...c, currency: null, unit: null })) };
 }
 
-/** De la 4 a la 5: todo dataset de antes consulta su conexión y no se declara resumen de nada. */
+/**
+ * From 4 to 5: every earlier dataset queries its connection and does not declare itself a summary
+ * of anything.
+ */
 function upgradeDefinitionV4(previous: unknown): unknown {
   const old = datasetDefinitionV4Schema.parse(previous);
   return { ...old, references: [], summaryOf: null };
@@ -511,12 +522,12 @@ export function emptyDatasetDefinition(): DatasetDefinition {
   return { parameters: [], columns: [], references: [], summaryOf: null };
 }
 
-// ── Revisión de lo que el esquema no dice ──────────────────────────────────────────────
+// ── Checking what the schema does not say ──────────────────────────────────────────────
 
 export interface DatasetProblem {
-  /** Dónde: `parameters[2].default`, `columns`, ... */
+  /** Where: `parameters[2].default`, `columns`, ... */
   path: string;
-  /** Qué pasa, en una clave corta. */
+  /** What is wrong, in a short key. */
   problem: string;
 }
 
@@ -588,9 +599,9 @@ function checkParameter(p: QueryParameter, at: string, out: DatasetProblem[]): v
         }
       }
       if (d?.kind === "relative") {
-        // `days` es obligatorio con `last_days` y no se usa con los demás.
+        // `days` is mandatory with `last_days` and is not used with the others.
         if ((d.preset === "last_days") !== (d.days !== null)) bad("default.days", "days_mismatch");
-        // Un defecto de más días que el máximo fallaría cada vez que se use.
+        // A default of more days than the maximum would fail every time it is used.
         else if (d.days !== null && maxDays !== null && d.days > maxDays) {
           bad("default", "default_invalid");
         }
@@ -619,9 +630,9 @@ function checkParameter(p: QueryParameter, at: string, out: DatasetProblem[]): v
 }
 
 /**
- * Lo que un esquema llano no puede comprobar de los parámetros: nombres sin repetir ni
- * reservados, valores por defecto que calzan con su tipo y límites en orden. Es lo que revisa el
- * motor antes de correr una consulta, que no mira las columnas.
+ * What a plain schema cannot check about the parameters: names neither repeated nor reserved,
+ * default values that fit their type and limits in order. It is what the engine checks before
+ * running a query, which does not look at the columns.
  */
 export function checkQueryParameters(parameters: readonly QueryParameter[]): DatasetProblem[] {
   const out: DatasetProblem[] = [];
@@ -638,10 +649,10 @@ export function checkQueryParameters(parameters: readonly QueryParameter[]): Dat
 }
 
 /**
- * La columna de un rango (ADR 0176) tiene que estar, una sola vez, entre las columnas medidas, y
- * ser una fecha o una fecha con hora. Sin columnas medidas no hay de dónde elegirla: también es
- * `range_column_missing`. Si después la consulta cambia y la columna se va, la versión guardada la
- * sigue nombrando; la comparación no la encuentra en el resultado y niega la serie.
+ * The column of a range (ADR 0176) has to be there, exactly once, among the measured columns, and
+ * be a date or a date with time. Without measured columns there is nothing to choose it from: that
+ * is also `range_column_missing`. If the query later changes and the column goes, the saved version
+ * keeps naming it; the comparison does not find it in the result and refuses the series.
  */
 function checkRangeColumn(
   column: string | null,
@@ -657,7 +668,7 @@ function checkRangeColumn(
   else if (!DATE_TYPES.includes(found.type)) out.push({ path, problem: "range_column_not_date" });
 }
 
-/** Los nombres de tabla no se repiten: con dos iguales la consulta no sabría cuál lee. */
+/** Table names do not repeat: with two equal ones the query would not know which one it reads. */
 function checkReferences(references: readonly DatasetReference[], out: DatasetProblem[]): void {
   const seen = new Set<string>();
   references.forEach((reference, index) => {
@@ -679,10 +690,10 @@ function checkReferences(references: readonly DatasetReference[], out: DatasetPr
 const isNumeric = (type: DatasetColumnType) => NUMERIC_TYPES.includes(type);
 
 /**
- * Lo que un resumen declara calza con sus propias columnas medidas: cada una existe una sola vez,
- * una vez nombrada no se repite, el nivel de fecha va sobre una fecha, una suma o un conteo es un
- * número y hay al menos un conteo de filas. Que las columnas del detalle existan lo comprueba
- * quien publica, que puede leerlas.
+ * What a summary declares fits its own measured columns: each one exists exactly once, once named
+ * it is not repeated, the date level goes on a date, a sum or a count is a number and there is at
+ * least one row count. That the detail columns exist is checked by whoever publishes, who can read
+ * them.
  */
 function checkSummaryColumns(
   summary: DatasetSummaryOf,
@@ -724,18 +735,18 @@ function checkSummaryColumns(
 }
 
 /**
- * Lo que un esquema llano no puede comprobar de la definición: lo de `checkQueryParameters`, la
- * columna de cada rango de fechas, los ajustes de cada columna, los nombres de tabla y lo que
- * declara un resumen. Devuelve todos los problemas, no solo el primero. Un parámetro obligatorio no
- * necesita valor por defecto.
+ * What a plain schema cannot check about the definition: that of `checkQueryParameters`, the column
+ * of each date range, the settings of each column, the table names and what a summary declares.
+ * Returns all the problems, not only the first. A mandatory parameter does not need a default
+ * value.
  */
 export function checkDatasetDefinition(definition: DatasetDefinition): DatasetProblem[] {
   const out = checkQueryParameters(definition.parameters);
   definition.parameters.forEach((p, index) => {
     if (p.type === "date_range") checkRangeColumn(p.column, definition.columns, index, out);
   });
-  // Los ajustes de cada columna tienen que calzar con su tipo (ADR 0038): la pantalla no ofrece
-  // otra cosa, pero la ruta recibe lo que le manden.
+  // The settings of each column have to fit its type (ADR 0038): the screen offers nothing else,
+  // but the route receives whatever it is sent.
   definition.columns.forEach((c, index) => {
     const at = `columns[${index}]`;
     if (c.format !== null && !formatFitsType(c.format, c.type)) {
@@ -758,9 +769,9 @@ export function checkDatasetDefinition(definition: DatasetDefinition): DatasetPr
   return out;
 }
 
-// ── Carpetas ───────────────────────────────────────────────────────────────────────────
+// ── Folders ────────────────────────────────────────────────────────────────────────────
 
-/** Caracteres de control de C0 y C1 y los separadores de línea y de párrafo de Unicode. */
+/** C0 and C1 control characters and the Unicode line and paragraph separators. */
 function hasControlCharacter(text: string): boolean {
   for (const char of text) {
     const code = char.codePointAt(0) ?? 0;
@@ -772,9 +783,9 @@ function hasControlCharacter(text: string): boolean {
 }
 
 /**
- * Normaliza una carpeta: segmentos separados por `/`, sin espacios de los extremos ni vacíos.
- * Devuelve `null` si no queda nada (sin carpeta) y `undefined` si no es válida (demasiado
- * profunda, un segmento largo o con caracteres de control).
+ * Normalizes a folder: segments separated by `/`, without spaces at the ends or empty ones. Returns
+ * `null` if nothing is left (no folder) and `undefined` if it is not valid (too deep, a long
+ * segment or one with control characters).
  */
 export function normalizeDatasetFolder(raw: string | null): string | null | undefined {
   if (raw === null) return null;

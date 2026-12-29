@@ -9,11 +9,13 @@ import { getAppFormat } from "@/lib/server-format";
 import { getWorkspaceContext } from "@/server/access";
 import { getDb } from "@/server/db";
 
-/** La clave de idioma de una acción: next-intl usa el punto para anidar, así que va con guion bajo. */
+/**
+ * The language key of an action: next-intl uses the dot for nesting, so it goes with an underscore.
+ */
 const actionKey = <A extends string>(action: A) => action.replace(".", "_") as ReplaceDot<A>;
 type ReplaceDot<S extends string> = S extends `${infer H}.${infer T}` ? `${H}_${T}` : S;
 
-/** Registro de cambios del espacio, de lo más nuevo a lo más viejo. Pide `audit.view`. */
+/** Change log of the workspace, from newest to oldest. It asks for `audit.view`. */
 export default async function AuditSettings({
   params,
   searchParams,

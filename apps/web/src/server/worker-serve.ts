@@ -1,7 +1,7 @@
 /**
- * El lado del hilo del grupo de `worker-pool.ts`: recibe un trabajo, entrega sus partes una por una
- * y avisa que acabó. Un error que el trabajo no espera sale como `fail` con su mensaje: el grupo
- * termina el hilo y quien pidió recibe un error, no un proceso caído.
+ * The thread side of the `worker-pool.ts` group: it receives a job, delivers its parts one by one
+ * and announces it finished. An error the job does not expect comes out as `fail` with its message:
+ * the group terminates the thread and whoever asked receives an error, not a fallen process.
  */
 import { parentPort } from "node:worker_threads";
 import type { WorkerEnvelope } from "./worker-pool";
@@ -22,13 +22,14 @@ function isEnvelope(value: unknown): value is WorkerEnvelope {
 }
 
 /**
- * Atiende trabajos en el hilo actual. `job` recibe la petición tal como la copió el grupo y entrega
- * cada parte con `emit`. Entre una parte y la siguiente mira `turnOver()`: si dice que sí, alguien
- * espera este hilo y el trabajo vuelve ahí mismo (el grupo lo da por acabado y quien pidió sigue
- * con lo que falta en otra vuelta). `turnOver()` dice que sí solo si el grupo pidió el turno y el
- * tramo ya lleva `sliceMs`: así volver a copiar la petición no se come el tramo. Entre trabajo y
- * trabajo el hilo no guarda nada: lo que llegó transferido (`TurnRequest`) lo desprende al terminar
- * el tramo, termine bien o con error.
+ * Serves jobs on the current thread. `job` receives the request as the group copied it and delivers
+ * each part with `emit`. Between one part and the next it looks at `turnOver()`: if it says yes,
+ * someone is waiting for this thread and the job returns right there (the group considers it
+ * finished and whoever asked goes on with what is left on another turn). `turnOver()` says yes only
+ * if the group asked for the turn and the slice has already taken `sliceMs`: that way copying the
+ * request again does not eat up the slice. Between one job and another the thread keeps nothing:
+ * what arrived transferred (`TurnRequest`) it detaches on finishing the slice, whether it ends well
+ * or with an error.
  */
 export function serveJobs(
   job: (request: unknown, emit: (value: unknown) => void, turnOver: () => boolean) => void,
@@ -45,8 +46,8 @@ export function serveJobs(
       try {
         job(envelope.request, (value) => port.postMessage({ t: "part", value }), turnOver);
       } finally {
-        // Lo que llegó transferido se suelta antes de avisar: cuando el grupo sabe que el tramo
-        // terminó, su memoria ya no está en el hilo (ADR 0189, segunda ronda).
+        // What arrived transferred is released before announcing: when the group knows the slice
+        // ended, its memory is no longer in the thread (ADR 0189, second round).
         for (const buffer of envelope.transferred) {
           if (!buffer.detached) buffer.transfer(0);
         }

@@ -1,7 +1,7 @@
 /**
- * Conectores de MySQL (y compatibles) y de MariaDB, de la familia SQL sobre servidor (tarea 2 de
- * F1b, ADR 0233). La app los descubre sola: su `package.json` dice en `mixto.factory` que
- * `createMysqlConnectors()` los crea (ADR 0081).
+ * MySQL (and compatibles) and MariaDB connectors, of the SQL-over-server family (F1b task 2, ADR
+ * 0233). The app discovers them on its own: its `package.json` says in `mixto.factory` that
+ * `createMysqlConnectors()` creates them (ADR 0081).
  */
 export {
   createMariadbConnector,

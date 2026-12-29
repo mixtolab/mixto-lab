@@ -1,6 +1,6 @@
 /**
- * Los doce gráficos en Vega-Lite. Aquí no hay ningún color: todos llegan por la configuración
- * (`config.ts`), o son los de la librería cuando no se le pasa.
+ * The twelve charts in Vega-Lite. There is no color here: all arrive through the configuration
+ * (`config.ts`), or are those of the library when it is not passed.
  */
 import type { TopLevelSpec } from "vega-lite";
 import type { ChartId } from "../charts";
@@ -9,7 +9,9 @@ import type { SeriesRow } from "../data";
 import { label } from "../i18n";
 
 export interface VegaLongOptions {
-  /** Capa de puntos invisibles para tener aviso en la serie larga. La cifra principal va sin ella. */
+  /**
+   * Layer of invisible points to have a tooltip on the long series. The main figure goes without it.
+   */
   nearestTooltip?: boolean;
 }
 
@@ -17,7 +19,7 @@ type Layer = Record<string, unknown>;
 
 const frame = { width: "container", height: "container" } as const;
 
-/** Leyenda arriba, que al hacer clic resalta una serie. */
+/** Legend on top, which on clicking highlights a series. */
 function legendSelection(name: string) {
   return {
     name,
@@ -45,7 +47,7 @@ export function vegaSpec(
   };
   const highlight = { condition: { param: "pick", value: 1 }, value: 0.15 };
 
-  /** Líneas o áreas con una regla vertical que junta todas las series en un solo aviso. */
+  /** Lines or areas with a vertical rule that gathers all the series in a single tooltip. */
   const lines = (rows: SeriesRow[], mark: object, stack: boolean, zoom: boolean) => {
     const values = named(rows, messages.series);
     const names = [...new Set(values.map((row) => row.name))];
@@ -59,7 +61,7 @@ export function vegaSpec(
           y: { field: "value", type: "quantitative", title: null, stack: stack ? "zero" : null },
           color: seriesColor,
           opacity: highlight,
-          // El apilado sigue el orden de las series, no el alfabético.
+          // The stacking follows the order of the series, not the alphabetical one.
           ...(stack ? { order: { field: "series", type: "quantitative" } } : {}),
         },
       },
@@ -287,7 +289,7 @@ export function vegaSpec(
         };
       case "funnel": {
         const widest = Math.max(...data.funnel.map((row) => row.value));
-        // No hay embudo en la gramática: son barras centradas de x a x2, una por etapa.
+        // There is no funnel in the grammar: they are centered bars from x to x2, one per stage.
         return {
           ...frame,
           data: {
@@ -312,7 +314,7 @@ export function vegaSpec(
             {
               mark: { type: "bar", cornerRadius: 0 },
               encoding: {
-                // El sitio de los rótulos se reserva alargando la escala a la derecha.
+                // The room for the labels is reserved by lengthening the scale to the right.
                 x: {
                   field: "from",
                   type: "quantitative",
@@ -334,7 +336,7 @@ export function vegaSpec(
         };
       }
       case "sparkline": {
-        // Un área nace en el cero: para que la línea use el alto, nace en el mínimo.
+        // An area is born at zero: for the line to use the height, it is born at the minimum.
         const values = data.sparkline.map((row) => row.value);
         const domain = [Math.min(...values), Math.max(...values)];
         return {
@@ -386,7 +388,7 @@ export function vegaSpec(
         };
         return {
           ...frame,
-          // Una copia por vista: Vega anota sus identificadores sobre las filas que recibe.
+          // One copy per view: Vega writes its identifiers on the rows it receives.
           data: { values: data.long.map((row) => ({ ...row })) },
           layer: long.nearestTooltip ? [line, nearest] : [line],
         };
@@ -402,14 +404,14 @@ export function vegaSpec(
   } as unknown as TopLevelSpec;
 }
 
-/** Acercar con la rueda y mover arrastrando, atado a las escalas. */
+/** Zoom with the wheel and move by dragging, tied to the scales. */
 function zoomParam(encodings: string[]) {
   return {
     name: "zoom",
     select: {
       type: "interval",
       encodings,
-      // Con Mayús se selecciona; sin ella, se mueve.
+      // With Shift one selects; without it, one moves.
       on: "[pointerdown[!event.shiftKey], window:pointerup] > window:pointermove!",
       translate: "[pointerdown[!event.shiftKey], window:pointerup] > window:pointermove!",
     },

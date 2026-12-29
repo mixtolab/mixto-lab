@@ -1,10 +1,10 @@
 /**
- * Lo que la dispersión dibuja, leído del resultado: un punto por fila que trae sus dos medidas.
- * Una fila sin alguna de las dos no se dibuja y se cuenta en `skipped`. Pasado el tope de puntos,
- * los que siguen no se dibujan (un punto no se puede juntar con otro) y se cuentan en `hidden`.
- * Las líneas que parten cada eje salen de los puntos dibujados (promedio o mediana) o de un valor
- * escrito a mano; con las dos hay cuadrantes, y un punto sobre una línea cuenta del lado de
- * arriba o de la derecha.
+ * What the scatter draws, read from the result: one point per row that brings its two measures. A
+ * row without either of the two is not drawn and is counted in `skipped`. Past the cap of points,
+ * those that follow are not drawn (a point cannot be gathered with another) and are counted in
+ * `hidden`. The lines that split each axis come from the drawn points (average or median) or from a
+ * value written by hand; with both there are quadrants, and a point on a line counts on the upper
+ * or right side.
  */
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { toNumber } from "@mixto/widgets-kit/numbers";
@@ -14,14 +14,14 @@ import type { Line, Quadrant } from "./options";
 export interface Point {
   readonly x: number;
   readonly y: number;
-  /** El valor de la ranura `label`; sin la ranura, `undefined`. */
+  /** The value of the `label` slot; without the slot, `undefined`. */
   readonly label: unknown;
-  /** La fila de `main.rows` que lo dibuja (ADR 0205). */
+  /** The row of `main.rows` that draws it (ADR 0205). */
   readonly row: number;
 }
 
 export interface PointGroup {
-  /** El valor de la ranura `group`. Sin la ranura hay un solo grupo, sin nombre. */
+  /** The value of the `group` slot. Without the slot there is a single group, without name. */
   readonly name: unknown;
   readonly rest: boolean;
   readonly points: readonly Point[];
@@ -33,21 +33,21 @@ export interface ScatterModel {
   readonly labelColumn: WidgetColumn | undefined;
   readonly groupColumn: WidgetColumn | undefined;
   readonly groups: readonly PointGroup[];
-  /** Cuántos puntos se dibujan. */
+  /** How many points are drawn. */
   readonly drawn: number;
-  /** Dónde corta cada eje, o `null` si ese eje no tiene línea. */
+  /** Where each axis cuts, or `null` if that axis has no line. */
   readonly xLine: number | null;
   readonly yLine: number | null;
   /**
-   * Si la línea de cada eje la puso la persona (un valor a mano) en vez de salir de una cuenta
-   * (el promedio o la mediana): el gráfico la escribe como la persona la puso (ADR 0194).
+   * Whether the line of each axis was set by the person (a value by hand) instead of coming from a
+   * calculation (the average or the median): the chart writes it as the person set it (ADR 0194).
    */
   readonly enteredLines: { readonly x: boolean; readonly y: boolean };
-  /** Cuántos puntos caen en cada cuadrante; `null` sin las dos líneas. */
+  /** How many points fall in each quadrant; `null` without both lines. */
   readonly counts: Readonly<Record<Quadrant, number>> | null;
-  /** Filas sin alguna de sus dos medidas. */
+  /** Rows without either of their two measures. */
   readonly skipped: number;
-  /** Puntos que pasaron del tope y no se dibujan. */
+  /** Points that went past the cap and are not drawn. */
   readonly hidden: number;
 }
 
@@ -64,7 +64,7 @@ function median(sorted: readonly number[]): number | null {
   return sorted.length % 2 === 1 || lower === undefined ? upper : (lower + upper) / 2;
 }
 
-/** Dónde corta un eje. Sin puntos, el promedio y la mediana no existen. */
+/** Where an axis cuts. Without points, the average and the median do not exist. */
 export function lineAt(values: readonly number[], { line, value }: LineChoice): number | null {
   if (line === "none") return null;
   if (line === "value") return value;
@@ -73,7 +73,7 @@ export function lineAt(values: readonly number[], { line, value }: LineChoice): 
   return values.reduce((sum, one) => sum + one, 0) / values.length;
 }
 
-/** El cuadrante de un punto: sobre una línea cuenta arriba o a la derecha. */
+/** The quadrant of a point: on a line it counts above or to the right. */
 export function quadrantOf(x: number, y: number, xLine: number, yLine: number): Quadrant {
   if (y >= yLine) return x >= xLine ? "topRight" : "topLeft";
   return x >= xLine ? "bottomRight" : "bottomLeft";

@@ -1,25 +1,25 @@
 /**
- * De los objetos de un JSON a una tabla: qué columnas hay, de qué tipo es cada una y qué texto
- * lleva cada celda, para que de ahí en adelante la conversión sea la misma que la de un CSV
+ * From the objects of a JSON to a table: which columns there are, which type each one is and which
+ * text each cell carries, so that from there on the conversion is the same as that of a CSV
  * (`cells.ts`).
  *
- * La regla del aplanado (ADR 0221):
- * - Cada propiedad de una fila es una columna. Las columnas salen de **todas** las filas, en el
- *   orden en que aparecen: una propiedad que falta en una fila queda vacía en ella.
- * - Un objeto dentro de otro se abre en columnas `padre.hijo`, hasta `depth` niveles.
- * - Una lista no se abre en filas: queda entera en una columna JSON. Igual un objeto más hondo que
- *   `depth`, y un objeto o una lista vacíos.
- * - Un campo que en unas filas es un objeto y en otras viene nulo o vacío no suma una columna
- *   aparte. Si en unas es un objeto y en otras un valor suelto, quedan las dos columnas.
+ * The flattening rule (ADR 0221):
+ * - Each property of a row is a column. The columns come from **all** the rows, in the order they
+ *   appear: a property missing in a row is left empty in it.
+ * - An object inside another is opened into columns `parent.child`, up to `depth` levels.
+ * - A list is not opened into rows: it stays whole in a JSON column. The same for an object deeper
+ *   than `depth`, and an empty object or list.
+ * - A field that in some rows is an object and in others comes null or empty does not add a column
+ *   apart. If in some it is an object and in others a loose value, both columns remain.
  *
- * El tipo respeta lo que el JSON dice: un número es un número, `true` y `false` son booleanos y un
- * texto es un texto, aunque parezca número (`"007"`, `"10"`). Dos cosas se escriben como texto
- * porque JSON no tiene cómo decirlas, y se toman por lo que son:
- * - Las fechas, fechas y horas y horas, con las mismas formas que en un CSV.
- * - Los decimales que se escriben entre comillas para no perder cifras (`"125.90"`): una columna de
- *   textos que son todos números con la marca decimal del archivo (punto, o coma) es decimal. No se
- *   supone moneda, país ni idioma, y ningún nombre de propiedad cambia cómo se lee su valor.
- * Si una columna mezcla clases, es texto; si trae listas u objetos, es JSON.
+ * The type respects what the JSON says: a number is a number, `true` and `false` are booleans and a
+ * text is a text, even if it looks like a number (`"007"`, `"10"`). Two things are written as text
+ * because JSON has no way to say them, and are taken for what they are:
+ * - Dates, dates and times and times, with the same shapes as in a CSV.
+ * - Decimals written in quotes so as not to lose digits (`"125.90"`): a column of texts that are
+ *   all numbers with the file's decimal mark (point, or comma) is decimal. No currency, country or
+ *   language is assumed, and no property name changes how its value is read. If a column mixes
+ *   classes, it is text; if it brings lists or objects, it is JSON.
  */
 import { type ColumnInfo, type CommonType, SourceError } from "@mixto/connectors";
 import {
@@ -35,28 +35,28 @@ import { type Cell, MAX_ROW_CELLS } from "./limits";
 export interface JsonTableOptions {
   readonly depth: number;
   /**
-   * La marca decimal y el orden de las fechas de lo escrito entre comillas. Los números sin
-   * comillas son de JSON y siempre traen punto. `nullText` se aplica a los textos, no a los
-   * números: `0` no es `"0"`.
+   * The decimal mark and the order of dates of what is written in quotes. Unquoted numbers are
+   * JSON's and always have a point. `nullText` is applied to texts, not to numbers: `0` is not
+   * `"0"`.
    */
   readonly cells: CellOptions;
 }
 
 export interface JsonTable {
   readonly columns: ColumnInfo[];
-  /** Cómo se lee cada columna. */
+  /** How each column is read. */
   readonly readings: ColumnReading[];
-  /** Las celdas de una fila, en el orden de `columns`, ya escritas para el tipo de cada una. */
+  /** The cells of a row, in the order of `columns`, already written for the type of each one. */
   cellsOf(row: JsonObject): Cell[];
 }
 
 const NUMBER = 1;
 const BOOLEAN = 2;
 const TEXT = 4;
-/** Una lista o un objeto que va entero en una celda. */
+/** A list or an object that goes whole in a cell. */
 const WHOLE = 8;
 
-/** Un número escrito con su marca decimal: ni un código (`10`, `007`) ni un exponente. */
+/** A number written with its decimal mark: neither a code (`10`, `007`) nor an exponent. */
 const MARKED = {
   canonical: /^-?(?:0|[1-9]\d*)\.\d+$/,
   point: /^-?(?:0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)\.\d+$/,
@@ -64,45 +64,46 @@ const MARKED = {
 } as const;
 const MARKS = ["canonical", "point", "comma"] as const;
 
-/** Los tipos cuyas celdas son el número tal como vino. */
+/** The types whose cells are the number as it came. */
 const NUMERIC: ReadonlySet<CommonType> = new Set(["integer", "decimal", "float"]);
-/** Un número de JSON siempre se escribe igual: con punto y sin separador de miles. */
+/** A JSON number is always written the same: with a point and no thousands separator. */
 const JSON_NUMBER: ColumnReading = { mark: "canonical", order: "iso" };
 
 interface Column {
   readonly path: readonly string[];
   readonly node: Node;
   kinds: number;
-  /** Algún valor que no es nulo ni un objeto o lista vacíos. */
+  /** Some value that is neither null nor an empty object or list. */
   holds: boolean;
-  /** Algún objeto o lista vacíos. */
+  /** Some empty object or list. */
   empties: boolean;
-  /** Algún número que no cabe exacto en el tipo JSON, que guarda números de coma flotante. */
+  /** Some number that does not fit exactly in the JSON type, which keeps floating point numbers. */
   inexact: boolean;
-  /** Las marcas decimales con las que algún texto no es un número escrito. */
+  /** The decimal marks with which some text is not a written number. */
   readonly unmarked: Set<(typeof MARKS)[number]>;
-  /** Los números de JSON y los textos se miran aparte: solo los textos dependen del archivo. */
+  /** JSON numbers and texts are looked at apart: only texts depend on the file. */
   readonly numbers: ReturnType<typeof createTypeInferrer>;
   readonly texts: ReturnType<typeof createTypeInferrer>;
 }
 
 interface Node {
   readonly children: Map<string, Node>;
-  /** Alguna fila trae aquí un objeto que se abrió en columnas. */
+  /** Some row brings here an object that was opened into columns. */
   opened: boolean;
   column: Column | null;
 }
 
 const node = (): Node => ({ children: new Map(), opened: false, column: null });
 
-/** Los dígitos que importan de un número escrito, y su exponente. */
+/** The digits that matter of a written number, and its exponent. */
 function digitsOf(text: string): string {
   const match = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(text);
   if (match === null) return text;
   const [, sign = "", integer = "", fraction = "", exponent = "0"] = match;
   const all = `${integer}${fraction}`.replace(/^0+/, "");
-  // A mano y no con `/0+$/`: esa expresión prueba desde cada cero y, con muchos ceros seguidos de
-  // otra cifra, tarda el cuadrado del largo (15 s con 200 000, sin atender a nadie mientras).
+  // By hand and not with `/0+$/`: that expression tries from each zero and, with many zeros
+  // followed by another digit, takes the square of the length (15 s with 200,000, without serving
+  // anyone meanwhile).
   let end = all.length;
   while (end > 0 && all[end - 1] === "0") end -= 1;
   const significant = all.slice(0, end);
@@ -111,9 +112,9 @@ function digitsOf(text: string): string {
   return `${sign}${significant}e${scale}`;
 }
 
-/** Si el número se puede guardar en un valor JSON sin perder cifras. */
+/** Whether the number can be kept in a JSON value without losing digits. */
 function isExact(text: string): boolean {
-  // Hasta 15 caracteres sin exponente son a lo más 15 cifras: caben siempre.
+  // Up to 15 characters without an exponent are at most 15 digits: they always fit.
   if (text.length <= 15 && !/[eE]/.test(text)) return true;
   const value = Number(text);
   return Number.isFinite(value) && digitsOf(String(value)) === digitsOf(text);
@@ -128,7 +129,7 @@ function hasInexact(value: JsonNode): boolean {
   return false;
 }
 
-/** El valor como texto JSON, con los números tal como venían y las claves en su orden. */
+/** The value as JSON text, with the numbers as they came and the keys in their order. */
 function jsonText(value: JsonNode): string {
   if (value instanceof JsonNumber) return value.text;
   if (Array.isArray(value)) return `[${value.map(jsonText).join(",")}]`;
@@ -146,8 +147,8 @@ const isEmpty = (value: JsonNode): boolean =>
   (Array.isArray(value) && value.length === 0) || (value instanceof Map && value.size === 0);
 
 /**
- * Va viendo todas las filas y al final dice las columnas. Guarda por columna solo qué clases de
- * valores trae: no recuerda los valores.
+ * It goes seeing all the rows and at the end says the columns. It keeps per column only which
+ * classes of values it brings: it does not remember the values.
  */
 export function createJsonColumns(options: JsonTableOptions) {
   const { depth, cells: cellOptions } = options;
@@ -191,7 +192,7 @@ export function createJsonColumns(options: JsonTableOptions) {
     } else if (typeof value === "boolean") {
       column.kinds |= BOOLEAN;
     } else if (typeof value === "string") {
-      // Un texto vacío no dice de qué tipo es la columna, como en un CSV.
+      // An empty text does not say which type the column is, as in a CSV.
       if (value === "") return;
       column.kinds |= TEXT;
       for (const mark of MARKS) if (!MARKED[mark].test(value)) column.unmarked.add(mark);
@@ -202,7 +203,7 @@ export function createJsonColumns(options: JsonTableOptions) {
     }
   }
 
-  /** Recorre una fila y entrega cada valor que va en una columna. */
+  /** Walks a row and delivers each value that goes in a column. */
   function walk(
     object: JsonObject,
     at: Node,
@@ -226,12 +227,12 @@ export function createJsonColumns(options: JsonTableOptions) {
     }
   }
 
-  /** Lo que dicen sin duda los textos de alguna columna: vale para todo el archivo. */
+  /** What the texts of some column say without doubt: it holds for the whole file. */
   function evidence(): Evidence {
     const all = columns.map((column) => {
       const found = column.texts.evidence();
-      // Un texto que termina siendo texto (un código, una versión) no dice cómo se escriben los
-      // números: solo cuentan las columnas cuyos textos son todos decimales con esa marca.
+      // A text that ends up being text (a code, a version) does not say how numbers are written:
+      // only the columns whose texts are all decimals with that mark count.
       return {
         ...found,
         point: found.point && !column.unmarked.has("point"),
@@ -269,9 +270,9 @@ export function createJsonColumns(options: JsonTableOptions) {
       walk(row, root, [], (child, path, value) => see(columnAt(child, path), value));
     },
 
-    /** Las columnas, con los tipos que eligió una persona donde los eligió. */
+    /** The columns, with the types a person chose where they chose them. */
     table(overrides: Readonly<Record<string, CommonType>>): JsonTable {
-      // Lo que solo trae nulos o vacíos donde otras filas traen un objeto ya tiene sus columnas.
+      // What only brings nulls or empties where other rows bring an object already has its columns.
       const kept = columns.filter((column) => column.holds || !column.node.opened);
       if (kept.length === 0) {
         throw new SourceError("configuration", "The file has no rows", {
@@ -288,7 +289,7 @@ export function createJsonColumns(options: JsonTableOptions) {
         const name = names[index] as string;
         const chosen = Object.hasOwn(overrides, name) ? overrides[name] : undefined;
         const found = readingOf(column, file);
-        // Una columna de números de JSON que se pide leer de otra forma sigue trayendo su punto.
+        // A column of JSON numbers asked to be read another way still brings its point.
         readings.push(column.kinds === NUMBER ? JSON_NUMBER : found.reading);
         const type = chosen ?? found.type;
         if (type === "json" && column.inexact) {
@@ -309,9 +310,9 @@ export function createJsonColumns(options: JsonTableOptions) {
             const column = child.column;
             const index = column === null ? undefined : position.get(column);
             if (index === undefined) {
-              // Una columna que no quedó solo trae nulos o vacíos.
+              // A column that did not stay only brings nulls or empties.
               if (value === null || value === nullText || isEmpty(value)) return;
-              // La primera vuelta vio todas las filas: esto es un archivo que cambió.
+              // The first pass saw all the rows: this is a file that changed.
               throw new SourceError("unavailable", "The file changed while it was being read");
             }
             if (value === null || value === nullText) return;
@@ -319,7 +320,8 @@ export function createJsonColumns(options: JsonTableOptions) {
             if (type === "json") cells[index] = jsonText(value);
             else if (typeof value === "string") cells[index] = value;
             else if (value instanceof JsonNumber && type !== undefined && NUMERIC.has(type)) {
-              // Junto a textos con coma decimal, el número se escribe como ellos: se leen juntos.
+              // Next to texts with a decimal comma, the number is written like them: they are read
+              // together.
               cells[index] =
                 readings[index]?.mark === "comma" ? value.text.replace(".", ",") : value.text;
             } else cells[index] = jsonText(value);

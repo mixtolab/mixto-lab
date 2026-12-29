@@ -1,26 +1,26 @@
 /**
- * Consultas largas por la cola (tarea 11 de F1, ADR 0034).
+ * Long queries through the queue (F1 task 11, ADR 0034).
  *
- * Una consulta que no cabe dentro de una petición se pide aparte: la petición la revisa (permiso,
- * parámetros, solo lectura), la deja en `query_job` y responde de inmediato con su número. Quien
- * la corre es la cola, que en esta app es el punto de entrada de tareas (`/api/internal/tick`,
- * ADR 0012): cada llamada toma lo que esté pendiente y lo trabaja. En modo servidor, además, el
- * propio proceso la toma apenas se pide (`kickQueryJobs`), sin esperar a la llamada siguiente.
+ * A query that does not fit inside a request is asked for apart: the request checks it (permission,
+ * parameters, read only), leaves it in `query_job` and answers immediately with its number. The
+ * queue runs it, which in this app is the task entry point (`/api/internal/tick`, ADR 0012): each
+ * call takes what is pending and works on it. In server mode, also, the process itself takes it as
+ * soon as it is asked for (`kickQueryJobs`), without waiting for the next call.
  *
- * Qué hace la cola según la fuente:
- * - **Fuente que sabe lanzar trabajos** (`async_jobs`, ADR 0022): una llamada la lanza y guarda su
- *   comprobante; cada llamada siguiente pregunta si terminó, y la que la ve terminada recoge el
- *   resultado. Ninguna llamada dura más que unos segundos: sirve en serverless con cualquier
- *   tiempo máximo por función. En modo servidor se queda esperando en el mismo proceso.
- * - **Fuente que no sabe** (Postgres, por ejemplo): la llamada que la toma la ejecuta entera. La
- *   consulta no puede durar más que esa llamada: el tiempo máximo por función de la plataforma
- *   manda (ADR 0017), y una que lo pase queda fallida como interrumpida.
+ * What the queue does according to the source:
+ * - **Source that knows how to launch jobs** (`async_jobs`, ADR 0022): one call launches it and
+ *   saves its ticket; each following call asks whether it ended, and the one that sees it ended
+ *   collects the result. No call lasts more than a few seconds: it serves in serverless with any
+ *   maximum time per function. In server mode it stays waiting in the same process.
+ * - **Source that does not** (Postgres, for example): the call that takes it runs it whole. The
+ *   query cannot last longer than that call: the maximum time per function of the platform rules
+ *   (ADR 0017), and one that goes past it is left failed as interrupted.
  *
- * El estado vive en la base: lo que se comparte entre instancias son filas con vencimiento, y
- * cancelar es una marca que quien corre la consulta mira. Nada depende de la memoria de un
- * proceso. Los valores de los parámetros van sellados mientras la consulta espera o corre, y se
- * borran al terminar. El resultado queda en el almacén de archivos hasta que vence, y solo lo ve
- * quien lo pidió.
+ * The state lives in the database: what is shared between instances are rows with expiry, and
+ * cancelling is a mark that whoever runs the query looks at. Nothing depends on the memory of a
+ * process. The parameter values go sealed while the query waits or runs, and are deleted on
+ * finishing. The result stays in the file store until it expires, and only whoever asked for it
+ * sees it.
  */
 import type { ConnectorSession, JobTicket } from "@mixto/connectors";
 import {
@@ -100,31 +100,34 @@ import {
   slotPolicyFor,
 } from "./query-slots";
 
-// ── Lo que se guarda ───────────────────────────────────────────────────────────────────
+// ── What is saved ───────────────────────────────────────────────────────────────────
 
 /**
- * La forma de la consulta guardada. Una instancia que no la conoce no la toma.
+ * The shape of the saved query. An instance that does not know it does not take it.
  *
- * - 1: la de la tarea 11.
- * - 2: el dataset dice de dónde salió el texto (`source`: la versión publicada corre con la
- *   política del dataset; el borrador es SQL libre) y, si es la publicada, qué columnas guardó
- *   esa versión. Lo pide el contrato de acceso a datos (ADR 0032).
- * - 3: lleva lo que quien pidió aceptó leer (`confirmRead`), para una conexión con umbral de
- *   aviso (ADR 0090). El umbral se mira al correr, con la estimación de ese momento.
- * - 4: puede ser el refresco de lo vencido de una llave de la caché (`refresh`, ADR 0111): corre
- *   por `cache: "refresh"`, guarda en la caché y no deja resultado de consulta larga. Una solicitud
- *   de la forma 3 se lee como "no es un refresco".
- * - 5: puede llevar la página publicada por la que se pidió (`page`, ADR 0183): el refresco de lo
- *   vencido que recibió quien solo ve una página se autoriza por ella, al pedirse y otra vez al
- *   correr. Una solicitud de la forma 4 se lee sin página, lo más cerrado: pide `query.edit`.
+ * - 1: that of task 11.
+ * - 2: the dataset says where the text came from (`source`: the published version runs with the
+ *   dataset policy; the draft is free SQL) and, if it is the published one, what columns that
+ *   version saved. The data access contract asks for it (ADR 0032).
+ * - 3: it carries what whoever asked accepted to read (`confirmRead`), for a connection with a
+ *   warning threshold (ADR 0090). The threshold is looked at on running, with the estimate of that
+ *   moment.
+ * - 4: it may be the refresh of what expired for a cache key (`refresh`, ADR 0111): it runs through
+ *   `cache: "refresh"`, saves in the cache and leaves no long query result. A request of shape 3 is
+ *   read as "it is not a refresh".
+ * - 5: it may carry the published page it was asked through (`page`, ADR 0183): the refresh of what
+ *   expired that whoever only sees a page received is authorized through it, on being asked and
+ *   again on running. A request of shape 4 is read without a page, the most closed: it asks for
+ *   `query.edit`.
  */
 export const QUERY_JOB_REQUEST_VERSION = 5;
 /**
- * La forma del resultado guardado.
+ * The shape of the saved result.
  *
- * - 1: la de la tarea 11.
- * - 2: una columna sensible que llega vacía lleva `masked`, y el resultado lleva con qué decisión
- *   de acceso se armó (`access`), para no entregarlo si la regla cambió (ADR 0032).
+ * - 1: that of task 11.
+ * - 2: a sensitive column that arrives empty carries `masked`, and the result carries with what
+ *   access decision it was built (`access`), so as not to deliver it if the rule changed (ADR
+ *   0032).
  */
 export const QUERY_JOB_RESULT_VERSION = 3;
 
@@ -151,7 +154,7 @@ const storedRequestV1Schema = z.strictObject({
   limits: storedLimitsSchema,
 });
 
-/** Lo que comparten las formas 2 y 3. */
+/** What shapes 2 and 3 share. */
 const storedRequestFields = {
   target: z.strictObject({
     connectionId: z.string(),
@@ -177,7 +180,10 @@ const storedRequestV2Schema = z.strictObject({
   ...storedRequestFields,
 });
 
-/** Lo que quien pidió aceptó leer: los bytes que vio, o `null` si aceptó sin número. */
+/**
+ * What whoever asked accepted to read: the bytes they saw, or `null` if they accepted without a
+ * number.
+ */
 const confirmReadSchema = z.strictObject({ bytesRead: z.number().min(0).nullable() }).optional();
 
 const storedRequestV3Schema = z.strictObject({
@@ -188,9 +194,9 @@ const storedRequestV3Schema = z.strictObject({
 
 const refreshSchema = z
   .strictObject({
-    /** La llave de la caché que se refresca (también está en la columna `refresh_key`). */
+    /** The cache key being refreshed (it is also in the `refresh_key` column). */
     key: z.string().regex(/^[0-9a-f]{64}$/),
-    /** Los límites con que corrió quien recibió lo vencido: los de esa llave. */
+    /** The limits whoever received the expired ran with: those of that key. */
     keyLimits: z.strictObject({
       maxRows: z.number().int().min(1),
       timeoutMs: z.number().int().min(1),
@@ -212,19 +218,20 @@ const storedRequestSchema = z.strictObject({
   ...storedRequestFields,
   confirmRead: confirmReadSchema,
   refresh: refreshSchema,
-  /** La página publicada por la que se pidió (ADR 0183). */
+  /** The published page it was asked through (ADR 0183). */
   page: z.strictObject({ pageId: z.string() }).optional(),
 });
 type StoredRequest = z.output<typeof storedRequestSchema>;
 
 /**
- * Lee la consulta guardada, de cualquier forma conocida, y la deja en la de hoy. La forma 1 no
- * decía si el texto era el de la versión publicada: se lee como SQL libre, lo más cerrado (pide
- * ver toda la conexión). Ninguna instalación con el contrato de acceso escribió la forma 1.
+ * Reads the saved query, of any known shape, and leaves it in today's. Shape 1 did not say whether
+ * the text was that of the published version: it is read as free SQL, the most closed (it asks to
+ * see the whole connection). No installation with the access contract wrote shape 1.
  *
- * Las formas 1 y 2 no decían qué aceptó leer quien pidió: se leen sin confirmación, lo más
- * cerrado. Si la conexión tiene hoy umbral de aviso y la estimación lo alcanza, esa consulta no
- * se ejecuta: termina con `read_confirmation_required` y se vuelve a pedir.
+ * Shapes 1 and 2 did not say what whoever asked accepted to read: they are read without
+ * confirmation, the most closed. If the connection has a warning threshold today and the estimate
+ * reaches it, that query does not run: it ends with `read_confirmation_required` and is asked for
+ * again.
  */
 export function readStoredRequest(value: unknown): StoredRequest {
   const v4 = storedRequestV4Schema.safeParse(value);
@@ -285,7 +292,7 @@ const storedResultSchema = z.strictObject({
   response: z.strictObject({
     ...storedResponseFields,
     columns: storedColumns,
-    /** De cuándo es la copia guardada de la que salió, si salió de una (ADR 0269). */
+    /** From when the saved copy it came from is, if it came from one (ADR 0269). */
     saved: z
       .strictObject({
         readAt: z.iso.datetime(),
@@ -298,10 +305,10 @@ const storedResultSchema = z.strictObject({
 type StoredResult = z.output<typeof storedResultSchema>;
 
 /**
- * Lee el resultado guardado, de cualquier forma conocida, y lo deja en la de hoy. La forma 1 no
- * dice con qué decisión de acceso se armó: se trata como SQL libre sobre su conexión, y se
- * entrega solo a quien hoy ve toda la conexión (sin políticas en ella, a cualquiera, como antes).
- * Las formas 1 y 2 son de antes de los datasets guardados: todo salía de su fuente.
+ * Reads the saved result, of any known shape, and leaves it in today's. Shape 1 does not say with
+ * what access decision it was built: it is treated as free SQL over its connection, and is
+ * delivered only to whoever today sees the whole connection (without policies on it, to anyone, as
+ * before). Shapes 1 and 2 are from before saved datasets: everything came from its source.
  */
 export function readStoredResult(value: unknown, connectionId: string): StoredResult {
   const v2 = storedResultV2Schema.safeParse(value);
@@ -321,79 +328,81 @@ export function readStoredResult(value: unknown, connectionId: string): StoredRe
   };
 }
 
-/** Con qué se sella lo que se ejecuta: el espacio y la consulta. Una copia sellada para otra no abre. */
+/**
+ * With what what is run is sealed: the workspace and the query. A copy sealed for another does not open.
+ */
 export const sealContext = (workspaceId: string, jobId: string) =>
   `query-job/${workspaceId}/${jobId}`;
 const resultKey = (workspaceId: string, jobId: string) => `query-jobs/${workspaceId}/${jobId}.json`;
 
-// ── Dependencias y tiempos ─────────────────────────────────────────────────────────────
+// ── Dependencies and times ─────────────────────────────────────────────────────────────
 
 export interface QueryJobDeps extends QueryRunDeps {
-  /** Donde queda el resultado. */
+  /** Where the result ends up. */
   files: FileStore;
-  /** El tiempo máximo de una consulta larga, en milisegundos. */
+  /** The maximum time of a long query, in milliseconds. */
   jobTimeoutMs: number;
-  /** Cuánto se guarda el resultado, y el rastro de la consulta, en milisegundos. */
+  /** How long the result, and the trace of the query, are kept, in milliseconds. */
   resultTtlMs: number;
   /**
-   * El proceso se queda vivo entre llamadas (modo servidor): puede esperar en memoria a que una
-   * fuente termine un trabajo y tomar lo pedido apenas llega. En serverless no.
+   * The process stays alive between calls (server mode): it can wait in memory for a source to
+   * finish a job and take what is asked as soon as it arrives. In serverless it cannot.
    */
   resident: boolean;
-  /** Cada cuánto pregunta a la fuente si terminó, mientras espera en el proceso. */
+  /** How often it asks the source whether it ended, while waiting in the process. */
   checkPollMs?: number;
   /**
-   * Cuánto se espera a que una fuente detenga un trabajo antes de seguir sin ella. Sin este
-   * valor, `STOP_GRACE_MS`. Solo lo baja una prueba.
+   * How long a source is waited for to stop a job before going on without it. Without this value,
+   * `STOP_GRACE_MS`. Only a test lowers it.
    */
   stopGraceMs?: number;
   /**
-   * Cuántas consultas largas de primer plano puede tener una persona pendientes o corriendo (ADR
-   * 0114). No cuentan los refrescos de lo vencido ni el precalentado: quien mira muchos datasets
-   * vencidos no se queda sin poder pedir la suya. Sin este valor, sin tope.
+   * How many foreground long queries a person can have pending or running (ADR 0114). The refreshes
+   * of what expired and the prewarming do not count: whoever looks at many expired datasets is not
+   * left unable to ask for theirs. Without this value, no cap.
    */
   maxJobsPerPerson?: number;
 }
 
-/** Cada cuánto mira quien corre una consulta si pidieron cancelarla. */
+/** How often whoever runs a query looks whether they asked to cancel it. */
 export const CANCEL_POLL_MS = 1000;
-/** Cada cuánto pregunta una llamada que se queda esperando si la fuente terminó su trabajo. */
+/** How often a call that stays waiting asks whether the source finished its job. */
 export const CHECK_POLL_MS = 2000;
-/** Cuándo vuelve a preguntar una llamada que no se queda esperando. */
+/** When a call that does not stay waiting asks again. */
 export const RECHECK_AFTER_MS = 5000;
-/** Cuándo se vuelve a intentar una consulta que no encontró lugar en su conexión. */
+/** When a query that found no slot in its connection is tried again. */
 export const NO_SLOT_RETRY_MS = 3000;
-/** Lo que el lugar en la conexión vive de más, además del tiempo de la consulta. */
+/** What the slot in the connection lives extra, besides the query time. */
 export const LEASE_GRACE_MS = 30_000;
 /**
- * Cuánto vive la toma de una consulta si nadie la renueva (revisión). Quien la corre la renueva
- * mientras vive: una llamada que se cortó se nota en a lo más un minuto, no al final del tiempo
- * de la consulta.
+ * How long the taking of a query lives if nobody renews it (review). Whoever runs it renews it
+ * while alive: a call that was cut is noticed in at most a minute, not at the end of the query
+ * time.
  */
 export const HEARTBEAT_LEASE_MS = 60_000;
-/** Se renueva la toma cuando le queda menos que esto: más o menos cada diez segundos. */
+/** The taking is renewed when it has less than this left: roughly every ten seconds. */
 export const LEASE_RENEW_BELOW_MS = 50_000;
-/** Lo que se le da a una fuente para detener un trabajo que pasó su tiempo. */
+/** What a source is given to stop a job that went past its time. */
 export const STOP_GRACE_MS = 10_000;
-/** Consultas que corren enteras dentro de una llamada de tareas, como máximo. */
+/** Queries that run whole inside a task call, at most. */
 export const WHOLE_RUNS_PER_TICK = 1;
-/** Trabajos por llamada, entera o corta, como máximo. */
+/** Jobs per call, whole or short, at most. */
 export const JOBS_PER_TICK = 10;
 
 const interval = (ms: number) =>
   sql`(${Math.max(0, Math.round(ms))}::bigint * interval '1 millisecond')`;
 
-// ── Lo que ve quien pregunta ───────────────────────────────────────────────────────────
+// ── What whoever asks sees ───────────────────────────────────────────────────────────
 
 export interface QueryJobView {
   jobId: string;
   status: QueryJobStatus;
-  /** Alguien pidió cancelarla y todavía no terminó de detenerse. */
+  /** Someone asked to cancel it and it has not finished stopping yet. */
   cancelRequested: boolean;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
-  /** Hasta cuándo se guarda el resultado. */
+  /** Until when the result is kept. */
   expiresAt: string | null;
   error: PublicError | null;
   result: QueryRunResponse | null;
@@ -433,27 +442,27 @@ function parseError(value: unknown): PublicError | null {
   };
 }
 
-// ── Pedir, mirar, cancelar ─────────────────────────────────────────────────────────────
+// ── Ask, look, cancel ─────────────────────────────────────────────────────────────
 
 export interface QueryJobRequest {
   target: Exclude<QueryRunTarget, { kind: "stored" }>;
-  /** Los valores, sin revisar. */
+  /** The values, unchecked. */
   params: unknown;
-  /** Lo que quien pide quiere bajar de los límites. Nunca los sube. */
+  /** What whoever asks wants to lower of the limits. It never raises them. */
   limits?: LowerLimits | undefined;
   origin: QueryOrigin;
-  /** Lo que quien pide aceptó leer, si la conexión tiene umbral de aviso (ADR 0090). */
+  /** What whoever asks accepted to read, if the connection has a warning threshold (ADR 0090). */
   confirmRead?: { bytesRead: number | null } | undefined;
   /**
-   * La página publicada por la que se pide (`QueryRunRequest.page`, ADR 0183). Solo la pone el
-   * refresco de lo vencido de quien solo ve: la ruta de consultas largas no la acepta.
+   * The published page it is asked through (`QueryRunRequest.page`, ADR 0183). Only the refresh of
+   * what expired for whoever only sees sets it: the long query route does not accept it.
    */
   page?: { pageId: string } | undefined;
 }
 
 /**
- * Pide una consulta larga. Revisa lo mismo que una ejecución (permiso, parámetros, filtro de
- * solo lectura): un pedido que no vale responde su error aquí, no cuando le toque a la cola.
+ * Asks for a long query. It checks the same as a run (permission, parameters, read-only filter): a
+ * request that is not valid answers its error here, not when the queue gets to it.
  */
 export async function submitQueryJob(
   deps: QueryJobDeps,
@@ -467,18 +476,20 @@ export async function submitQueryJob(
 }
 
 /**
- * Cuánto espera el refresco de lo vencido cada candado de su pedido (el de la persona, el de su
- * conexión y el de la señal, ADR 0118), como máximo. Si uno no se suelta en ese tramo (otro reparte
- * lugares, cambia la conexión o escribe la señal), el refresco no se encola: `enqueue` responde
- * `busy`, la caché responde `unavailable`, lo vencido se sigue entregando y el siguiente lector lo
- * vuelve a pedir. Nunca espera más que esto ni deja nada a medias.
+ * How long the refresh of what expired waits for each lock of its request (the person's, its
+ * connection's and the signal's, ADR 0118), at most. If one is not released in that stretch
+ * (another is sharing out slots, changes the connection or writes the signal), the refresh is not
+ * queued: `enqueue` answers `busy`, the cache answers `unavailable`, the expired keeps being
+ * delivered and the next reader asks again. It never waits longer than this or leaves anything
+ * halfway.
  */
 export const REFRESH_LOCK_WAIT_MS = 250;
 
 /**
- * Cuántos refrescos de lo vencido puede tener una conexión en cola o corriendo a la vez (ADR 0111,
- * "Cambios de la revisión"): los mismos que pueden esperar su turno en la cola corta de la conexión
- * (`QUERY_QUEUE_MAX`). Al menos uno: con cero la opción entregaría lo vencido sin refrescarlo nunca.
+ * How many refreshes of what expired a connection can have queued or running at once (ADR 0111,
+ * "Cambios de la revisión"): the same as those that can wait their turn in the short queue of the
+ * connection (`QUERY_QUEUE_MAX`). At least one: with zero the option would deliver the expired
+ * without ever refreshing it.
  */
 export function refreshQueueMax(deps: Pick<QueryJobDeps, "concurrency">): number {
   return Math.max(1, deps.concurrency.maxWaiting);
@@ -486,27 +497,28 @@ export function refreshQueueMax(deps: Pick<QueryJobDeps, "concurrency">): number
 
 export type Enqueued =
   | { kind: "queued"; row: JobRow }
-  /** Ya hay un refresco de esta llave en cola o corriendo (lo dijo el índice único). */
+  /** There is already a refresh of this key queued or running (the unique index said so). */
   | { kind: "duplicate" }
-  /** La conexión ya tiene todos los refrescos pendientes que admite. */
+  /** The connection already has all the pending refreshes it admits. */
   | { kind: "full" }
   /**
-   * Un refresco que no consiguió a tiempo (`REFRESH_LOCK_WAIT_MS`) el candado de la persona, de la
-   * conexión o de la señal: no se dejó nada. Se dice así y no como otro error (ADR 0118).
+   * A refresh that did not get in time (`REFRESH_LOCK_WAIT_MS`) the lock of the person, the
+   * connection or the signal: nothing was left. It is said that way and not as another error (ADR
+   * 0118).
    */
   | { kind: "busy" };
 
 /**
- * Deja la consulta en la cola. Con `refresh` (ADR 0111) es el refresco de una llave de la caché:
- * lleva su llave en la fila, y si ya hay un refresco de esa llave en cola o corriendo, el índice
- * único `query_job_refresh_pending_idx` lo rechaza y no se deja nada (`duplicate`). Es la base la
- * que decide, también entre instancias y dos peticiones a la vez: no hay un marcador aparte.
+ * Leaves the query in the queue. With `refresh` (ADR 0111) it is the refresh of a cache key: it
+ * carries its key in the row, and if there is already a refresh of that key queued or running, the
+ * unique index `query_job_refresh_pending_idx` rejects it and nothing is left (`duplicate`). The
+ * database decides, also between instances and two requests at once: there is no separate marker.
  *
- * Los refrescos pendientes de una conexión tienen tope (`refreshQueueMax`). Contar e insertar van
- * en una sola transacción, bajo el candado de la fila de la conexión (el mismo `for no key update`
- * que usa el reparto de lugares, ADR 0034): dos peticiones a la vez, en dos instancias, se ponen
- * en fila y la segunda cuenta lo que dejó la primera. Así el tope no se pasa nunca, tampoco en el
- * borde. Con el tope cumplido no se deja nada (`full`).
+ * The pending refreshes of a connection have a cap (`refreshQueueMax`). Counting and inserting go
+ * in a single transaction, under the lock of the connection row (the same `for no key update` the
+ * slot sharing uses, ADR 0034): two requests at once, on two instances, queue up and the second
+ * counts what the first left. That way the cap is never exceeded, not even at the edge. With the
+ * cap met nothing is left (`full`).
  */
 export async function enqueue(
   deps: QueryJobDeps,
@@ -516,7 +528,7 @@ export async function enqueue(
   refresh?: { key: string; keyLimits: QueryLimits },
 ): Promise<Enqueued> {
   const { stored } = await checkRunRequest(deps, actor, workspaceId, request);
-  // Los límites pedidos se revisan ahora, contra el techo de las consultas largas.
+  // The requested limits are checked now, against the ceiling of long queries.
   narrowLimits({ ...deps.limits, timeoutMs: deps.jobTimeoutMs }, request.limits);
   const id = uuidv7();
   const { dataset } = stored;
@@ -566,9 +578,9 @@ export async function enqueue(
             await lockPerson(tx, actor.userId);
             return insert(tx);
           }, SLOT_ISOLATION)
-        : // Contar e insertar van en una transacción con el candado de la persona (el mismo del
-          // reparto de lugares): dos pedidos a la vez, en dos instancias, se ponen en fila y el
-          // segundo cuenta lo que dejó el primero. El tope no se pasa nunca, tampoco en el borde.
+        : // Counting and inserting go in a transaction with the person lock (the same as the
+          // slot sharing): two requests at once, on two instances, queue up and the second counts
+          // what the first left. The cap is never exceeded, not even at the edge.
           await inPersonLock(deps.db, actor.userId, async (tx) => {
             const [open] = await tx
               .select({ count: sql<number>`count(*)::int` })
@@ -588,18 +600,17 @@ export async function enqueue(
             }
             return insert(tx);
           });
-    // La señal de su familia, después de confirmar la consulta y fuera del candado de la persona
-    // (ADR 0118, segunda ronda, "El pedido y la señal"): si esta consulta va delante de la que la
-    // señal tenía (una de primer plano delante de un refresco, ADR 0111), la otra deja de retener
-    // aquí. La fila de la señal es una por familia en toda la instalación: esperarla con la persona
-    // tomada dejaba a sus otros pedidos detrás de la señal, y un pedido con cupo salía `person_busy`.
-    // Si no se escribe, la consulta ya está guardada y no se pierde nada: cada escritura arma la
-    // lista entera desde la cola, y la incluye la siguiente (la llamada que despierta este pedido
-    // o, en serverless, la próxima llamada de tareas).
-    // Cualquier error de esa escritura se anota y el pedido responde con su consulta: ya está
-    // confirmada, y responder un error haría creer que no. La anotación lleva la clase del error, y
-    // uno que no es un plazo vencido va como error, no como aviso: un error de programación no queda
-    // escondido detrás de un candado esperado de más.
+    // The signal of its family, after committing the query and outside the person lock (ADR 0118,
+    // second round, "El pedido y la señal"): if this query goes ahead of the one the signal had (a
+    // foreground one ahead of a refresh, ADR 0111), the other stops holding here. The signal row is
+    // one per family in the whole installation: waiting for it with the person taken left their other
+    // requests behind the signal, and a request with quota came out `person_busy`. If it is not
+    // written, the query is already saved and nothing is lost: each write builds the whole list from
+    // the queue, and the next one includes it (the call this request wakes or, in serverless, the
+    // next task call). Any error of that write is noted and the request answers with its query: it is
+    // already committed, and answering an error would make one believe otherwise. The note carries
+    // the class of the error, and one that is not an expired deadline goes as error, not as warning:
+    // a programming error does not stay hidden behind a lock waited too long.
     try {
       await requestSignal(deps.db, await signalInputFor(deps, deps.db, stored.connectionId));
     } catch (error) {
@@ -621,12 +632,13 @@ export async function enqueue(
     const max = refreshQueueMax(deps);
     try {
       queued = await deps.db.transaction(async (tx): Promise<Enqueued> => {
-        // Primera sentencia: vale para todo lo que sigue en la transacción (como en `query-slots`).
+        // First statement: it holds for everything that follows in the transaction (as in
+        // `query-slots`).
         await tx.execute(
           sql`select set_config('lock_timeout', ${`${REFRESH_LOCK_WAIT_MS}ms`}, true)`,
         );
-        // Primero la persona y después la conexión, como el reparto (ADR 0118): con la conexión tomada,
-        // la señal que se escribe abajo puede darle su lugar a este refresco si le toca.
+        // First the person and then the connection, like the sharing (ADR 0118): with the connection
+        // taken, the signal written below can give this refresh its slot if it is its turn.
         await lockPerson(tx, actor.userId);
         const [owner] = await tx
           .select({ id: connection.id })
@@ -634,7 +646,8 @@ export async function enqueue(
           .where(eq(connection.id, stored.connectionId))
           .for("no key update");
         if (!owner) throw new AppError("not_found", "Connection not found");
-        // Con el candado tomado: lo que cuenta esta sentencia ya incluye lo que dejó quien lo tuvo antes.
+        // With the lock taken: what this statement counts already includes what whoever had it before
+        // left.
         const [pending] = await tx
           .select({ count: sql<number>`count(*)::int` })
           .from(queryJob)
@@ -652,7 +665,7 @@ export async function enqueue(
           .onConflictDoNothing()
           .returning();
         if (row === undefined) return { kind: "duplicate" };
-        // La señal, el último candado, justo antes de confirmar.
+        // The signal, the last lock, just before committing.
         await writeSignal(tx, {
           ...(await signalInputFor(deps, tx, stored.connectionId)),
           held: new Set([stored.connectionId]),
@@ -662,9 +675,9 @@ export async function enqueue(
         return { kind: "queued", row };
       }, SLOT_ISOLATION);
     } catch (error) {
-      // La transacción entera se deshizo: ni la consulta ni la señal quedaron a medias. Un candado
-      // que no se soltó a tiempo o un interbloqueo (ADR 0118, "El orden de los candados") responden
-      // `busy`, nunca un error crudo.
+      // The whole transaction was undone: neither the query nor the signal were left halfway. A
+      // lock not released in time or a deadlock (ADR 0118, "El orden de los candados") answer
+      // `busy`, never a raw error.
       if (isLockTimeout(error) || isDeadlock(error)) return { kind: "busy" };
       throw error;
     }
@@ -681,30 +694,31 @@ export async function enqueue(
 }
 
 /**
- * Cuánto se espera, después de que terminó un refresco de una llave, antes de lanzar otro de la
- * misma (ADR 0111): a lo más uno por minuto por llave, sea cual sea cómo terminó. Es un límite de
- * frecuencia, no de seguridad: sin él, una fuente caída recibiría un intento por cada lector. Si
- * se equivoca, se refresca un poco antes o un poco después: nunca se pierde ni se daña nada.
+ * How long is waited, after a refresh of a key ended, before launching another of the same one (ADR
+ * 0111): at most one per minute per key, however it ended. It is a frequency limit, not a safety
+ * one: without it, a source that is down would receive an attempt for each reader. If it is wrong,
+ * it refreshes a little before or a little after: nothing is ever lost or damaged.
  */
 export const REFRESH_COOLDOWN_MS = 60_000;
 
 /**
- * Pide el refresco de lo vencido de una llave (ADR 0111): una consulta larga a nombre de quien
- * recibió lo vencido, con sus mismos valores y límites. Nunca lanza.
+ * Asks for the refresh of what expired for a key (ADR 0111): a long query in the name of whoever
+ * received the expired, with their same values and limits. It never throws.
  *
- * - `started`: quedó en la cola.
- * - `pending`: ya había un refresco de esta llave en cola o corriendo (lo dijo el índice único).
- * - `unavailable`: terminó otro hace menos de `REFRESH_COOLDOWN_MS`, la conexión ya tiene todos
- *   los refrescos pendientes que admite (`refreshQueueMax`), o no se pudo pedir.
+ * - `started`: it was left in the queue.
+ * - `pending`: there was already a refresh of this key queued or running (the unique index said
+ *   so).
+ * - `unavailable`: another ended less than `REFRESH_COOLDOWN_MS` ago, the connection already has
+ *   all the pending refreshes it admits (`refreshQueueMax`), or it could not be asked for.
  */
 export async function submitRefreshJob(
   deps: QueryJobDeps,
   input: RefreshInput,
 ): Promise<RefreshState> {
   try {
-    // Antes de revisar y sellar nada: ¿ya hay uno en cola o corriendo, o terminó hace poco? Solo
-    // es una mirada para no gastar trabajo en cada lector; el que decide si queda uno solo es el
-    // índice único, al insertar (`enqueue`).
+    // Before checking and sealing anything: is there already one queued or running, or did it end a
+    // little while ago? It is only a look so as not to spend work on each reader; what decides that
+    // only one remains is the unique index, on inserting (`enqueue`).
     const near = await deps.db
       .select({ status: queryJob.status })
       .from(queryJob)
@@ -763,7 +777,7 @@ async function findOwn(
       and(
         eq(queryJob.id, jobId),
         eq(queryJob.workspaceId, workspaceId),
-        // Los resultados dependen de quién pidió (variables de contexto): solo los ve esa persona.
+        // The results depend on who asked (context variables): only that person sees them.
         eq(queryJob.userId, actor.userId),
         or(isNull(queryJob.expiresAt), sql`${queryJob.expiresAt} > now()`),
       ),
@@ -775,8 +789,8 @@ async function findOwn(
 const notFound = () => new AppError("not_found", "Query job not found");
 
 /**
- * La persona con sus permisos de ahora, si todavía puede ejecutar consultas. Si no, sus consultas
- * largas no existen para ella.
+ * The person with their permissions of now, if they can still run queries. If not, their long
+ * queries do not exist for them.
  */
 async function assertStillQueries(
   deps: QueryJobDeps,
@@ -790,15 +804,15 @@ async function assertStillQueries(
   return current;
 }
 
-/** El estado de una consulta larga y, si terminó bien, su resultado. Solo para quien la pidió. */
+/** The state of a long query and, if it ended well, its result. Only for whoever asked for it. */
 export async function getQueryJob(
   deps: QueryJobDeps,
   actor: Actor,
   workspaceId: string,
   jobId: string,
 ): Promise<QueryJobView> {
-  // El resultado se vuelve a autorizar al pedirlo (revisión): quien ya no puede ejecutar
-  // consultas no sigue viendo lo que pidió antes. Para esa persona es como si no existiera.
+  // The result is authorized again on asking for it (review): whoever can no longer run queries
+  // does not keep seeing what they asked for before. For that person it is as if it did not exist.
   const current = await assertStillQueries(deps, actor, workspaceId);
   await failAbandoned(deps);
   const row = await findOwn(deps, actor, workspaceId, jobId);
@@ -813,34 +827,35 @@ export async function getQueryJob(
       details: { reason: "unreadable_result" },
     });
   }
-  // El resultado se armó con la decisión de acceso de ese momento. Si la regla cambió desde
-  // entonces, la persona no recibe lo guardado: tiene que volver a ejecutar (ADR 0032, "Para las
-  // tareas que siguen", tarea 11: quien recoge el resultado pasa por la misma decisión).
+  // The result was built with the access decision of that moment. If the rule changed since then,
+  // the person does not receive what was saved: they have to run again (ADR 0032, "Para las tareas
+  // que siguen", task 11: whoever collects the result goes through the same decision).
   if (!(await sameAccessToday(deps, current, workspaceId, stored.access))) {
     throw new AppError("conflict", "The access rules changed since this query ran", {
       details: { reason: "access_changed" },
     });
   }
-  // Las columnas y las filas ya se revisaron al guardarlas: aquí solo se les da la forma.
+  // The columns and rows were already checked on saving them: here they are only given the shape.
   const { saved, ...response } = stored.response;
   return viewOf(row, {
     ...(response as Omit<QueryRunResponse, "expiresAt" | "stale" | "refresh" | "saved">),
     saved: saved === null ? null : { ...saved, readAt: new Date(saved.readAt) },
     expiresAt: null,
-    // Una consulta larga nunca entrega lo vencido: lo suyo es siempre lo que acaba de leer, o lo vigente.
+    // A long query never delivers the expired: what is theirs is always what it just read, or the
+    // current.
     stale: false,
     refresh: null,
   });
 }
 
 /**
- * Pide cancelar una consulta larga. Si todavía no empezó, queda cancelada al instante. Si corre,
- * se marca: quien la corre mira la marca (cada segundo) y la corta en la fuente. Cancelar una
- * que ya terminó no hace nada.
+ * Asks to cancel a long query. If it has not started yet, it is cancelled at once. If it is
+ * running, it is marked: whoever runs it looks at the mark (every second) and cuts it in the
+ * source. Cancelling one that already ended does nothing.
  *
- * Pide lo mismo que verla: quien ya no puede ejecutar consultas no la encuentra. Si pierde
- * el permiso con una en la cola, falla sin tocar la fuente al autorizarse de nuevo; una que ya está
- * corriendo sigue hasta terminar o hasta su tiempo máximo (ADR 0034).
+ * It asks the same as seeing it: whoever can no longer run queries does not find it. If they lose
+ * the permission with one in the queue, it fails without touching the source on being authorized
+ * again; one already running goes on until it ends or until its maximum time (ADR 0034).
  */
 export async function cancelQueryJob(
   deps: QueryJobDeps,
@@ -851,10 +866,10 @@ export async function cancelQueryJob(
   await assertStillQueries(deps, actor, workspaceId);
   const row = await findOwn(deps, actor, workspaceId, jobId);
   if (row.status !== "queued" && row.status !== "running") return viewOf(row, null);
-  // Sin empezar y sin nadie que la tenga: se cierra aquí mismo. Si la señal la tenía, la lista se corta
-  // sola en ella (ya no está pendiente) hasta que quien corre la vuelva a escribir (ADR 0118).
-  // En `read committed`, como todas las transacciones de la cola (ADR 0118, "El orden de los
-  // candados"): no el nivel que la base traiga por omisión.
+  // Not started and with nobody holding it: it is closed right here. If the signal had it, the list is
+  // cut on its own at it (it is no longer pending) until whoever runs writes it again (ADR 0118). In
+  // `read committed`, like all the queue transactions (ADR 0118, "El orden de los candados"): not the
+  // level the database brings by default.
   const closed = await deps.db.transaction(async (tx) => {
     const [done] = await closeAndRelease(
       tx,
@@ -870,7 +885,7 @@ export async function cancelQueryJob(
             ),
           )
           .returning(),
-      // Una consulta en cola no tiene lugar; si quedó una fila con su número, se va con ella.
+      // A queued query has no slot; if a row with its number was left, it goes with it.
       (rows) => (rows.length > 0 ? [row.id] : []),
     );
     return done;
@@ -880,8 +895,8 @@ export async function cancelQueryJob(
     deps.logger.info("query.job.cancelled", { jobId: row.id, state: "queued" });
     return viewOf(closed, null);
   }
-  // Corriendo, o tomada hace un instante: se marca y se le avisa a quien la tenga. `run_after`
-  // adelantado hace que una fuente de trabajos largos lo vea en la llamada que viene.
+  // Running, or taken an instant ago: it is marked and whoever has it is told. `run_after` brought
+  // forward makes a long-job source see it on the next call.
   const [marked] = await deps.db
     .update(queryJob)
     .set({
@@ -899,9 +914,9 @@ export async function cancelQueryJob(
   return viewOf(after, null);
 }
 
-// ── Cerrar ─────────────────────────────────────────────────────────────────────────────
+// ── Close ─────────────────────────────────────────────────────────────────────────────
 
-/** Lo que queda en la fila cuando la consulta termina, de cualquier manera. */
+/** What stays in the row when the query ends, in any way. */
 function closedFields(deps: QueryJobDeps, status: "succeeded" | "failed" | "cancelled") {
   return {
     status,
@@ -915,10 +930,10 @@ function closedFields(deps: QueryJobDeps, status: "succeeded" | "failed" | "canc
 }
 
 /**
- * Cierra una consulta y suelta su lugar, en una transacción y en este orden: la consulta primero y
- * su lugar después (ADR 0118). El paso que toma el lugar de una consulta larga anota la
- * consulta antes de tocar la fila del lugar; con el orden al revés, un cierre y un paso a la vez se
- * esperarían el uno al otro. Lo usan `finish` y la cancelación.
+ * Closes a query and releases its slot, in one transaction and in this order: the query first and
+ * its slot after (ADR 0118). The step that takes the slot of a long query notes the query before
+ * touching the slot row; with the order reversed, a close and a step at once would wait for each
+ * other. `finish` and the cancellation use it.
  */
 async function closeAndRelease<T>(
   tx: DatabaseExecutor,
@@ -931,19 +946,19 @@ async function closeAndRelease<T>(
 }
 
 /**
- * Se soltó un lugar o se cerró una consulta: en modo servidor se despierta a la corredora (ADR 0118).
- * Va después de confirmar la transacción que soltó. La señal no se escribe aquí: una consulta que ya
- * no está pendiente corta la lista sola (nadie retiene detrás de ella), y quien corre la vuelve a
- * escribir. Nunca falla.
+ * A slot was released or a query was closed: in server mode the runner is woken (ADR 0118). It goes
+ * after committing the transaction that released. The signal is not written here: a query no longer
+ * pending cuts the list on its own (nobody holds behind it), and whoever runs writes it again. It
+ * never fails.
  */
 function wakeConnection(deps: QueryJobDeps): void {
   kickQueryJobs(deps);
 }
 
 /**
- * Suelta lugares. Se le pasa la transacción que cierra la consulta: cerrar y soltar son una sola
- * escritura. Si el proceso muere entre las dos, quedaría la consulta cerrada y el lugar
- * sin dueño hasta que venciera, quitándole un lugar a la conexión.
+ * Releases slots. It is given the transaction that closes the query: closing and releasing are a
+ * single write. If the process dies between the two, the query would be closed and the slot without
+ * an owner until it expired, taking a slot from the connection.
  */
 async function releaseSlots(db: DatabaseExecutor, slotIds: readonly (string | null)[]) {
   const ids = slotIds.filter((id): id is string => id !== null);
@@ -951,8 +966,8 @@ async function releaseSlots(db: DatabaseExecutor, slotIds: readonly (string | nu
 }
 
 /**
- * Cierra la consulta. Solo si sigue corriendo: una que otra llamada ya dio por interrumpida no
- * se reescribe como exitosa. Si se perdió la carrera, el resultado que quedó guardado se borra.
+ * Closes the query. Only if it is still running: one another call already gave as interrupted is
+ * not rewritten as successful. If the race was lost, the result that was saved is deleted.
  */
 async function finish(
   deps: QueryJobDeps,
@@ -960,12 +975,12 @@ async function finish(
   status: "succeeded" | "failed" | "cancelled",
   extra: { error?: PublicError; resultKey?: string } = {},
 ): Promise<void> {
-  // El lugar se suelta aunque otra llamada haya cerrado la consulta: es el de esta llamada. Las dos
-  // escrituras van en una transacción: o quedan las dos, o ninguna (y la consulta sigue abierta
-  // con su lugar anotado, que es lo que la limpieza de las interrumpidas sabe recoger).
+  // The slot is released even if another call closed the query: it is that of this call. The two
+  // writes go in a transaction: either both stay, or neither (and the query stays open with its
+  // slot noted, which is what the cleanup of the interrupted knows how to pick up).
   const closed = await deps.db.transaction(
     (tx) =>
-      // Su lugar lleva el número de la consulta (ADR 0118); `slotId` es el mismo.
+      // Its slot carries the number of the query (ADR 0118); `slotId` is the same.
       closeAndRelease(
         tx,
         () =>
@@ -982,8 +997,8 @@ async function finish(
   if (closed.length === 0) {
     deps.logger.warn("query.job.closed_elsewhere", { jobId: job.id, wanted: status });
     if (extra.resultKey !== undefined) {
-      // Otra llamada que recogió el mismo trabajo pudo cerrarla con este mismo archivo: ese es
-      // su resultado y no se borra (revisión). Solo se borra lo que quedó sin dueño.
+      // Another call that collected the same job may have closed it with this same file: that is
+      // its result and it is not deleted (review). Only what was left without an owner is deleted.
       const [now] = await deps.db
         .select({ resultKey: queryJob.resultKey })
         .from(queryJob)
@@ -995,7 +1010,7 @@ async function finish(
   }
 }
 
-/** Lo que el historial necesita de una consulta pedida que se cerró sin haber corrido bien. */
+/** What the history needs of a requested query that was closed without having run well. */
 interface ClosedRun {
   id: string;
   workspaceId: string;
@@ -1007,9 +1022,9 @@ interface ClosedRun {
 }
 
 /**
- * Deja en el historial una consulta que pasó la autorización y se cerró sin ejecutarse del todo
- * (ADR 0031, paso 9: una fila por cada ejecución autorizada). Sin los valores ni el dataset: la
- * consulta guardada ya no los tiene.
+ * Leaves in the history a query that passed authorization and was closed without fully running (ADR
+ * 0031, step 9: a row for each authorized run). Without the values or the dataset: the saved query
+ * no longer has them.
  */
 async function recordClosed(deps: QueryJobDeps, run: ClosedRun, error: PublicError) {
   const since = (run.startedAt ?? run.createdAt).getTime();
@@ -1035,12 +1050,12 @@ async function recordClosed(deps: QueryJobDeps, run: ClosedRun, error: PublicErr
 }
 
 /**
- * Las consultas que corrían enteras en una llamada que se cortó: no se vuelven a lanzar. Quien
- * las corría renovaba su toma; si dejó de hacerlo, se cortó.
+ * The queries that ran whole in a call that was cut: they are not launched again. Whoever ran them
+ * renewed their taking; if they stopped doing so, it was cut.
  *
- * Su lugar en la conexión no se suelta de inmediato: la fuente puede seguir con la consulta hasta
- * su tiempo máximo (en Postgres, `statement_timeout`), aunque nadie espere el resultado. Queda
- * ocupado hasta ese momento y se va solo (revisión).
+ * Its slot in the connection is not released immediately: the source may go on with the query up to
+ * its maximum time (in Postgres, `statement_timeout`), even if nobody waits for the result. It
+ * stays occupied until that moment and goes away on its own (review).
  */
 async function failAbandoned(deps: QueryJobDeps): Promise<number> {
   const lost = and(
@@ -1063,21 +1078,21 @@ async function failAbandoned(deps: QueryJobDeps): Promise<number> {
       })
       .from(queryJob)
       .where(lost);
-  // La pregunta barata, fuera de una transacción: casi siempre no hay ninguna.
+  // The cheap question, outside a transaction: almost always there is none.
   if ((await lostRows(deps.db)).length === 0) return 0;
   const error: PublicError = {
     code: "conflict",
     message: "The query was interrupted before it finished",
     details: { reason: "abandoned" },
   };
-  // Cerrar y soltar (o acortar) el lugar, en una transacción. Las filas se leen otra vez
-  // adentro y con su candado: el lugar que se suelta es el que tienen anotado al cerrar, no el que
-  // tenían al preguntar.
+  // Close and release (or shorten) the slot, in one transaction. The rows are read again inside and
+  // with their lock: the slot released is the one they have noted on closing, not the one they had on
+  // asking.
   //
-  // Salta las que otro tiene tomadas (ADR 0118, "El orden de los candados"): toma varias filas, y dos
-  // llamadas a la vez (dos instancias) podían tomarlas en órdenes distintos y esperarse la una a la
-  // otra. Una perdida que otro tiene (quien la cierra, o otra llamada que la da por perdida) se mira
-  // en la llamada siguiente. En `read committed`, como todas las transacciones de la cola.
+  // It skips those another has taken (ADR 0118, "El orden de los candados"): it takes several rows,
+  // and two calls at once (two instances) could take them in different orders and wait for each
+  // other. A lost one another has (whoever closes it, or another call that gives it as lost) is
+  // looked at on the next call. In `read committed`, like all the queue transactions.
   const { before, rows } = await deps.db.transaction(async (tx) => {
     const locked = await lostRows(tx).for("update", { of: queryJob, skipLocked: true });
     const done = await tx
@@ -1097,7 +1112,7 @@ async function failAbandoned(deps: QueryJobDeps): Promise<number> {
     for (const row of locked) {
       if (!closedNow.has(row.id) || row.slotId === null) continue;
       if (row.deadlineAt === null) {
-        // No llegó a tener tiempo fijado: la fuente no alcanzó a recibirla.
+        // It did not get to have a set time: the source did not get to receive it.
         await releaseSlots(tx, [row.slotId]);
       } else {
         await tx
@@ -1117,7 +1132,7 @@ async function failAbandoned(deps: QueryJobDeps): Promise<number> {
   return rows.length;
 }
 
-// ── La cola ────────────────────────────────────────────────────────────────────────────
+// ── The queue ────────────────────────────────────────────────────────────────────────────
 
 interface Claimed {
   id: string;
@@ -1133,12 +1148,14 @@ interface Claimed {
   startedAt: Date | null;
   deadlineAt: Date | null;
   cancelRequested: boolean;
-  /** Es el refresco de lo vencido de una llave de la caché (de segundo plano). */
+  /** It is the refresh of what expired for a cache key (background). */
   refresh: boolean;
   queryMaxConcurrent: number | null;
-  /** La hora de la base al tomarla. */
+  /** The database time on taking it. */
   now: Date;
-  /** Se queda esperando en el mismo proceso, o suelta la llamada entre una pregunta y otra. */
+  /**
+   * It stays waiting in the same process, or releases the call between one question and another.
+   */
   whole: boolean;
 }
 
@@ -1147,16 +1164,18 @@ export interface QueryJobsResult {
   succeeded: number;
   failed: number;
   cancelled: number;
-  /** Seguirán en otra llamada: la fuente aún trabaja, o la conexión no tenía lugar. */
+  /**
+   * They will go on in another call: the source is still working, or the connection had no slot.
+   */
   waiting: number;
   abandoned: number;
   expired: number;
 }
 
 export interface RunQueryJobsOptions {
-  /** Cuántas consultas enteras toma esta llamada, como máximo. */
+  /** How many whole queries this call takes, at most. */
   maxWhole?: number;
-  /** Cuántos intentos hace esta llamada, como máximo (cuenta los que no encuentran lugar). */
+  /** How many attempts this call makes, at most (it counts those that find no slot). */
   maxTotal?: number;
 }
 
@@ -1164,7 +1183,7 @@ function isAsync(deps: QueryJobDeps, connectorId: string): boolean {
   return deps.registry.get(connectorId)?.manifest.capabilities.includes("async_jobs") ?? false;
 }
 
-/** Los conectores instalados que lanzan trabajos en la fuente (`async_jobs`). */
+/** The installed connectors that launch jobs in the source (`async_jobs`). */
 function asyncConnectorIds(deps: QueryJobDeps): string[] {
   return deps.registry
     .list()
@@ -1172,7 +1191,7 @@ function asyncConnectorIds(deps: QueryJobDeps): string[] {
     .map((manifest) => manifest.id);
 }
 
-/** Lo que necesita quien escribe la señal de la familia de una conexión (ADR 0118, segunda ronda). */
+/** What whoever writes the signal of a connection's family needs (ADR 0118, second round). */
 async function signalInputFor(
   deps: QueryJobDeps,
   exec: DatabaseExecutor,
@@ -1198,30 +1217,30 @@ function signalInput(deps: QueryJobDeps, family: "whole" | "async"): SignalInput
 }
 
 /**
- * Toma lo que esté pendiente: dos instancias a la vez no toman la misma. Las consultas que corren
- * enteras y las de fuentes que lanzan trabajos se buscan aparte (revisión): muchas enteras en
- * espera no dejan sin turno a las otras, que solo piden unos segundos por llamada. En cada
- * familia, las consultas que pidió una persona van antes que los refrescos de lo vencido.
+ * Takes what is pending: two instances at once do not take the same one. The queries that run whole
+ * and those of sources that launch jobs are looked for apart (review): many whole ones waiting do
+ * not leave without a turn the others, which only ask for a few seconds per call. In each family,
+ * the queries a person asked for go before the refreshes of what expired.
  */
 async function claim(
   deps: QueryJobDeps,
   want: {
     family: "whole" | "async";
-    /** Solo lo que pidió una persona, solo los refrescos de lo vencido, o ambos. */
+    /** Only what a person asked for, only the refreshes of what expired, or both. */
     kind: "foreground" | "background" | "any";
     limit: number;
     /**
-     * Las activas de la señal, con la última toma que se les vio al elegirlas: se toman primero,
-     * aunque su próximo intento todavía no haya llegado (su lugar la está esperando), pero solo
-     * mientras nadie las haya vuelto a tomar desde entonces (`Elected`).
+     * The active ones of the signal, with the last taking seen on them on choosing them: they are
+     * taken first, even if their next attempt has not arrived yet (their slot is waiting for it),
+     * but only while nobody has taken them again since then (`Elected`).
      */
     elected?: Elected;
   },
 ): Promise<Claimed[]> {
   const asyncIds = asyncConnectorIds(deps);
   if (want.limit <= 0 || (want.family === "async" && asyncIds.length === 0)) return [];
-  // En `read committed`, como todas las transacciones de la cola (ADR 0118, "El orden de los
-  // candados"): cada sentencia ve lo que confirmaron las demás, y `skip locked` salta lo tomado.
+  // In `read committed`, like all the queue transactions (ADR 0118, "El orden de los candados"):
+  // each statement sees what the others committed, and `skip locked` skips what is taken.
   return deps.db.transaction(async (tx) => {
     const clock = await tx.execute<{ now: Date | string }>(sql`select now() as now`);
     const at = clock.rows[0]?.now;
@@ -1231,7 +1250,7 @@ async function claim(
       const claimable = and(
         or(
           eq(queryJob.status, "queued"),
-          // Una fuente que lanzó su trabajo: se sigue en cada llamada.
+          // A source that launched its job: it is followed on each call.
           and(eq(queryJob.status, "running"), isNotNull(queryJob.ticket)),
         ),
         preferred === undefined
@@ -1246,33 +1265,34 @@ async function claim(
             ? isNotNull(queryJob.refreshKey)
             : undefined,
       );
-      // El orden de la toma (`takeOrder`, el mismo con que se escribe la señal): por turnos entre
-      // personas (ADR 0114), y lo que pidió una persona antes que los refrescos de lo vencido (ADR
-      // 0111, "Cambios de la revisión"). "Hace más que no se le toma una" se mide con la última toma
-      // (`claimed_at`), haya encontrado lugar o no: con la primera, una consulta que vuelve a la cola
-      // sin lugar conservaba su puesto para siempre (revisión).
-      // `for update` no admite una ventana en la misma consulta: se eligen primero los candidatos,
-      // con holgura por si otra instancia ya tomó alguno, y después se toman con candado.
+      // The order of the taking (`takeOrder`, the same with which the signal is written): by turns
+      // between people (ADR 0114), and what a person asked for before the refreshes of what expired
+      // (ADR 0111, "Cambios de la revisión"). "Has gone longest without one of theirs being taken" is
+      // measured with the last taking (`claimed_at`), whether it found a slot or not: with the first
+      // one, a query that goes back to the queue without a slot kept its place forever (review).
+      // `for update` does not admit a window in the same query: the candidates are chosen first, with
+      // slack in case another instance already took one, and then they are taken with a lock.
       const candidates = await tx
         .select({ id: queryJob.id })
         .from(queryJob)
         .innerJoin(connection, eq(connection.id, queryJob.connectionId))
         .where(claimable)
         .orderBy(
-          // Primero la activa de la señal (ADR 0118): es la única que retiene un lugar, y ese lugar la
-          // espera a ella. Sin esto, con más consultas sin lugar que intentos por llamada, la que sí
-          // tiene lugar quedaba detrás de las que no, y el lugar se quedaba vacío.
+          // First the active one of the signal (ADR 0118): it is the only one that holds a slot, and
+          // that slot waits for it. Without this, with more queries without a slot than attempts per
+          // call, the one that does have a slot was left behind those that do not, and the slot stayed
+          // empty.
           ...(preferred === undefined ? [] : [sql`(${preferred}) desc`]),
           ...takeOrder(tx, family, asyncIds),
         )
         .limit(Math.max(limit * 4, limit + 20));
       const rank = new Map(candidates.map((candidate, index) => [candidate.id, index]));
       const ranked = [...rank.keys()];
-      // Solo se le pone candado a lo que se va a tomar: de a tandas, en el orden de los turnos, de
-      // tantas como falten. Con candado sobre todos los candidatos, otra llamada a la vez (otra
-      // instancia, o la que parte al pedirse una consulta) los saltaba todos y no tomaba nada,
-      // aunque hubiera trabajo de sobra (revisión). Lo que otra llamada ya tiene se salta, y se
-      // sigue con los candidatos que vienen.
+      // Only what is going to be taken is locked: in batches, in the order of the turns, of as many
+      // as are missing. With a lock over all the candidates, another call at once (another
+      // instance, or the one that starts on asking for a query) skipped them all and took nothing,
+      // even if there was plenty of work (review). What another call already has is skipped, and it
+      // goes on with the candidates that come next.
       const locked: {
         job: typeof queryJob.$inferSelect;
         connectorId: string;
@@ -1299,17 +1319,18 @@ async function claim(
 
     const taken: Claimed[] = [];
     for (const { job, connectorId, queryMaxConcurrent } of rows) {
-      // Una toma corta, que quien la corre renueva mientras vive (revisión).
+      // A short taking, which whoever runs it renews while alive (review).
       await tx
         .update(queryJob)
         .set({
           status: "running",
           leaseUntil: sql`now() + ${interval(HEARTBEAT_LEASE_MS)}`,
           startedAt: sql`coalesce(${queryJob.startedAt}, now())`,
-          // La última toma, encuentre lugar o no: es lo que ordena los turnos entre personas. Siempre
-          // mayor que la anterior de la misma consulta, aunque dos transacciones empiecen en el mismo
-          // microsegundo o el reloj de la base retroceda: así una toma nueva nunca deja el mismo valor,
-          // y la condición de la elegida (`electedSql`) es exacta. La fila ya tiene candado.
+          // The last taking, whether it finds a slot or not: it is what orders the turns between
+          // people. Always greater than the previous one of the same query, even if two transactions
+          // start in the same microsecond or the database clock goes back: that way a new taking never
+          // leaves the same value, and the condition of the chosen one (`electedSql`) is exact. The row
+          // already has a lock.
           claimedAt: sql`greatest(now(), ${queryJob.claimedAt} + interval '1 microsecond')`,
         })
         .where(eq(queryJob.id, job.id));
@@ -1338,17 +1359,18 @@ async function claim(
 }
 
 /**
- * Las activas que eligió una llamada al escribir la señal: su número y su última toma (`claimed_at` en
- * microsegundos, como texto exacto; `null` si nunca se tomó) tal como la vio al elegirla.
+ * The active ones a call chose on writing the signal: their number and their last taking (`claimed_at`
+ * in microseconds, as exact text; `null` if never taken) as it saw it on choosing it.
  */
 type Elected = ReadonlyMap<string, string | null>;
 
 /**
- * La condición de una elegida que nadie volvió a tomar desde que se la eligió: su `claimed_at` sigue
- * siendo el que se le vio. Cada toma lo deja estrictamente mayor que el anterior (`claim`), así que la
- * igualdad no depende de que dos tomas caigan en microsegundos distintos. Si esta misma llamada la
- * intentó y volvió a la cola sin lugar, o si otra instancia la tomó entretanto, ya no se la prefiere:
- * va por su turno y su `run_after`, como todas. Sin elegidas, `undefined`.
+ * The condition of a chosen one that nobody took again since it was chosen: its `claimed_at` is still
+ * the one seen on it. Each taking leaves it strictly greater than the previous one (`claim`), so the
+ * equality does not depend on two takings falling in different microseconds. If this same call tried
+ * it and it went back to the queue without a slot, or if another instance took it meanwhile, it is no
+ * longer preferred: it goes by its turn and its `run_after`, like all. Without chosen ones,
+ * `undefined`.
  */
 function electedSql(elected: Elected | undefined): SQL | undefined {
   if (elected === undefined || elected.size === 0) return undefined;
@@ -1364,10 +1386,10 @@ function electedSql(elected: Elected | undefined): SQL | undefined {
   );
 }
 
-/** Lo que dura cada pedido de la cola, para el registro y para la llamada de tareas. */
+/** How long each request of the queue lasts, for the log and for the task call. */
 type Outcome = "succeeded" | "failed" | "cancelled" | "waiting";
 
-/** Borra lo vencido: filas, y sus resultados del almacén. */
+/** Deletes what expired: rows, and their results from the store. */
 async function removeExpired(deps: QueryJobDeps): Promise<number> {
   const rows = await deps.db
     .delete(queryJob)
@@ -1383,8 +1405,8 @@ let lastOrphanSweep = 0;
 const ORPHAN_SWEEP_EVERY_MS = 10 * 60_000;
 
 /**
- * Archivos de resultados cuya fila ya no existe (se borró la conexión, y con ella sus consultas).
- * Se revisa cada diez minutos como mucho.
+ * Result files whose row no longer exists (the connection was deleted, and with it its queries). It
+ * is checked every ten minutes at most.
  */
 async function removeOrphans(deps: QueryJobDeps): Promise<void> {
   if (Date.now() - lastOrphanSweep < ORPHAN_SWEEP_EVERY_MS) return;
@@ -1406,23 +1428,22 @@ async function removeOrphans(deps: QueryJobDeps): Promise<void> {
 }
 
 /**
- * Lo que hace cada llamada de tareas con las consultas largas.
+ * What each task call does with the long queries.
  *
- * Cambia "una consulta entera por llamada" del ADR 0034 (ADR 0118): una llamada corre a lo más
- * `maxWhole` consultas enteras (una, de fábrica), pero un intento que no encuentra lugar en su
- * conexión no cuenta como esa corrida: la llamada sigue con el candidato siguiente, en el orden de los
- * turnos, hasta que una corra, no haya más, o los intentos lleguen a `maxTotal` (`JOBS_PER_TICK`,
- * contando también las fuentes con trabajos). Un intento nunca espera un lugar dentro de la llamada.
+ * It changes "one whole query per call" of ADR 0034 (ADR 0118): a call runs at most `maxWhole` whole
+ * queries (one, by default), but an attempt that finds no slot in its connection does not count as
+ * that run: the call goes on with the next candidate, in the order of the turns, until one runs, there
+ * are no more, or the attempts reach `maxTotal` (`JOBS_PER_TICK`, counting also the sources with
+ * jobs). An attempt never waits for a slot inside the call.
  *
- * - Al empezar, escribe y renueva la señal de cada familia (ADR 0118, segunda ronda) y se intenta
- *   primero a la activa: es la única que retiene un lugar, y ese lugar la espera a ella.
- * - Los refrescos tienen su intento propio: primero lo que pidió una persona, con a lo más un intento
- *   menos que el tope; si ninguna de primer plano corrió, sigue el tramo de refrescos con lo que queda
- *   (siempre uno, como mínimo). Si una de primer plano corrió, los refrescos esperan a la siguiente
- *   llamada (ADR 0111).
- * - En cuanto decidió sus intentos (cada uno tomó su lugar o se quedó sin él), y antes de esperar a
- *   que corran, vuelve a escribir la señal para la próxima oportunidad. En modo servidor, si quedó
- *   una activa y algo corrió, despierta a otra corredora para que la tome.
+ * - On starting, it writes and renews the signal of each family (ADR 0118, second round) and the
+ *   active one is tried first: it is the only one that holds a slot, and that slot waits for it.
+ * - The refreshes have their own attempt: first what a person asked for, with at most one attempt less
+ *   than the cap; if no foreground one ran, the refresh stretch follows with what is left (always one,
+ *   at least). If a foreground one ran, the refreshes wait for the next call (ADR 0111).
+ * - As soon as it decided its attempts (each one took its slot or was left without it), and before
+ *   waiting for them to run, it writes the signal again for the next chance. In server mode, if an
+ *   active one was left and something ran, it wakes another runner to take it.
  */
 export async function runQueryJobs(
   deps: QueryJobDeps,
@@ -1442,20 +1463,22 @@ export async function runQueryJobs(
   const families: ("whole" | "async")[] =
     asyncConnectorIds(deps).length > 0 ? ["whole", "async"] : ["whole"];
   /**
-   * Escribe y renueva la señal de las familias; devuelve sus activas. Nunca lanza. `attempted`: las que
-   * esta llamada intentó y no encontraron lugar en su conexión.
+   * Writes and renews the signal of the families; returns their active ones. It never throws.
+   * `attempted`: those this call tried and found no slot in their connection.
    */
   const signal = async (attempted?: ReadonlySet<string>): Promise<Elected> => {
     const active = new Map<string, string | null>();
     for (const family of families) {
       try {
         const written = await refreshSignal(deps.db, { ...signalInput(deps, family), attempted });
-        // Solo la que retiene para quien lee: con la última sin `last_granted`, nadie le guarda lugar,
-        // y preferirla la pasaría delante de los turnos sin la razón de la excepción a P4 (ADR 0118).
+        // Only the one that holds for whoever reads: with the last one without `last_granted`, nobody
+        // keeps a slot for it, and preferring it would pass it ahead of the turns without the reason
+        // of the exception to P4 (ADR 0118).
         const counted = countedActive(written);
         if (counted !== null) active.set(counted.id, counted.claimedMicros);
       } catch (error) {
-        // Sin señal nueva, la anterior vence sola: nada retiene más de su vigencia.
+        // Without a new signal, the previous one expires on its own: nothing holds longer than its
+        // validity.
         deps.logger.warn("query.job.signal_not_written", { family, error });
       }
     }
@@ -1463,9 +1486,12 @@ export async function runQueryJobs(
   };
   const elected = await signal();
   const done: Promise<Outcome>[] = [];
-  /** Las que esta llamada intentó y no encontraron lugar en su conexión. */
+  /** Those this call tried and found no slot in their connection. */
   const connectionFull = new Set<string>();
-  /** Corre una consulta: dice enseguida si tomó lugar (o se cerró), sin esperar a que termine. */
+  /**
+   * Runs a query: says right away whether it took a slot (or was closed), without waiting for it to
+   * end.
+   */
   const run = (job: Claimed): Promise<boolean> => {
     result.claimed += 1;
     let slotted: () => void = () => {};
@@ -1476,8 +1502,8 @@ export async function runQueryJobs(
       if (block === "connection") connectionFull.add(job.id);
     })
       .catch((error: unknown): Outcome => {
-        // Algo inesperado (la base, el almacén): la toma vence sola y se resuelve como cualquier
-        // llamada cortada. No se pierde en silencio.
+        // Something unexpected (the database, the store): the taking expires on its own and is
+        // resolved like any cut call. It is not lost in silence.
         deps.logger.error("query.job.work_failed", { jobId: job.id, error });
         return "waiting";
       })
@@ -1486,42 +1512,42 @@ export async function runQueryJobs(
         return value;
       });
     done.push(outcome);
-    // Corrió si tomó su lugar o si se cerró sin él (cancelada, ilegible): las dos cosas gastan la
-    // corrida de la llamada, como antes. Sin lugar no es correr.
+    // It ran if it took its slot or if it was closed without it (cancelled, unreadable): both
+    // things spend the run of the call, as before. Without a slot is not running.
     return Promise.race([hasSlot, outcome.then((value) => value !== "waiting")]);
   };
   const wholeLimit = Math.min(maxWhole, maxTotal);
-  // Las fuentes que lanzan trabajos piden unos segundos por llamada: van aparte, y a la vez.
+  // The sources that launch jobs ask for a few seconds per call: they go apart, and at once.
   const asyncRows = await claim(deps, {
     family: "async",
     kind: "any",
-    // Un intento queda para las consultas enteras. Con un solo intento en total (la corredora que
-    // parte al pedirse una consulta), las enteras van primero y las fuentes con trabajos, si no hubo
-    // ninguna (abajo).
+    // An attempt is left for the whole queries. With a single attempt in total (the runner that
+    // starts on asking for a query), the whole ones go first and the sources with jobs, if there was
+    // none (below).
     limit: maxTotal - (wholeLimit > 0 ? 1 : 0),
     elected,
   });
   const attemptsLeft = maxTotal - asyncRows.length;
-  /** Lo que corrió en la llamada, entre las dos familias. */
+  /** What ran in the call, between the two families. */
   let ranTotal = 0;
   const whole = async () => {
     if (wholeLimit <= 0) return;
     let attempts = 0;
     let ran = 0;
-    // Mientras ninguna de primer plano haya corrido, un intento queda para los refrescos (si el tope
-    // lo permite y las corridas enteras no lo piden todo). En cuanto una corre, la llamada ya usó
-    // su corrida y los refrescos esperan: el intento reservado ya no hace falta.
+    // While no foreground one has run, an attempt is left for the refreshes (if the cap allows it
+    // and the whole runs do not ask for it all). As soon as one runs, the call already used its run
+    // and the refreshes wait: the reserved attempt is no longer needed.
     const reserved = () => (ran === 0 && attemptsLeft > wholeLimit && attemptsLeft >= 2 ? 1 : 0);
-    // Un solo orden de candidatos: primero la activa de la señal (sea de primer plano o refresco: su
-    // lugar la espera), después lo de primer plano y por último los refrescos.
+    // A single order of candidates: first the active one of the signal (whether foreground or
+    // refresh: its slot waits for it), then the foreground and lastly the refreshes.
     for (const [kind, reserve] of [
       ["any", reserved],
       ["background", () => 0],
     ] as const) {
       if (ran >= wholeLimit) break;
       while (ran < wholeLimit && attempts < attemptsLeft - reserve()) {
-        // Se toman de a las que falten por correr, a la vez; las que no encuentran lugar se
-        // reponen con las siguientes, sin pasar de los intentos que caben.
+        // They are taken in as many as are left to run, at once; those that find no slot are
+        // replenished with the following ones, without going past the attempts that fit.
         const batch = await claim(deps, {
           family: "whole",
           kind,
@@ -1530,15 +1556,15 @@ export async function runQueryJobs(
         });
         if (batch.length === 0) break;
         attempts += batch.length;
-        // Sin lugar no es correr: la llamada sigue con los candidatos siguientes.
+        // Without a slot is not running: the call goes on with the next candidates.
         const decided = await Promise.all(batch.map(run));
         ran += decided.filter(Boolean).length;
       }
-      // Si una corrió, la llamada ya usó su corrida entera.
+      // If one ran, the call already used its whole run.
       if (ran > 0) break;
     }
     ranTotal += ran;
-    // Sin ninguna entera que intentar, el intento que quedaba va a las fuentes con trabajos.
+    // Without any whole one to try, the attempt that was left goes to the sources with jobs.
     if (attempts === 0) {
       const spare = await claim(deps, {
         family: "async",
@@ -1553,34 +1579,34 @@ export async function runQueryJobs(
     ranTotal += decided.filter(Boolean).length;
   });
   await Promise.all([decidedAsync, whole()]);
-  // Decididos los intentos, y antes de esperar a que corran: la señal para la próxima oportunidad.
+  // The attempts decided, and before waiting for them to run: the signal for the next chance.
   const next = await signal(connectionFull);
-  // En modo servidor, la próxima oportunidad es otra corredora: si algo corrió y quedó una activa,
-  // se la despierta ahora (si no hay corredoras libres, queda el despertar pendiente).
+  // In server mode, the next chance is another runner: if something ran and an active one was left,
+  // it is woken now (if there are no free runners, the wake is left pending).
   if (ranTotal > 0 && next.size > 0) kickQueryJobs(deps);
   await Promise.all(done);
-  // Lo vencido se limpia después de trabajar, para no demorar lo que espera.
+  // What expired is cleaned after working, so as not to delay what waits.
   result.expired = await removeExpired(deps).catch(() => 0);
   await removeOrphans(deps).catch(() => {});
   return result;
 }
 
-// ── En el proceso, sin esperar a la llamada de tareas ──────────────────────────────────
+// ── In the process, without waiting for the task call ──────────────────────────────────
 
-/** Cuántas llamadas propias corren a la vez en este proceso. */
+/** How many calls of its own run at once in this process. */
 let inFlight = 0;
 const MAX_LOCAL_RUNS = 8;
 /**
- * Alguien pidió despertar a la corredora con las `MAX_LOCAL_RUNS` ocupadas (ADR 0118, segunda ronda).
- * La primera que termina, después de descontarse, vuelve a llamar: el despertar no se pierde.
+ * Someone asked to wake the runner with `MAX_LOCAL_RUNS` busy (ADR 0118, second round). The first one
+ * to end, after subtracting itself, calls again: the wake is not lost.
  */
 let wakePending = false;
-/** Quienes esperan a que el proceso no tenga llamadas propias corriendo (`localRunsIdle`). */
+/** Those waiting for the process to have no calls of its own running (`localRunsIdle`). */
 const idleWaiters = new Set<() => void>();
 
 /**
- * Se cumple cuando el proceso no tiene ninguna llamada propia corriendo ni un despertar pendiente.
- * Sirve para apagar el proceso sin cortarlas, y a las pruebas para no dejarle trabajo a la siguiente.
+ * It is fulfilled when the process has no call of its own running or a wake pending. It serves to
+ * shut down the process without cutting them, and for tests so as not to leave work to the next one.
  */
 export function localRunsIdle(): Promise<void> {
   if (inFlight === 0 && !wakePending) return Promise.resolve();
@@ -1590,9 +1616,8 @@ export function localRunsIdle(): Promise<void> {
 }
 
 /**
- * En modo servidor el proceso sigue vivo después de responder: toma lo pedido de inmediato. En
- * serverless lo que corre después de responder se corta, así que lo toma la próxima llamada de
- * tareas. Nunca lanza.
+ * In server mode the process stays alive after responding: it takes what was asked immediately. In
+ * serverless what runs after responding is cut, so the next task call takes it. It never throws.
  */
 export function kickQueryJobs(deps: QueryJobDeps): void {
   if (!deps.resident) return;
@@ -1616,13 +1641,13 @@ export function kickQueryJobs(deps: QueryJobDeps): void {
     });
 }
 
-// ── Trabajar una consulta ──────────────────────────────────────────────────────────────
+// ── Work a query ──────────────────────────────────────────────────────────────
 
 function isCancelled(error: unknown): boolean {
   return isAppError(error) && error.details.reason === "cancelled";
 }
 
-/** El error del plazo de la consulta (`limitError("timeout", "time", …)`). */
+/** The error of the query deadline (`limitError("timeout", "time", …)`). */
 function isTimeLimit(error: unknown): boolean {
   return isAppError(error) && error.code === "source_error" && error.details.limit === "time";
 }
@@ -1650,10 +1675,10 @@ async function openRequest(deps: QueryJobDeps, job: Claimed): Promise<StoredRequ
 }
 
 /**
- * Trabaja una consulta tomada. `onSlot` se llama en cuanto tiene su lugar (antes de correrla): la
- * llamada escribe la señal de la próxima oportunidad sin esperar a que la consulta termine.
- * `onNoSlot` se llama si vuelve a la cola sin lugar, con la razón: si fue su conexión, la señal que
- * escribe la llamada deja concedido al refresco (ADR 0118, segunda ronda).
+ * Works a taken query. `onSlot` is called as soon as it has its slot (before running it): the call
+ * writes the signal of the next chance without waiting for the query to end. `onNoSlot` is called
+ * if it goes back to the queue without a slot, with the reason: if it was its connection, the
+ * signal the call writes leaves the refresh granted (ADR 0118, second round).
  */
 async function work(
   deps: QueryJobDeps,
@@ -1662,12 +1687,16 @@ async function work(
   onNoSlot: (block: SlotBlock) => void = () => {},
 ): Promise<Outcome> {
   const log = deps.logger.child({ jobId: job.id, workspaceId: job.workspaceId });
-  /** Si en esta llamada la consulta llegó a quien conduce su fuente, que detiene lo suyo. */
+  /**
+   * Whether in this call the query reached whoever drives its source, which stops what belongs to
+   * it.
+   */
   const driven = { reached: false };
   /**
-   * La consulta se cierra y su trabajo sigue en la fuente sin que nadie lo vaya a recoger: quien
-   * la pidió perdió el permiso o el acceso, o se borró el dataset, entre lanzar y recoger. Se
-   * detiene, en vez de dejarlo correr hasta su propio tiempo (revisión de la integración).
+   * The query is closed and its job goes on in the source without anyone going to collect it:
+   * whoever asked for it lost the permission or access, or the dataset was deleted, between
+   * launching and collecting. It is stopped, instead of letting it run up to its own time
+   * (integration review).
    */
   const stopOrphan = async (): Promise<void> => {
     if (job.ticket === null || driven.reached) return;
@@ -1680,14 +1709,15 @@ async function work(
   };
   const fail = async (error: PublicError, record = false): Promise<Outcome> => {
     await finish(deps, job, "failed", { error });
-    // Pasó la autorización al pedirse: si no llegó a ejecutarse bien, el historial lo cuenta.
+    // It passed authorization on being asked for: if it did not get to run well, the history counts
+    // it.
     if (record) await recordClosed(deps, job, error);
     log.warn("query.job.failed", { error });
     await stopOrphan();
     return "failed";
   };
 
-  // Cancelada antes de que la fuente supiera de ella: no hay nada que detener.
+  // Cancelled before the source knew of it: there is nothing to stop.
   if (job.cancelRequested && job.ticket === null) {
     await finish(deps, job, "cancelled");
     log.info("query.job.cancelled", { state: "before_start" });
@@ -1708,12 +1738,13 @@ async function work(
       true,
     );
   }
-  // El tiempo de toda la consulta: el techo de las largas, o menos si quien pidió lo bajó.
+  // The time of the whole query: the ceiling of the long ones, or less if whoever asked lowered it.
   const totalMs = Math.min(deps.jobTimeoutMs, request.limits?.timeoutMs ?? deps.jobTimeoutMs);
 
-  // El lugar en la conexión. Una consulta que ya lanzó su trabajo en la fuente lo conserva, si su
-  // fila sigue ahí: una que venció o se vació (la migración 0034 vacía los lugares) ya no es de
-  // nadie, y seguir sin lugar pasaría el tope de la conexión (ADR 0114).
+  // The slot in the connection. A query that already launched its job in the source keeps it, if
+  // its row is still there: one that expired or was emptied (migration 0034 empties the slots) no
+  // longer belongs to anyone, and going on without a slot would exceed the connection cap (ADR
+  // 0114).
   let slot =
     job.slotId !== null && (await slotExists(deps.db, job.slotId))
       ? slotById(deps.db, job.slotId, () => kickQueryJobs(deps))
@@ -1723,18 +1754,19 @@ async function work(
     const why: { block: SlotBlock } = { block: "connection" };
     slot = await acquireSlot(deps.db, job.connectionId, policy, {
       userId: job.userId,
-      // Lo que la consulta puede durar en la fuente, más un margen: ni más (revisión), ni menos.
+      // What the query can last in the source, plus a margin: no more (review), no less.
       holdMs: totalMs + LEASE_GRACE_MS + SLOT_MARGIN_MS,
       wait: false,
       background: job.refresh || isBackgroundRun(job.origin),
-      // Su turno es el de cuando se pidió (ADR 0114), y su lugar lleva su número. No se espera dentro
-      // de la llamada: sin lugar, se va sin dejar nada escrito. Si es la activa de la señal, quien
-      // espera en la cola directa ya le dejó el lugar (ADR 0118, segunda ronda).
+      // Its turn is that of when it was asked (ADR 0114), and its slot carries its number. It does
+      // not wait inside the call: without a slot, it leaves without leaving anything written. If it
+      // is the active one of the signal, whoever waits in the direct queue already left it the slot
+      // (ADR 0118, second round).
       turn: { id: job.id, arrivedAt: job.createdAt },
       afterRelease: () => kickQueryJobs(deps),
-      // Tomar el lugar y anotarlo en la consulta, en una sola transacción. Va antes de tocar
-      // la fila del lugar: consulta → lugar, el orden con que `finish` cierra una consulta, así que
-      // las dos no pueden esperarse la una a la otra.
+      // Taking the slot and noting it on the query, in a single transaction. It goes before
+      // touching the slot row: query → slot, the order in which `finish` closes a query, so the two
+      // cannot wait for each other.
       onTaken: async (tx, slotId) => {
         await tx.update(queryJob).set({ slotId }).where(eq(queryJob.id, job.id));
       },
@@ -1744,7 +1776,7 @@ async function work(
       logger: log,
     });
     if (slot === null) {
-      // Sin lugar: sigue en la cola. No se espera dentro de la llamada.
+      // Without a slot: it stays in the queue. It does not wait inside the call.
       if (Date.now() - job.createdAt.getTime() > deps.jobTimeoutMs) {
         return fail(
           {
@@ -1763,7 +1795,7 @@ async function work(
         .set({
           status: "queued",
           leaseUntil: null,
-          // Sin lugar: si apuntaba a uno que ya no existe, deja de apuntarle.
+          // Without a slot: if it pointed to one that no longer exists, it stops pointing to it.
           slotId: null,
           runAfter: sql`now() + ${interval(NO_SLOT_RETRY_MS)}`,
         })
@@ -1772,22 +1804,24 @@ async function work(
       return "waiting";
     }
   }
-  // Desde aquí, cerrar la consulta suelta este lugar.
+  // From here on, closing the query releases this slot.
   job.slotId = slot.id;
   onSlot();
 
-  // Cancelar: se mira la fila cada segundo, venga de donde venga el pedido. La misma vuelta
-  // renueva la toma y corta la consulta si otra llamada la cerró.
+  // Cancel: the row is looked at every second, wherever the request comes from. The same turn
+  // renews the taking and cuts the query if another call closed it.
   const controller = new AbortController();
   const asyncSource = isAsync(deps, job.connectorId);
-  // Una fuente que ya lanzó su trabajo hay que detenerla desde adentro: ahí se ve la marca.
+  // A source that already launched its job has to be stopped from inside: there the mark is seen.
   if (job.cancelRequested && !(asyncSource && job.ticket !== null)) controller.abort();
   const watcher = watchJob(deps, job.id, controller);
-  /** Si ya se le pasó la consulta al motor, que deja su propio rastro en el historial. */
+  /**
+   * Whether the query was already passed to the engine, which leaves its own trace in the history.
+   */
   let handedOver = false;
 
   try {
-    // Se fija cuándo se corta por tiempo la primera vez que tiene lugar, no mientras espera uno.
+    // When it is cut by time is set the first time it has a slot, not while it waits for one.
     const [timing] = await deps.db
       .update(queryJob)
       .set({
@@ -1808,7 +1842,7 @@ async function work(
     }
 
     const priorMs = Math.max(0, Date.now() - startedAt.getTime());
-    // Una fuente que ya lanzó su trabajo y pasó su tiempo necesita unos segundos para detenerlo.
+    // A source that already launched its job and went past its time needs a few seconds to stop it.
     const limits: LowerLimits = {
       ...request.limits,
       timeoutMs: Math.max(
@@ -1816,19 +1850,19 @@ async function work(
         remainingMs,
       ),
     };
-    /** Con qué decisión de acceso corrió: va con el resultado (ADR 0032, tarea 11). */
+    /** With what access decision it ran: it goes with the result (ADR 0032, task 11). */
     const ran: { access?: AccessStamp } = {};
     const runRequest: QueryRunRequest = {
-      // Lo que se revisó al pedirla. La decisión de acceso se vuelve a tomar al correr, con
-      // quien pidió como es hoy, igual que por el camino directo.
+      // What was checked on asking for it. The access decision is taken again on running, with
+      // whoever asked as they are today, the same as through the direct path.
       target: { kind: "stored", stored: request.target },
       params: request.params,
       limits,
-      // El umbral de aviso de la conexión se mira al correr: sin lo que aceptó quien pidió, una
-      // consulta cuya estimación lo alcanza no se ejecuta (ADR 0090).
+      // The warning threshold of the connection is looked at on running: without what whoever asked
+      // accepted, a query whose estimate reaches it does not run (ADR 0090).
       confirmRead: request.confirmRead,
-      // La página por la que se pidió (ADR 0183): el motor vuelve a comprobar, con la página de
-      // hoy, que su versión publicada declara el dataset.
+      // The page it was asked through (ADR 0183): the engine checks again, with today's page, that
+      // its published version declares the dataset.
       ...(request.page === undefined ? {} : { page: request.page }),
       origin: job.origin,
       signal: controller.signal,
@@ -1839,15 +1873,16 @@ async function work(
       onAccess: (stamp) => {
         ran.access = stamp;
       },
-      // Una consulta que ya lanzó su trabajo en la fuente en otra llamada no pasa por la caché:
-      // lo que recoja no se puede atar a la generación de invalidación de ahora, y un resultado
-      // guardado no detendría el trabajo que sigue corriendo (ADR 0041).
+      // A query that already launched its job in the source in another call does not go through the
+      // cache: what it collects cannot be tied to the invalidation generation of now, and a saved
+      // result would not stop the job that keeps running (ADR 0041).
       ...(job.ticket !== null
         ? { cache: "off" as const }
         : request.refresh === undefined
           ? {}
           : {
-              // El refresco de lo vencido (ADR 0111): guarda bajo la llave de quien lo recibió.
+              // The refresh of what expired (ADR 0111): it saves under the key of whoever received
+              // it.
               cache: "refresh" as const,
               cacheKeyLimits: request.refresh.keyLimits,
             }),
@@ -1863,21 +1898,21 @@ async function work(
     handedOver = true;
     const response = await runQuery(jobDeps, actor, job.workspaceId, runRequest);
     if (request.refresh !== undefined) {
-      // Lo que importaba ya quedó en la caché: no hay resultado de consulta larga que guardar ni
-      // nadie que lo recoja.
+      // What mattered was already left in the cache: there is no long query result to save and
+      // nobody to collect it.
       await watcher.stop();
       await finish(deps, job, "succeeded");
       log.info("query.job.refreshed", { rows: response.rows.length });
       return "succeeded";
     }
-    // Sin la decisión no se sabe a quién entregarlo después: no se guarda.
+    // Without the decision it is not known whom to deliver it to later: it is not saved.
     const { access } = ran;
     if (access === undefined) {
       throw new AppError("internal", "The query ran without its access stamp");
     }
     const key = resultKey(job.workspaceId, job.id);
-    // Lo que vale la caché (`expiresAt`) no es de este resultado: la consulta larga guarda el suyo
-    // por `QUERY_JOB_RESULT_HOURS`. Sin ese campo el archivo conserva la forma de siempre.
+    // How long the cache holds (`expiresAt`) is not of this result: the long query keeps its own
+    // for `QUERY_JOB_RESULT_HOURS`. Without that field the file keeps the usual shape.
     const { expiresAt: _cacheExpiry, stale: _stale, refresh: _refresh, ...kept } = response;
     const body = JSON.stringify({
       schemaVersion: QUERY_JOB_RESULT_VERSION,
@@ -1890,17 +1925,18 @@ async function work(
     log.info("query.job.succeeded", { rows: response.rows.length });
     return "succeeded";
   } catch (error) {
-    // Lo que sigue escribe el estado final: la vuelta de la fila ya no debe tocarlo.
+    // What follows writes the final state: the turn of the row must no longer touch it.
     await watcher.stop();
     if (error instanceof QueryRefreshSkipped) {
-      // Otro refresca esta llave, ya hay algo vigente o lo pedido ya no es de esa llave: no era
-      // necesario. No es una falla ni deja rastro en el historial.
+      // Another refreshes this key, there is already something current or what was asked is no
+      // longer of that key: it was not necessary. It is not a failure or leaves a trace in the
+      // history.
       await finish(deps, job, "succeeded");
       log.info("query.job.refresh_skipped", { reason: error.reason });
       return "succeeded";
     }
     if (isSuspended(error)) {
-      // Sigue en la fuente: se vuelve a preguntar en la próxima llamada, con el mismo lugar.
+      // It goes on in the source: it is asked again on the next call, with the same slot.
       await deps.db
         .update(queryJob)
         .set({ leaseUntil: null, runAfter: sql`now() + ${interval(RECHECK_AFTER_MS)}` })
@@ -1910,13 +1946,13 @@ async function work(
     if (isCancelled(error)) {
       await finish(deps, job, "cancelled");
       log.info("query.job.cancelled", { state: "running" });
-      // Cancelada antes de llegar a quien conduce la fuente (al abrir la sesión, por ejemplo).
+      // Cancelled before reaching whoever drives the source (on opening the session, for example).
       await stopOrphan();
       return "cancelled";
     }
     if (!handedOver && !isAppError(error)) {
-      // Algo inesperado entre tomar el lugar y ejecutar (la base, por ejemplo): se cierra y se
-      // suelta el lugar en vez de dejarlo tomado hasta que venza (revisión).
+      // Something unexpected between taking the slot and running (the database, for example): it is
+      // closed and the slot released instead of leaving it taken until it expires (review).
       log.error("query.job.start_failed", { error });
       return fail(
         {
@@ -1938,17 +1974,17 @@ function findCurrentActor(deps: QueryJobDeps, job: Claimed): Promise<Actor | nul
 }
 
 interface JobWatcher {
-  /** Deja de mirar, y espera a que termine la vuelta que esté en curso. */
+  /** Stops looking, and waits for the turn in course to end. */
   stop(): Promise<void>;
 }
 
 /**
- * Mira la fila cada segundo mientras la consulta corre (revisión):
- * - si pidieron cancelarla, o si otra llamada la cerró o ya no existe (se borró su conexión),
- *   activa la señal de quien la corre: la consulta se corta en la fuente en vez de seguir para
- *   nadie;
- * - si a la toma le queda poco, la renueva. Así una llamada viva nunca pierde su consulta, y una
- *   que se cortó se nota en a lo más `HEARTBEAT_LEASE_MS`.
+ * Looks at the row every second while the query runs (review):
+ * - if they asked to cancel it, or if another call closed it or it no longer exists (its connection
+ *   was deleted), it activates the signal of whoever runs it: the query is cut in the source
+ *   instead of going on for nobody;
+ * - if the taking has little left, it renews it. That way a live call never loses its query, and
+ *   one that was cut is noticed in at most `HEARTBEAT_LEASE_MS`.
  */
 function watchJob(deps: QueryJobDeps, jobId: string, controller: AbortController): JobWatcher {
   let stopped = false;
@@ -1963,12 +1999,12 @@ function watchJob(deps: QueryJobDeps, jobId: string, controller: AbortController
       .from(queryJob)
       .where(eq(queryJob.id, jobId));
     if (stopped) return;
-    // Otra llamada la cerró, o ya no existe: se corta.
+    // Another call closed it, or it no longer exists: it is cut.
     if (row?.status !== "running") {
       if (!controller.signal.aborted) controller.abort();
       return;
     }
-    // Pidieron cancelarla: se corta, y se sigue renovando mientras se detiene en la fuente.
+    // They asked to cancel it: it is cut, and it keeps being renewed while it stops in the source.
     if (row.cancelAt !== null && !controller.signal.aborted) controller.abort();
     if (row.renew === true) {
       await deps.db
@@ -2001,15 +2037,15 @@ function watchJob(deps: QueryJobDeps, jobId: string, controller: AbortController
   };
 }
 
-// ── Fuentes que lanzan trabajos y se recogen después ───────────────────────────────────
+// ── Sources that launch jobs and are collected later ───────────────────────────────────
 
 /**
- * Cómo se ejecuta contra una fuente con `async_jobs`: lanza el trabajo y guarda su comprobante
- * (solo la primera vez), pregunta si terminó, y le entrega al motor la sesión de la que recoge el
- * resultado. No ejecuta: el motor lee esa sesión con `executeQuery`, el mismo recorrido de
- * límites y normalización, y con la decisión de acceso de quien pidió (ADR 0032). Si la fuente
- * aún trabaja, en un proceso que no se queda vivo suelta la llamada (`QuerySuspended`) y la
- * sigue otra; en uno que sí, espera.
+ * How it runs against a source with `async_jobs`: it launches the job and saves its ticket (only
+ * the first time), asks whether it ended, and hands the engine the session from which it collects
+ * the result. It does not run: the engine reads that session with `executeQuery`, the same path of
+ * limits and normalization, and with the access decision of whoever asked (ADR 0032). If the source
+ * is still working, in a process that does not stay alive it releases the call (`QuerySuspended`)
+ * and another follows it; in one that does, it waits.
  */
 function asyncDriver(
   deps: QueryJobDeps,
@@ -2022,7 +2058,7 @@ function asyncDriver(
   const left = () => Math.max(0, deadline - performance.now());
   const stopGraceMs = deps.stopGraceMs ?? STOP_GRACE_MS;
   return async (input: DriverInput): Promise<DrivenSession> => {
-    // Desde aquí, detener el trabajo de la fuente es de este conductor.
+    // From here on, stopping the source job belongs to this driver.
     driven.reached = true;
     const { session, query, limits } = input;
     const { start, check, collect, stop } = session;
@@ -2034,10 +2070,10 @@ function asyncDriver(
     let ticket = job.ticket;
 
     /**
-     * Una llamada a la fuente con el plazo del trabajo, como el camino directo (`withinTime`).
-     * Se deja de esperar al cumplirse el plazo o al cancelar, conteste o no el conector, y la
-     * señal que recibe se activa en los dos casos. Si el plazo ya corría, lo gastado se
-     * descuenta y el error sigue diciendo el tiempo entero de la consulta.
+     * A call to the source with the job deadline, like the direct path (`withinTime`). It stops
+     * being waited for when the deadline expires or on cancelling, whether or not the connector
+     * answers, and the signal it receives is activated in both cases. If the deadline was already
+     * running, what was spent is discounted and the error still says the whole time of the query.
      */
     const within = <T>(
       work: (call: { signal: AbortSignal }) => Promise<T>,
@@ -2052,12 +2088,12 @@ function asyncDriver(
       );
 
     /**
-     * Detiene el trabajo en la fuente, esperando a lo más `stopGraceMs`: un conector que no
-     * contesta al detener no deja colgada la consulta, y el lugar de la conexión se suelta igual.
-     * Lo que no se alcanzó a detener corre hasta el plazo que se le dio al lanzarlo.
+     * Stops the job in the source, waiting at most `stopGraceMs`: a connector that does not answer
+     * on stopping does not leave the query hanging, and the connection slot is released all the
+     * same. What was not stopped in time runs up to the deadline it was given on launching it.
      */
     const stopSource = async (current: JobTicket) => {
-      // Un trabajo que ya terminó no es un error.
+      // A job that already ended is not an error.
       await withinTime(
         stopGraceMs,
         undefined,
@@ -2081,7 +2117,8 @@ function asyncDriver(
         if (estimated !== null && estimated > limits.maxBytesRead) {
           throw limitError("limit_exceeded", "bytes_read", limits.maxBytesRead);
         }
-        // El umbral de aviso de la conexión (ADR 0090): antes de lanzar el trabajo en la fuente.
+        // The warning threshold of the connection (ADR 0090): before launching the job in the
+        // source.
         input.confirmRead(estimated);
       }
       ticket = await within(
@@ -2092,8 +2129,8 @@ function asyncDriver(
               sql: query.sql,
               params: query.params,
               limits: {
-                // El tope que pediría el motor: sin tope si hay un filtro de filas, que si no
-                // cortaría las que la persona sí recibe (ADR 0032).
+                // The cap the engine would ask for: without a cap if there is a row filter, which
+                // otherwise would cut those the person does receive (ADR 0032).
                 maxRows: input.sourceMaxRows,
                 maxBatchRows: Math.min(BATCH_ROWS, input.sourceMaxRows),
                 timeoutMs: Math.max(1, Math.ceil(left())),
@@ -2102,9 +2139,9 @@ function asyncDriver(
             },
             call,
           ),
-        // Se dejó de esperar y el conector entregó su comprobante tarde: nadie lo guardó, y
-        // nadie más lo va a detener. Se detiene aquí, con una sesión nueva (la de esta consulta
-        // ya se cerró).
+        // It stopped being waited for and the connector delivered its ticket late: nobody saved it,
+        // and nobody else is going to stop it. It is stopped here, with a new session (that of this
+        // query was already closed).
         (lateTicket) => {
           void stopSourceJob(
             deps,
@@ -2118,7 +2155,7 @@ function asyncDriver(
         .set({ ticket })
         .where(and(eq(queryJob.id, job.id), eq(queryJob.status, "running")))
         .returning({ id: queryJob.id });
-      // Otra llamada la cerró mientras se lanzaba: el trabajo recién lanzado no es de nadie.
+      // Another call closed it while it was being launched: the job just launched is nobody's.
       if (saved.length === 0) {
         await stopSource(ticket);
         throw cancelledError();
@@ -2138,8 +2175,8 @@ function asyncDriver(
       try {
         state = await within((call) => check.call(session, ticket, call));
       } catch (error) {
-        // Cancelaron o se cumplió el plazo mientras se preguntaba: se detiene el trabajo de la
-        // fuente. Cualquier otro error es de la fuente y sigue su camino.
+        // They cancelled or the deadline expired while it was being asked: the source job is
+        // stopped. Any other error is the source's and goes its way.
         if (signal.aborted) {
           await stopSource(ticket);
           throw cancelledError();
@@ -2152,7 +2189,7 @@ function asyncDriver(
       await pause(Math.min(deps.checkPollMs ?? CHECK_POLL_MS, left()), signal);
     }
 
-    // El motor lee de aquí con `executeQuery`, con la decisión de acceso de quien pidió.
+    // The engine reads from here with `executeQuery`, with the access decision of whoever asked.
     const current = ticket;
     const collected: ConnectorSession = {
       close: () => session.close(),
@@ -2161,7 +2198,7 @@ function asyncDriver(
     };
     return {
       session: collected,
-      // Ya se estimó al lanzar: al recoger no se vuelve a estimar.
+      // It was already estimated on launching: on collecting it is not estimated again.
       capabilities: [],
       limits: { ...limits, timeoutMs: Math.max(1, Math.ceil(left())) },
     };

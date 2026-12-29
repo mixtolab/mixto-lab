@@ -1,31 +1,31 @@
 /**
- * El tema: los valores semánticos que un espacio puede cambiar. La interfaz toma de aquí todos
- * sus colores; ningún componente escribe un color propio. Las escalas que un tema no cambia están
- * en `theme-scales.ts` (ADR 0141).
+ * The theme: the semantic values that a workspace can change. The interface takes all its colors
+ * from here; no component writes a color of its own. The scales that a theme does not change are in
+ * `theme-scales.ts` (ADR 0141).
  *
- * Un tema guardado (versión 5) es **solo lo que cambia** respecto de un tema de fábrica, y dice de
- * cuál (`base`): lo que falta toma el valor de ese, así que un tema incompleto no rompe nada y uno
- * con cambios no se mueve cuando la app trae otro tema de fábrica (ADR 0276). Un tema sin cambios no
- * lleva base y sigue al de hoy. `resolveStoredTheme` los combina.
+ * A saved theme (version 5) is **only what changes** with respect to a factory theme, and says which
+ * one (`base`): what is missing takes the value of that one, so an incomplete theme breaks nothing
+ * and one with changes does not move when the app brings another factory theme (ADR 0276). A theme
+ * without changes has no base and follows today's. `resolveStoredTheme` combines them.
  *
- * El tema de fábrica de hoy es el del sistema de diseño aprobado el 26-dic-2026 (ADR 0222). Los de
- * antes quedan como fotos fijas: **Tinta** (`factoryThemeV2`, ADR 0146 y 0149) y la **base** del
- * ADR 0198 (`factoryThemeV3`).
+ * Today's factory theme is that of the design system approved on 26 December 2026 (ADR 0222). The
+ * earlier ones remain as fixed snapshots: **Tinta** (`factoryThemeV2`, ADR 0146 and 0149) and the
+ * **base** of ADR 0198 (`factoryThemeV3`).
  */
 import { z } from "zod";
 import { defineDocument, documentErrorReason, SCHEMA_VERSION_KEY } from "./documents";
 import { AppError } from "./errors";
 import { colorPrimitives, componentColors, DENSITIES, type Density } from "./theme-scales";
 
-// Ninguna expresión de este archivo lleva banderas: la copia congelada del esquema no las guarda,
-// así que no se usan.
+// No expression in this file has flags: the frozen copy of the schema does not store them, so they
+// are not used.
 
 // ---------------------------------------------------------------------------------------------
-// Versión 1: el tema entero, sin escalas. Publicada: no cambia.
+// Version 1: the whole theme, without scales. Published: it does not change.
 
 /**
- * Un color de la versión 1: hexadecimal (#rgb, #rrggbb, #rrggbbaa) u oklch(). Admite números mal
- * formados (`oklch(1..2 0 0)`) y así se publicó: la versión 2 tiene el suyo, `colorSchema`.
+ * A color of version 1: hexadecimal (#rgb, #rrggbb, #rrggbbaa) or oklch(). It admits badly formed
+ * numbers (`oklch(1..2 0 0)`) and was published like that: version 2 has its own, `colorSchema`.
  */
 const colorV1Schema = z
   .string()
@@ -80,9 +80,10 @@ export const themeTokensV1Schema = z
 export type ThemeTokensV1 = z.infer<typeof themeTokensV1Schema>;
 
 /**
- * El tema de fábrica con que se publicó la versión 1. Es una **foto fija**, escrita con literales:
- * la conversión a la versión 2 quita lo que sea igual a esto. Si siguiera al de fábrica actual,
- * cambiar un color de fábrica cambiaría lo que da la conversión de un tema ya guardado.
+ * The factory theme that version 1 was published with. It is a **fixed snapshot**, written with
+ * literals: the conversion to version 2 removes whatever is equal to this. If it followed the
+ * current factory one, changing a factory color would change what the conversion of an already
+ * saved theme gives.
  */
 export const defaultThemeTokensV1: ThemeTokensV1 = {
   light: {
@@ -139,9 +140,9 @@ export const defaultThemeTokensV1: ThemeTokensV1 = {
 };
 
 // ---------------------------------------------------------------------------------------------
-// Versión 2: solo diferencias, con las paletas y los colores de gráficos.
+// Version 2: differences only, with the palettes and the chart colors.
 
-/** Paleta categórica: series sin orden entre sí. */
+/** Categorical palette: series without order among themselves. */
 export const CHART_CATEGORICAL_TOKENS = [
   "chart1",
   "chart2",
@@ -151,7 +152,7 @@ export const CHART_CATEGORICAL_TOKENS = [
   "chart6",
 ] as const;
 
-/** Paleta secuencial: de poco a mucho. */
+/** Sequential palette: from little to a lot. */
 export const CHART_SEQUENTIAL_TOKENS = [
   "chartSequential1",
   "chartSequential2",
@@ -160,7 +161,7 @@ export const CHART_SEQUENTIAL_TOKENS = [
   "chartSequential5",
 ] as const;
 
-/** Paleta divergente: de un extremo al otro pasando por un centro neutro (el 3). */
+/** Diverging palette: from one end to the other through a neutral center (the 3). */
 export const CHART_DIVERGING_TOKENS = [
   "chartDiverging1",
   "chartDiverging2",
@@ -169,7 +170,7 @@ export const CHART_DIVERGING_TOKENS = [
   "chartDiverging5",
 ] as const;
 
-/** Ejes, grilla y aviso de un gráfico. */
+/** Axes, grid and tooltip of a chart. */
 export const CHART_CHROME_TOKENS = [
   "chartAxis",
   "chartAxisLabel",
@@ -179,7 +180,7 @@ export const CHART_CHROME_TOKENS = [
   "chartTooltipBorder",
 ] as const;
 
-/** Los colores de la versión 2. Publicada: no cambia. */
+/** The colors of version 2. Published: it does not change. */
 const V2_COLOR_TOKENS = [
   ...V1_COLOR_TOKENS,
   "shadow",
@@ -191,16 +192,16 @@ const V2_COLOR_TOKENS = [
 type V2ColorToken = (typeof V2_COLOR_TOKENS)[number];
 
 /**
- * La variación a favor y en contra. No son un estado: `success` y `danger` dicen que algo anduvo
- * bien o falló, y un tema puede querer el rojo de una falla distinto del de una baja.
+ * The change for and against. They are not a state: `success` and `danger` say that something went
+ * well or failed, and a theme may want the red of a failure to differ from that of a drop.
  */
 export const TREND_TOKENS = ["trendUp", "trendDown"] as const;
 
-/** Los colores de la versión 3. Publicada: no cambia. */
+/** The colors of version 3. Published: it does not change. */
 const V3_COLOR_TOKENS = [
   ...V2_COLOR_TOKENS,
   ...TREND_TOKENS,
-  /** El carril de una barra de avance: lo que falta para la meta. */
+  /** The track of a progress bar: what is left to reach the goal. */
   "chartTrack",
 ] as const;
 
@@ -208,11 +209,13 @@ type V3ColorToken = (typeof V3_COLOR_TOKENS)[number];
 
 export const THEME_COLOR_TOKENS = [
   ...V3_COLOR_TOKENS,
-  /** El borde de un campo: se distingue del fondo con 3:1, más que el filo de una tarjeta. */
+  /**
+   * The border of a field: it stands out from the background at 3:1, more than the edge of a card.
+   */
   "inputBorder",
-  /** El fondo de la barra lateral. */
+  /** The background of the sidebar. */
   "sidebar",
-  /** El fondo y el filo de la sección en que se está, dentro de la barra lateral. */
+  /** The background and edge of the section one is in, inside the sidebar. */
   "sidebarActive",
   "sidebarActiveBorder",
 ] as const;
@@ -223,15 +226,17 @@ export type ThemeColors = Record<ThemeColorToken, string>;
 export const THEME_MODES = ["light", "dark"] as const;
 export type ThemeMode = (typeof THEME_MODES)[number];
 
-/** Un número de CSS sin signo ni exponente: `62`, `0.19`, `.5`. Ni `.`, ni `1.`, ni `1..2`. */
+/** A CSS number without sign or exponent: `62`, `0.19`, `.5`. Neither `.`, nor `1.`, nor `1..2`. */
 const NUMBER = "(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)";
-/** Lo que CSS toma por espacio. Con otro (el de no separar), el navegador descarta el color. */
+/**
+ * What CSS takes as a space. With another (the non-breaking one), the browser discards the color.
+ */
 const SPACE = "[ \\t\\n\\r\\f]";
 const OKLCH = `oklch\\(${SPACE}*${NUMBER}%?${SPACE}+${NUMBER}${SPACE}+${NUMBER}(?:${SPACE}*/${SPACE}*${NUMBER}%?)?${SPACE}*\\)`;
 
 /**
- * Un color: hexadecimal (#rgb, #rrggbb, #rrggbbaa) u oklch() con números bien formados. Es el de
- * la versión 2 y el que usa la hoja; todo lo que admite lo admitía también la versión 1.
+ * A color: hexadecimal (#rgb, #rrggbb, #rrggbbaa) or oklch() with well-formed numbers. It is that
+ * of version 2 and the one the stylesheet uses; everything it admits version 1 admitted too.
  */
 export const colorSchema = z
   .string()
@@ -240,12 +245,12 @@ export const colorSchema = z
     "must be a hex color or oklch() with well-formed numbers",
   );
 
-/** Los colores que un tema de la versión 2 puede cambiar. Publicada: no cambia. */
+/** The colors a theme of version 2 can change. Published: it does not change. */
 const themeColorOverridesV2Schema = z
   .object(colorShape(V2_COLOR_TOKENS, colorSchema.optional()))
   .strict();
 
-/** Los colores que un tema de la versión 3 puede cambiar. Publicada: no cambia. */
+/** The colors a theme of version 3 can change. Published: it does not change. */
 const themeColorOverridesV3Schema = z
   .object(colorShape(V3_COLOR_TOKENS, colorSchema.optional()))
   .strict();
@@ -254,36 +259,37 @@ const themeColorOverridesSchema = z
   .object(colorShape(THEME_COLOR_TOKENS, colorSchema.optional()))
   .strict();
 
-/** Cualquier carácter que no es ASCII, unidad por unidad: sin banderas no hay `\p{L}`. */
+/** Any character that is not ASCII, unit by unit: without flags there is no `\p{L}`. */
 const NON_ASCII = "\\u0080-\\uFFFF";
-/** Una palabra de CSS: empieza con letra, `_` o no ASCII, con un guion inicial opcional. */
+/** A CSS word: it starts with a letter, `_` or non-ASCII, with an optional leading hyphen. */
 const FONT_WORD = `-?[A-Za-z_${NON_ASCII}][A-Za-z0-9_${NON_ASCII}-]*`;
-/** Lo que va dentro de las comillas: nunca una comilla, de ningún tipo, ni una barra invertida. */
+/** What goes inside quotes: never a quote, of any kind, nor a backslash. */
 const FONT_QUOTED = `[A-Za-z0-9 _.,${NON_ASCII}-]+`;
 /**
- * Palabras clave de CSS que, escritas sin comillas como una familia entera, no son una letra: el
- * navegador las lee como palabra clave y no aplica ninguna familia.
+ * CSS keywords that, written without quotes as a whole family, are not a font: the browser reads
+ * them as a keyword and applies no family.
  */
 const FONT_KEYWORDS = ["inherit", "initial", "unset", "revert", "revert-layer", "default"];
-/** Una palabra sin distinguir mayúsculas, escrita letra por letra porque no hay banderas. */
+/** A word case-insensitively, written letter by letter because there are no flags. */
 const anyCase = (word: string) =>
   word.replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`);
 /**
- * Lo que sigue no es una palabra clave sola: después de ella viene otra familia o el final. Así
- * `inherited`, `revert-layers` y `Default Sans` pasan, y `revert` no tapa a `revert-layer`.
+ * What follows is not a keyword on its own: after it comes another family or the end. So
+ * `inherited`, `revert-layers` and `Default Sans` pass, and `revert` does not hide `revert-layer`.
  */
 const NOT_A_KEYWORD = `(?!(?:${FONT_KEYWORDS.map(anyCase).join("|")}) *(?:,|$))`;
 const FONT_BARE = `${NOT_A_KEYWORD}${FONT_WORD}(?: +${FONT_WORD})*`;
 const FONT_FAMILY = `(?:"${FONT_QUOTED}"|'${FONT_QUOTED}'|${FONT_BARE})`;
 
 /**
- * Una lista de familias tipográficas: familias separadas por comas, cada una entera entre
- * comillas de un solo tipo o escrita como palabras sueltas que no sean una palabra clave de CSS.
+ * A list of font families: families separated by commas, each one whole inside quotes of a single
+ * kind or written as separate words that are not a CSS keyword.
  *
- * Es la **única** regla de letras: la hoja (`theme-css.ts` de la app) escribe una letra solo si
- * pasa este esquema, así que el tema no guarda una letra que la hoja descarte. Se lee como la lee
- * el navegador, familia por familia: una comilla que abre y no cierra se comería el resto de la
- * hoja, y esta expresión no la deja pasar ni cuando las de un tipo van dentro de las del otro.
+ * It is the **only** font rule: the stylesheet (the app's `theme-css.ts`) writes a font only if it
+ * passes this schema, so the theme does not store a font that the stylesheet discards. It is read
+ * the way the browser reads it, family by family: an opening quote that does not close would eat
+ * the rest of the stylesheet, and this expression does not let it through even when those of one
+ * kind go inside those of the other.
  */
 export const fontSchema = z
   .string()
@@ -294,53 +300,53 @@ export const fontSchema = z
     "must be a list of font families",
   );
 
-/** La versión 2. Publicada: no cambia. */
+/** Version 2. Published: it does not change. */
 export const themeTokensV2Schema = z
   .object({
     light: themeColorOverridesV2Schema.optional(),
     dark: themeColorOverridesV2Schema.optional(),
-    /** Radio base en píxeles. */
+    /** Base radius in pixels. */
     radius: z.number().min(0).max(32).optional(),
-    /** Unidad de la escala de espaciado, en píxeles. */
+    /** Unit of the spacing scale, in pixels. */
     spacingUnit: z.number().min(3).max(6).optional(),
     density: z.enum(DENSITIES).optional(),
     fontSans: fontSchema.optional(),
     fontMono: fontSchema.optional(),
     fontHeading: fontSchema.optional(),
     chartFont: fontSchema.optional(),
-    /** Tamaño del texto de un gráfico, en píxeles. */
+    /** Text size of a chart, in pixels. */
     chartFontSize: z.number().min(8).max(24).optional(),
   })
   .strict();
 
-/** Lo que guardaba la versión 2: lo que cambiaba respecto de Tinta. */
+/** What version 2 stored: what changed with respect to Tinta. */
 export type ThemeOverridesV2 = z.infer<typeof themeTokensV2Schema>;
 
-/** La versión 3: la 2 con la variación y el carril. Publicada: no cambia. */
+/** Version 3: 2 with the change and the track. Published: it does not change. */
 export const themeTokensV3Schema = z
   .object({
     light: themeColorOverridesV3Schema.optional(),
     dark: themeColorOverridesV3Schema.optional(),
-    /** Radio base en píxeles. */
+    /** Base radius in pixels. */
     radius: z.number().min(0).max(32).optional(),
-    /** Unidad de la escala de espaciado, en píxeles. */
+    /** Unit of the spacing scale, in pixels. */
     spacingUnit: z.number().min(3).max(6).optional(),
     density: z.enum(DENSITIES).optional(),
     fontSans: fontSchema.optional(),
     fontMono: fontSchema.optional(),
     fontHeading: fontSchema.optional(),
     chartFont: fontSchema.optional(),
-    /** Tamaño del texto de un gráfico, en píxeles. */
+    /** Text size of a chart, in pixels. */
     chartFontSize: z.number().min(8).max(24).optional(),
   })
   .strict();
 
-/** Lo que guardaba la versión 3: lo que cambiaba respecto de la base del ADR 0198. */
+/** What version 3 stored: what changed with respect to the base of ADR 0198. */
 export type ThemeOverridesV3 = z.infer<typeof themeTokensV3Schema>;
 
 /**
- * La versión 4: la 3 con el borde de los campos y la barra lateral. Su tema de fábrica es el del
- * ADR 0222. Publicada: no cambia.
+ * Version 4: 3 with the field border and the sidebar. Its factory theme is that of ADR 0222.
+ * Published: it does not change.
  */
 export const themeTokensV4Schema = themeTokensV3Schema
   .extend({
@@ -349,16 +355,16 @@ export const themeTokensV4Schema = themeTokensV3Schema
   })
   .strict();
 
-/** Los cambios de un tema: solo lo que difiere del tema de fábrica sobre el que se hizo. */
+/** The changes of a theme: only what differs from the factory theme it was made on. */
 export type ThemeOverrides = z.infer<typeof themeTokensV4Schema>;
 
 /**
- * La versión 5: los cambios van dentro de `custom`, junto con el número del tema de fábrica sobre el
- * que se hicieron (`base`). Así no se puede guardar un cambio sin decir su base. Sin `custom`, nadie
- * eligió nada y el tema sigue al de fábrica de hoy.
+ * Version 5: the changes go inside `custom`, along with the number of the factory theme they were
+ * made on (`base`). That way a change cannot be saved without saying its base. Without `custom`,
+ * nobody chose anything and the theme follows today's factory one.
  *
- * El esquema no dice qué bases existen: agregar un tema de fábrica no cambia la forma del documento.
- * Lo comprueba quien lo lee (`isFactoryThemeNumber`).
+ * The schema does not say which bases exist: adding a factory theme does not change the shape of the
+ * document. Whoever reads it checks it (`isFactoryThemeNumber`).
  */
 export const themeTokensV5Schema = z
   .object({
@@ -369,10 +375,10 @@ export const themeTokensV5Schema = z
   })
   .strict();
 
-/** Lo que se guarda en la base. */
+/** What is stored in the database. */
 export type StoredTheme = z.infer<typeof themeTokensV5Schema>;
 
-/** El tema completo, ya combinado con el de fábrica. */
+/** The complete theme, already combined with the factory one. */
 export interface ThemeTokens {
   light: ThemeColors;
   dark: ThemeColors;
@@ -386,16 +392,16 @@ export interface ThemeTokens {
   chartFontSize: number;
 }
 
-/** Todo lo que no es color. */
+/** Everything that is not color. */
 export type ThemeSetting = Exclude<keyof ThemeTokens, ThemeMode>;
 
 /**
- * Colores que, si el tema no los cambia, siguen a otro color del mismo modo: el aviso de un gráfico
- * y el resto de la interfaz cambian juntos.
+ * Colors that, if the theme does not change them, follow another color of the same mode: the
+ * tooltip of a chart and the rest of the interface change together.
  *
- * La grilla, el eje y sus rótulos seguían a otro hasta la versión 2. En la base nueva tienen valor
- * propio (grilla, eje y tinta 3 no coinciden con el velo, el filo ni la tinta 2), así que ya no
- * siguen a nadie: quien cambia `border` no mueve el eje del gráfico.
+ * The grid, the axis and its labels followed another until version 2. In the new base they have a
+ * value of their own (grid, axis and ink 3 do not match the veil, the edge or ink 2), so they no
+ * longer follow anyone: whoever changes `border` does not move the chart's axis.
  */
 export const COLOR_FOLLOWS = {
   chartTooltip: "surface",
@@ -403,7 +409,7 @@ export const COLOR_FOLLOWS = {
   chartTooltipBorder: "border",
 } as const satisfies Partial<Record<(typeof CHART_CHROME_TOKENS)[number], ThemeColorToken>>;
 
-/** A quién seguía cada color en la versión 2. Publicada: no cambia. */
+/** Who each color followed in version 2. Published: it does not change. */
 const COLOR_FOLLOWS_V2 = {
   chartAxis: "border",
   chartAxisLabel: "mutedForeground",
@@ -413,7 +419,7 @@ const COLOR_FOLLOWS_V2 = {
   chartTooltipBorder: "border",
 } as const satisfies Record<(typeof CHART_CHROME_TOKENS)[number], V2ColorToken>;
 
-/** Letras que, si el tema no las cambia, siguen a la del texto. */
+/** Fonts that, if the theme does not change them, follow the text one. */
 export const FONT_FOLLOWS = { fontHeading: "fontSans", chartFont: "fontSans" } as const;
 
 type BaseColorToken = Exclude<ThemeColorToken, keyof typeof COLOR_FOLLOWS>;
@@ -424,10 +430,10 @@ const isFollower = (token: ThemeColorToken): token is keyof typeof COLOR_FOLLOWS
 const { neutral, indigo, red, teal, orange, pink, amber, green, shade } = colorPrimitives;
 
 /**
- * Los colores del tema de fábrica 4 que no siguen a otro, tomados de la escala cruda (ADR 0222). El contenido
- * y las tarjetas van en blanco; `muted` es el neutro cálido de lo hundido, `accent` el velo de lo
- * que está bajo el cursor o elegido y `sidebar` el de la barra lateral, donde lo elegido es una
- * pieza blanca (en oscuro, la de una tarjeta) con su filo.
+ * The colors of factory theme 4 that do not follow another, taken from the raw scale (ADR 0222). The content
+ * and the cards go in white; `muted` is the warm neutral of what is sunken, `accent` the veil of what is
+ * under the cursor or chosen and `sidebar` that of the sidebar, where the chosen item is a white piece (in
+ * dark, that of a card) with its edge.
  */
 const factoryColorsV4: Record<ThemeMode, Record<BaseColorToken, string>> = {
   light: {
@@ -523,21 +529,21 @@ const factoryColorsV4: Record<ThemeMode, Record<BaseColorToken, string>> = {
 };
 
 const factorySettingsV4 = {
-  // El radio de un control; la hoja lleva 1,5 veces y una marca de dato, la mitad.
+  // The radius of a control; the sheet has 1.5 times and a data mark, half.
   radius: 6,
-  // El espacio va en múltiplos de 4.
+  // Space goes in multiples of 4.
   spacingUnit: 4,
   density: "comfortable",
-  // Geist y Geist Mono, servidas desde la app (ADR 0222). El nombre es el que les pone Next.
+  // Geist and Geist Mono, served from the app (ADR 0222). The name is the one Next gives them.
   fontSans: "Geist, system-ui, -apple-system, Segoe UI, sans-serif",
   fontMono: "GeistMono, ui-monospace, monospace",
   chartFontSize: 12,
 } as const satisfies Omit<ThemeTokens, ThemeMode | keyof typeof FONT_FOLLOWS>;
 
 // ---------------------------------------------------------------------------------------------
-// Conversión 1 → 2
+// Conversion 1 → 2
 
-/** Lo de `values` que no es igual a lo mismo en `base`. */
+/** What of `values` is not equal to the same in `base`. */
 function differences<T extends Record<string, unknown>>(values: T, base: T): Partial<T> {
   return Object.fromEntries(
     Object.entries(values).filter(([key, value]) => value !== base[key]),
@@ -550,7 +556,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 type Shape = Record<string, z.ZodType>;
 
-/** De `body`, las claves que `shape` conoce y cuyo valor es válido. Anota las demás. */
+/** From `body`, the keys that `shape` knows and whose value is valid. It notes down the others. */
 function keepKnown(
   body: Record<string, unknown>,
   shape: Shape,
@@ -567,9 +573,9 @@ function keepKnown(
 }
 
 /**
- * De un tema, los tokens que la forma de una versión admite: los ajustes de `settingShape` y los
- * colores de `colorShapeOfVersion` en cada modo. Los demás se anotan con su nombre, como
- * `fontSans` o `light.primary`.
+ * From a theme, the tokens that the shape of a version admits: the settings of `settingShape` and
+ * the colors of `colorShapeOfVersion` in each mode. The others are noted with their name, like
+ * `fontSans` or `light.primary`.
  */
 function keepTokens(
   body: Record<string, unknown>,
@@ -592,13 +598,13 @@ function keepTokens(
 }
 
 /**
- * La versión 1 guardaba el tema entero. La 2 guarda solo lo que difiere del tema de fábrica de la
- * versión 1; lo igual vuelve a seguir al de fábrica.
+ * Version 1 stored the whole theme. Version 2 stores only what differs from the factory theme of
+ * version 1; what is equal goes back to following the factory one.
  *
- * La 2 es más estricta que la 1 con las letras y con `oklch()`. Un token de la 1 que la 2 no
- * admite **se suelta** y se devuelve su nombre en `dropped`: el resto del tema se conserva y ese
- * token vuelve al de fábrica. Se filtra contra la forma de la 2, token por token, así que la
- * conversión no puede dar un documento que la 2 rechace.
+ * Version 2 is stricter than 1 with fonts and with `oklch()`. A token of 1 that 2 does not admit
+ * **is dropped** and its name is returned in `dropped`: the rest of the theme is kept and that
+ * token goes back to the factory one. It is filtered against the shape of 2, token by token, so the
+ * conversion cannot give a document that 2 rejects.
  */
 function convertV1(v1: ThemeTokensV1): { overrides: ThemeOverridesV2; dropped: string[] } {
   const { light, dark, ...settings } = v1;
@@ -614,7 +620,7 @@ function convertV1(v1: ThemeTokensV1): { overrides: ThemeOverridesV2; dropped: s
     themeColorOverridesV2Schema.shape,
     dropped,
   );
-  // Un modo sin cambios no se guarda.
+  // A mode without changes is not stored.
   for (const mode of THEME_MODES) {
     const colors = kept[mode];
     if (isRecord(colors) && Object.keys(colors).length === 0) delete kept[mode];
@@ -622,21 +628,21 @@ function convertV1(v1: ThemeTokensV1): { overrides: ThemeOverridesV2; dropped: s
   return { overrides: themeTokensV2Schema.parse(kept), dropped };
 }
 
-/** La conversión publicada de la versión 1 a la 2. Lo que suelta lo nombra `readStoredTheme`. */
+/** The published conversion from version 1 to 2. What it drops is named by `readStoredTheme`. */
 function upgradeV1(previous: unknown): ThemeOverridesV2 {
   return convertV1(themeTokensV1Schema.parse(previous)).overrides;
 }
 
 // ---------------------------------------------------------------------------------------------
-// Conversión 2 → 3
+// Conversion 2 → 3
 
 type BaseColorTokenV2 = Exclude<V2ColorToken, keyof typeof COLOR_FOLLOWS_V2>;
 
 /**
- * El tema de fábrica con que se publicó la versión 2: Tinta (ADR 0146 y 0149). Es una **foto
- * fija**, escrita con literales, igual que `defaultThemeTokensV1`: un tema de la versión 2 guardaba
- * solo lo que difería de esto, y para saber cómo se veía hay que completarlo con esto, no con el
- * tema de fábrica de hoy. La lista de sus valores es `docs/brand/mockup/values.md`.
+ * The factory theme that version 2 was published with: Tinta (ADR 0146 and 0149). It is a **fixed
+ * snapshot**, written with literals, just like `defaultThemeTokensV1`: a version 2 theme stored
+ * only what differed from this, and to know how it looked it has to be completed with this, not
+ * with today's factory theme. The list of its values is `docs/brand/mockup/values.md`.
  */
 export const factoryThemeV2 = {
   light: {
@@ -726,7 +732,7 @@ export const factoryThemeV2 = {
   chartFontSize: number;
 };
 
-/** Los ajustes que no son color ni letra que sigue a otra. */
+/** The settings that are neither color nor a font that follows another. */
 const PLAIN_SETTINGS = [
   "radius",
   "spacingUnit",
@@ -736,7 +742,7 @@ const PLAIN_SETTINGS = [
   "chartFontSize",
 ] as const;
 
-/** Los colores de un modo como se veían con la versión 2: lo guardado sobre Tinta. */
+/** The colors of a mode as they looked with version 2: what is stored over Tinta. */
 function resolveColorsV2(
   mode: ThemeMode,
   own: NonNullable<ThemeOverridesV2[ThemeMode]>,
@@ -755,22 +761,23 @@ function resolveColorsV2(
 }
 
 /**
- * La versión 2 guardaba lo que difería de Tinta; la 3, lo que difiere de la base nueva.
+ * Version 2 stored what differed from Tinta; 3, what differs from the new base.
  *
- * - Un tema **sin ningún cambio** sigue sin cambios: nadie lo eligió, y pasa a la base nueva.
- * - Un tema **con algún cambio** conserva el aspecto que tenía, entero: se completa con Tinta y se
- *   guarda **todo**, también lo que hoy coincide con la base nueva. Si solo se copiaran sus
- *   cambios, quedaría una mezcla de la base nueva con colores pensados para Tinta que nadie eligió.
+ * - A theme **without any change** stays without changes: nobody chose it, and it moves to the new
+ *   base.
+ * - A theme **with some change** keeps the look it had, whole: it is completed with Tinta and
+ *   **everything** is stored, also what today matches the new base. If only its changes were
+ *   copied, a mix of the new base with colors meant for Tinta that nobody chose would be left.
  *
- * El resultado no depende del tema de fábrica de hoy: si mañana cambia un valor de fábrica, un tema
- * convertido sigue viéndose igual, y lo que entrega esta conversión para un documento dado no
- * cambia (su ejemplo en `fixtures/theme` queda fijo).
+ * The result does not depend on today's factory theme: if a factory value changes tomorrow, a
+ * converted theme keeps looking the same, and what this conversion delivers for a given document
+ * does not change (its example in `fixtures/theme` stays fixed).
  *
- * Lo que la versión 2 no tenía se llena con lo que entonces hacía ese trabajo: la variación usaba
- * `success` y `danger`, y el carril, el atenuado.
+ * What version 2 did not have is filled with what did that job then: the change used `success` and
+ * `danger`, and the track, the muted one.
  */
 function convertV2(v2: ThemeOverridesV2): ThemeOverridesV3 {
-  // Sin cambios: ni un ajuste ni un color en ningún modo. Un modo vacío no es un cambio.
+  // Without changes: neither a setting nor a color in any mode. An empty mode is not a change.
   const { light, dark, ...settings } = v2;
   const untouched =
     Object.keys(settings).length === 0 &&
@@ -787,8 +794,8 @@ function convertV2(v2: ThemeOverridesV2): ThemeOverridesV3 {
       trendDown: seen.danger,
       chartTrack: seen.muted,
     };
-    // Lo que en la 3 sigue a otro se guarda solo si el tema lo había cambiado: si no, sigue al
-    // mismo color que antes, que ya queda con su valor de entonces.
+    // What in 3 follows another is stored only if the theme had changed it: otherwise, it follows
+    // the same color as before, which is already left with its value from then.
     for (const follower of Object.keys(COLOR_FOLLOWS) as (keyof typeof COLOR_FOLLOWS)[]) {
       if (own[follower] === undefined) delete before[follower];
     }
@@ -798,25 +805,25 @@ function convertV2(v2: ThemeOverridesV2): ThemeOverridesV3 {
     converted,
     Object.fromEntries(PLAIN_SETTINGS.map((key) => [key, v2[key] ?? factoryThemeV2[key]])),
   );
-  // Las letras que siguen a la del texto se guardan solo si el tema las había elegido.
+  // The fonts that follow the text one are stored only if the theme had chosen them.
   if (v2.fontHeading !== undefined) converted.fontHeading = v2.fontHeading;
   if (v2.chartFont !== undefined) converted.chartFont = v2.chartFont;
   return themeTokensV3Schema.parse(converted);
 }
 
-/** La conversión publicada de la versión 2 a la 3. */
+/** The published conversion from version 2 to 3. */
 function upgradeV2(previous: unknown): ThemeOverridesV3 {
   return convertV2(themeTokensV2Schema.parse(previous));
 }
 
 // ---------------------------------------------------------------------------------------------
-// Conversión 3 → 4
+// Conversion 3 → 4
 
 type BaseColorTokenV3 = Exclude<V3ColorToken, keyof typeof COLOR_FOLLOWS>;
 
 /**
- * El tema de fábrica con que se publicó la versión 3: la base del ADR 0198 y 0214. **Foto fija**,
- * escrita con literales, como `factoryThemeV2`.
+ * The factory theme that version 3 was published with: the base of ADR 0198 and 0214. **Fixed
+ * snapshot**, written with literals, like `factoryThemeV2`.
  */
 export const factoryThemeV3 = {
   light: {
@@ -918,7 +925,7 @@ export const factoryThemeV3 = {
   chartFontSize: number;
 };
 
-/** Los colores de un modo como se veían con la versión 3: lo guardado sobre su tema de fábrica. */
+/** The colors of a mode as they looked with version 3: what is stored over its factory theme. */
 function resolveColorsV3(
   mode: ThemeMode,
   own: NonNullable<ThemeOverridesV3[ThemeMode]>,
@@ -937,11 +944,11 @@ function resolveColorsV3(
 }
 
 /**
- * La versión 3 guardaba lo que difería de la base; la 4, lo que difiere del tema del ADR 0222. La
- * regla es la del ADR 0213: sin ningún cambio, el tema pasa al de fábrica de hoy; con algún cambio,
- * conserva el aspecto que tenía y se guarda **todo**. Lo que la versión 3 no tenía toma lo que
- * entonces hacía ese trabajo: el borde de un campo, el filo; la barra lateral, la hoja; y la
- * sección elegida de la barra, el acento, sin filo propio.
+ * Version 3 stored what differed from the base; 4, what differs from the theme of ADR 0222. The
+ * rule is that of ADR 0213: without any change, the theme moves to today's factory one; with some
+ * change, it keeps the look it had and **everything** is stored. What version 3 did not have takes
+ * what did that job then: the border of a field, the edge; the sidebar, the sheet; and the chosen
+ * section of the bar, the accent, without an edge of its own.
  */
 function convertV3(v3: ThemeOverridesV3): ThemeOverrides {
   const { light, dark, ...settings } = v3;
@@ -975,21 +982,21 @@ function convertV3(v3: ThemeOverridesV3): ThemeOverrides {
   return themeTokensV4Schema.parse(converted);
 }
 
-/** La conversión publicada de la versión 3 a la 4. */
+/** The published conversion from version 3 to 4. */
 function upgradeV3(previous: unknown): ThemeOverrides {
   return convertV3(themeTokensV3Schema.parse(previous));
 }
 
 // ---------------------------------------------------------------------------------------------
-// Los temas de fábrica publicados y cómo se combinan con lo guardado
+// The published factory themes and how they are combined with what is stored
 
-/** Un tema de fábrica: un valor para todo lo que no sigue a otro. */
+/** A factory theme: a value for everything that does not follow another. */
 export interface FactoryTheme extends Omit<ThemeTokens, ThemeMode | keyof typeof FONT_FOLLOWS> {
   light: Record<BaseColorToken, string>;
   dark: Record<BaseColorToken, string>;
 }
 
-/** Los colores de la base del ADR 0198 con lo que la versión 4 agregó, como lo hacía entonces. */
+/** The colors of the base of ADR 0198 with what version 4 added, as it was done then. */
 function withV4Colors(colors: Record<BaseColorTokenV3, string>): Record<BaseColorToken, string> {
   return {
     ...colors,
@@ -1000,7 +1007,7 @@ function withV4Colors(colors: Record<BaseColorTokenV3, string>): Record<BaseColo
   };
 }
 
-/** Los colores de Tinta con lo que las versiones 3 y 4 agregaron, como lo hacía entonces. */
+/** The colors of Tinta with what versions 3 and 4 added, as it was done then. */
 function tintaColors(mode: ThemeMode): Record<BaseColorToken, string> {
   const colors = factoryThemeV2[mode];
   return withV4Colors({
@@ -1015,16 +1022,16 @@ function tintaColors(mode: ThemeMode): Record<BaseColorToken, string> {
 }
 
 /**
- * Los temas de fábrica publicados, por su número. Un tema guardado con cambios nombra uno en `base`
- * y se dibuja sobre ese hasta que alguien acepta otro (ADR 0276).
+ * The published factory themes, by their number. A saved theme with changes names one in `base` and is
+ * drawn over that one until someone accepts another (ADR 0276).
  *
- * El número es del tema de fábrica, no de la versión del documento: calzan hasta el 4 porque antes
- * cada tema nuevo venía con una versión. El 1 no está porque ningún tema se quedó sobre él: la
- * conversión de la versión 1 los pasaba a Tinta (ADR 0149).
+ * The number belongs to the factory theme, not to the document version: they match up to 4 because
+ * earlier each new theme came with a version. 1 is not there because no theme stayed on it: the
+ * conversion of version 1 moved them to Tinta (ADR 0149).
  *
- * **Uno publicado no cambia nunca.** Para cambiar cualquier valor de fábrica se agrega un número,
- * se deja el anterior escrito con literales y se sube `CURRENT_FACTORY_THEME`. Lo hace cumplir
- * `theme-factory.test.ts`, que los compara con sus copias congeladas de `packages/core/factory-themes`.
+ * **A published one never changes.** To change any factory value a number is added, the previous one is
+ * left written with literals and `CURRENT_FACTORY_THEME` is raised. `theme-factory.test.ts` enforces
+ * it, which compares them with their frozen copies in `packages/core/factory-themes`.
  */
 export const FACTORY_THEMES = {
   2: { ...factoryThemeV2, light: tintaColors("light"), dark: tintaColors("dark") },
@@ -1038,10 +1045,10 @@ export const FACTORY_THEMES = {
 
 export type FactoryThemeNumber = keyof typeof FACTORY_THEMES;
 
-/** El tema de fábrica de hoy: el que ve un espacio que no cambió nada. */
+/** Today's factory theme: the one a workspace that changed nothing sees. */
 export const CURRENT_FACTORY_THEME = 4 satisfies FactoryThemeNumber;
 
-/** Si esta app conoce ese tema de fábrica. Uno que no conoce lo guardó una app más nueva. */
+/** Whether this app knows that factory theme. One it does not know was saved by a newer app. */
 export function isFactoryThemeNumber(value: unknown): value is FactoryThemeNumber {
   return typeof value === "number" && Object.hasOwn(FACTORY_THEMES, value);
 }
@@ -1057,14 +1064,14 @@ function resolveColors(
   for (const token of THEME_COLOR_TOKENS) {
     if (!isFollower(token)) colors[token] = own[token] ?? base[token];
   }
-  // En una segunda vuelta: los que siguen a otro necesitan que ese ya esté.
+  // In a second pass: those that follow another need that one to be there already.
   for (const token of THEME_COLOR_TOKENS) {
     if (isFollower(token)) colors[token] = own[token] ?? colors[COLOR_FOLLOWS[token]];
   }
   return colors;
 }
 
-/** Combina unos cambios con el tema de fábrica sobre el que se hicieron; sin decirlo, el de hoy. */
+/** Combines some changes with the factory theme they were made on; without saying it, today's. */
 export function resolveTheme(
   overrides: ThemeOverrides = {},
   base: FactoryThemeNumber = CURRENT_FACTORY_THEME,
@@ -1085,10 +1092,13 @@ export function resolveTheme(
   };
 }
 
-/** El tema de fábrica de hoy, completo. */
+/** Today's factory theme, complete. */
 export const factoryTheme: ThemeTokens = resolveTheme();
 
-/** Si unos cambios no cambian nada: ni un ajuste ni un color. Un modo vacío no es un cambio. */
+/**
+ * Whether some changes change nothing: neither a setting nor a color. An empty mode is not a
+ * change.
+ */
 function isUntouched({ light, dark, ...settings }: ThemeOverrides): boolean {
   return (
     Object.keys(settings).length === 0 &&
@@ -1097,7 +1107,7 @@ function isUntouched({ light, dark, ...settings }: ThemeOverrides): boolean {
   );
 }
 
-/** Lo que se guarda para unos cambios hechos sobre un tema de fábrica; sin decirlo, el de hoy. */
+/** What is stored for some changes made on a factory theme; without saying it, today's. */
 export function customTheme(
   overrides: ThemeOverrides,
   base: FactoryThemeNumber = CURRENT_FACTORY_THEME,
@@ -1105,20 +1115,20 @@ export function customTheme(
   return isUntouched(overrides) ? {} : { custom: { base, ...overrides } };
 }
 
-/** El tema completo que corresponde a uno guardado: sus cambios sobre su propio tema de fábrica. */
+/** The complete theme that corresponds to a saved one: its changes over its own factory theme. */
 export function resolveStoredTheme(stored: StoredTheme): ThemeTokens {
   if (!stored.custom) return factoryTheme;
   const { base, ...overrides } = stored.custom;
   if (!isFactoryThemeNumber(base)) {
-    // `readStoredTheme` no entrega una base así: llegar aquí es un error de quien llama.
+    // `readStoredTheme` does not deliver such a base: getting here is an error of the caller.
     throw new AppError("internal", `theme: unknown factory theme ${base}`, { details: { base } });
   }
   return resolveTheme(overrides, base);
 }
 
 /**
- * El mismo tema sobre el tema de fábrica de hoy, con sus cambios intactos, o `null` si no hay nada
- * que aceptar: no tiene cambios, ya está sobre el de hoy o se vería igual.
+ * The same theme over today's factory theme, with its changes intact, or `null` if there is nothing
+ * to accept: it has no changes, it is already over today's or it would look the same.
  */
 export function onCurrentFactoryTheme(stored: StoredTheme): StoredTheme | null {
   if (!stored.custom || stored.custom.base === CURRENT_FACTORY_THEME) return null;
@@ -1129,14 +1139,14 @@ export function onCurrentFactoryTheme(stored: StoredTheme): StoredTheme | null {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Conversión 4 → 5
+// Conversion 4 → 5
 
 const BASE_COLOR_TOKENS = THEME_COLOR_TOKENS.filter((token) => !isFollower(token));
 
-/** Los temas de fábrica sobre los que pudo hacerse un tema de la versión 4, del más nuevo al más viejo. */
+/** The factory themes that a version 4 theme could have been made on, from newest to oldest. */
 const V4_BASES = [4, 3, 2] as const satisfies readonly FactoryThemeNumber[];
 
-/** Lo que un tema entero de la versión 4 cambia respecto de un tema de fábrica. */
+/** What a whole theme of version 4 changes with respect to a factory theme. */
 function changesFrom(v4: ThemeOverrides, base: FactoryThemeNumber): ThemeOverrides {
   const { light = {}, dark = {}, ...settings } = v4;
   const { light: baseLight, dark: baseDark, ...baseSettings }: FactoryTheme = FACTORY_THEMES[base];
@@ -1152,16 +1162,17 @@ const countChanges = ({ light = {}, dark = {}, ...settings }: ThemeOverrides) =>
   Object.keys(settings).length + Object.keys(light).length + Object.keys(dark).length;
 
 /**
- * La versión 4 no decía sobre qué tema de fábrica se hizo cada tema. La 5 lo dice, y **se ve igual**
- * en todos los casos: solo cambia qué se guarda.
+ * Version 4 did not say on which factory theme each theme was made. 5 says it, and **it looks the
+ * same** in all cases: only what is stored changes.
  *
- * - Sin ningún cambio: sigue sin cambios.
- * - Con algunos cambios: se hicieron sobre el tema de fábrica de la versión 4, el del ADR 0222.
- * - Entero: lo escribieron las conversiones anteriores, que guardaban todo para no depender del tema
- *   de fábrica del día. Con la base escrita ya no hace falta. Se busca de qué tema de fábrica salió,
- *   el que deja menos cambios, y queda lo que difiere de él. Lo igual vuelve a ser de fábrica y no
- *   una elección (la misma regla del ADR 0141), que es lo que permite aceptar después un tema nuevo.
- *   Si la elección fuera otra, el tema se vería igual: cada base se completa con lo que falta.
+ * - Without any change: it stays without changes.
+ * - With some changes: they were made on the factory theme of version 4, that of ADR 0222.
+ * - Whole: the earlier conversions wrote it, which stored everything so as not to depend on the
+ *   factory theme of the day. With the base written down that is no longer needed. It looks for
+ *   which factory theme it came from, the one that leaves the fewest changes, and what differs from
+ *   it remains. What is equal is factory again and not a choice (the same rule of ADR 0141), which
+ *   is what allows accepting a new theme later. If the choice were another, the theme would look the
+ *   same: each base is completed with what is missing.
  */
 function convertV4(v4: ThemeOverrides): StoredTheme {
   if (isUntouched(v4)) return {};
@@ -1177,17 +1188,17 @@ function convertV4(v4: ThemeOverrides): StoredTheme {
     const changes = changesFrom(v4, base);
     if (countChanges(changes) < countChanges(closest.changes)) closest = { base, changes };
   }
-  // Aunque no quede ningún cambio, conserva su base: alguien había elegido algo, y sin ella pasaría
-  // al tema de fábrica de hoy.
+  // Even if no change is left, it keeps its base: someone had chosen something, and without it it
+  // would move to today's factory theme.
   return themeTokensV5Schema.parse({ custom: { base: closest.base, ...closest.changes } });
 }
 
-/** La conversión publicada de la versión 4 a la 5. */
+/** The published conversion from version 4 to 5. */
 function upgradeV4(previous: unknown): StoredTheme {
   return convertV4(themeTokensV4Schema.parse(previous));
 }
 
-/** El esquema de cada versión. Cada una tiene su lector tolerante en `tolerantReaders`. */
+/** The schema of each version. Each one has its tolerant reader in `tolerantReaders`. */
 const themeVersions = {
   1: themeTokensV1Schema,
   2: themeTokensV2Schema,
@@ -1196,7 +1207,7 @@ const themeVersions = {
   5: themeTokensV5Schema,
 } as const;
 
-/** El tema como documento guardado con versión de esquema. */
+/** The theme as a saved document with a schema version. */
 export const themeDocument = defineDocument({
   kind: "theme",
   versions: themeVersions,
@@ -1205,24 +1216,24 @@ export const themeDocument = defineDocument({
 });
 
 // ---------------------------------------------------------------------------------------------
-// Lectura tolerante
+// Tolerant reading
 
 export interface StoredThemeReading {
-  /** Lo que se pudo leer, en la versión actual. Su base es siempre una que esta app conoce. */
+  /** What could be read, in the current version. Its base is always one this app knows. */
   theme: StoredTheme;
   /**
-   * Los tokens que se dejaron fuera, como `light.primary`: los que sobran o están mal en la
-   * versión del documento y los que la conversión a la versión actual soltó. Vacío si el
-   * documento se leyó entero. `*` quiere decir que no se pudo leer nada.
+   * The tokens that were left out, like `light.primary`: those that are extra or wrong in the
+   * document's version and those that the conversion to the current version dropped. Empty if the
+   * document was read whole. `*` means nothing could be read.
    */
   ignored: string[];
-  /** Por qué no se pudo leer tal como estaba. */
+  /** Why it could not be read as it was. */
   error: unknown;
 }
 
 /**
- * Lee el cuerpo de un tema de **una** versión, con la forma de esa versión, y lo entrega en la
- * versión actual con los tokens que dejó fuera. `null` si ni así se puede leer.
+ * Reads the body of a theme of **one** version, with the shape of that version, and delivers it in
+ * the current version with the tokens it left out. `null` if it cannot be read even so.
  */
 export type TolerantThemeReader = (
   body: Record<string, unknown>,
@@ -1231,8 +1242,8 @@ export type TolerantThemeReader = (
 const readV1: TolerantThemeReader = (body) => {
   const ignored: string[] = [];
   const kept = keepTokens(body, themeTokensV1Schema.shape, themeColorsV1Schema.shape, ignored);
-  // Un tema incompleto de la versión 1: lo que falta es lo de fábrica de entonces, que la
-  // conversión quita.
+  // An incomplete theme of version 1: what is missing is the factory one of then, which the
+  // conversion removes.
   const completed = {
     ...defaultThemeTokensV1,
     ...kept,
@@ -1298,8 +1309,8 @@ const readV5: TolerantThemeReader = (body) => {
   );
   const checked = themeTokensV4Schema.safeParse(kept);
   if (!checked.success) return null;
-  // Una base que falta, que está mal o que guardó una app más nueva: los cambios se ven sobre el
-  // tema de fábrica de hoy, y se avisa.
+  // A base that is missing, that is wrong or that a newer app saved: the changes are seen over
+  // today's factory theme, and a notice is given.
   const known = isFactoryThemeNumber(base);
   if (!known) ignored.push("base");
   return {
@@ -1309,8 +1320,8 @@ const readV5: TolerantThemeReader = (body) => {
 };
 
 /**
- * Un lector por versión, con la forma de **esa** versión. El tipo exige uno por cada versión de
- * `themeVersions`: agregar una versión sin su lector no compila.
+ * One reader per version, with the shape of **that** version. The type requires one for each
+ * version of `themeVersions`: adding a version without its reader does not compile.
  */
 const tolerantReaders: Record<keyof typeof themeVersions, TolerantThemeReader> = {
   1: readV1,
@@ -1321,8 +1332,9 @@ const tolerantReaders: Record<keyof typeof themeVersions, TolerantThemeReader> =
 };
 
 /**
- * El lector tolerante de la versión que trae un documento. Una versión sin lector no se lee con
- * la forma de otra: es un error de la app, no del documento, y sale con su propio mensaje.
+ * The tolerant reader of the version a document carries. A version without a reader is not read
+ * with the shape of another: it is an error of the app, not of the document, and comes out with its
+ * own message.
  */
 export function tolerantThemeReader(version: unknown): TolerantThemeReader {
   const readers: Readonly<Record<string, TolerantThemeReader>> = tolerantReaders;
@@ -1337,15 +1349,15 @@ export function tolerantThemeReader(version: unknown): TolerantThemeReader {
 }
 
 /**
- * Lee un tema guardado sin que un token que sobra o que está mal deje sin tema al resto: se
- * descarta **solo ese token**. Sirve para mostrar; lo leído así no se vuelve a guardar encima.
+ * Reads a saved theme without one extra or wrong token leaving the rest without a theme: **only
+ * that token** is discarded. It serves to display; what is read like this is not saved over again.
  *
- * Un tema de una versión anterior puede traer tokens que la actual ya no admite: la conversión
- * los suelta, y aquí salen en `ignored` con su nombre aunque el documento fuera válido en su
- * versión.
+ * A theme of an earlier version may bring tokens that the current one no longer admits: the
+ * conversion drops them, and here they come out in `ignored` with their name even if the document
+ * was valid in its version.
  *
- * Un documento de una versión más nueva, sin versión o que no es un objeto no se adivina: vuelve
- * vacío y se ve el tema de fábrica.
+ * A document of a newer version, without a version or that is not an object is not guessed: it
+ * comes back empty and the factory theme is seen.
  */
 export function readStoredTheme(raw: unknown): StoredThemeReading {
   const nothing = (error: unknown): StoredThemeReading => ({
@@ -1364,9 +1376,9 @@ export function readStoredTheme(raw: unknown): StoredThemeReading {
     if (documentErrorReason(error) !== "schema_mismatch") return nothing(error);
     mismatch = error;
   }
-  // Queda un documento de una versión conocida: uno que no calza con ella, uno válido de una versión
-  // anterior, del que hay que saber qué soltó la conversión, o uno sobre un tema de fábrica que esta
-  // app no conoce.
+  // What is left is a document of a known version: one that does not fit it, a valid one of an
+  // earlier version, of which one has to know what the conversion dropped, or one on a factory theme
+  // that this app does not know.
   if (!isRecord(raw)) return nothing(mismatch);
   const { [SCHEMA_VERSION_KEY]: version, ...body } = raw;
   let reader: TolerantThemeReader;
@@ -1389,12 +1401,12 @@ export function readStoredTheme(raw: unknown): StoredThemeReading {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Gráficos
+// Charts
 
 /**
- * Sobre qué se dibuja un gráfico: su lienzo toma el fondo y la letra de esa superficie, y con ese
- * fondo arma los contornos y los rellenos que tienen que fundirse con él. Un gráfico suelto va
- * sobre la página; el de un widget, sobre su celda, que es una tarjeta.
+ * What a chart is drawn on: its canvas takes the background and the font of that surface, and with
+ * that background it builds the outlines and fills that have to blend with it. A loose chart goes
+ * on the page; a widget's, on its cell, which is a card.
  */
 export const CHART_SURFACES = {
   page: { background: "background", text: "foreground" },
@@ -1402,7 +1414,10 @@ export const CHART_SURFACES = {
 } as const satisfies Record<string, { background: ThemeColorToken; text: ThemeColorToken }>;
 export type ChartSurface = keyof typeof CHART_SURFACES;
 
-/** El tema de un gráfico en un modo: valores ya resueltos, que la librería de gráficos no lee CSS. */
+/**
+ * The theme of a chart in one mode: already resolved values, because the chart library does not read
+ * CSS.
+ */
 export interface ChartTheme {
   categorical: string[];
   sequential: string[];
@@ -1414,7 +1429,9 @@ export interface ChartTheme {
   grid: string;
   tooltip: { background: string; text: string; border: string };
   font: { family: string; size: number };
-  /** La unidad de espacio del tema, en píxeles: el margen entre el dibujo y el borde del lienzo. */
+  /**
+   * The theme's space unit, in pixels: the margin between the drawing and the edge of the canvas.
+   */
   space: number;
 }
 

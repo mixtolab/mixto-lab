@@ -1,26 +1,25 @@
 /**
- * Los servicios de la propia instalación, que las conexiones no alcanzan nunca (ADR 0121),
- * diga lo que diga `CONNECTOR_PRIVATE_NETWORKS`: la base de la app, su almacén de objetos, su
- * caché, la propia app (su dirección y el puerto en que escucha) y lo que la instalación declara
- * en `CONNECTOR_INSTALLATION_SERVICES`.
+ * The services of the installation itself, which connections never reach (ADR 0121), whatever
+ * `CONNECTOR_PRIVATE_NETWORKS` says: the app's database, its object store, its cache, the app itself
+ * (its address and the port it listens on) and what the installation declares in
+ * `CONNECTOR_INSTALLATION_SERVICES`.
  *
- * Cómo se compara un destino con la lista. Cuándo se compara por dirección es la decisión del equipo
- * del 23-nov-2026; que por nombre se compare siempre lo sumó la revisión:
- * - **Por nombre y puerto, siempre** (`serviceByName`): el nombre escrito (o el de cada salto de
- *   una redirección) contra los nombres de la lista, y las direcciones contra las IP que la
- *   configuración trae escritas. No depende de lo que conteste el DNS: el nombre de un servicio es
- *   ese servicio.
- * - **Además por dirección resuelta y puerto** si alguna dirección del destino es privada,
- *   compartida, de enlace local o de esta máquina (`comparesByAddress`). Así no se salta con otro
- *   nombre ni con otra forma de escribir la dirección. Los nombres de la lista se resuelven en ese
- *   momento, en cada intento: no se guarda nada de un intento a otro.
- * - Si todas son públicas, solo por nombre. En una dirección pública caben muchos sitios (una
- *   plataforma, una base administrada, un almacén de una nube): comparar por dirección dejaría
- *   afuera a todos.
+ * How a destination is compared with the list. When it is compared by address is the team's decision
+ * of 23 November 2026; that by name it is always compared was added by the review:
+ * - **By name and port, always** (`serviceByName`): the written name (or that of each hop of a
+ *   redirect) against the names of the list, and the addresses against the IPs the configuration
+ *   brings written. It does not depend on what the DNS answers: the name of a service is that
+ *   service.
+ * - **Also by resolved address and port** if any address of the destination is private, shared,
+ *   link-local or of this machine (`comparesByAddress`). That way it is not skipped with another
+ *   name or with another way of writing the address. The names of the list are resolved at that
+ *   moment, on each attempt: nothing is kept from one attempt to another.
+ * - If all are public, only by name. Many sites fit at a public address (a platform, a managed
+ *   database, a cloud's store): comparing by address would leave them all out.
  *
- * Esta máquina es un solo destino: un servicio que escucha en todas sus direcciones contesta en
- * cualquiera de ellas. Si un servicio de la lista resuelve a la propia máquina, su puerto se
- * bloquea en `127.0.0.0/8`, `::1` y cada dirección de sus interfaces, que se leen en cada intento.
+ * This machine is a single destination: a service that listens on all its addresses answers on any
+ * of them. If a service of the list resolves to the machine itself, its port is blocked on
+ * `127.0.0.0/8`, `::1` and each address of its interfaces, which are read on each attempt.
  */
 import { domainToASCII } from "node:url";
 import {
@@ -32,17 +31,17 @@ import {
 import { classifyIp, type IpAddress, parseIp, sameAddress, sameDestination } from "./addresses";
 
 /**
- * Qué servicio de la instalación es un destino. Lo nombra el error y decide qué puede abrir
- * `CONNECTOR_INSTALLATION_ALLOW`:
- * - `database`, `files`, `cache` y `app` salen de la configuración (`DATABASE_URL`,
- *   `S3_ENDPOINT`, `REDIS_URL` y `APP_URL`), y se pueden abrir uno por uno.
- * - `listener`, el puerto en que escucha la app en esta máquina (`PORT`), no se abre nunca.
- * - `declared`, lo que la instalación nombra en `CONNECTOR_INSTALLATION_SERVICES`, tampoco: quien
- *   no quiere bloquear algo, no lo declara.
+ * Which service of the installation a destination is. The error names it and it decides what
+ * `CONNECTOR_INSTALLATION_ALLOW` can open:
+ * - `database`, `files`, `cache` and `app` come from the configuration (`DATABASE_URL`,
+ *   `S3_ENDPOINT`, `REDIS_URL` and `APP_URL`), and can be opened one by one.
+ * - `listener`, the port the app listens on in this machine (`PORT`), is never opened.
+ * - `declared`, what the installation names in `CONNECTOR_INSTALLATION_SERVICES`, neither: whoever
+ *   does not want to block something does not declare it.
  */
 export type InstallationService = InstallationAllowable | "listener" | "declared";
 
-/** La variable de la configuración de donde sale cada servicio, para decirle a quien administra. */
+/** The configuration variable each service comes from, to tell whoever administers. */
 export const INSTALLATION_SERVICE_VARIABLES: Readonly<Record<InstallationService, string>> = {
   database: "DATABASE_URL",
   files: "S3_ENDPOINT",
@@ -54,34 +53,36 @@ export const INSTALLATION_SERVICE_VARIABLES: Readonly<Record<InstallationService
 
 export interface InstallationDestination {
   readonly service: InstallationService;
-  /** Un nombre ya normalizado (`normalizeName`), una IP, o `null`: la propia máquina. */
+  /** An already normalized name (`normalizeName`), an IP, or `null`: the machine itself. */
   readonly host: string | null;
-  /** El puerto, o `null`: el servidor entero, en todos sus puertos. */
+  /** The port, or `null`: the whole server, on all its ports. */
   readonly port: number | null;
 }
 
-/** La lista de la instalación, armada una vez al arrancar. Sus nombres se resuelven al usarla. */
+/** The installation list, built once on startup. Its names are resolved on using it. */
 export interface Installation {
   readonly destinations: readonly InstallationDestination[];
 }
 
-/** Un servidor y su puerto como los dice la configuración. */
+/** A server and its port as the configuration says them. */
 export interface ServiceAddress {
-  /** Un nombre, una IP, o la ruta de un socket de Unix (que es la propia máquina). */
+  /** A name, an IP, or the path of a Unix socket (which is the machine itself). */
   readonly host: string;
   readonly port: number;
 }
 
-/** Lo que el arranque sabe de cada servicio, ya leído de la configuración y de quien conecta. */
+/**
+ * What startup knows of each service, already read from the configuration and from who connects.
+ */
 export interface InstallationSettings {
-  /** El servidor y el puerto a los que conecta el conductor de la base de la app. */
+  /** The server and port the driver of the app database connects to. */
   readonly database?: ServiceAddress | undefined;
-  /** Los servidores a los que conecta el almacén de objetos. */
+  /** The servers the object store connects to. */
   readonly files?: readonly ServiceAddress[] | undefined;
   readonly cache?: ServiceAddress | undefined;
-  /** El servidor y el puerto de `APP_URL`. */
+  /** The server and port of `APP_URL`. */
   readonly app?: ServiceAddress | undefined;
-  /** El puerto en que escucha la app (`PORT`). */
+  /** The port the app listens on (`PORT`). */
   readonly listenPort?: number | undefined;
   /** `CONNECTOR_INSTALLATION_SERVICES`. */
   readonly declared?: string | readonly string[] | undefined;
@@ -99,9 +100,9 @@ export type InstallationResult =
   | { readonly ok: false; readonly problems: readonly InstallationProblem[] };
 
 /**
- * Un nombre de servidor en una sola forma: sin mayúsculas, sin corchetes, sin el punto final y en
- * su forma ASCII si es un nombre internacional (`bäse` y `xn--bse-qla` son el mismo). Una IP queda
- * como se escribió: se compara por sus bytes, no por su texto.
+ * A server name in a single form: without capitals, without brackets, without the final dot and in
+ * its ASCII form if it is an international name (`bäse` and `xn--bse-qla` are the same). An IP
+ * stays as it was written: it is compared by its bytes, not by its text.
  */
 export function normalizeName(text: string): string {
   let name = text.trim().toLowerCase();
@@ -118,10 +119,10 @@ function listOf(text: string | readonly string[] | undefined): string[] {
 }
 
 /**
- * Un servidor de la configuración: la propia máquina si lo dice su nombre, si es un socket o si es
- * una dirección que no sale de ella. Eso es cualquiera de `127.0.0.0/8` y de sus formas en IPv6, y
- * también `0.0.0.0` y `::`: no son un destino, y quien conecta ahí llega a esta misma máquina. Una
- * base escrita como `0.0.0.0:5432` es la que contesta en `127.0.0.1:5432`.
+ * A server of the configuration: the machine itself if its name says so, if it is a socket or if it
+ * is an address that does not leave it. That is any of `127.0.0.0/8` and its forms in IPv6, and
+ * also `0.0.0.0` and `::`: they are not a destination, and whoever connects there reaches this same
+ * machine. A database written as `0.0.0.0:5432` is the one that answers on `127.0.0.1:5432`.
  */
 function hostOf(host: string): string | null {
   if (host.startsWith("/") || isOwnMachineHost(host)) return null;
@@ -134,8 +135,8 @@ function hostOf(host: string): string | null {
 }
 
 /**
- * Arma la lista desde la configuración. `allow` deja afuera los servicios que la instalación abre
- * a propósito, y solo esos: el puerto en que escucha la app y lo declarado quedan siempre.
+ * Builds the list from the configuration. `allow` leaves out the services the installation opens on
+ * purpose, and only those: the port the app listens on and what is declared always stay.
  */
 export function installationFrom(settings: InstallationSettings): InstallationResult {
   const problems: InstallationProblem[] = [];
@@ -179,17 +180,17 @@ export function installationFrom(settings: InstallationSettings): InstallationRe
   };
 }
 
-// ── Comparar ───────────────────────────────────────────────────────────────────────────
+// ── Comparing ───────────────────────────────────────────────────────────────────────────
 
-/** Si la dirección es de esta máquina: `127.0.0.0/8`, `::1` o una de sus interfaces. */
+/** Whether the address is of this machine: `127.0.0.0/8`, `::1` or one of its interfaces. */
 export function isThisMachine(ip: IpAddress, local: readonly IpAddress[]): boolean {
   return classifyIp(ip) === "loopback" || local.some((address) => sameDestination(ip, address));
 }
 
 /**
- * **La decisión del equipo, en un solo lugar:** si un destino se compara también por dirección
- * (cierto) o solo por nombre. Por dirección cuando alguna de sus direcciones no es pública o es de
- * esta máquina: entre una pública y una privada, gana la privada. Por nombre se compara siempre.
+ * **The team's decision, in a single place:** whether a destination is also compared by address
+ * (true) or only by name. By address when any of its addresses is not public or is of this machine:
+ * between a public and a private one, the private one wins. By name it is always compared.
  */
 export function comparesByAddress(
   addresses: readonly IpAddress[],
@@ -202,9 +203,9 @@ const portMatches = (destination: { readonly port: number | null }, port: number
   destination.port === null || destination.port === port;
 
 /**
- * El servicio de la instalación al que lleva un destino por su nombre, o `null`. Se mira el nombre
- * escrito y, contra las IP que la configuración trae escritas, sus direcciones. Vale para todo
- * destino; para uno público es la única comparación.
+ * The installation service a destination leads to by its name, or `null`. The written name is
+ * looked at and, against the IPs the configuration brings written, its addresses. It holds for
+ * every destination; for a public one it is the only comparison.
  */
 export function serviceByName(
   host: string,
@@ -224,14 +225,14 @@ export function serviceByName(
   return null;
 }
 
-/** Un destino de la lista, resuelto en este intento. `null`: la propia máquina. */
+/** A destination of the list, resolved in this attempt. `null`: the machine itself. */
 export interface ResolvedDestination {
   readonly service: InstallationService;
   readonly port: number | null;
   readonly addresses: readonly IpAddress[] | null;
 }
 
-/** El servicio de la instalación al que lleva una dirección con su puerto, o `null`. */
+/** The installation service an address with its port leads to, or `null`. */
 export function serviceByAddress(
   ip: IpAddress,
   port: number,
@@ -253,7 +254,7 @@ export function serviceByAddress(
   return null;
 }
 
-/** Las direcciones escritas de esta máquina, leídas; lo que no se lee como dirección se deja. */
+/** The written addresses of this machine, read; what cannot be read as an address is left out. */
 export function localAddressesFrom(texts: readonly string[]): IpAddress[] {
   const found: IpAddress[] = [];
   for (const text of texts) {
