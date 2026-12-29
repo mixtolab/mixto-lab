@@ -26,7 +26,7 @@ en blanco sobre fondo oscuro. El índigo `#3d32e0`, que era una propuesta, queda
   blanco. Sale del SVG nuevo `mixto-icon-square-black.svg`, que es el cuadrado de antes con
   el fondo negro.
 - **`docs/brand/logo/`**: se quitan los SVG y PNG índigo (quedan en la historia de git).
-  `node scripts/generar-marca.mjs` genera desde los SVG el resto de los PNG con el Chromium del
+  `node scripts/generate-brand.mjs` genera desde los SVG el resto de los PNG con el Chromium del
   Playwright del repo y copia a `apps/web/src/app/` los de la app. El ícono de app, el perfil, la
   vista previa de enlace y las dos vistas generales pasan a negro y blanco. El perfil y la vista
   previa llevan el símbolo o el logo en blanco sobre `#111214` (propuesta).
@@ -34,7 +34,7 @@ en blanco sobre fondo oscuro. El índigo `#3d32e0`, que era una propuesta, queda
   índigo de marca, escrito como `rgb(61,50,224)` armado con cuentas, así que pasa a grises, con
   su fondo, y se regenera su PNG. Partículas, holográfico y cristal usan colores de su efecto, no
   el de marca, y quedan como estaban.
-- **La prueba de la marca**, `scripts/marca.test.mjs`, va con `node --test` porque turbo no mira
+- **La prueba de la marca**, `scripts/brand.test.mjs`, va con `node --test` porque turbo no mira
   `docs/` y daría por pasada una corrida vieja. Prohíbe `#3d32e0` en todo `docs/brand/logo/`: en
   hexadecimal, en `rgb()` (también el armado con cuentas) y en píxeles a 8 niveles o menos. Fuera
   de `variantes/`, y en los íconos de la app, no admite ningún color. Los SVG solo usan `#111214`
@@ -64,7 +64,7 @@ en blanco sobre fondo oscuro. El índigo `#3d32e0`, que era una propuesta, queda
 Cada regla se rompió a propósito y su prueba dio rojo: una llamada con `text-primary`
 (`ui-rules.test.ts`); `Logo` con `text-primary` o sin clase de color (`logo.test.tsx`); un PNG
 índigo en la app, un PNG y un SVG índigo en `docs/brand/logo/`, el bloque 3D de antes (su HTML y
-su PNG) y el SVG de la pestaña sin modo oscuro (`scripts/marca.test.mjs`). Con una construcción
+su PNG) y el SVG de la pestaña sin modo oscuro (`scripts/brand.test.mjs`). Con una construcción
 que llevaba `Logo` en el color principal, un PNG índigo y el SVG sin modo oscuro, fallaron los
 casos de `e2e/logo.spec.ts` (`~/.mixto/e2e-con-turno.sh e2e/logo.spec.ts`).
 

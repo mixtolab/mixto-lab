@@ -1,6 +1,5 @@
-// Cómo corre la compuerta las herramientas de prueba (ADR 0119): con sus banderas, no con las
-// del PR, con un tope de tiempo duro que solo es una red contra un cuelgue, y de a varios
-// paquetes a la vez como lo hace turbo.
+// How the gate runs the testing tools (ADR 0119): with its own flags, not the PR's, with a hard time
+// limit that is only a net against a hang, and several packages at a time the way turbo does.
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
@@ -19,703 +18,709 @@ import {
 import { constants, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { RAICES_DE_PAQUETES } from "./lado-de-pruebas.mjs";
-import { recogerRastro } from "./rastro.mjs";
-import { VARIABLE_DEL_REPORTE } from "./reportero.mjs";
+import { PACKAGE_ROOTS } from "./lado-de-pruebas.mjs";
+import { collectTrace } from "./rastro.mjs";
+import { REPORT_VARIABLE } from "./reportero.mjs";
 
 /**
- * Un ajuste que las pruebas de la compuerta cambian por una variable de entorno (la compuerta de un
- * control no la usa). Se lee por nombre para que quede en un solo lugar.
+ * A setting that the gate's own tests change through an environment variable (a control's gate does
+ * not use it). It is read by name so that it stays in a single place.
  */
-export function ajuste(nombre, defecto) {
-  return process.env[nombre] ?? defecto;
+export function setting(name, fallback) {
+  return process.env[name] ?? fallback;
 }
 
-/** El tope por paquete: holgado a propósito, es una red contra un cuelgue y no un plazo de prueba. */
-export const LIMITE_POR_PAQUETE_MS = Number(ajuste("COMPUERTA_LIMITE_MS", String(15 * 60 * 1000)));
+/** The limit per package: generous on purpose, it is a net against a hang and not a test deadline. */
+export const PACKAGE_TIME_LIMIT_MS = Number(setting("COMPUERTA_LIMITE_MS", String(15 * 60 * 1000)));
 
-/** Lo máximo que el corte de un comando espera a que se recoja su rastro. */
-const PLAZO_DE_ALVENCER_MS = Number(ajuste("COMPUERTA_ALVENCER_MS", "30000"));
+/** The longest that cutting a command waits for its trace to be collected. */
+const ON_EXPIRY_TIMEOUT_MS = Number(setting("COMPUERTA_ALVENCER_MS", "30000"));
 
-/** La variable por la que un comando sabe dónde avisar que está colgado (solo con la costura). */
-export const VARIABLE_DEL_AVISO = "COMPUERTA_AVISO";
-/** Cada cuánto se mira si el comando avisó. No es un plazo: no decide nada. */
-const PASO_DEL_AVISO_MS = 50;
+/** The variable through which a command knows where to report it is hung (only with the seam). */
+export const NOTICE_VARIABLE = "COMPUERTA_AVISO";
+/** How often it is checked whether the command reported. It is not a deadline: it decides nothing. */
+const NOTICE_STEP_MS = 50;
 
 /**
- * La costura de las pruebas de la compuerta (ADR 0170). Una prueba que cuelga un comando
- * a propósito no puede esperar a que un tope corto lo corte: el mismo tope cortaría lo que no está
- * colgado en una máquina cargada. Con `COMPUERTA_CORTE_POR_AVISO=<carpeta>`, cada corrida y cada
- * listado de vitest recibe en `COMPUERTA_AVISO` un archivo propio dentro de ella, y crearlo corta ese
- * comando igual que su tope. Sin la variable (la compuerta de un control) no hay aviso: solo el
- * tope. Un aviso solo puede cortar antes, y un comando cortado es rojo o pide declararse.
+ * The seam of the gate's tests (ADR 0170). A test that hangs a command on purpose cannot wait for a
+ * short limit to cut it: that same limit would cut what is not hung on a loaded machine. With
+ * `COMPUERTA_CORTE_POR_AVISO=<folder>`, each run and each listing of vitest gets in
+ * `COMPUERTA_AVISO` a file of its own inside it, and creating it cuts that command just as its
+ * limit would. Without the variable (a control's gate) there is no notice: only the limit. A notice
+ * can only cut earlier, and a command that was cut is red or has to be declared.
  */
-export function nuevoAviso() {
-  const carpeta = ajuste("COMPUERTA_CORTE_POR_AVISO", "");
-  return carpeta === "" ? null : join(carpeta, randomUUID());
+export function newNotice() {
+  const folder = setting("COMPUERTA_CORTE_POR_AVISO", "");
+  return folder === "" ? null : join(folder, randomUUID());
 }
 
 /**
- * Cómo terminó un comando que no dejó lo que tenía que dejar: no arrancó, lo mató una señal o salió
- * con un código. Un shell o un envoltorio cuyo hijo muere por una señal sale con 128 más su número
- * y sin señal propia: se dice, porque es la única huella de la señal.
+ * How a command ended that did not leave what it had to: it did not start, a signal killed it or it
+ * exited with a code. A shell or a wrapper whose child dies from a signal exits with 128 plus its
+ * number and with no signal of its own: it is said, because it is the only trace of the signal.
  */
-export function comoTermino({ codigo, senal, noArranco }) {
-  if (noArranco !== null) return `no arrancó: ${noArranco}`;
-  if (senal !== null) return `lo mató la señal ${senal}, sin código de salida`;
-  const delHijo = Object.entries(constants.signals).find(([, n]) => n === codigo - 128)?.[0];
-  const pista =
-    delHijo === undefined
+export function howItEnded({ code, signal, didNotStart }) {
+  if (didNotStart !== null) return `it did not start: ${didNotStart}`;
+  if (signal !== null) return `it was killed by signal ${signal}, with no exit code`;
+  const ofChild = Object.entries(constants.signals).find(([, n]) => n === code - 128)?.[0];
+  const hint =
+    ofChild === undefined
       ? ""
-      : ` (así sale un shell o un envoltorio cuando su hijo muere con ${delHijo})`;
-  return `salió con ${codigo}, sin señal${pista}`;
+      : ` (that is how a shell or a wrapper exits when its child dies from ${ofChild})`;
+  return `it exited with ${code}, with no signal${hint}`;
 }
 
-/** Lo que la compuerta lanzó y todavía no terminó. */
-const vivos = new Set();
-/** La carpeta de las salidas de lo que se lanza; se crea al primer uso y se borra al salir. */
-let carpetaDeSalidas = null;
-let numeroDeSalida = 0;
-/** Cuánto de la salida de un comando se guarda para mostrar: el final. */
-const TOPE_DE_SALIDA = 2_000_000;
+/** What the gate launched and has not finished yet. */
+const aliveOnes = new Set();
+/** The folder of the outputs of what is launched; created on first use and removed on exit. */
+let outputsFolder = null;
+let outputNumber = 0;
+/** How much of a command's output is kept to be shown: the end. */
+const OUTPUT_LIMIT = 2_000_000;
 
-function archivoDeSalida() {
-  if (carpetaDeSalidas === null) {
-    carpetaDeSalidas = mkdtempSync(join(tmpdir(), "compuerta-salidas-"));
-    // La carpeta se borra al salir el proceso que la creó, sea la compuerta o quien use `correr`.
-    process.once("exit", borrarSalidas);
+function outputFile() {
+  if (outputsFolder === null) {
+    outputsFolder = mkdtempSync(join(tmpdir(), "compuerta-salidas-"));
+    // The folder is removed when the process that created it exits, be it the gate or whoever uses `runCommand`.
+    process.once("exit", removeOutputs);
   }
-  numeroDeSalida += 1;
-  return join(carpetaDeSalidas, `salida-${numeroDeSalida}.txt`);
+  outputNumber += 1;
+  return join(outputsFolder, `salida-${outputNumber}.txt`);
 }
 
-function borrarSalidas() {
-  if (carpetaDeSalidas !== null) rmSync(carpetaDeSalidas, { recursive: true, force: true });
-  carpetaDeSalidas = null;
+function removeOutputs() {
+  if (outputsFolder !== null) rmSync(outputsFolder, { recursive: true, force: true });
+  outputsFolder = null;
 }
 
-function leerFinal(archivo) {
-  const tamano = statSync(archivo).size;
-  const largo = Math.min(tamano, TOPE_DE_SALIDA);
-  const trozo = Buffer.alloc(largo);
-  const fd = openSync(archivo, "r");
+function readTail(file) {
+  const size = statSync(file).size;
+  const length = Math.min(size, OUTPUT_LIMIT);
+  const chunk = Buffer.alloc(length);
+  const fd = openSync(file, "r");
   try {
-    readSync(fd, trozo, 0, largo, tamano - largo);
+    readSync(fd, chunk, 0, length, size - length);
   } finally {
     closeSync(fd);
   }
-  return trozo.toString("utf8");
+  return chunk.toString("utf8");
 }
 
-function matarGrupo(hijo) {
+function killGroup(child) {
   try {
-    process.kill(-hijo.pid, "SIGKILL");
+    process.kill(-child.pid, "SIGKILL");
   } catch {
-    // ya había terminado
+    // it had already finished
   }
-  hijo.alMatar?.();
+  child.onKill?.();
 }
 
 /**
- * Mata lo que la compuerta lanzó y sigue corriendo, y borra sus salidas. Es para cuando la cortan
- * (una señal): sin esto, las pruebas siguen corriendo solas contra un árbol que el control ya borró.
- * Solo toca procesos propios que todavía no terminaron, así que su número no pudo pasar a otro.
+ * Kills what the gate launched that is still running, and removes its outputs. It is for when it is
+ * cut (a signal): without this, the tests would keep running alone against a tree the control has
+ * already removed. It only touches its own processes that have not finished, so their number cannot
+ * have passed to another one.
  */
-export function cortarTodo() {
-  for (const hijo of vivos) matarGrupo(hijo);
-  vivos.clear();
-  borrarSalidas();
+export function killAll() {
+  for (const child of aliveOnes) killGroup(child);
+  aliveOnes.clear();
+  removeOutputs();
 }
 
 /**
- * Corre un comando y espera a que termine. Su salida va a un archivo y no a una tubería: una
- * tubería queda abierta mientras la tenga cualquier proceso que el comando haya dejado suelto, y
- * esperar a que se cierre es esperar a ese proceso (sin plazo, si se quedó colgado). Aquí se espera
- * solo al comando. El tope mata el grupo de procesos que se lanzó aquí, y solo mientras el comando
- * no terminó: después su número de grupo puede ser de otro.
+ * Runs a command and waits for it to finish. Its output goes to a file and not to a pipe: a pipe
+ * stays open as long as any process the command left loose holds it, and waiting for it to close is
+ * waiting for that process (with no deadline, if it hung). Here only the command is waited for. The
+ * limit kills the process group launched here, and only while the command has not finished:
+ * afterwards its group number may belong to another one.
  *
- * Si se pasa `alVencer`, al pasar el tope se la llama ANTES de matar, con `{ pid, salida }` (el
- * número del grupo y el final de la salida hasta ese momento). Devuelve el rastro que dejó, y el
- * resultado lo trae en `rastro`. No es una espera sin plazo: `alVencer` tiene que acotarse sola. Si
- * el comando termina por su cuenta mientras tanto, no se venció: vale su resultado, el rastro se
- * descarta (`alDescartar`) y no se mata nada, porque su número de grupo ya podría ser de otro.
+ * If `onExpiry` is passed, when the limit passes it is called BEFORE killing, with `{ pid, output }`
+ * (the group number and the end of the output up to then). It returns the trace it left, and the
+ * result carries it in `trace`. It is not a wait with no deadline: `onExpiry` has to bound itself. If
+ * the command finishes on its own meanwhile, it did not expire: its result counts, the trace is
+ * discarded (`onDiscard`) and nothing is killed, because its group number could already be another's.
  *
- * Con `aviso` (ver `nuevoAviso`), el comando recibe esa ruta en `COMPUERTA_AVISO` y que aparezca el
- * archivo lo vence igual que el tope; el resultado dice `porAviso`.
+ * With `notice` (see `newNotice`), the command gets that path in `COMPUERTA_AVISO` and the file
+ * appearing expires it just as the limit does; the result says `byNotice`.
  *
- * El resultado trae además cómo terminó: `senal` (la que mató al comando, o `null`), `noArranco`
- * (por qué no se pudo lanzar, o `null`) y `pid`, el número de su grupo.
+ * The result also carries how it ended: `signal` (the one that killed the command, or `null`),
+ * `didNotStart` (why it could not be spawned, or `null`) and `pid`, its group number.
  *
- * Con `salidaEn`, la salida entera va a ese archivo y queda ahí: es de quien la pidió, que decide si
- * la guarda (ADR 0206). Sin él, va a la carpeta de salidas y se borra apenas se lee.
+ * With `outputAt`, the whole output goes to that file and stays there: it belongs to whoever asked
+ * for it, who decides whether to keep it (ADR 0206). Without it, it goes to the outputs folder and
+ * is removed as soon as it is read.
  */
-export function correr(
-  orden,
+export function runCommand(
+  commandLine,
   args,
   {
     cwd,
     env,
-    limiteMs = LIMITE_POR_PAQUETE_MS,
-    alMatar,
-    alVencer,
-    alDescartar,
-    plazoAlVencerMs = PLAZO_DE_ALVENCER_MS,
-    aviso = null,
-    salidaEn = null,
+    limitMs = PACKAGE_TIME_LIMIT_MS,
+    onKill,
+    onExpiry,
+    onDiscard,
+    onExpiryTimeoutMs = ON_EXPIRY_TIMEOUT_MS,
+    notice = null,
+    outputAt = null,
   },
 ) {
-  return new Promise((resolver) => {
-    const archivo = salidaEn ?? archivoDeSalida();
-    const fd = openSync(archivo, "w");
-    let hijo;
-    let vencido = false;
-    let terminado = false;
-    let reloj = null;
-    let mirandoElAviso = null;
-    let porAviso = false;
-    let rastro = null;
-    // Mientras se recoge el rastro, un comando que termina solo no entrega su resultado todavía: se
-    // espera a que la recolección acabe (tiene su plazo) para que el rastro que sobre se descarte
-    // antes de seguir, y no después.
-    let recogiendo = false;
-    let guardado = null;
-    const dejarDeEsperar = () => {
-      clearTimeout(reloj);
-      clearInterval(mirandoElAviso);
+  return new Promise((resolve) => {
+    const file = outputAt ?? outputFile();
+    const fd = openSync(file, "w");
+    let child;
+    let expired = false;
+    let finished = false;
+    let clock = null;
+    let watchingNotice = null;
+    let byNotice = false;
+    let trace = null;
+    // While the trace is being collected, a command that finishes on its own does not deliver its
+    // result yet: the collection is waited for (it has its deadline) so that the trace left over is
+    // discarded before carrying on, and not afterwards.
+    let collecting = false;
+    let saved = null;
+    const stopWaiting = () => {
+      clearTimeout(clock);
+      clearInterval(watchingNotice);
     };
-    const terminar = (codigo, { senal = null, noArranco = null } = {}) => {
-      if (terminado) return;
-      terminado = true;
-      dejarDeEsperar();
-      vivos.delete(hijo);
+    const finish = (code, { signal = null, didNotStart = null } = {}) => {
+      if (finished) return;
+      finished = true;
+      stopWaiting();
+      aliveOnes.delete(child);
       closeSync(fd);
-      let salida = "";
+      let output = "";
       try {
-        salida = leerFinal(archivo);
+        output = readTail(file);
       } catch {
-        // la carpeta de salidas se borró porque cortaron la compuerta
+        // the outputs folder was removed because the gate was cut
       }
-      if (salidaEn === null) rmSync(archivo, { force: true });
-      const resultado = {
-        codigo,
-        senal,
-        noArranco,
-        pid: hijo?.pid ?? null,
-        salida: salida + (noArranco ?? ""),
-        vencido,
-        porAviso,
-        rastro,
-        limiteMs,
+      if (outputAt === null) rmSync(file, { force: true });
+      const result = {
+        code,
+        signal,
+        didNotStart,
+        pid: child?.pid ?? null,
+        output: output + (didNotStart ?? ""),
+        expired,
+        byNotice,
+        trace,
+        limitMs,
       };
-      if (recogiendo) guardado = resultado;
-      else resolver(resultado);
+      if (collecting) saved = result;
+      else resolve(result);
     };
     try {
-      hijo = spawn(orden, args, {
+      child = spawn(commandLine, args, {
         cwd,
-        env: aviso === null ? env : { ...env, [VARIABLE_DEL_AVISO]: aviso },
+        env: notice === null ? env : { ...env, [NOTICE_VARIABLE]: notice },
         detached: true,
         stdio: ["ignore", fd, fd],
       });
     } catch (error) {
-      terminar(1, { noArranco: String(error) });
+      finish(1, { didNotStart: String(error) });
       return;
     }
-    hijo.alMatar = alMatar;
-    vivos.add(hijo);
-    const vencer = async () => {
-      // Una sola vez: lo corta el tope o el aviso, lo que llegue primero.
-      dejarDeEsperar();
-      if (alVencer !== undefined) {
-        let salida = "";
+    child.onKill = onKill;
+    aliveOnes.add(child);
+    const expire = async () => {
+      // Only once: the limit or the notice cuts it, whichever comes first.
+      stopWaiting();
+      if (onExpiry !== undefined) {
+        let output = "";
         try {
-          salida = leerFinal(archivo);
+          output = readTail(file);
         } catch {
-          // sin salida que guardar
+          // no output to keep
         }
-        recogiendo = true;
-        // `alVencer` se acota solo, pero si se colgara igual (un disco que no contesta), el corte no
-        // la espera más de `plazoAlVencerMs`: lo que llegue después se descarta.
-        const recogida = Promise.resolve()
-          .then(() => alVencer({ pid: hijo.pid, salida }))
+        collecting = true;
+        // `onExpiry` bounds itself, but if it hung anyway (a disk that does not answer), the cut does
+        // not wait for it more than `onExpiryTimeoutMs`: whatever arrives later is discarded.
+        const collection = Promise.resolve()
+          .then(() => onExpiry({ pid: child.pid, output }))
           .catch(() => null);
-        let plazo = null;
-        const sinRespuesta = Symbol("sin respuesta");
-        const resultado = await Promise.race([
-          recogida,
-          new Promise((resolverPlazo) => {
-            plazo = setTimeout(() => resolverPlazo(sinRespuesta), plazoAlVencerMs);
+        let deadline = null;
+        const noAnswer = Symbol("no answer");
+        const result = await Promise.race([
+          collection,
+          new Promise((resolveDeadline) => {
+            deadline = setTimeout(() => resolveDeadline(noAnswer), onExpiryTimeoutMs);
           }),
         ]);
-        clearTimeout(plazo);
-        recogiendo = false;
-        if (resultado === sinRespuesta) {
-          recogida.then((tarde) => {
-            if (tarde !== null) alDescartar?.(tarde);
+        clearTimeout(deadline);
+        collecting = false;
+        if (result === noAnswer) {
+          collection.then((late) => {
+            if (late !== null) onDiscard?.(late);
           });
         } else {
-          rastro = resultado;
+          trace = result;
         }
-        // Mientras se recogía pudo terminar solo, o cortarse la compuerta: ya no hay a quién matar.
-        if (terminado) {
-          if (rastro !== null) alDescartar?.(rastro);
-          rastro = null;
-          if (guardado !== null) resolver({ ...guardado, rastro: null });
+        // While collecting, it may have finished on its own, or the gate been cut: there is nobody left to kill.
+        if (finished) {
+          if (trace !== null) onDiscard?.(trace);
+          trace = null;
+          if (saved !== null) resolve({ ...saved, trace: null });
           return;
         }
       }
-      vencido = true;
-      matarGrupo(hijo);
+      expired = true;
+      killGroup(child);
     };
-    reloj = setTimeout(vencer, limiteMs);
-    if (aviso !== null) {
-      mirandoElAviso = setInterval(() => {
-        if (!existsSync(aviso)) return;
-        porAviso = true;
-        vencer();
-      }, PASO_DEL_AVISO_MS);
+    clock = setTimeout(expire, limitMs);
+    if (notice !== null) {
+      watchingNotice = setInterval(() => {
+        if (!existsSync(notice)) return;
+        byNotice = true;
+        expire();
+      }, NOTICE_STEP_MS);
     }
-    hijo.on("exit", (codigo, senal) => {
-      if (vigia !== null) vigia.terminados += 1;
-      if (vigia !== null && !vencido) anotarGrupo(hijo.pid, [orden, ...args].join(" "));
-      terminar(codigo ?? 1, { senal });
+    child.on("exit", (code, signal) => {
+      if (watcher !== null) watcher.finishedOnes += 1;
+      if (watcher !== null && !expired) recordGroup(child.pid, [commandLine, ...args].join(" "));
+      finish(code ?? 1, { signal });
     });
-    hijo.on("error", (error) => terminar(1, { noArranco: String(error) }));
+    child.on("error", (error) => finish(1, { didNotStart: String(error) }));
   });
 }
 
-/** Quien está mirando qué queda de cada comando (K3). Uno a la vez. */
-let vigia = null;
+/** Who is watching what is left of each command (K3). One at a time. */
+let watcher = null;
 
 /**
- * Desde aquí, cada comando que termina deja anotados los procesos que siguen en su grupo: son
- * suyos, y se anotan en ese momento porque más tarde el número del grupo podría ser de otro.
- * `detener()` devuelve `{ vivos: [{ pid, grupo, de }], errores, terminados }`; `terminados` cuenta
- * los comandos que terminaron mientras se miraba: con cero, no hubo corrida que mirar.
+ * From here on, each command that finishes leaves a note of the processes still in its group: they
+ * are its own, and they are noted at that moment because later the group number could belong to
+ * another. `stopLoad()` returns `{ aliveOnes: [{ pid, group, ofFile }], errors, finishedOnes }`;
+ * `finishedOnes` counts the commands that finished while being watched: with zero, there was no run
+ * to look at.
  */
-export function vigilarGrupos() {
-  const anotado = { vivos: [], errores: [], terminados: 0 };
-  vigia = anotado;
+export function watchGroups() {
+  const recorded = { aliveOnes: [], errors: [], finishedOnes: 0 };
+  watcher = recorded;
   return {
-    detener() {
-      if (vigia === anotado) vigia = null;
-      return anotado;
+    stopLoad() {
+      if (watcher === recorded) watcher = null;
+      return recorded;
     },
   };
 }
 
-function anotarGrupo(grupo, de) {
-  const r = spawnSync(ajuste("COMPUERTA_PS", "ps"), ["-axww", "-o", "pid=,pgid="], {
+function recordGroup(group, ofFile) {
+  const r = spawnSync(setting("COMPUERTA_PS", "ps"), ["-axww", "-o", "pid=,pgid="], {
     encoding: "utf8",
     timeout: 15_000,
     killSignal: "SIGKILL",
     maxBuffer: 16 * 1024 * 1024,
   });
   if (r.error || r.status !== 0 || r.stdout.trim() === "") {
-    vigia.errores.push(`ps no respondió al terminar \`${de}\``);
+    watcher.errors.push(`ps did not answer when \`${ofFile}\` finished`);
     return;
   }
-  for (const linea of r.stdout.split("\n")) {
-    const [pid, suGrupo] = linea.trim().split(/\s+/).map(Number);
-    if (suGrupo === grupo) vigia.vivos.push({ pid, grupo, de });
+  for (const line of r.stdout.split("\n")) {
+    const [pid, ownGroup] = line.trim().split(/\s+/).map(Number);
+    if (ownGroup === group) watcher.aliveOnes.push({ pid, group, ofFile });
   }
 }
 
-/** Una lista de trabajos que corre con un máximo a la vez. */
-export async function enParalelo(trabajos, maximo) {
-  const resultados = new Array(trabajos.length);
-  let siguiente = 0;
-  const obreros = Array.from({ length: Math.min(maximo, trabajos.length) }, async () => {
-    while (siguiente < trabajos.length) {
-      const mio = siguiente++;
-      resultados[mio] = await trabajos[mio]();
+/** A list of jobs that runs with a maximum at a time. */
+export async function inParallel(jobs, maximum) {
+  const results = new Array(jobs.length);
+  let nextIndex = 0;
+  const workers = Array.from({ length: Math.min(maximum, jobs.length) }, async () => {
+    while (nextIndex < jobs.length) {
+      const mine = nextIndex++;
+      results[mine] = await jobs[mine]();
     }
   });
-  await Promise.all(obreros);
-  return resultados;
+  await Promise.all(workers);
+  return results;
 }
 
-export const PARALELO = Number(ajuste("COMPUERTA_PARALELO", "4"));
+export const PARALLEL = Number(setting("COMPUERTA_PARALELO", "4"));
 
-function vitestBin(arbol) {
-  return ajuste("COMPUERTA_VITEST", join(arbol, "node_modules", ".bin", "vitest"));
+function vitestBin(tree) {
+  return setting("COMPUERTA_VITEST", join(tree, "node_modules", ".bin", "vitest"));
 }
 
-/** Los paquetes del árbol que corren vitest: su `scripts.test` lo nombra. */
-export function paquetesConVitest(arbol) {
-  const paquetes = [];
-  for (const raiz of RAICES_DE_PAQUETES) {
-    const carpeta = join(arbol, raiz);
-    if (!existsSync(carpeta)) continue;
-    for (const nombre of readdirNombres(carpeta)) {
-      const manifiesto = join(carpeta, nombre, "package.json");
-      if (!existsSync(manifiesto)) continue;
-      const prueba = JSON.parse(readFileSync(manifiesto, "utf8")).scripts?.test ?? "";
-      if (/\bvitest\b/.test(prueba)) paquetes.push(`${raiz}/${nombre}`);
+/** The packages of the tree that run vitest: their `scripts.test` names it. */
+export function packagesWithVitest(tree) {
+  const packages = [];
+  for (const root of PACKAGE_ROOTS) {
+    const folder = join(tree, root);
+    if (!existsSync(folder)) continue;
+    for (const name of readDirNames(folder)) {
+      const manifest = join(folder, name, "package.json");
+      if (!existsSync(manifest)) continue;
+      const testScript = JSON.parse(readFileSync(manifest, "utf8")).scripts?.test ?? "";
+      if (/\bvitest\b/.test(testScript)) packages.push(`${root}/${name}`);
     }
   }
-  return paquetes.sort();
+  return packages.sort();
 }
 
-function readdirNombres(carpeta) {
-  return readdirSync(carpeta, { withFileTypes: true })
-    .filter((entrada) => entrada.isDirectory())
-    .map((entrada) => entrada.name);
+function readDirNames(folder) {
+  return readdirSync(folder, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name);
 }
 
-/** El tope para listar las pruebas de un paquete sin correrlas. */
-const LIMITE_DE_LISTA_MS = 5 * 60 * 1000;
+/** The limit for listing a package's tests without running them. */
+const LIST_TIME_LIMIT_MS = 5 * 60 * 1000;
 
-/** Lo que el script `test` del paquete corre antes de vitest (por ejemplo, generar la lista de conectores). */
-export async function pasosPrevios(arbol, paquete, env) {
-  const manifiesto = join(arbol, paquete, "package.json");
-  const prueba = JSON.parse(readFileSync(manifiesto, "utf8")).scripts?.test ?? "";
-  const previos = prueba
+/** What the package's `test` script runs before vitest (for example, generating the connector list). */
+export async function previousSteps(tree, pkg, env) {
+  const manifest = join(tree, pkg, "package.json");
+  const testScript = JSON.parse(readFileSync(manifest, "utf8")).scripts?.test ?? "";
+  const prior = testScript
     .split("&&")
-    .map((paso) => paso.trim())
-    .filter((paso) => paso !== "" && !/^vitest\b/.test(paso));
-  for (const paso of previos) {
-    const r = await correr("sh", ["-c", paso], {
-      cwd: join(arbol, paquete),
+    .map((step) => step.trim())
+    .filter((step) => step !== "" && !/^vitest\b/.test(step));
+  for (const step of prior) {
+    const r = await runCommand("sh", ["-c", step], {
+      cwd: join(tree, pkg),
       env,
-      limiteMs: 120_000,
+      limitMs: 120_000,
     });
-    if (r.codigo !== 0)
-      return `El paso previo «${paso}» de ${paquete} falló (${comoTermino(r)}):\n${r.salida.slice(-1500)}`;
+    if (r.code !== 0)
+      return `The previous step "${step}" of ${pkg} failed (${howItEnded(r)}):\n${r.output.slice(-1500)}`;
   }
   return null;
 }
 
-/** Borra el archivo de un rastro que no hizo falta (el comando terminó solo mientras se recogía). */
-function descartarRastro(rastro) {
-  if (rastro?.ruta) rmSync(rastro.ruta, { force: true });
+/** Deletes the file of a trace that was not needed (the command finished on its own while collecting). */
+function discardTrace(trace) {
+  if (trace?.filePath) rmSync(trace.filePath, { force: true });
 }
 
-/** Lo que pasa a vencerse un vitest de un paquete: guarda su rastro, antes de que lo maten. */
-function alVencerVitest({ arbol, paquete, fase, env, limiteMs, comando, reporte = null }) {
-  return ({ pid, salida }) =>
-    recogerRastro({ correr, arbol, paquete, fase, comando, limiteMs, pid, salida, env, reporte });
+/** What happens when a package's vitest expires: it saves its trace, before it is killed. */
+function onVitestExpiry({ tree, pkg, phase, env, limitMs, command, reportData = null }) {
+  return ({ pid, output }) =>
+    collectTrace({ runCommand, tree, pkg, phase, command, limitMs, pid, output, env, reportData });
 }
 
-/** El resultado de un paquete que pasó su tope: no tiene pruebas, y no es un `problema` más. */
-function noTermino({ paquete, fase, r }) {
+/** The result of a package that passed its limit: it has no tests, and it is not one more `problem`. */
+function notFinished({ pkg, phase, r }) {
   return {
-    paquete,
-    fase,
-    limiteMs: r.limiteMs,
-    porAviso: r.porAviso,
-    rastro: r.rastro?.ruta ?? null,
-    motivoSinRastro: r.rastro === null ? "no se recogió" : (r.rastro.motivo ?? null),
-    avisos: r.rastro?.avisos ?? [],
+    pkg,
+    phase,
+    limitMs: r.limitMs,
+    byNotice: r.byNotice,
+    trace: r.trace?.filePath ?? null,
+    noTraceReason: r.trace === null ? "it was not collected" : (r.trace.reason ?? null),
+    notices: r.trace?.notices ?? [],
   };
 }
 
 /**
- * El vitest de un paquete terminó solo y sin informe: se murió o no arrancó. Dice cómo terminó (con
- * su código y su señal) y guarda un rastro, con los procesos que queden en su grupo y lo que dijo la
- * base: sin eso solo se veían sus pruebas como desaparecidas. Devuelve el
- * `problema`, cuya primera línea lleva la causa; debajo van los avisos de la recolección y el final
- * de la salida.
+ * A package's vitest finished on its own and with no report: it died or did not start. It says how
+ * it ended (with its code and its signal) and saves a trace, with the processes left in its group
+ * and what the database said: without that all that showed was its tests as gone. Returns the
+ * `problem`, whose first line carries the cause; below go the notices of the collection and the end
+ * of the output.
  */
-async function sinInforme({ que, arbol, paquete, fase, comando, env, reporte = null, r }) {
-  const fin = comoTermino(r);
-  const rastro = await recogerRastro({
-    correr,
-    arbol,
-    paquete,
-    fase,
-    comando,
-    fin,
+async function withoutReport({ what, tree, pkg, phase, command, env, reportData = null, r }) {
+  const end = howItEnded(r);
+  const trace = await collectTrace({
+    runCommand,
+    tree,
+    pkg,
+    phase,
+    command,
+    end,
     pid: r.pid,
-    salida: r.salida,
+    output: r.output,
     env,
-    reporte,
+    reportData,
   });
-  const donde = rastro.ruta ? `rastro: ${rastro.ruta}` : `sin rastro (${rastro.motivo})`;
-  return [`${paquete}: ${que} (${fin}; ${donde}):`, ...rastro.avisos, r.salida.slice(-1500)].join(
+  const where = trace.filePath ? `trace: ${trace.filePath}` : `no trace (${trace.reason})`;
+  return [`${pkg}: ${what} (${end}; ${where}):`, ...trace.notices, r.output.slice(-1500)].join(
     "\n",
   );
 }
 
 /**
- * Corre vitest en un paquete con las banderas de la compuerta y lee su informe JSON.
- * Devuelve `{ pruebas, archivosFallidos, problema, salidas }` (`salidas`: las rutas de su informe, su
- * reporte y su salida cruda, que viven en `carpetaSalida`); si el paquete pasa su tope, devuelve además
- * `noTermino` (con la ruta de su rastro) y ningún `problema`: no es una falla de una prueba. Si
- * terminó solo y sin informe, devuelve `sinInforme: true` y el `problema` dice cómo terminó.
+ * Runs vitest in a package with the gate's flags and reads its JSON report.
+ * Returns `{ tests, failedFiles, problem, outputs }` (`outputs`: the paths of its report, its
+ * results file and its raw output, which live in `outputFolder`); if the package passes its limit,
+ * it also returns `notFinished` (with the path of its trace) and no `problem`: it is not a failure
+ * of a test. If it finished on its own and with no report, it returns `withoutReport: true` and the
+ * `problem` says how it ended.
  */
-export async function correrVitest({
-  arbol,
-  paquete,
-  archivos = [],
-  carpetaSalida,
+export async function runVitest({
+  tree,
+  pkg,
+  files = [],
+  outputFolder,
   env,
-  exigirAserciones = true,
-  fase = "P",
-  conLugar = false,
-  tramo = null,
-  limiteMs = LIMITE_POR_PAQUETE_MS,
+  requireAssertions = true,
+  phase = "P",
+  withLocation = false,
+  slice = null,
+  limitMs = PACKAGE_TIME_LIMIT_MS,
 }) {
-  mkdirSync(carpetaSalida, { recursive: true });
-  // `tramo` (`2/5`): only that slice of the files of the package, split by vitest itself (ADR 0301).
-  const deTramo = tramo === null ? "" : `-${tramo.replace("/", "de")}`;
-  const nombre = `${paquete.replaceAll("/", "_")}-${archivos.length}${deTramo}`;
-  const json = join(carpetaSalida, `${nombre}.json`);
-  const reporte = join(carpetaSalida, `${nombre}.reporte`);
-  // La salida cruda de vitest queda junto a su informe: si el paquete cae, se guarda con él (ADR 0206).
-  const cruda = join(carpetaSalida, `${nombre}.salida.txt`);
-  const salidas = [json, reporte, cruda];
-  const sinNada = { pruebas: [], archivosFallidos: [], apagadas: [], salidas };
-  const previo = await pasosPrevios(arbol, paquete, env);
-  if (previo !== null) return { ...sinNada, problema: previo };
-  const bin = vitestBin(arbol);
-  const comando = `vitest run ${archivos.join(" ")}`.trim();
-  const r = await correr(
+  mkdirSync(outputFolder, { recursive: true });
+  // `slice` (`2/5`): only that slice of the files of the package, split by vitest itself (ADR 0301).
+  const sliceSuffix = slice === null ? "" : `-${slice.replace("/", "de")}`;
+  const name = `${pkg.replaceAll("/", "_")}-${files.length}${sliceSuffix}`;
+  const json = join(outputFolder, `${name}.json`);
+  const reportData = join(outputFolder, `${name}.reporte`);
+  // Vitest's raw output stays next to its report: if the package fails, it is saved with it (ADR 0206).
+  const rawLine = join(outputFolder, `${name}.salida.txt`);
+  const outputs = [json, reportData, rawLine];
+  const withNothing = { tests: [], failedFiles: [], switchedOff: [], outputs };
+  const previous = await previousSteps(tree, pkg, env);
+  if (previous !== null) return { ...withNothing, problem: previous };
+  const bin = vitestBin(tree);
+  const command = `vitest run ${files.join(" ")}`.trim();
+  const r = await runCommand(
     bin,
     [
       "run",
       "--reporter=json",
-      `--reporter=${REPORTERO}`,
+      `--reporter=${REPORTER}`,
       `--outputFile=${json}`,
-      ...(exigirAserciones ? ["--expect.requireAssertions=true"] : []),
+      ...(requireAssertions ? ["--expect.requireAssertions=true"] : []),
       "--allowOnly=false",
       "--retry=0",
-      ...(conLugar ? ["--includeTaskLocation"] : []),
-      ...(tramo === null ? [] : [`--shard=${tramo}`]),
-      ...archivos,
+      ...(withLocation ? ["--includeTaskLocation"] : []),
+      ...(slice === null ? [] : [`--shard=${slice}`]),
+      ...files,
     ],
     {
-      cwd: join(arbol, paquete),
-      env: { ...env, [VARIABLE_DEL_REPORTE]: reporte },
-      limiteMs,
-      aviso: nuevoAviso(),
-      alVencer: alVencerVitest({ arbol, paquete, fase, env, limiteMs, reporte, comando }),
-      alDescartar: descartarRastro,
-      salidaEn: cruda,
+      cwd: join(tree, pkg),
+      env: { ...env, [REPORT_VARIABLE]: reportData },
+      limitMs,
+      notice: newNotice(),
+      onExpiry: onVitestExpiry({ tree, pkg, phase, env, limitMs, reportData, command }),
+      onDiscard: discardTrace,
+      outputAt: rawLine,
     },
   );
-  if (r.vencido) {
-    return { ...sinNada, problema: null, noTermino: noTermino({ paquete, fase, r }) };
+  if (r.expired) {
+    return { ...withNothing, problem: null, notFinished: notFinished({ pkg, phase, r }) };
   }
   if (!existsSync(json)) {
-    const que = `vitest no dejó informe en la fase ${fase}`;
+    const what = `vitest left no report in phase ${phase}`;
     return {
-      ...sinNada,
-      sinInforme: true,
-      problema: await sinInforme({ que, arbol, paquete, fase, comando, env, reporte, r }),
+      ...withNothing,
+      withoutReport: true,
+      problem: await withoutReport({ what, tree, pkg, phase, command, env, reportData, r }),
     };
   }
-  let leido;
-  let apagadas;
+  let readResult;
+  let switchedOff;
   try {
-    leido = leerInformeVitest(json, arbol);
-    apagadas = leerReporte(reporte, { paquete, arbol, exigirAserciones });
+    readResult = readVitestReport(json, tree);
+    switchedOff = readReport(reportData, { pkg, tree, requireAssertions });
   } catch (error) {
-    return { ...sinNada, problema: informeIlegible(paquete, error) };
+    return { ...withNothing, problem: unreadableReport(pkg, error) };
   }
-  // Un error que no es de una prueba ni de un archivo (una promesa rechazada sin atrapar, por
-  // ejemplo) deja a vitest con código distinto de cero y a todas las pruebas en verde: no se acepta.
-  const hayFalla =
-    leido.pruebas.some((p) => p.estado === "failed") || leido.archivosFallidos.length > 0;
-  if (r.codigo !== 0 && !hayFalla) {
+  // An error that belongs to no test and no file (a rejected promise nobody caught, for example)
+  // leaves vitest with a non-zero code and all the tests green: it is not accepted.
+  const hasFailure =
+    readResult.tests.some((p) => p.status === "failed") || readResult.failedFiles.length > 0;
+  if (r.code !== 0 && !hasFailure) {
     return {
-      ...leido,
-      apagadas,
-      salidas,
-      sinExplicacion: true,
-      problema: `${paquete}: vitest salió con ${r.codigo} sin una prueba ni un archivo fallido (¿un error sin atrapar?; ${comoTermino(r)}):\n${r.salida.slice(-1200)}`,
+      ...readResult,
+      switchedOff,
+      outputs,
+      unexplained: true,
+      problem: `${pkg}: vitest exited with ${r.code} without a single failed test or file (an uncaught error?; ${howItEnded(r)}):\n${r.output.slice(-1200)}`,
     };
   }
-  return { ...leido, apagadas, salidas, problema: null };
+  return { ...readResult, switchedOff, outputs, problem: null };
 }
 
-function informeIlegible(paquete, error) {
-  return `${paquete}: no se pudo leer lo que dejó la corrida de sus pruebas: ${error.message}`;
+function unreadableReport(pkg, error) {
+  return `${pkg}: could not read what the run of its tests left: ${error.message}`;
 }
 
-/** El reportero de la compuerta: vive junto a este archivo, en la copia de main. */
-const REPORTERO = join(dirname(fileURLToPath(import.meta.url)), "reportero.mjs");
+/** The gate's reporter: it lives next to this file, in main's copy. */
+const REPORTER = join(dirname(fileURLToPath(import.meta.url)), "reportero.mjs");
 
 /**
- * Lee lo que dejó el reportero de la compuerta y devuelve las reglas que la corrida no cumplió
- * (ninguna se puede declarar): un proyecto donde no valen las banderas, o una prueba que pasó
- * después de reintentar. Si el reportero no dejó nada, la corrida no se puede dar por buena.
+ * Reads what the gate's reporter left and returns the rules the run did not meet (none of them can
+ * be declared): a project where the flags do not apply, or a test that passed after retrying. If the
+ * reporter left nothing, the run cannot be taken as good.
  */
-export function leerReporte(reporte, { paquete, arbol, exigirAserciones }) {
-  if (!existsSync(reporte)) {
+export function readReport(reportData, { pkg, tree, requireAssertions }) {
+  if (!existsSync(reportData)) {
     return [
-      `${paquete}: el reportero de la compuerta no corrió, así que no se sabe si sus reglas valieron`,
+      `${pkg}: the gate's reporter did not run, so there is no knowing whether its rules applied`,
     ];
   }
-  const datos = readFileSync(reporte, "utf8")
+  const payload = readFileSync(reportData, "utf8")
     .split("\n")
-    .filter((linea) => linea.trim() !== "")
-    .map((linea) => JSON.parse(linea));
-  const proyectos = datos.filter((dato) => dato.tipo === "proyecto");
-  if (proyectos.length === 0) {
-    return [`${paquete}: el reportero de la compuerta no vio ningún proyecto de vitest`];
+    .filter((line) => line.trim() !== "")
+    .map((line) => JSON.parse(line));
+  const projects = payload.filter((datum) => datum.kind === "proyecto");
+  if (projects.length === 0) {
+    return [`${pkg}: the gate's reporter saw no vitest project`];
   }
-  const apagadas = [];
-  const raiz = realpathSync(arbol);
-  for (const proyecto of proyectos) {
-    const cual = proyecto.nombre === "" ? paquete : `${paquete} (proyecto ${proyecto.nombre})`;
-    const faltan = [];
-    if (exigirAserciones && !proyecto.exigeAserciones) faltan.push("exigir aserciones");
-    if (proyecto.reintentos !== 0) faltan.push("sin reintentos");
-    if (proyecto.dejaAislar) faltan.push("sin pruebas aisladas");
-    if (exigirAserciones && proyecto.aLaVez) {
-      faltan.push("pruebas de a una (a la vez, vitest no sabe de qué prueba es cada aserción)");
+  const switchedOff = [];
+  const root = realpathSync(tree);
+  for (const project of projects) {
+    const whichOne = project.name === "" ? pkg : `${pkg} (project ${project.name})`;
+    const missingOnes = [];
+    if (requireAssertions && !project.requiresAssertions) missingOnes.push("requiring assertions");
+    if (project.retries !== 0) missingOnes.push("no retries");
+    if (project.allowsOnly) missingOnes.push("no isolated tests");
+    if (requireAssertions && project.atOnce) {
+      missingOnes.push(
+        "tests one at a time (run together, vitest does not know which test each assertion belongs to)",
+      );
     }
-    if (faltan.length > 0) {
-      apagadas.push(
-        `${cual}: su configuración deja sin efecto reglas de la compuerta (no se puede declarar): ${faltan.join("; ")}`,
+    if (missingOnes.length > 0) {
+      switchedOff.push(
+        `${whichOne}: its configuration leaves rules of the gate without effect (cannot be declared): ${missingOnes.join("; ")}`,
       );
     }
   }
-  for (const dato of datos.filter((d) => d.tipo === "reintento")) {
-    let archivo = dato.archivo;
+  for (const datum of payload.filter((d) => d.kind === "reintento")) {
+    let file = datum.file;
     try {
-      archivo = relative(raiz, realpathSync(dato.archivo));
+      file = relative(root, realpathSync(datum.file));
     } catch {
-      // se deja como vino
+      // left as it came
     }
-    apagadas.push(
-      `Prueba que pasó solo después de reintentar ${dato.veces} vez o veces (no se puede declarar): ${archivo} :: ${dato.nombre}`,
+    switchedOff.push(
+      `Test that passed only after retrying ${datum.times} time or times (cannot be declared): ${file} :: ${datum.name}`,
     );
   }
-  return apagadas;
+  return switchedOff;
 }
 
-/** Pasa el informe JSON de vitest a una lista de pruebas con su identificador estable. */
-export function leerInformeVitest(json, arbol) {
-  const informe = JSON.parse(readFileSync(json, "utf8"));
-  const raiz = realpathSync(arbol);
-  const pruebas = [];
-  const archivosFallidos = [];
-  for (const archivo of informe.testResults) {
-    const ruta = relative(raiz, realpathSync(archivo.name));
-    // Un archivo que falla sin ninguna prueba fallida no cargó, o falló un gancho (`beforeAll`): sus
-    // pruebas quedan saltadas por eso, y la causa es el archivo.
-    const algunaFalla = archivo.assertionResults.some((prueba) => prueba.status === "failed");
-    if (archivo.status === "failed" && !algunaFalla) {
-      archivosFallidos.push({ archivo: ruta, mensaje: (archivo.message ?? "").slice(0, 400) });
+/** Turns the JSON report into a list of tests with their stable identifier. */
+export function readVitestReport(json, tree) {
+  const report = JSON.parse(readFileSync(json, "utf8"));
+  const root = realpathSync(tree);
+  const tests = [];
+  const failedFiles = [];
+  for (const file of report.testResults) {
+    const filePath = relative(root, realpathSync(file.name));
+    // A file that fails with no failed test did not load, or a hook failed (`beforeAll`): its tests
+    // are left skipped because of that, and the cause is the file.
+    const someFailure = file.assertionResults.some((testScript) => testScript.status === "failed");
+    if (file.status === "failed" && !someFailure) {
+      failedFiles.push({ file: filePath, message: (file.message ?? "").slice(0, 400) });
     }
-    for (const prueba of archivo.assertionResults) {
-      const nombre = [...(prueba.ancestorTitles ?? []), prueba.title].join(" > ");
-      pruebas.push({
-        archivo: ruta,
-        nombre,
-        id: `${ruta} :: ${nombre}`,
-        estado: prueba.status,
-        mensaje: (prueba.failureMessages ?? []).join(" ").slice(0, 400),
-        linea: prueba.location?.line ?? null,
+    for (const testScript of file.assertionResults) {
+      const name = [...(testScript.ancestorTitles ?? []), testScript.title].join(" > ");
+      tests.push({
+        file: filePath,
+        name,
+        id: `${filePath} :: ${name}`,
+        status: testScript.status,
+        message: (testScript.failureMessages ?? []).join(" ").slice(0, 400),
+        line: testScript.location?.line ?? null,
       });
     }
   }
-  return { pruebas, archivosFallidos };
+  return { tests, failedFiles };
 }
 
 /**
- * Lista las pruebas de un paquete sin correrlas. `vitest list` no sirve: deja sin expandir los
- * títulos de `it.each` (`%j`, `${nombre}`) y sus nombres no calzan con los del informe. En cambio,
- * correr con un filtro de nombre que nada cumple recoge todas las pruebas con su nombre final, las
- * da por saltadas y no ejecuta ninguna (ni los `beforeAll` de sus archivos).
+ * Lists a package's tests without running them. `vitest list` will not do: it leaves the titles of
+ * `it.each` unexpanded (`%j`, `${name}`) and its names do not match the report's. Instead, running
+ * with a name filter that nothing meets collects all the tests with their final name, counts them as
+ * skipped and executes none (not even the `beforeAll` of their files).
  */
-export async function listarVitest({
-  arbol,
-  paquete,
-  carpetaSalida,
+export async function listVitest({
+  tree,
+  pkg,
+  outputFolder,
   env,
-  limiteMs = Math.min(LIMITE_DE_LISTA_MS, LIMITE_POR_PAQUETE_MS),
+  limitMs = Math.min(LIST_TIME_LIMIT_MS, PACKAGE_TIME_LIMIT_MS),
 }) {
-  mkdirSync(carpetaSalida, { recursive: true });
-  const json = join(carpetaSalida, `lista-${paquete.replaceAll("/", "_")}.json`);
-  const previo = await pasosPrevios(arbol, paquete, env);
-  if (previo !== null) return { ids: new Set(), problema: previo, archivosFallidos: [] };
-  const comando = "vitest run -t <nada> (lista las pruebas sin correrlas)";
-  const r = await correr(
-    vitestBin(arbol),
+  mkdirSync(outputFolder, { recursive: true });
+  const json = join(outputFolder, `lista-${pkg.replaceAll("/", "_")}.json`);
+  const previous = await previousSteps(tree, pkg, env);
+  if (previous !== null) return { ids: new Set(), problem: previous, failedFiles: [] };
+  const command = "vitest run -t <nothing> (lists the tests without running them)";
+  const r = await runCommand(
+    vitestBin(tree),
     ["run", "-t", "__ninguna_prueba_se_llama_asi__", "--reporter=json", `--outputFile=${json}`],
     {
-      cwd: join(arbol, paquete),
+      cwd: join(tree, pkg),
       env,
-      limiteMs,
-      aviso: nuevoAviso(),
-      alVencer: alVencerVitest({ arbol, paquete, fase: "lista", env, limiteMs, comando }),
-      alDescartar: descartarRastro,
+      limitMs,
+      notice: newNotice(),
+      onExpiry: onVitestExpiry({ tree, pkg, phase: "list", env, limitMs, command }),
+      onDiscard: discardTrace,
     },
   );
-  if (r.vencido) {
+  if (r.expired) {
     return {
       ids: new Set(),
-      archivosFallidos: [],
-      problema: null,
-      noTermino: noTermino({ paquete, fase: "lista", r }),
+      failedFiles: [],
+      problem: null,
+      notFinished: notFinished({ pkg, phase: "list", r }),
     };
   }
   if (!existsSync(json)) {
-    const que = "no se pudo listar las pruebas";
+    const what = "could not list the tests";
     return {
       ids: new Set(),
-      archivosFallidos: [],
-      problema: await sinInforme({ que, arbol, paquete, fase: "lista", comando, env, r }),
+      failedFiles: [],
+      problem: await withoutReport({ what, tree, pkg, phase: "list", command, env, r }),
     };
   }
-  let leido;
+  let readResult;
   try {
-    leido = leerInformeVitest(json, arbol);
+    readResult = readVitestReport(json, tree);
   } catch (error) {
-    return { ids: new Set(), problema: informeIlegible(paquete, error), archivosFallidos: [] };
+    return { ids: new Set(), problem: unreadableReport(pkg, error), failedFiles: [] };
   }
-  const { pruebas, archivosFallidos } = leido;
-  // Un código distinto de cero sin un archivo ni una prueba que lo explique es una lista que puede
-  // estar cortada: las pruebas que le falten se podrían borrar sin que nadie las echara de menos.
-  const explicado = archivosFallidos.length > 0 || pruebas.some((p) => p.estado === "failed");
-  const problema =
-    r.codigo === 0 || explicado
+  const { tests, failedFiles } = readResult;
+  // A non-zero code with no file and no test to explain it is a list that may be cut short: the
+  // tests missing from it could be deleted without anyone noticing.
+  const explained = failedFiles.length > 0 || tests.some((p) => p.status === "failed");
+  const problem =
+    r.code === 0 || explained
       ? null
-      : `${paquete}: la lista de sus pruebas no se puede dar por entera: vitest salió con ${r.codigo} sin decir qué archivo falló:\n${r.salida.slice(-1000)}`;
-  return { ids: new Set(pruebas.map((p) => p.id)), problema, archivosFallidos };
+      : `${pkg}: the list of its tests cannot be taken as complete: vitest exited with ${r.code} without saying which file failed:\n${r.output.slice(-1000)}`;
+  return { ids: new Set(tests.map((p) => p.id)), problem, failedFiles };
 }
 
-/** Los paquetes con `package.json` de un árbol y de quién dependen dentro del repo. */
-export function grafoDePaquetes(arbol) {
-  const paquetes = new Map();
-  for (const raiz of RAICES_DE_PAQUETES) {
-    const carpeta = join(arbol, raiz);
-    if (!existsSync(carpeta)) continue;
-    for (const nombre of readdirNombres(carpeta)) {
-      const manifiesto = join(carpeta, nombre, "package.json");
-      if (!existsSync(manifiesto)) continue;
-      const json = JSON.parse(readFileSync(manifiesto, "utf8"));
-      const declaradas = [
+/** The packages with `package.json` of a tree and whom they depend on within the repo. */
+export function packageGraph(tree) {
+  const packages = new Map();
+  for (const root of PACKAGE_ROOTS) {
+    const folder = join(tree, root);
+    if (!existsSync(folder)) continue;
+    for (const name of readDirNames(folder)) {
+      const manifest = join(folder, name, "package.json");
+      if (!existsSync(manifest)) continue;
+      const json = JSON.parse(readFileSync(manifest, "utf8"));
+      const declaredOnes = [
         "dependencies",
         "devDependencies",
         "peerDependencies",
         "optionalDependencies",
-      ].flatMap((campo) => Object.keys(json[campo] ?? {}));
-      paquetes.set(`${raiz}/${nombre}`, { nombre: json.name, declaradas: new Set(declaradas) });
+      ].flatMap((field) => Object.keys(json[field] ?? {}));
+      packages.set(`${root}/${name}`, { name: json.name, declaredOnes: new Set(declaredOnes) });
     }
   }
-  return paquetes;
+  return packages;
 }
 
-/** Los paquetes que dependen, directa o indirectamente, de `paquete` (mirando varios grafos). */
-export function dependientesDe(paquete, grafos) {
-  const resultado = new Set();
-  const pendientes = [paquete];
-  while (pendientes.length > 0) {
-    const actual = pendientes.pop();
-    for (const grafo of grafos) {
-      const nombre = grafo.get(actual)?.nombre;
-      if (nombre === undefined) continue;
-      for (const [otro, { declaradas }] of grafo) {
-        if (declaradas.has(nombre) && !resultado.has(otro) && otro !== paquete) {
-          resultado.add(otro);
-          pendientes.push(otro);
+/** The packages that depend, directly or indirectly, on `pkg` (looking at several graphs). */
+export function dependentsOf(pkg, graphs) {
+  const result = new Set();
+  const pending = [pkg];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    for (const graph of graphs) {
+      const name = graph.get(current)?.name;
+      if (name === undefined) continue;
+      for (const [other, { declaredOnes }] of graph) {
+        if (declaredOnes.has(name) && !result.has(other) && other !== pkg) {
+          result.add(other);
+          pending.push(other);
         }
       }
     }
   }
-  return resultado;
+  return result;
 }

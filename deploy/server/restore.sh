@@ -1,23 +1,23 @@
 #!/bin/sh
-# Restaura un respaldo hecho por backup.sh en esta instalación (modo servidor).
+# Restores a backup made by backup.sh into this installation (server mode).
 #
-#   ./restore.sh backups/mixto-20261118T030000Z            en una instalación limpia
+#   ./restore.sh backups/mixto-20261118T030000Z            into a clean installation
 #   ./restore.sh --replace backups/mixto-...-antes-de-actualizar
-#                                                         reemplaza lo que haya (volver atrás)
+#                                                         replaces whatever there is (going back)
 #
-# Antes: la instalación tiene que existir (./install.sh) y su .env tiene que tener la MISMA
-# MASTER_KEY con que se hizo el respaldo. La guía completa está en docs/deployment/restore.md.
+# First: the installation has to exist (./install.sh) and its .env has to have the SAME
+# MASTER_KEY the backup was made with. The full guide is in docs/deployment/restore.md.
 #
-# Qué hace:
-#   1. Comprueba las huellas del respaldo y que no venga de una versión más nueva que esta.
-#   2. Sin --replace, se niega si la base ya tiene personas: no pisa una instalación en uso.
-#   3. Detiene la app, el programador, el respaldo diario y el proxy: nadie escribe ni entra.
-#   4. Carga el respaldo en una base aparte y deja los archivos en una carpeta aparte. Si algo
-#      falla hasta aquí, no cambió nada: lo que había sigue intacto.
-#   5. Recién entonces cambia la base y los archivos por los del respaldo.
-#   6. Arranca solo la app, sin proxy ni programador (la migración lleva la base a esta
-#      versión), y comprueba que la llave maestra abre lo guardado. Si abre, levanta todo. Si
-#      no abre, deja todo detenido y lo dice: nadie llegó a usar la app con la llave equivocada.
+# What it does:
+#   1. Checks the backup's hashes and that it does not come from a newer version than this one.
+#   2. Without --replace, it refuses if the database already has people: it does not overwrite an installation in use.
+#   3. Stops the app, the scheduler, the daily backup and the proxy: nobody writes or gets in.
+#   4. Loads the backup into a separate database and leaves the files in a separate folder. If anything
+#      fails up to here, nothing changed: what there was is still intact.
+#   5. Only then does it swap the database and the files for the backup's.
+#   6. Starts only the app, without proxy or scheduler (the migration brings the database to this
+#      version), and checks that the master key opens what is stored. If it opens it, it brings everything up. If
+#      it does not, it leaves everything stopped and says so: nobody got to use the app with the wrong key.
 set -eu
 
 say() { printf '%s\n' "$*"; }
@@ -48,12 +48,12 @@ backup_migration="$(sed -n 's/.*"lastMigrationAt":\([0-9]*\).*/\1/p' "$source_di
 backup_version="$(sed -n 's/.*"mixtoVersion":"\([^"]*\)".*/\1/p' "$source_dir/manifest.json")"
 [ -n "$backup_migration" ] || die "The backup manifest has no lastMigrationAt."
 
-# La última migración que trae esta versión del código, leída de la propia imagen.
+# The last migration this version of the code carries, read from the image itself.
 code_migration="$(docker compose run --rm --no-deps -T --entrypoint node migrate -e '
   const journal = JSON.parse(require("node:fs").readFileSync("drizzle/meta/_journal.json", "utf8"));
   process.stdout.write(String(Math.max(...journal.entries.map((e) => e.when))));
 ')"
-# Si no se pudo leer, no se sigue: una comparación con algo que no es un número no avisa.
+# If it could not be read, it does not go on: a comparison with something that is not a number gives no warning.
 case "$code_migration" in
   '' | *[!0-9]*) die "Could not read the migrations of this version of Mixto Lab. Run ./install.sh first." ;;
 esac
@@ -63,10 +63,10 @@ fi
 
 docker compose up -d --wait db
 psql_db() { docker compose exec -T db psql -v ON_ERROR_STOP=1 -U mixto "$@"; }
-# Corre una orden como administrador sobre el volumen de archivos de la instalación.
+# Runs a command as administrator on the installation's files volume.
 in_files() { docker compose run --rm --no-deps -T --user root --entrypoint sh app -c "$1"; }
 
-# La base puede no estar si una restauración anterior se cortó justo al cambiarla.
+# The database may not be there if an earlier restore was cut off just while swapping it.
 accounts=0
 if [ "$(psql_db -d postgres -Atc "select count(*) from pg_database where datname = 'mixto'")" = "1" ]; then
   accounts="$(psql_db -d mixto -Atc "select case when to_regclass('public.user') is null then 0 else (select count(*) from \"user\") end")"
@@ -78,7 +78,7 @@ fi
 say "Stopping Mixto Lab..."
 docker compose stop app scheduler backup proxy
 
-# Hasta el cambio de más abajo, una falla deja la instalación como estaba.
+# Up to the swap further down, a failure leaves the installation as it was.
 SCRATCH_DB=mixto_restore
 STAGING=.tmp/restore
 give_up() {
@@ -94,7 +94,7 @@ docker compose exec -T db pg_restore --exit-on-error --no-owner --no-privileges 
   <"$source_dir/database.dump" || give_up "The database of the backup could not be loaded."
 
 say "Unpacking the files of the backup..."
-# En la carpeta de temporales del almacén: la app no la ve y el respaldo no la copia.
+# In the store's temporary folder: the app does not see it and the backup does not copy it.
 in_files "rm -rf /data/files/$STAGING && mkdir -p /data/files/$STAGING && tar -xzf - -C /data/files/$STAGING" \
   <"$source_dir/files.tar.gz" || give_up "The files of the backup could not be unpacked."
 
@@ -106,8 +106,8 @@ in_files "cd /data/files &&
   rm -rf $STAGING && chown -R node:node ." </dev/null
 
 say "Starting the app to check the master key..."
-# Solo la app (y antes su migración). Sin proxy no llega nadie de afuera, y sin programador
-# nadie sella nada: si la llave no corresponde, no alcanzó a usarse.
+# Only the app (and first its migration). Without a proxy nobody from outside gets in, and without a
+# scheduler nobody seals anything: if the key is not the right one, it did not get to be used.
 docker compose up -d app ||
   die "The backup was loaded, but the app did not start. Look at: docker compose logs migrate app"
 

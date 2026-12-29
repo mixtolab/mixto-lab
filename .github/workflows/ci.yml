@@ -17,9 +17,9 @@ jobs:
     name: Regla de agnosticismo
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # Las pruebas de `scripts/` incluyen la del rastro de un paquete colgado de la compuerta
-    # (ADR 0129), que mira lo que espera una base de verdad: exige `TEST_DATABASE_URL` y falla si
-    # falta (ADR 0107). Imagen fija, la misma que usa el trabajo de pruebas.
+    # The tests of `scripts/` include the one for the trace of a hung package of the gate
+    # (ADR 0129), which looks at what a real database is waiting for: it demands `TEST_DATABASE_URL` and fails if
+    # it is missing (ADR 0107). Pinned image, the same one the test job uses.
     services:
       postgres:
         image: postgres:16
@@ -37,25 +37,25 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          # Con la historia: el último paso mira los commits del PR o de la subida.
+          # With the history: the last step looks at the commits of the PR or of the push.
           fetch-depth: 0
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      # La prueba de scripts/generate-migration.test.mjs corre drizzle-kit de verdad: necesita las
-      # dependencias instaladas (ADR 0062).
+      # The test in scripts/generate-migration.test.mjs runs drizzle-kit for real: it needs the
+      # dependencies installed (ADR 0062).
       - run: pnpm install --frozen-lockfile
       - run: node --test scripts/*.test.mjs deploy/*.test.mjs
       - run: node scripts/check-agnostic.mjs
         env:
-          # La lista privada de palabras prohibidas (ADR 0216). Un PR desde un fork no la recibe.
+          # The private list of banned words (ADR 0216). A PR from a fork does not receive it.
           MIXTO_BLOCKED_HASHES: ${{ secrets.MIXTO_BLOCKED_HASHES }}
-          # En un push a main del repo (no de un fork) la lista es obligatoria: es la corrida que
-          # vigila lo que los PR de afuera no pudieron (ADR 0260).
+          # On a push to main of the repo (not of a fork) the list is mandatory: it is the run that
+          # watches what outside PRs could not (ADR 0260).
           MIXTO_REQUIRE_BLOCKED_HASHES: ${{ github.event_name == 'push' && github.event.repository.fork == false }}
-      # Lo que un commit dice fuera de sus archivos: nombres, correos y mensaje (ADR 0277).
+      # What a commit says outside its files: names, emails and message (ADR 0277).
       - run: node scripts/check-commits.mjs "$DESDE" "$HASTA"
         env:
           DESDE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -144,8 +144,8 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-      # Servicio real de Redis para la suite de conformidad de la caché (tarea 29). Imagen fija, sin
-      # "latest". Las pruebas usan un prefijo de claves propio y nunca vacían la base.
+      # Real Redis service for the cache conformance suite (task 29). Pinned image, without
+      # "latest". The tests use a key prefix of their own and never flush the database.
       redis:
         image: redis:7.4.12-alpine
         ports: ["6379:6379"]
@@ -154,8 +154,8 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-      # Un Postgres 17 aparte, solo para las pruebas de `transaction_timeout` del conector de Postgres
-      # (ese ajuste existe desde el 17; el de arriba es el 16). Imagen fija, sin "latest" (ADR 0119).
+      # A separate Postgres 17, only for the `transaction_timeout` tests of the Postgres connector
+      # (that setting exists from 17; the one above is 16). Pinned image, without "latest" (ADR 0119).
       pg17:
         image: postgres:17
         env:
@@ -166,14 +166,14 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-      # MySQL y MariaDB de verdad para el conector de MySQL (F1b tarea 2, ADR 0233). Imagen fija,
-      # sin "latest". Cada prueba crea su propia base y sus cuentas, y las borra.
+      # Real MySQL and MariaDB for the MySQL connector (F1b task 2, ADR 0233). Pinned image,
+      # without "latest". Each test creates its own database and accounts, and deletes them.
       mysql:
         image: mysql:8.4
         env:
           MYSQL_ROOT_PASSWORD: mixto-prueba
         ports: ["3306:3306"]
-        # Por TCP: mientras la imagen prepara la base solo atiende por el socket local.
+        # Over TCP: while the image prepares the database it only serves on the local socket.
         options: >-
           --health-cmd "mysql -h 127.0.0.1 -uroot -pmixto-prueba -e 'SELECT 1'"
           --health-interval 5s
@@ -189,10 +189,10 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 30
-      # SQL Server de verdad para su conector (F1b tarea 3, ADR 0253). Imagen fija. Levantarla
-      # acepta la licencia de Microsoft de su edición de desarrollo, que solo permite probar y
-      # desarrollar (el equipo, 27-dic-2026). El servidor pide contraseñas con mayúscula, minúscula,
-      # número y signo.
+      # Real SQL Server for its connector (F1b task 3, ADR 0253). Pinned image. Bringing it up
+      # accepts Microsoft's license for its developer edition, which only allows testing and
+      # developing (the team, 27-Dec-2026). The server asks for passwords with uppercase, lowercase,
+      # number and symbol.
       sqlserver:
         image: mcr.microsoft.com/mssql/server:2022-CU28-GDR1-ubuntu-22.04
         env:
@@ -205,23 +205,23 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 30
-      # MongoDB de verdad para su conector (F1b tarea 5, ADR 0278). Imagen fija. Es la edición
-      # comunitaria (licencia SSPL): solo se usa para probar, no viaja con el producto. Con usuario y
-      # contraseña de administración, la imagen enciende el control de acceso.
+      # Real MongoDB for its connector (F1b task 5, ADR 0278). Pinned image. It is the community
+      # edition (SSPL license): it is only used for testing, it does not ship with the product. With an
+      # admin user and password, the image turns on access control.
       mongodb:
         image: mongo:8.0
         env:
           MONGO_INITDB_ROOT_USERNAME: raiz
           MONGO_INITDB_ROOT_PASSWORD: mixto-prueba
         ports: ["27017:27017"]
-        # Con la cuenta: mientras la imagen prepara la base, todavía no existe.
+        # With the account: while the image prepares the database, it does not exist yet.
         options: >-
           --health-cmd "mongosh --quiet -u raiz -p mixto-prueba --eval 'db.runCommand({ ping: 1 }).ok' mongodb://127.0.0.1:27017/admin"
           --health-interval 5s
           --health-timeout 10s
           --health-retries 30
-      # Servicio real con protocolo S3 para la suite de conformidad de archivos (tarea 12).
-      # Imagen fija, sin "latest".
+      # Real service with the S3 protocol for the file conformance suite (task 12).
+      # Pinned image, without "latest".
       s3:
         image: bitnamilegacy/minio:2025.7.23-debian-12-r5
         env:
@@ -237,12 +237,12 @@ jobs:
       TEST_MARIADB_URL: mysql://root:mixto-prueba@127.0.0.1:3307
       TEST_SQLSERVER_URL: sqlserver://sa:Clave-de-prueba-1@127.0.0.1:1433
       TEST_MONGODB_URL: mongodb://raiz:mixto-prueba@127.0.0.1:27017
-      # Ninguna suite de un servicio real puede saltarse calladas si falta su variable (ADR 0107,
-      # ADR 0119). La compuerta de pruebas falla si esta lista no los trae todos.
+      # No suite of a real service can be silently skipped if its variable is missing (ADR 0107,
+      # ADR 0119). The test gate fails if this list does not carry them all.
       MIXTO_TEST_REQUIRE_SERVICES: postgres,redis,s3,pg17,mysql,mariadb,sqlserver,mongodb
-      # Un paquete a la vez: cada vitest ya usa todos los núcleos. Varios juntos se reparten una
-      # máquina de 4 y una prueba de medio segundo pasa los 5 de su plazo (ADR 0260). La segunda
-      # variable es lo mismo para la compuerta.
+      # One package at a time: each vitest already uses all the cores. Several together share a
+      # 4-core machine and a half-second test goes past its 5 of limit (ADR 0260). The second
+      # variable is the same for the gate.
       TURBO_CONCURRENCY: "1"
       COMPUERTA_PARALELO: "1"
       TEST_S3_ENDPOINT: http://localhost:9000
@@ -254,7 +254,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          # La compuerta compara con el commit base del PR: necesita la historia.
+          # The gate compares with the PR's base commit: it needs the history.
           fetch-depth: 0
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -262,23 +262,23 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Esperar el servicio S3
+      - name: Wait for the S3 service
         run: |
           for i in $(seq 1 60); do
             curl -sf http://localhost:9000/minio/health/ready && exit 0
             sleep 2
           done
-          echo "El servicio S3 no respondió" >&2
+          echo "The S3 service did not answer" >&2
           exit 1
-      # La prueba de los textos hostiles de la capa de gráficos abre un Chromium (ADR 0218).
-      - name: Instalar el navegador de las pruebas de gráficos
+      # The test of the charting layer's hostile texts opens a Chromium (ADR 0218).
+      - name: Install the browser of the chart tests
         run: pnpm --filter @mixto/charts exec playwright-core install --with-deps chromium
       - run: ${{ matrix.command }}
 
-  # La compuerta de pruebas (ADR 0119). Se saca del commit base del PR con `git show`, no
-  # del árbol del PR: un PR no puede cambiar la compuerta que lo revisa. El cuerpo del PR llega
-  # por una variable de entorno y se escribe a un archivo: nunca se interpola dentro del `run`.
-  # En un push a main no hay cuerpo ni PR: no corre.
+  # The test gate (ADR 0119). It is taken from the PR's base commit with `git show`, not
+  # from the PR's tree: a PR cannot change the gate that reviews it. The PR body arrives
+  # through an environment variable and is written to a file: it is never interpolated inside `run`.
+  # On a push to main there is no body or PR: it does not run.
   #
   # It runs in two steps: each part runs its share of the tests and leaves the results, and `gate`
   # joins them, runs what is left and judges.
@@ -296,7 +296,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          # La compuerta compara con el commit base del PR: necesita la historia.
+          # The gate compares with the PR's base commit: it needs the history.
           fetch-depth: 0
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -304,18 +304,18 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Esperar el servicio S3
+      - name: Wait for the S3 service
         run: |
           for i in $(seq 1 60); do
             curl -sf http://localhost:9000/minio/health/ready && exit 0
             sleep 2
           done
-          echo "El servicio S3 no respondió" >&2
+          echo "The S3 service did not answer" >&2
           exit 1
-      # La prueba de los textos hostiles de la capa de gráficos abre un Chromium (ADR 0218).
-      - name: Instalar el navegador de las pruebas de gráficos
+      # The test of the charting layer's hostile texts opens a Chromium (ADR 0218).
+      - name: Install the browser of the chart tests
         run: pnpm --filter @mixto/charts exec playwright-core install --with-deps chromium
-      - name: Correr su parte (desde la copia de main)
+      - name: Run its share (from main's copy)
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_CUERPO: ${{ github.event.pull_request.body }}
@@ -328,9 +328,9 @@ jobs:
             exit 0
           fi
           git show "$PR_BASE:scripts/compuerta/lanzador.sh" > "$RUNNER_TEMP/lanzador.sh"
-          # La compuerta que corre es la de main y rechaza un servicio que no conoce: se le pasa la
-          # lista que ella exige, no la de arriba. Así puede entrar un PR que suma un servicio, y
-          # ningún PR puede achicar lo exigido cambiando este archivo.
+          # The gate that runs is main's and it rejects a service it does not know: it is given the
+          # list it demands, not the one above. That way a PR that adds a service can get in, and
+          # no PR can shrink what is demanded by changing this file.
           git show "$PR_BASE:scripts/compuerta/servicios.mjs" > "$RUNNER_TEMP/servicios-base.mjs"
           MIXTO_TEST_REQUIRE_SERVICES=$(node -e 'import(require("node:url").pathToFileURL(process.argv[1]).href).then((m) => console.log(Object.keys(m.SERVICIOS).join(",")))' "$RUNNER_TEMP/servicios-base.mjs")
           export MIXTO_TEST_REQUIRE_SERVICES
@@ -355,7 +355,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          # La compuerta compara con el commit base del PR: necesita la historia.
+          # The gate compares with the PR's base commit: it needs the history.
           fetch-depth: 0
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -363,35 +363,35 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Esperar el servicio S3
+      - name: Wait for the S3 service
         run: |
           for i in $(seq 1 60); do
             curl -sf http://localhost:9000/minio/health/ready && exit 0
             sleep 2
           done
-          echo "El servicio S3 no respondió" >&2
+          echo "The S3 service did not answer" >&2
           exit 1
-      # La prueba de los textos hostiles de la capa de gráficos abre un Chromium (ADR 0218).
-      - name: Instalar el navegador de las pruebas de gráficos
+      # The test of the charting layer's hostile texts opens a Chromium (ADR 0218).
+      - name: Install the browser of the chart tests
         run: pnpm --filter @mixto/charts exec playwright-core install --with-deps chromium
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: gate-part-*
           path: ${{ runner.temp }}/parts
           merge-multiple: true
-      - name: Compuerta de pruebas (desde la copia de main)
+      - name: Test gate (from main's copy)
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_CUERPO: ${{ github.event.pull_request.body }}
         run: |
           if ! git cat-file -e "$PR_BASE:scripts/compuerta/lanzador.sh" 2>/dev/null; then
-            echo "main todavía no trae la compuerta de pruebas: no corre."
+            echo "main does not carry the test gate yet: it does not run."
             exit 0
           fi
           git show "$PR_BASE:scripts/compuerta/lanzador.sh" > "$RUNNER_TEMP/lanzador.sh"
-          # La compuerta que corre es la de main y rechaza un servicio que no conoce: se le pasa la
-          # lista que ella exige, no la de arriba. Así puede entrar un PR que suma un servicio, y
-          # ningún PR puede achicar lo exigido cambiando este archivo.
+          # The gate that runs is main's and it rejects a service it does not know: it is given the
+          # list it demands, not the one above. That way a PR that adds a service can get in, and
+          # no PR can shrink what is demanded by changing this file.
           git show "$PR_BASE:scripts/compuerta/servicios.mjs" > "$RUNNER_TEMP/servicios-base.mjs"
           MIXTO_TEST_REQUIRE_SERVICES=$(node -e 'import(require("node:url").pathToFileURL(process.argv[1]).href).then((m) => console.log(Object.keys(m.SERVICIOS).join(",")))' "$RUNNER_TEMP/servicios-base.mjs")
           export MIXTO_TEST_REQUIRE_SERVICES
@@ -410,7 +410,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Todo lo de arriba tiene que estar en verde
+      - name: Everything above has to be green
         env:
           SUITE: ${{ needs.suite.result }}
           GATE_PART: ${{ needs.gate-part.result }}
@@ -436,8 +436,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      # Sin MIXTO_BUILD_TEST_WIDGETS, como la imagen y un despliegue: ni un widget de prueba (ADR 0166).
-      - run: node scripts/widgets-de-prueba-en-armado.mjs apps/web/.next
+      # Without MIXTO_BUILD_TEST_WIDGETS, like the image and a deployment: not one test widget (ADR 0166).
+      - run: node scripts/test-widgets-in-build.mjs apps/web/.next
 
   migrations:
     name: Migraciones
@@ -460,7 +460,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          # La copia de un solo commit no trae el commit base que el paso de abajo necesita.
+          # A single-commit checkout does not carry the base commit the step below needs.
           fetch-depth: 0
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -468,29 +468,29 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Las migraciones de main no se tocan (ADR 0048)
+      - name: Main's migrations are not touched (ADR 0048)
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PUSH_ANTES: ${{ github.event.before }}
+          PUSH_BEFORE: ${{ github.event.before }}
         run: |
           base="$PR_BASE"
           if [ -z "$base" ]; then
-            base="$PUSH_ANTES"
-            # Primer push de una rama o ref nueva: no hay commit anterior. Se compara contra el
-            # árbol vacío, donde todo es agregado; el guion sigue fallando si algo no existe.
+            base="$PUSH_BEFORE"
+            # First push of a new branch or ref: there is no previous commit. It is compared against the
+            # empty tree, where everything is added; the script still fails if something does not exist.
             if [ "$base" = "0000000000000000000000000000000000000000" ]; then
               base=$(git hash-object -t tree /dev/null)
             fi
           fi
           node scripts/check-migrations-fixed.mjs "$base"
-      - name: El esquema y las migraciones coinciden
+      - name: The schema and the migrations match
         run: node scripts/check-migrations.mjs
-      - name: Las migraciones se aplican sobre una base vacía, dos veces
+      - name: The migrations apply to an empty database, twice
         run: |
           pnpm --filter @mixto/db db:migrate
           pnpm --filter @mixto/db db:migrate
 
-  imagen:
+  image:
     name: Imagen del servidor
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -498,43 +498,43 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          # El guion compara la base con la punta: necesita los dos commits.
+          # The script compares the base with the tip: it needs both commits.
           fetch-depth: 0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      # Qué cambios afectan la imagen lo decide `scripts/imagen-afectada.mjs`, el mismo guion
-      # del control local: aquí no se repite la lista. Lo que no sea exactamente `no` corre la prueba.
-      - name: ¿El cambio afecta la imagen?
+      # Which changes affect the image is decided by `scripts/image-affected.mjs`, the same script
+      # of the local check: the list is not repeated here. Anything that is not exactly `no` runs the test.
+      - name: Does the change affect the image?
         id: decide
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PR_PUNTA: ${{ github.event.pull_request.head.sha }}
-          PUSH_ANTES: ${{ github.event.before }}
-          PUSH_DESPUES: ${{ github.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
         run: |
           base="$PR_BASE"
-          punta="$PR_PUNTA"
+          head="$PR_HEAD"
           if [ -z "$base" ]; then
-            base="$PUSH_ANTES"
-            punta="$PUSH_DESPUES"
+            base="$PUSH_BEFORE"
+            head="$PUSH_AFTER"
           fi
-          respuesta=$(node scripts/imagen-afectada.mjs "$base" "$punta" || true)
-          if [ "$respuesta" = "no" ]; then
-            echo "corre=no" >> "$GITHUB_OUTPUT"
-            echo "Nada de lo que cambió afecta la imagen: no se construye."
+          answer=$(node scripts/image-affected.mjs "$base" "$head" || true)
+          if [ "$answer" = "no" ]; then
+            echo "run=no" >> "$GITHUB_OUTPUT"
+            echo "Nothing that changed affects the image: it is not built."
           else
-            echo "corre=si" >> "$GITHUB_OUTPUT"
+            echo "run=yes" >> "$GITHUB_OUTPUT"
           fi
-      - name: Construir la imagen y correr el caso de cada conector
-        if: steps.decide.outputs.corre == 'si'
+      - name: Build the image and run each connector's case
+        if: steps.decide.outputs.run == 'yes'
         run: node --test deploy/server/image-connectors.test.mjs
 
   flows:
     name: Flujos
     runs-on: ubuntu-latest
-    # En 4 núcleos, solo los recorridos tardan unos 13 minutos; faltan instalar, armar y bajar la
-    # imagen del navegador, y con el repo privado son 2 núcleos (ADR 0260).
+    # On 4 cores, the walks alone take about 13 minutes; installing, building and pulling the
+    # browser image come on top, and with the private repo there are 2 cores (ADR 0260).
     timeout-minutes: 45
     services:
       postgres:
@@ -547,8 +547,8 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-      # Servicio real de Redis para la suite de conformidad de la caché (tarea 29). Imagen fija, sin
-      # "latest". Las pruebas usan un prefijo de claves propio y nunca vacían la base.
+      # Real Redis service for the cache conformance suite (task 29). Pinned image, without
+      # "latest". The tests use a key prefix of their own and never flush the database.
       redis:
         image: redis:7.4.12-alpine
         ports: ["6379:6379"]
@@ -557,8 +557,8 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-      # El recorrido de consultas largas en modo serverless guarda sus resultados en un servicio
-      # con protocolo S3, el mismo de la suite de conformidad de archivos.
+      # The walk of long queries in serverless mode stores its results in a service
+      # with the S3 protocol, the same one as the file conformance suite.
       s3:
         image: bitnamilegacy/minio:2025.7.23-debian-12-r5
         env:
@@ -569,7 +569,7 @@ jobs:
     env:
       FLOWS_ADMIN_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
       TEST_REDIS_URL: redis://localhost:6379
-      # Ningún recorrido de un servicio real puede saltarse calladas si falta su variable (ADR 0107,
+      # No walk of a real service can be silently skipped if its variable is missing (ADR 0107,
       # ADR 0119).
       MIXTO_TEST_REQUIRE_SERVICES: postgres,redis,s3
       TEST_S3_ENDPOINT: http://localhost:9000
@@ -587,29 +587,29 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Esperar el servicio S3
+      - name: Wait for the S3 service
         run: |
           for i in $(seq 1 60); do
             curl -sf http://localhost:9000/minio/health/ready && exit 0
             sleep 2
           done
-          echo "El servicio S3 no respondió" >&2
+          echo "The S3 service did not answer" >&2
           exit 1
-      # Los recorridos usan los widgets de prueba: solo este armado los lleva (ADR 0166).
+      # The walks use the test widgets: only this build carries them (ADR 0166).
       - run: pnpm build
         env:
           MIXTO_BUILD_TEST_WIDGETS: "1"
-      # El navegador corre en la imagen oficial de Playwright, fijada: las capturas de referencia se
-      # comparan contra lo que dibuja esa imagen y no la máquina del día (ADR 0260).
-      - name: Levantar el navegador de las pruebas
-        run: node scripts/navegador-de-recorridos.mjs
-      - name: Recorridos de punta a punta
+      # The browser runs in Playwright's official image, pinned: the reference screenshots are
+      # compared against what that image draws and not the machine of the day (ADR 0260).
+      - name: Start the test browser
+        run: node scripts/e2e-browser.mjs
+      - name: End-to-end walks
         run: pnpm --filter @mixto/web test:e2e
-      - name: Guardar el informe si algo falla
+      - name: Keep the report if something fails
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: informe-de-flujos
+          name: flows-report
           path: |
             apps/web/playwright-report
             apps/web/test-results

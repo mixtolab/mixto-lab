@@ -5,207 +5,206 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { revisarRecorridos, soloCodigo } from "./check-page-walks.mjs";
+import { codeOnly, reviewWalks } from "./check-page-walks.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./check-page-walks.mjs", import.meta.url));
-const RAIZ = fileURLToPath(new URL("..", import.meta.url));
-// Un `${` escrito en una cadena común lo marca el lint; así se arma el texto sin él.
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+// A `${` written in an ordinary string is flagged by the lint; this is how the text is built without it.
 const D = "$";
 
-const carpetas = [];
+const folders = [];
 after(() => {
-  for (const carpeta of carpetas) rmSync(carpeta, { recursive: true, force: true });
+  for (const folder of folders) rmSync(folder, { recursive: true, force: true });
 });
 
 const APP = "apps/web/src/app";
 const E2E = "apps/web/e2e";
-const LISTA = `${E2E}/sin-recorrido.json`;
-const VACIA = JSON.stringify({ sinRecorrido: {}, sinTelefono: {} });
-const TELEFONO = "test.use({ viewport: { width: 390, height: 844 } });";
+const LIST_FILE = `${E2E}/sin-recorrido.json`;
+const EMPTY_LIST = JSON.stringify({ sinRecorrido: {}, sinTelefono: {} });
+const PHONE = "test.use({ viewport: { width: 390, height: 844 } });";
 
-/** Una app inventada con estas pantallas y estos archivos de recorridos. */
-function repo(pantallas, recorridos, lista = VACIA) {
-  const raiz = mkdtempSync(join(tmpdir(), "mixto-recorridos-"));
-  carpetas.push(raiz);
-  const archivos = { [`${APP}/layout.tsx`]: "", [`${E2E}/leeme.md`]: "" };
-  for (const pantalla of pantallas) archivos[`${APP}/${pantalla}page.tsx`] = "";
-  for (const [nombre, texto] of Object.entries(recorridos)) archivos[`${E2E}/${nombre}`] = texto;
-  if (lista !== null) archivos[LISTA] = lista;
-  for (const [ruta, texto] of Object.entries(archivos)) {
-    mkdirSync(dirname(join(raiz, ruta)), { recursive: true });
-    writeFileSync(join(raiz, ruta), texto);
+/** A made-up app with these screens and these walk files. */
+function repo(screens, walks, list = EMPTY_LIST) {
+  const root = mkdtempSync(join(tmpdir(), "mixto-recorridos-"));
+  folders.push(root);
+  const files = { [`${APP}/layout.tsx`]: "", [`${E2E}/leeme.md`]: "" };
+  for (const screen of screens) files[`${APP}/${screen}page.tsx`] = "";
+  for (const [name, text] of Object.entries(walks)) files[`${E2E}/${name}`] = text;
+  if (list !== null) files[LIST_FILE] = list;
+  for (const [filePath, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, filePath)), { recursive: true });
+    writeFileSync(join(root, filePath), text);
   }
-  return raiz;
+  return root;
 }
 
-const revisar = (...argumentos) => revisarRecorridos(repo(...argumentos)).problemas;
-const prueba = (...lineas) =>
-  ['test("x", async ({ page }) => {', ...lineas.map((l) => `  ${l}`), "});"].join("\n");
-const enTelefono = (...lineas) => [TELEFONO, prueba(...lineas)].join("\n");
-/** Las direcciones que ningún recorrido abre, de un recorrido en teléfono. */
-const faltan = (pantallas, recorridos) =>
-  revisar(pantallas, recorridos).map((p) => /ningún recorrido abre `([^`]*)`$/.exec(p)?.[1] ?? p);
+const review = (...args) => reviewWalks(repo(...args)).problems;
+const walkTest = (...lines) =>
+  ['test("x", async ({ page }) => {', ...lines.map((l) => `  ${l}`), "});"].join("\n");
+const onPhone = (...lines) => [PHONE, walkTest(...lines)].join("\n");
+/** The addresses no walk opens, from a walk on a phone. */
+const missingOnes = (screens, walks) =>
+  review(screens, walks).map((p) => /no walk opens `([^`]*)`$/.exec(p)?.[1] ?? p);
 
-test("cada pantalla del repo tiene recorrido o su razón, y se miraron", () => {
-  const { mirado, problemas } = revisarRecorridos(RAIZ);
-  assert.deepEqual(problemas, []);
-  assert.ok(mirado.pantallas > 0);
-  assert.ok(mirado.recorridos > 0);
+test("every screen of the repo has a walk or its reason, and they were looked at", () => {
+  const { looked, problems } = reviewWalks(ROOT);
+  assert.deepEqual(problems, []);
+  assert.ok(looked.screens > 0);
+  assert.ok(looked.walks > 0);
 });
 
-test("una pantalla sin recorrido se nombra con su archivo, y una solo de escritorio también", () => {
-  const recorridos = { "a.spec.ts": prueba('await page.goto("/a");') };
-  assert.deepEqual(revisar(["a/", "(grupo)/b/"], recorridos), [
-    "apps/web/src/app/(grupo)/b/page.tsx:1: ningún recorrido abre `/b`",
-    "apps/web/src/app/a/page.tsx:1: ningún recorrido abre `/a` en ancho de teléfono",
+test("a screen with no walk is named with its file, and a desktop-only one too", () => {
+  const walks = { "a.spec.ts": walkTest('await page.goto("/a");') };
+  assert.deepEqual(review(["a/", "(group)/b/"], walks), [
+    "apps/web/src/app/(group)/b/page.tsx:1: no walk opens `/b`",
+    "apps/web/src/app/a/page.tsx:1: no walk opens `/a` at phone width",
   ]);
 });
 
-test("una dirección es de la pantalla más precisa, no de todas las que calzan", () => {
-  const pantallas = ["w/[slug]/c/", "w/[slug]/c/new/", "w/[slug]/c/[id]/"];
-  const base = `const LISTA = \`/w/${D}{ESPACIO.direccion}/c\`;\n`;
-  const abre = (argumento) =>
-    faltan(pantallas, { "a.spec.ts": base + enTelefono(`await page.goto(${argumento});`) });
-  assert.deepEqual(abre(`\`${D}{LISTA}/new?x=1\``), ["/w/[slug]/c/[id]", "/w/[slug]/c"]);
-  assert.deepEqual(abre(`\`${D}{LISTA}/${D}{id}\``), ["/w/[slug]/c/new", "/w/[slug]/c"]);
-  assert.deepEqual(abre("LISTA"), ["/w/[slug]/c/[id]", "/w/[slug]/c/new"]);
-  assert.deepEqual(abre(`\`${D}{SERVIDOR.url}${D}{LISTA}\``), [
+test("an address belongs to the most precise screen, not to all those that match", () => {
+  const screens = ["w/[slug]/c/", "w/[slug]/c/new/", "w/[slug]/c/[id]/"];
+  const base = `const LIST = \`/w/${D}{WORKSPACE.address}/c\`;\n`;
+  const opens = (argument) =>
+    missingOnes(screens, { "a.spec.ts": base + onPhone(`await page.goto(${argument});`) });
+  assert.deepEqual(opens(`\`${D}{LIST}/new?x=1\``), ["/w/[slug]/c/[id]", "/w/[slug]/c"]);
+  assert.deepEqual(opens(`\`${D}{LIST}/${D}{id}\``), ["/w/[slug]/c/new", "/w/[slug]/c"]);
+  assert.deepEqual(opens("LIST"), ["/w/[slug]/c/[id]", "/w/[slug]/c/new"]);
+  assert.deepEqual(opens(`\`${D}{SERVER.url}${D}{LIST}\``), [
     "/w/[slug]/c/[id]",
     "/w/[slug]/c/new",
   ]);
 });
 
-test("un comodín, una expresión sin final o una comprobación negada no abren de más", () => {
-  const pantallas = ["login/", "login/link/", "w/[slug]/", "w/[slug]/c/"];
-  const abre = (linea) => faltan(pantallas, { "a.spec.ts": enTelefono(linea) });
-  const todas = ["/login/link", "/login", "/w/[slug]/c", "/w/[slug]"];
-  const sin = (...abiertas) => todas.filter((d) => !abiertas.includes(d));
-  assert.deepEqual(abre("await expect(page).toHaveURL(/\\/login/);"), sin("/login"));
-  assert.deepEqual(abre("await expect(page).toHaveURL(/\\/login\\/link$/);"), sin("/login/link"));
-  assert.deepEqual(abre('await page.waitForURL("**/login**");'), sin("/login"));
-  assert.deepEqual(abre('await page.waitForURL("**/w/**");'), todas);
-  assert.deepEqual(abre("await expect(page).not.toHaveURL(/\\/login/);"), todas);
+test("a wildcard, an expression with no end or a negated check do not open too much", () => {
+  const screens = ["login/", "login/link/", "w/[slug]/", "w/[slug]/c/"];
+  const opens = (line) => missingOnes(screens, { "a.spec.ts": onPhone(line) });
+  const all = ["/login/link", "/login", "/w/[slug]/c", "/w/[slug]"];
+  const without = (...opened) => all.filter((d) => !opened.includes(d));
+  assert.deepEqual(opens("await expect(page).toHaveURL(/\\/login/);"), without("/login"));
   assert.deepEqual(
-    abre(`await expect(page).toHaveURL(new RegExp(\`/w/${D}{E.d}$\`));`),
-    sin("/w/[slug]"),
+    opens("await expect(page).toHaveURL(/\\/login\\/link$/);"),
+    without("/login/link"),
+  );
+  assert.deepEqual(opens('await page.waitForURL("**/login**");'), without("/login"));
+  assert.deepEqual(opens('await page.waitForURL("**/w/**");'), all);
+  assert.deepEqual(opens("await expect(page).not.toHaveURL(/\\/login/);"), all);
+  assert.deepEqual(
+    opens(`await expect(page).toHaveURL(new RegExp(\`/w/${D}{E.d}$\`));`),
+    without("/w/[slug]"),
   );
 });
 
-test("un comentario, un texto cualquiera o una variable que no se sabe no son visitas", () => {
-  const recorrido = enTelefono(
+test("a comment, any text or a variable that is not known are not visits", () => {
+  const walk = onPhone(
     '// await page.goto("/a");',
     'const href = "/a";',
     'await expect(x).toHaveAttribute("href", "/a");',
     "const y = \"page.goto('/a')\";",
-    "await page.goto(enlace);",
+    "await page.goto(link);",
   );
-  assert.deepEqual(faltan(["a/"], { "a.spec.ts": recorrido }), ["/a"]);
+  assert.deepEqual(missingOnes(["a/"], { "a.spec.ts": walk }), ["/a"]);
 });
 
-test("una función de apoyo cuenta solo si el recorrido la llama, con el ancho de donde la llama", () => {
-  const apoyo = [
-    "export async function abrir(page: Page): Promise<{ a: string }> {",
-    "  await adentro(page);",
+test("a support function counts only if the walk calls it, with the width of where it calls it", () => {
+  const support = [
+    "export async function openPage(page: Page): Promise<{ a: string }> {",
+    "  await goInside(page);",
     "}",
-    "async function adentro(page: Page) {",
+    "async function goInside(page: Page) {",
     '  await page.goto("/a");',
     "}",
-    "export async function nadie(page: Page, o: { b: string }) {",
+    "export async function nobody(page: Page, o: { b: string }) {",
     '  await page.goto("/b");',
     "}",
   ].join("\n");
-  const recorrido = `import { abrir, nadie } from "./apoyo";\n${enTelefono("await abrir(page);")}`;
-  assert.deepEqual(faltan(["a/", "b/"], { "apoyo.ts": apoyo, "a.spec.ts": recorrido }), ["/b"]);
-  // Otro archivo importa el apoyo sin llamar nada: no abre nada.
-  const mudo = `import { abrir } from "./apoyo";\n${enTelefono("")}`;
-  assert.deepEqual(faltan(["a/"], { "apoyo.ts": apoyo, "a.spec.ts": mudo }), ["/a"]);
+  const walk = `import { openPage, nobody } from "./support";\n${onPhone("await openPage(page);")}`;
+  assert.deepEqual(missingOnes(["a/", "b/"], { "support.ts": support, "a.spec.ts": walk }), ["/b"]);
+  // Another file imports the support without calling anything: it opens nothing.
+  const silent = `import { openPage } from "./support";\n${onPhone("")}`;
+  assert.deepEqual(missingOnes(["a/"], { "support.ts": support, "a.spec.ts": silent }), ["/a"]);
 });
 
-test("el ancho de teléfono vale solo donde está puesto", () => {
-  const abre = (recorrido) => revisar(["a/"], { "a.spec.ts": recorrido });
-  const falta = ["apps/web/src/app/a/page.tsx:1: ningún recorrido abre `/a` en ancho de teléfono"];
-  const visita = prueba('await page.goto("/a");');
-  const bloque = (...dentro) => ['test.describe("t", () => {', ...dentro, "});"].join("\n");
-  assert.deepEqual(abre(bloque(TELEFONO, visita)), []);
-  assert.deepEqual(abre(`${bloque(TELEFONO)}\n${visita}`), falta);
+test("the phone width counts only where it is set", () => {
+  const opens = (walk) => review(["a/"], { "a.spec.ts": walk });
+  const missing = ["apps/web/src/app/a/page.tsx:1: no walk opens `/a` at phone width"];
+  const visiting = walkTest('await page.goto("/a");');
+  const block = (...inside) => ['test.describe("t", () => {', ...inside, "});"].join("\n");
+  assert.deepEqual(opens(block(PHONE, visiting)), []);
+  assert.deepEqual(opens(`${block(PHONE)}\n${visiting}`), missing);
   assert.deepEqual(
-    abre(visita.replace("await", "await page.setViewportSize({ width: 375 });\nawait")),
+    opens(visiting.replace("await", "await page.setViewportSize({ width: 375 });\nawait")),
     [],
   );
-  const vuelve = prueba(
+  const returns = walkTest(
     "await page.setViewportSize({ width: 375, height: 700 });",
     "await page.setViewportSize({ width: 1280, height: 800 });",
     'await page.goto("/a");',
   );
-  assert.deepEqual(abre(vuelve), falta);
-  assert.deepEqual(abre(`${TELEFONO.replace("390", "1024")}\n${visita}`), falta);
+  assert.deepEqual(opens(returns), missing);
+  assert.deepEqual(opens(`${PHONE.replace("390", "1024")}\n${visiting}`), missing);
 });
 
-test("las excepciones callan lo suyo; las de más o ya cubiertas dan rojo con su línea", () => {
-  const recorridos = { "a.spec.ts": prueba('await page.goto("/a");') };
-  const lista = (sinRecorrido, sinTelefono) =>
+test("the exceptions silence their own; extra or already covered ones go red with their line", () => {
+  const walks = { "a.spec.ts": walkTest('await page.goto("/a");') };
+  const list = (sinRecorrido, sinTelefono) =>
     JSON.stringify({ sinRecorrido, sinTelefono }, null, 2);
-  assert.deepEqual(revisar(["a/", "b/"], recorridos, lista({ "/b": "r" }, { "/a": "r" })), []);
-  assert.deepEqual(revisar(["a/"], recorridos, lista({ "/a": "r" }, { "/a": "r" })), [
-    `${LISTA}:3: \`/a\` ya tiene recorrido: quítala de sinRecorrido`,
+  assert.deepEqual(review(["a/", "b/"], walks, list({ "/b": "r" }, { "/a": "r" })), []);
+  assert.deepEqual(review(["a/"], walks, list({ "/a": "r" }, { "/a": "r" })), [
+    `${LIST_FILE}:3: \`/a\` already has a walk: take it out of sinRecorrido`,
   ]);
   assert.match(
-    revisar(["a/"], recorridos, lista({ "/no": "r" }, { "/a": "r" }))[0],
-    /sin-recorrido\.json:3: `\/no` no es ninguna pantalla/,
+    review(["a/"], walks, list({ "/no": "r" }, { "/a": "r" }))[0],
+    /sin-recorrido\.json:3: `\/no` is not a screen/,
   );
-  // Estar sin teléfono no excusa de no tener ningún recorrido.
-  assert.match(revisar(["a/", "b/"], recorridos, lista({}, { "/a": "r", "/b": "r" }))[0], /`\/b`$/);
+  // Being without a phone does not excuse from having no walk at all.
+  assert.match(review(["a/", "b/"], walks, list({}, { "/a": "r", "/b": "r" }))[0], /`\/b`$/);
 });
 
-test("una lista de excepciones que no se entiende o falta da rojo", () => {
-  const recorridos = { "a.spec.ts": enTelefono('await page.goto("/a");') };
-  assert.match(revisar(["a/"], recorridos, "{")[0], /sin-recorrido\.json:1: no es JSON/);
-  for (const mala of ["[]", "{}", '{"sinRecorrido":{},"sinTelefono":{"/a":""}}']) {
-    assert.match(
-      revisar(["a/"], recorridos, mala)[0],
-      /sin-recorrido\.json:1: tiene que ser/,
-      mala,
-    );
+test("an exceptions list that cannot be understood or is missing goes red", () => {
+  const walks = { "a.spec.ts": onPhone('await page.goto("/a");') };
+  assert.match(review(["a/"], walks, "{")[0], /sin-recorrido\.json:1: not JSON/);
+  for (const bad of ["[]", "{}", '{"sinRecorrido":{},"sinTelefono":{"/a":""}}']) {
+    assert.match(review(["a/"], walks, bad)[0], /sin-recorrido\.json:1: has to be/, bad);
   }
-  assert.match(revisar(["a/"], recorridos, null)[0], /no se pudo leer: ENOENT/);
+  assert.match(review(["a/"], walks, null)[0], /could not be read: ENOENT/);
 });
 
-test("lo que no se puede leer nunca sale verde", () => {
-  const bien = enTelefono('await page.goto("/a");');
-  assert.match(revisar([], { "a.spec.ts": bien })[0], /no se encontró ninguna pantalla/);
-  assert.match(revisar(["a/"], { "apoyo.ts": "" })[0], /no se encontró ningún recorrido/);
-  assert.match(revisarRecorridos(repo([], {}, null)).problemas[0], /no se pudo leer/);
-  // Un recorrido que es una carpeta no se lee tampoco como root.
-  assert.match(revisar(["a/"], { "a.spec.ts/x": "" })[0], /no se pudo leer: EISDIR/);
-  assert.deepEqual(revisar(["a/"], { "a.spec.ts": `${bien}\n{` }), [
-    "apps/web/e2e/a.spec.ts:1: no se puede leer: sus llaves y paréntesis no calzan",
+test("what cannot be read never comes out green", () => {
+  const ok = onPhone('await page.goto("/a");');
+  assert.match(review([], { "a.spec.ts": ok })[0], /no screen was found/);
+  assert.match(review(["a/"], { "support.ts": "" })[0], /no walk was found/);
+  assert.match(reviewWalks(repo([], {}, null)).problems[0], /could not be read/);
+  // A walk that is a folder cannot be read either, even as root.
+  assert.match(review(["a/"], { "a.spec.ts/x": "" })[0], /could not be read: EISDIR/);
+  assert.deepEqual(review(["a/"], { "a.spec.ts": `${ok}\n{` }), [
+    "apps/web/e2e/a.spec.ts:1: cannot be read: its braces and parentheses do not match",
   ]);
-  const variable = `test.use({ viewport: { width: ANCHO } });\n${bien}`;
-  assert.deepEqual(revisar(["a/"], { "a.spec.ts": `${variable}`, "b.spec.ts": bien }), [
-    "apps/web/e2e/a.spec.ts:1: el ancho de la ventana no es un número escrito",
+  const variable = `test.use({ viewport: { width: ANCHO } });\n${ok}`;
+  assert.deepEqual(review(["a/"], { "a.spec.ts": `${variable}`, "b.spec.ts": ok }), [
+    "apps/web/e2e/a.spec.ts:1: the window's width is not a written number",
   ]);
-  const aparato = `test.use({ ...devices["Uno"] });\n${bien}`;
+  const device = `test.use({ ...devices["Uno"] });\n${ok}`;
   assert.match(
-    revisar(["a/"], { "a.spec.ts": aparato, "b.spec.ts": bien })[0],
-    /a\.spec\.ts:1: `test\.use` con un aparato/,
+    review(["a/"], { "a.spec.ts": device, "b.spec.ts": ok })[0],
+    /a\.spec\.ts:1: `test\.use` with a device/,
   );
 });
 
-test("las llaves dentro de cadenas, plantillas y expresiones no cuentan", () => {
-  const texto = `const a = "}"; const b = \`{${D}{x ? "{" : \`}\`}\`; const c = /[{]/;`;
-  const tapado = soloCodigo(texto);
-  assert.equal(tapado.length, texto.length);
-  assert.equal(/[{}]/.test(tapado), false);
+test("the braces inside strings, templates and expressions do not count", () => {
+  const text = `const a = "}"; const b = \`{${D}{x ? "{" : \`}\`}\`; const c = /[{]/;`;
+  const masked = codeOnly(text);
+  assert.equal(masked.length, text.length);
+  assert.equal(/[{}]/.test(masked), false);
 });
 
-test("el guion sale con 1 y nombra la pantalla; en verde dice cuánto miró", () => {
-  const mal = spawnSync(process.execPath, [SCRIPT], {
-    cwd: repo(["a/"], { "a.spec.ts": prueba("") }),
+test("the script exits with 1 and names the screen; in green it says how much it looked at", () => {
+  const wrong = spawnSync(process.execPath, [SCRIPT], {
+    cwd: repo(["a/"], { "a.spec.ts": walkTest("") }),
     encoding: "utf8",
   });
-  assert.equal(mal.status, 1);
-  assert.match(mal.stderr, /apps\/web\/src\/app\/a\/page\.tsx:1: ningún recorrido abre `\/a`/);
-  const bien = spawnSync(process.execPath, [SCRIPT], { cwd: RAIZ, encoding: "utf8" });
-  assert.equal(bien.status, 0);
-  assert.match(bien.stdout, /pantallas y \d+ recorridos/);
+  assert.equal(wrong.status, 1);
+  assert.match(wrong.stderr, /apps\/web\/src\/app\/a\/page\.tsx:1: no walk opens `\/a`/);
+  const ok = spawnSync(process.execPath, [SCRIPT], { cwd: ROOT, encoding: "utf8" });
+  assert.equal(ok.status, 0);
+  assert.match(ok.stdout, /screens and \d+ walks/);
 });

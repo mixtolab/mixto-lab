@@ -1,4 +1,4 @@
-// Pruebas del generador de lista de componentes (SBOM CycloneDX 1.5 JSON), sin red y sin node_modules.
+// Tests of the component list generator (SBOM CycloneDX 1.5 JSON), with no network and no node_modules.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -17,11 +17,11 @@ import {
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const SCRIPT_PATH = fileURLToPath(new URL("./sbom.mjs", import.meta.url));
 
-/** Cuenta las claves de la sección `packages:` de `pnpm-lock.yaml` de forma independiente al parser. */
+/** Counts the keys of the `packages:` section of `pnpm-lock.yaml` independently of the parser. */
 function rawLockfilePackageKeys(lockText) {
   const lines = lockText.split(/\r?\n/);
   const start = lines.indexOf("packages:");
-  assert.ok(start >= 0, "falta la sección packages: en pnpm-lock.yaml");
+  assert.ok(start >= 0, "the packages: section is missing in pnpm-lock.yaml");
   const keys = [];
   for (let i = start + 1; i < lines.length; i += 1) {
     const line = lines[i];
@@ -34,8 +34,8 @@ function rawLockfilePackageKeys(lockText) {
   return keys;
 }
 
-describe("utilidades de SBOM", () => {
-  it("separa claves simples, con ámbito y con URL sin perder la versión", () => {
+describe("SBOM utilities", () => {
+  it("splits simple, scoped and URL keys without losing the version", () => {
     assert.deepEqual(splitPackageKey("zod@4.6.7"), { name: "zod", version: "4.6.7" });
     assert.deepEqual(splitPackageKey("'@alloc/quick-lru@5.3.0'"), {
       name: "@alloc/quick-lru",
@@ -47,12 +47,12 @@ describe("utilidades de SBOM", () => {
     });
   });
 
-  it("construye PURL npm conforme al estándar", () => {
+  it("builds npm PURLs that follow the standard", () => {
     assert.equal(buildNpmPurl("zod", "4.6.7"), "pkg:npm/zod@4.6.7");
     assert.equal(buildNpmPurl("@alloc/quick-lru", "5.3.0"), "pkg:npm/%40alloc/quick-lru@5.3.0");
   });
 
-  it("convierte hashes SRI sha512 a hexadecimal para CycloneDX", () => {
+  it("turns SRI sha512 hashes into hexadecimal for CycloneDX", () => {
     const raw = Buffer.from("ejemplo-hash-mixto", "utf8");
     const sri = `sha512-${raw.toString("base64")}`;
     assert.deepEqual(sriToCycloneDxHash(sri), {
@@ -64,7 +64,7 @@ describe("utilidades de SBOM", () => {
 });
 
 describe("parsePnpmLockfile", () => {
-  it("interpreta resoluciones de registro, tarball explícito, git y restricciones de plataforma", () => {
+  it("reads registry, explicit tarball and git resolutions and platform restrictions", () => {
     const sample = [
       "lockfileVersion: '9.0'",
       "importers:",
@@ -97,22 +97,19 @@ describe("parsePnpmLockfile", () => {
     assert.equal(parsed.snapshotDeps.get("paquete-a@1.0.0").has("@ejemplo/nativo@2.0.0"), true);
   });
 
-  it("falla cerrado si el lockfile está vacío o no trae paquetes", () => {
-    assert.throws(() => parsePnpmLockfile(""), /vacío/);
-    assert.throws(
-      () => parsePnpmLockfile("lockfileVersion: '9.0'\npackages:\n"),
-      /ninguna dependencia/,
-    );
+  it("fails closed if the lockfile is empty or brings no packages", () => {
+    assert.throws(() => parsePnpmLockfile(""), /empty/);
+    assert.throws(() => parsePnpmLockfile("lockfileVersion: '9.0'\npackages:\n"), /No dependency/);
   });
 });
 
-describe("generateSbom sobre el pnpm-lock.yaml real del repositorio", () => {
-  it("cubre cada paquete del lockfile con nombre, versión, licencia, origen y hash", () => {
+describe("generateSbom on the repository's real pnpm-lock.yaml", () => {
+  it("covers every lockfile package with name, version, license, origin and hash", () => {
     const lockText = readFileSync(join(REPO_ROOT, "pnpm-lock.yaml"), "utf8");
     const expectedKeys = rawLockfilePackageKeys(lockText);
     assert.ok(expectedKeys.length > 0);
 
-    // Simula la salida de `pnpm licenses list --json` para correr sin node_modules en el job agnostic
+    // Simulates the output of `pnpm licenses list --json` to run without node_modules in the agnostic job
     const syntheticByLicense = {
       MIT: expectedKeys.slice(0, 200).map((key) => {
         const { name, version } = splitPackageKey(key);
@@ -140,25 +137,25 @@ describe("generateSbom sobre el pnpm-lock.yaml real del repositorio", () => {
     assert.equal(bom.metadata.component.name, "mixto");
     assert.equal(bom.metadata.component.version, "0.1.0-prueba");
 
-    // Cobertura exacta 1 a 1 de todos los paquetes del lockfile
+    // Exact 1 to 1 coverage of all the lockfile packages
     const gotKeys = new Set(bom.components.map((c) => `${c.name}@${c.version}`));
     assert.equal(bom.components.length, expectedKeys.length);
     for (const key of expectedKeys) {
-      assert.equal(gotKeys.has(key), true, `falta en el SBOM el paquete del lockfile: ${key}`);
+      assert.equal(gotKeys.has(key), true, `the lockfile package is missing in the SBOM: ${key}`);
     }
 
-    // Cada componente trae purl, hash SHA-512 y referencia de origen (distribución)
+    // Each component brings purl, SHA-512 hash and origin (distribution) reference
     for (const comp of bom.components) {
       assert.equal(comp.type, "library");
-      assert.ok(comp.purl.startsWith("pkg:npm/"), `purl inválido en ${comp.name}`);
+      assert.ok(comp.purl.startsWith("pkg:npm/"), `invalid purl in ${comp.name}`);
       assert.ok(
         Array.isArray(comp.hashes) && comp.hashes.length > 0 && comp.hashes[0].alg === "SHA-512",
-        `falta hash SHA-512 en ${comp.name}@${comp.version}`,
+        `SHA-512 hash missing in ${comp.name}@${comp.version}`,
       );
       const dist = comp.externalReferences?.find((r) => r.type === "distribution");
       assert.ok(
         dist && /^https:\/\//.test(dist.url),
-        `falta origen en ${comp.name}@${comp.version}`,
+        `origin missing in ${comp.name}@${comp.version}`,
       );
 
       const isInstalled = comp.properties?.some(
@@ -171,12 +168,12 @@ describe("generateSbom sobre el pnpm-lock.yaml real del repositorio", () => {
       }
     }
 
-    // El grafo incluye la raíz y cada componente del lockfile
+    // The graph includes the root and each lockfile component
     assert.equal(bom.dependencies.length, expectedKeys.length + 1);
     assert.ok(bom.dependencies[0].dependsOn.length >= 30);
   });
 
-  it("el comando sbom.mjs escribe un JSON CycloneDX 1.5 válido en la ruta indicada", () => {
+  it("the sbom.mjs command writes a valid CycloneDX 1.5 JSON at the given path", () => {
     const dir = mkdtempSync(join(tmpdir(), "mixto-sbom-cli-"));
     try {
       const licFile = join(dir, "licenses.json");
@@ -197,7 +194,7 @@ describe("generateSbom sobre el pnpm-lock.yaml real del repositorio", () => {
       assert.equal(written.bomFormat, "CycloneDX");
       assert.equal(written.specVersion, "1.5");
       const zod = written.components.find((c) => c.name === "zod" && c.version === "4.6.7");
-      assert.ok(zod, "falta zod@4.6.7 en el SBOM escrito");
+      assert.ok(zod, "zod@4.6.7 is missing in the written SBOM");
       assert.deepEqual(zod.licenses, [{ expression: "MIT" }]);
     } finally {
       rmSync(dir, { recursive: true, force: true });

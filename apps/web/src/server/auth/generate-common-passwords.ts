@@ -116,7 +116,7 @@ ${block(lists.core)}
 }
 
 // La ruta va resuelta: llamado por un enlace, sin resolverla no haría nada y saldría con 0.
-// Es la misma pregunta que `deploy/llamado-directo.mjs`, que un paquete no puede importar.
+// Es la misma pregunta que `deploy/direct-call.mjs`, que un paquete no puede importar.
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const file = process.argv[2];
   if (!file) {

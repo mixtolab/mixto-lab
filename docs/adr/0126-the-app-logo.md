@@ -5,7 +5,7 @@ por decisión del equipo (23-nov-2026). No toca rutas sensibles.
 
 > **Nota (2026-11-25, [ADR 0143](0143-logo-without-a-brand-color.md)):** ya no vale que quien
 > usa el logo le dé el color (`text-primary`): `Logo` pone el color del texto del tema. Los
-> íconos ya no son índigo, se suma `app/icon.svg`, y `scripts/marca.test.mjs` compara los PNG
+> íconos ya no son índigo, se suma `app/icon.svg`, y `scripts/brand.test.mjs` compara los PNG
 > copiados con los de `docs/brand/logo/png/`.
 
 > **Nota (2026-12-26, [ADR 0230](0230-the-product-is-called-mixto-lab.md)):** el logo completo pasa a la variante

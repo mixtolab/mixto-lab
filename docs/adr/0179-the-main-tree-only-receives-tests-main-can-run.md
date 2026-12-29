@@ -85,7 +85,7 @@ código: suma este apartado y una línea en la bitácora. Todo se corrió dentro
   antes.
 - El caso real: esta compuerta sobre otro cambio (`f7fb8b7`, que ya trae main `e59d405`) corre la fase
   C, no da «No se pudo mirar qué pruebas pasan con el código de main», nombra los tres widgets como
-  paquetes que main no tiene, y los motivos que quedan son de otro cambio: `scripts/crear-widget.test.mjs`
+  paquetes que main no tiene, y los motivos que quedan son de otro cambio: `scripts/create-widget.test.mjs`
   (falla con el código del PR y pasa con el de main) y sus dos declaraciones sin uso. El motivo de
   biome que cita el PR ya no sale: otro cambio lo arregló después.
 

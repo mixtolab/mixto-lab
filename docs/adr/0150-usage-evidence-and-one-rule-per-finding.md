@@ -16,7 +16,7 @@ una, pero cada revisión nueva todavía entrega sus hallazgos sin decir cómo at
 ## Qué se decidió
 
 1. **Evidencia de uso.** Si el cambio se ve o se usa en la app (una pantalla, un formulario, un flujo,
-   un mensaje), el constructor lo verifica con `verificar-mixto` y pega en el PR una sección
+   un mensaje), el constructor lo verifica con `verify-mixto` y pega en el PR una sección
    «Evidencia». Ahí va qué hizo como persona, qué entradas de la funcionalidad probó y cuáles no, y lo
    que deja la habilidad. Si el cambio no se ve en la app, lo dice en una línea. Un recorrido en verde
    no la reemplaza.

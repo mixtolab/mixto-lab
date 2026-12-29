@@ -195,7 +195,7 @@ tiene la página vista, y la corta el plazo de sentencia de la conexión.
 2. ~~La selección cruzada y la navegación desde los indicadores~~ (tercera ronda, punto 7).
 3. ~~El recorrido de resumen a detalle con el botón de atrás, en escritorio y teléfono, y las
    capturas en `docs/brand/widgets/controles/`~~ (tercera ronda, punto 7). ~~La habilidad
-   `verificar-mixto`~~ (cuarta ronda): el botón de atrás no lo puede apretar, lo cubre el recorrido.
+   `verify-mixto`~~ (cuarta ronda): el botón de atrás no lo puede apretar, lo cubre el recorrido.
 4. ~~La prueba de `targetSlugs` con Postgres (`page-viewer.test.ts`): un destino sin publicar o de otro
    espacio llega como `null`.~~ (cuarta ronda, punto 8).
 5. ~~Volver a medir la vara de 300 ms con la ruta de datos de la tarea 8~~ (cuarta ronda, punto 8).

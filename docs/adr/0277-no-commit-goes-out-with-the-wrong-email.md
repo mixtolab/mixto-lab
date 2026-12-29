@@ -13,14 +13,14 @@ trabajo. Una vez subido a un repo público, ese correo ya se pudo copiar: borrar
 
 Dos controles, cada uno en su lugar.
 
-**Un freno en el clon, antes de subir.** `scripts/instalar-freno-de-autoria.mjs` guarda en ese clon, y
+**Un freno en el clon, antes de subir.** `scripts/install-authorship-guard.mjs` guarda en ese clon, y
 solo en él, el nombre y el correo elegidos, y pone un gancho `pre-push`. El gancho mira cada commit y
 cada etiqueta anotada que el destino no tiene, y corta la subida entera si alguno lleva un correo que
 no está permitido: en el autor, en quien lo guardó o en el mensaje.
 
 - Es una lista de lo permitido y no de lo prohibido: así no hay que escribir en ninguna parte el correo
   que se quiere cuidar, y frena también uno en el que nadie pensó. Se permiten el correo elegido, los
-  de `scripts/ganchos/permitidos.json` y los dominios reservados para ejemplos.
+  de `scripts/hooks/allowed.json` y los dominios reservados para ejemplos.
 - El gancho se copia a la carpeta de git. Si corriera desde los archivos del repo, una rama anterior a
   este cambio no lo traería y subiría sin freno.
 - Lo que el destino ya tiene se le pregunta al destino, en la dirección a la que git va a subir. Lo que

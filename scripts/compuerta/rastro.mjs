@@ -1,9 +1,10 @@
-// El rastro de un paquete que no terminó (ADR 0129): lo que se guarda cuando un paquete
-// pasa su tope, antes de matarlo, en un archivo que sobrevive a la corrida.
+// The trace of a package that did not finish (ADR 0129): what is saved when a package passes its
+// limit, before killing it, in a file that survives the run.
 //
-// Tres cosas, cada una con su propio plazo y todas a la vez: el final de la salida del paquete, los
-// procesos de su grupo y lo que esperan las sesiones de la base. Lo que no responde se anota y se
-// sigue: recoger el rastro nunca puede dejar a la compuerta esperando, ni cambiar el veredicto.
+// Three things, each with its own deadline and all at once: the end of the package's output, the
+// processes of its group and what the database sessions are waiting for. What does not answer is
+// noted and it carries on: collecting the trace can never leave the gate waiting, or change the
+// verdict.
 
 import { randomBytes } from "node:crypto";
 import {
@@ -21,434 +22,436 @@ import { homedir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  enUnaLinea,
-  limpiarConsulta,
-  limpiarLinea,
-  limpiarTexto,
-  PREFIJO_DE_LA_BASE,
-  tacharValores,
-  valoresSecretos,
+  cleanLine,
+  cleanQuery,
+  cleanText,
+  DATABASE_PREFIX,
+  onOneLine,
+  redactValues,
+  secretValues,
 } from "./limpieza.mjs";
 
-const HIJO_DE_LA_BASE = join(dirname(fileURLToPath(import.meta.url)), "rastro-base.mjs");
+const DATABASE_CHILD = join(dirname(fileURLToPath(import.meta.url)), "rastro-base.mjs");
 
-/** Cuántos rastros se conservan en la carpeta: al escribir uno nuevo se borran los más viejos. */
-export const RASTROS_QUE_SE_CONSERVAN = 20;
-/** Cuánto de la salida del paquete se guarda (el final). */
-const TOPE_DE_SALIDA = 100_000;
-/** Cuántos procesos se listan. */
-const TOPE_DE_PROCESOS = 200;
-/** Cuántas filas de cada lista de la base se escriben, diga lo que diga quien las manda. */
-const TOPE_DE_FILAS_DE_LA_BASE = 100;
-
-/**
- * Los rastros que escribió este proceso. Una corrida no poda los suyos: su resumen los nombra, y con
- * más de 20 en una corrida (16 paquetes, hasta cuatro pasos cada uno) borraba los primeros antes de
- * mostrarlos. Los poda la corrida siguiente.
- */
-const deEstaCorrida = new Set();
-
-/** El nombre de un rastro: fecha, paquete y 8 hex al azar (nunca un número de proceso). */
-const NOMBRE = /^\d{8}T\d{6}Z-[A-Za-z0-9_.-]+-[0-9a-f]{8}\.txt$/;
+/** How many traces are kept in the folder: when a new one is written the oldest are deleted. */
+export const TRACES_KEPT = 20;
+/** How much of the package's output is kept (the end). */
+const OUTPUT_LIMIT = 100_000;
+/** How many processes are listed. */
+const PROCESS_LIMIT = 200;
+/** How many rows of each database list are written, whatever whoever sends them says. */
+const DATABASE_ROW_LIMIT = 100;
 
 /**
- * La carpeta de los rastros: la de caché del usuario (`$XDG_CACHE_HOME/mixto/compuerta-rastros`, o
- * `~/.cache/mixto/compuerta-rastros`), o la que diga `COMPUERTA_RASTROS`.
+ * The traces this process wrote. A run does not prune its own: its summary names them, and with more
+ * than 20 in one run (16 packages, up to four steps each) it was deleting the first ones before
+ * showing them. The next run prunes them.
  */
-export function carpetaDeRastros(env = process.env) {
+const ofThisRun = new Set();
+
+/** The name of a trace: date, package and 8 random hex digits (never a process number). */
+const NAME = /^\d{8}T\d{6}Z-[A-Za-z0-9_.-]+-[0-9a-f]{8}\.txt$/;
+
+/**
+ * The folder of the traces: the user's cache one (`$XDG_CACHE_HOME/mixto/compuerta-rastros`, or
+ * `~/.cache/mixto/compuerta-rastros`), or whatever `COMPUERTA_RASTROS` says.
+ */
+export function tracesFolder(env = process.env) {
   if ((env.COMPUERTA_RASTROS ?? "") !== "") return env.COMPUERTA_RASTROS;
   const cache = (env.XDG_CACHE_HOME ?? "") !== "" ? env.XDG_CACHE_HOME : join(homedir(), ".cache");
   return join(cache, "mixto", "compuerta-rastros");
 }
 
-/** Cuánto puede tardar toda la recolección. */
-export function plazoDeRecoleccion(env = process.env) {
-  const valor = Number(env.COMPUERTA_RECOLECCION_MS);
-  return Number.isFinite(valor) && valor > 0 ? valor : 20_000;
+/** How long the whole collection may take. */
+export function collectionTimeout(env = process.env) {
+  const value = Number(env.COMPUERTA_RECOLECCION_MS);
+  return Number.isFinite(value) && value > 0 ? value : 20_000;
 }
 
-function fechaParaNombre(ahora) {
-  return ahora.toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
+function dateForName(after) {
+  return after.toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
 }
 
-/** Pasa la lista de `ps` a procesos: el grupo del paquete y lo que cuelga de él. */
-export function procesosDelGrupo(textoPs, grupo) {
-  const todos = [];
-  for (const linea of textoPs.split("\n")) {
-    const trozos = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(.*)$/.exec(linea);
-    if (trozos === null) continue;
-    todos.push({
-      pid: Number(trozos[1]),
-      ppid: Number(trozos[2]),
-      grupo: Number(trozos[3]),
-      tiempo: trozos[4],
-      estado: trozos[5],
-      comando: trozos[6],
+/** Turns the list from `ps` into processes: the package's group and what hangs from it. */
+export function groupProcesses(psText, group) {
+  const everyOne = [];
+  for (const line of psText.split("\n")) {
+    const pieces = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(.*)$/.exec(line);
+    if (pieces === null) continue;
+    everyOne.push({
+      pid: Number(pieces[1]),
+      ppid: Number(pieces[2]),
+      group: Number(pieces[3]),
+      elapsed: pieces[4],
+      status: pieces[5],
+      command: pieces[6],
     });
   }
-  const elegidos = new Map(todos.filter((p) => p.grupo === grupo).map((p) => [p.pid, p]));
-  // Lo que se fue a otro grupo pero sigue colgando de un proceso del paquete: también es suyo.
-  let creció = true;
-  while (creció) {
-    creció = false;
-    for (const proceso of todos) {
-      if (!elegidos.has(proceso.pid) && elegidos.has(proceso.ppid)) {
-        elegidos.set(proceso.pid, { ...proceso, otroGrupo: true });
-        creció = true;
+  const chosen = new Map(everyOne.filter((p) => p.group === group).map((p) => [p.pid, p]));
+  // What went to another group but still hangs from a process of the package: it is its own too.
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const processEntry of everyOne) {
+      if (!chosen.has(processEntry.pid) && chosen.has(processEntry.ppid)) {
+        chosen.set(processEntry.pid, { ...processEntry, otherGroup: true });
+        grew = true;
       }
     }
   }
-  return [...elegidos.values()].sort((a, b) => a.pid - b.pid);
+  return [...chosen.values()].sort((a, b) => a.pid - b.pid);
 }
 
 /**
- * De lo que fue anotando el reportero de la compuerta (`reportero.mjs`), los archivos y las pruebas
- * que empezaron y no terminaron: lo que vitest tenía en marcha cuando el paquete se colgó.
+ * From what the gate's reporter (`reportero.mjs`) noted down, the files and tests that started and
+ * did not finish: what vitest had under way when the package hung.
  */
-export function enCursoSegunElReporte(textoDelReporte) {
-  const archivos = new Map();
-  const pruebas = new Map();
-  for (const linea of textoDelReporte.split("\n")) {
-    if (linea.trim() === "") continue;
-    let dato;
+export function inProgressPerReport(reportText) {
+  const files = new Map();
+  const tests = new Map();
+  for (const line of reportText.split("\n")) {
+    if (line.trim() === "") continue;
+    let datum;
     try {
-      dato = JSON.parse(linea);
+      datum = JSON.parse(line);
     } catch {
-      continue; // una línea que se cortó a medias
+      continue; // a line cut halfway
     }
-    if (dato === null || typeof dato !== "object") continue;
-    // El archivo lo escribe el proceso de vitest, donde corre código del PR: lo que no sea texto se
-    // toma como texto, y nunca hace caer la recolección.
-    const archivo = String(dato.archivo ?? "");
-    const nombre = String(dato.nombre ?? "");
-    if (dato.tipo === "archivo-inicio") archivos.set(archivo, archivo);
-    else if (dato.tipo === "archivo-fin") archivos.delete(archivo);
-    else if (dato.tipo === "prueba-inicio")
-      pruebas.set(`${archivo} :: ${nombre}`, { archivo, nombre });
-    else if (dato.tipo === "prueba-fin") pruebas.delete(`${archivo} :: ${nombre}`);
+    if (datum === null || typeof datum !== "object") continue;
+    // The file is written by vitest's process, where PR code runs: what is not text is taken as
+    // text, and it never brings the collection down.
+    const file = String(datum.file ?? "");
+    const name = String(datum.name ?? "");
+    if (datum.kind === "archivo-inicio") files.set(file, file);
+    else if (datum.kind === "archivo-fin") files.delete(file);
+    else if (datum.kind === "prueba-inicio") tests.set(`${file} :: ${name}`, { file, name });
+    else if (datum.kind === "prueba-fin") tests.delete(`${file} :: ${name}`);
   }
-  return { archivos: [...archivos.values()], pruebas: [...pruebas.values()] };
+  return { files: [...files.values()], tests: [...tests.values()] };
 }
 
-/** Un número entero de lo que mandó el hijo de la base, o `-`. */
-function entero(valor) {
-  if (typeof valor === "number" && Number.isSafeInteger(valor)) return String(valor);
-  return typeof valor === "string" && /^-?\d{1,18}$/.test(valor) ? valor : "-";
+/** A whole number from what the database child sent, or `-`. */
+function integer(value) {
+  if (typeof value === "number" && Number.isSafeInteger(value)) return String(value);
+  return typeof value === "string" && /^-?\d{1,18}$/.test(value) ? value : "-";
 }
 
-/** Una palabra de las que usa Postgres (un estado, un tipo de candado, un evento de espera), o `-`. */
-function palabra(valor) {
-  return typeof valor === "string" && /^[A-Za-z0-9_ ().:-]{1,64}$/.test(valor) ? valor : "-";
+/** A word of the ones Postgres uses (a state, a lock type, a wait event), or `-`. */
+function word(value) {
+  return typeof value === "string" && /^[A-Za-z0-9_ ().:-]{1,64}$/.test(value) ? value : "-";
 }
 
-/** Un nombre que alguien eligió (una base, una aplicación): en una línea, limpio y corto. */
-function nombre(valor, secretos) {
-  if (typeof valor !== "string" || valor === "") return "-";
-  return limpiarLinea(enUnaLinea(valor), secretos).slice(0, 100);
+/** A name somebody chose (a database, an application): on one line, clean and short. */
+function name(value, secrets) {
+  if (typeof value !== "string" || value === "") return "-";
+  return cleanLine(onOneLine(value), secrets).slice(0, 100);
 }
 
-function filas(valor) {
-  if (!Array.isArray(valor)) return [];
-  return valor
-    .filter((fila) => fila !== null && typeof fila === "object")
-    .slice(0, TOPE_DE_FILAS_DE_LA_BASE);
+function rows(value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((row) => row !== null && typeof row === "object")
+    .slice(0, DATABASE_ROW_LIMIT);
 }
 
 /**
- * Da forma de texto a lo que respondió el hijo de la base. El hijo carga `pg` del árbol del PR, así
- * que su respuesta es un dato de afuera: aquí cada campo se comprueba y se vuelve a limpiar (un
- * número es un número, una palabra de Postgres es una palabra, la consulta pierde otra vez sus
- * valores, y nada trae un salto de línea ni un valor secreto conocido). Lo que no calza sale como `-`.
+ * Gives a text shape to what the database child answered. The child loads `pg` from the PR's tree,
+ * so its answer is data from outside: here each field is checked and cleaned again (a number is a
+ * number, a Postgres word is a word, the query loses its values again, and nothing carries a line
+ * break or a known secret value). What does not fit comes out as `-`.
  */
-export function textoDeLaBase(dato, secretos = []) {
-  if (dato === null || typeof dato !== "object") {
-    return ["No se pudo recoger lo que espera la base."];
+export function databaseText(datum, secrets = []) {
+  if (datum === null || typeof datum !== "object") {
+    return ["Could not collect what the database is waiting for."];
   }
-  if (dato.estado !== "ok") {
-    const motivo =
-      typeof dato.motivo === "string" ? limpiarLinea(enUnaLinea(dato.motivo), secretos) : "-";
-    return [`No se pudo recoger lo que espera la base: ${motivo}`];
+  if (datum.status !== "ok") {
+    const reason =
+      typeof datum.reason === "string" ? cleanLine(onOneLine(datum.reason), secrets) : "-";
+    return [`Could not collect what the database is waiting for: ${reason}`];
   }
-  const lineas = [
-    "Sesiones de todo el servidor (corren varios paquetes a la vez: no se sabe cuáles son de este).",
-    "Solo las que no están ociosas o están bloqueadas.",
+  const lines = [
+    "Sessions of the whole server (several packages run at once: there is no knowing which belong to this one).",
+    "Only those that are not idle or are blocked.",
     "",
   ];
-  const sesiones = filas(dato.sesiones);
-  if (sesiones.length === 0) lineas.push("  (ninguna sesión esperando ni trabajando)");
-  for (const s of sesiones) {
-    const bloqueadaPor = Array.isArray(s.bloqueadaPor)
-      ? s.bloqueadaPor.slice(0, TOPE_DE_FILAS_DE_LA_BASE).map(entero)
+  const sessions = rows(datum.sessions);
+  if (sessions.length === 0) lines.push("  (no session waiting or working)");
+  for (const s of sessions) {
+    const blockedBy = Array.isArray(s.blockedBy)
+      ? s.blockedBy.slice(0, DATABASE_ROW_LIMIT).map(integer)
       : [];
-    // Los valores conocidos se tachan antes: `limpiarConsulta` cambia los números y, después de
-    // eso, una URL que venga dentro ya no se reconoce entera.
-    const consulta =
-      typeof s.consulta === "string"
-        ? limpiarConsulta(tacharValores(enUnaLinea(s.consulta), secretos))
+    // Known values are struck out first: `cleanQuery` changes the numbers and, after that, a URL
+    // coming inside is no longer recognized whole.
+    const queryText =
+      typeof s.queryText === "string"
+        ? cleanQuery(redactValues(onOneLine(s.queryText), secrets))
         : "-";
-    lineas.push(
-      `  pid ${entero(s.pid)} base=${nombre(s.base, secretos)} app=${nombre(s.aplicacion, secretos)} estado=${palabra(s.estado)} ` +
-        `espera=${palabra(s.esperaTipo)}/${palabra(s.espera)} en_estado=${entero(s.segundosEnEstado)}s ` +
-        `en_transaccion=${entero(s.segundosEnTransaccion)}s bloqueada_por=[${bloqueadaPor.join(",")}]`,
-      `      consulta: ${consulta}`,
+    lines.push(
+      `  pid ${integer(s.pid)} base=${name(s.base, secrets)} app=${name(s.application, secrets)} state=${word(s.status)} ` +
+        `wait=${word(s.waitType)}/${word(s.waiting)} in_state=${integer(s.secondsInState)}s ` +
+        `in_transaction=${integer(s.secondsInTransaction)}s blocked_by=[${blockedBy.join(",")}]`,
+      `      query: ${queryText}`,
     );
   }
-  lineas.push("", "Candados sin conceder (pg_locks):");
-  const sinConceder = filas(dato.sinConceder);
-  if (sinConceder.length === 0) lineas.push("  (ninguno)");
-  for (const c of sinConceder) {
-    lineas.push(
-      `  pid ${entero(c.pid)} ${palabra(c.tipo)} ${palabra(c.modo)} base=${entero(c.base)} clase=${entero(c.clase)} ` +
-        `objeto=${entero(c.objeto)} subobjeto=${entero(c.subobjeto)} esperando_hace=${entero(c.segundosEnEstado)}s`,
+  lines.push("", "Ungranted locks (pg_locks):");
+  const ungranted = rows(datum.ungranted);
+  if (ungranted.length === 0) lines.push("  (none)");
+  for (const c of ungranted) {
+    lines.push(
+      `  pid ${integer(c.pid)} ${word(c.kind)} ${word(c.mode)} base=${integer(c.base)} class=${integer(c.lockClass)} ` +
+        `object=${integer(c.object)} subobject=${integer(c.subobject)} waiting_for=${integer(c.secondsInState)}s`,
     );
   }
-  lineas.push("", "Candados consultivos concedidos, por sesión (las reservas de las pruebas):");
-  const reservas = filas(dato.reservas);
-  if (reservas.length === 0) lineas.push("  (ninguno)");
-  for (const r of reservas) {
-    lineas.push(
-      `  pid ${entero(r.pid)} base=${nombre(r.base, secretos)} app=${nombre(r.aplicacion, secretos)} estado=${palabra(r.estado)} candados=${entero(r.candados)}`,
+  lines.push("", "Advisory locks granted, by session (the tests' reservations):");
+  const reservations = rows(datum.reservations);
+  if (reservations.length === 0) lines.push("  (none)");
+  for (const r of reservations) {
+    lines.push(
+      `  pid ${integer(r.pid)} base=${name(r.base, secrets)} app=${name(r.application, secrets)} state=${word(r.status)} locks=${integer(r.locks)}`,
     );
   }
-  return lineas;
+  return lines;
 }
 
 /**
- * El final de la salida de un paquete, hasta `tope` caracteres. Si hay que cortar, el corte cae en
- * cualquier parte de una línea, y una línea a medias no se puede limpiar con seguridad (de
- * `postgres://usuario:clave@servidor` puede quedar `uario:clave@servidor`, que ya no tiene forma de
- * URL): la primera línea, la del corte, no se escribe. Sin ningún salto de línea no queda nada.
+ * The end of a package's output, up to `limit` characters. If it has to be cut, the cut falls
+ * anywhere in a line, and half a line cannot be cleaned safely (from
+ * `postgres://user:password@server` there may remain `ser:password@server`, which no longer has the
+ * shape of a URL): the first line, the cut one, is not written. With no line break, nothing is left.
  *
- * `correr` lee como mucho los últimos 2 000 000 bytes de la salida; eso son siempre más caracteres
- * que este tope, así que su corte también pasa por aquí.
+ * `runCommand` reads at most the last 2,000,000 bytes of the output; those are always more
+ * characters than this limit, so its cut goes through here too.
  */
-export function finalDeLaSalida(salida, tope = TOPE_DE_SALIDA) {
-  const texto = String(salida ?? "");
-  if (texto.length <= tope) return texto;
-  const final = texto.slice(-tope);
-  const salto = final.indexOf("\n");
-  return salto === -1 ? "" : final.slice(salto + 1);
+export function outputTail(output, limit = OUTPUT_LIMIT) {
+  const text = String(output ?? "");
+  if (text.length <= limit) return text;
+  const final = text.slice(-limit);
+  const gap = final.indexOf("\n");
+  return gap === -1 ? "" : final.slice(gap + 1);
 }
 
-/** Lee la línea de JSON que dejó el hijo de la base, o null. */
-export function leerRespuestaDeLaBase(salida) {
-  const linea = salida
+/** Reads the line of JSON the database child left, or null. */
+export function readDatabaseReply(output) {
+  const line = output
     .split("\n")
     .reverse()
-    .find((l) => l.startsWith(PREFIJO_DE_LA_BASE));
-  if (linea === undefined) return null;
+    .find((l) => l.startsWith(DATABASE_PREFIX));
+  if (line === undefined) return null;
   try {
-    return JSON.parse(linea.slice(PREFIJO_DE_LA_BASE.length));
+    return JSON.parse(line.slice(DATABASE_PREFIX.length));
   } catch {
     return null;
   }
 }
 
 /**
- * Borra los rastros más viejos y deja los `conservar` más recientes. Solo toca archivos con el
- * nombre de un rastro, nunca otra cosa; los `protegidos` (los de la corrida en marcha) no se borran
- * aunque sean más de `conservar` o la hora del disco los ponga viejos.
- * Devuelve las notas de lo que no se pudo borrar: el veredicto no depende de eso.
+ * Deletes the oldest traces and leaves the `keep` most recent ones. It only touches files with the
+ * name of a trace, never anything else; the `protectedOnes` (those of the run under way) are not
+ * deleted even if there are more than `keep` or the disk's time makes them old.
+ * Returns the notes of what could not be deleted: the verdict does not depend on that.
  */
-export function podarRastros(
-  carpeta,
-  { conservar = RASTROS_QUE_SE_CONSERVAN, protegidos = [], borrar = unlinkSync } = {},
+export function pruneTraces(
+  folder,
+  { keep = TRACES_KEPT, protectedOnes = [], remove = unlinkSync } = {},
 ) {
-  const notas = [];
-  let nombres;
+  const noteList = [];
+  let names;
   try {
-    nombres = readdirSync(carpeta).filter((nombre) => NOMBRE.test(nombre));
+    names = readdirSync(folder).filter((name) => NAME.test(name));
   } catch (error) {
-    return [`no se pudo leer la carpeta de rastros para podarla: ${error.message}`];
+    return [`could not read the traces folder to prune it: ${error.message}`];
   }
-  const rastros = [];
-  for (const nombre of nombres) {
-    const ruta = join(carpeta, nombre);
+  const traces = [];
+  for (const name of names) {
+    const filePath = join(folder, name);
     try {
-      const datos = lstatSync(ruta);
-      if (datos.isFile()) rastros.push({ nombre, ruta, hora: datos.mtimeMs });
+      const payload = lstatSync(filePath);
+      if (payload.isFile()) traces.push({ name, filePath, timeText: payload.mtimeMs });
     } catch {
-      // desapareció mientras tanto
+      // it disappeared meanwhile
     }
   }
-  rastros.sort((a, b) => b.hora - a.hora || (a.nombre < b.nombre ? 1 : -1));
-  const aConservar = new Set(rastros.slice(0, conservar).map((r) => r.ruta));
-  for (const ruta of protegidos) aConservar.add(ruta);
-  for (const rastro of rastros) {
-    if (aConservar.has(rastro.ruta)) continue;
+  traces.sort((a, b) => b.timeText - a.timeText || (a.name < b.name ? 1 : -1));
+  const toKeep = new Set(traces.slice(0, keep).map((r) => r.filePath));
+  for (const filePath of protectedOnes) toKeep.add(filePath);
+  for (const trace of traces) {
+    if (toKeep.has(trace.filePath)) continue;
     try {
-      borrar(rastro.ruta);
+      remove(trace.filePath);
     } catch (error) {
       if (error?.code !== "ENOENT")
-        notas.push(`no se pudo borrar el rastro viejo ${rastro.nombre}: ${error.message}`);
+        noteList.push(`could not delete the old trace ${trace.name}: ${error.message}`);
     }
   }
-  return notas;
+  return noteList;
 }
 
-/** Escribe el archivo con permisos 0600 en una carpeta 0700, sin pisar nada. Devuelve su ruta. */
-function escribirArchivo(carpeta, nombreBase, texto, ahora) {
-  mkdirSync(carpeta, { recursive: true, mode: 0o700 });
-  // Una carpeta que ya existía con otros permisos se cierra: lo que guarda no es para todos.
+/** Writes the file with 0600 permissions in a 0700 folder, overwriting nothing. Returns its path. */
+function writeTextFile(folder, baseName, text, after) {
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  // A folder that already existed with other permissions is closed: what it keeps is not for everyone.
   try {
-    chmodSync(carpeta, 0o700);
+    chmodSync(folder, 0o700);
   } catch {
-    // de otro usuario: se escribe igual, con el archivo en 0600
+    // belongs to another user: written anyway, with the file at 0600
   }
-  for (let intento = 0; intento < 5; intento += 1) {
-    const ruta = join(
-      carpeta,
-      `${fechaParaNombre(ahora)}-${nombreBase}-${randomBytes(4).toString("hex")}.txt`,
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const filePath = join(
+      folder,
+      `${dateForName(after)}-${baseName}-${randomBytes(4).toString("hex")}.txt`,
     );
     let fd;
     try {
-      fd = openSync(ruta, "wx", 0o600);
+      fd = openSync(filePath, "wx", 0o600);
     } catch (error) {
       if (error?.code === "EEXIST") continue;
       throw error;
     }
     try {
-      writeSync(fd, texto);
+      writeSync(fd, text);
     } finally {
       closeSync(fd);
     }
-    return ruta;
+    return filePath;
   }
-  throw new Error("no se pudo elegir un nombre que no existiera");
+  throw new Error("could not pick a name that did not exist");
 }
 
 /**
- * Recoge el rastro de un comando que pasó su tope, o que terminó solo sin dejar lo que tenía que
- * dejar (`fin` dice cómo), y lo guarda en un archivo. No lanza nunca.
- * Devuelve `{ ruta, avisos }`, o `{ ruta: null, motivo, avisos }` si ni el archivo se pudo escribir.
+ * Collects the trace of a command that passed its limit, or that finished on its own without leaving
+ * what it had to (`end` says how), and saves it in a file. It never throws.
+ * Returns `{ filePath, notices }`, or `{ filePath: null, reason, notices }` if not even the file
+ * could be written.
  *
- * `correr` es el de `ejecutar.mjs` (se le pasa para no importarlo en círculo). Las dos partes que
- * pueden colgarse (la lista de procesos y la base) corren como procesos aparte, con su plazo y a la
- * vez: si no responden, `correr` las mata y el rastro lo dice.
+ * `runCommand` is the one in `ejecutar.mjs` (it is passed in so as not to import it in a circle).
+ * The two parts that can hang (the list of processes and the database) run as separate processes,
+ * each with its deadline and at once: if they do not answer, `runCommand` kills them and the trace
+ * says so.
  */
-export async function recogerRastro({
-  correr,
-  arbol,
-  paquete,
-  fase,
-  comando,
-  limiteMs,
+export async function collectTrace({
+  runCommand,
+  tree,
+  pkg,
+  phase,
+  command,
+  limitMs,
   pid,
-  salida,
+  output,
   env,
-  reporte = null,
-  fin = null,
-  ahora = new Date(),
+  reportData = null,
+  end = null,
+  after = new Date(),
 }) {
-  const avisos = [];
+  const notices = [];
   try {
-    const plazoMs = plazoDeRecoleccion(env);
-    const secretos = valoresSecretos(env);
-    // `COMPUERTA_PS_MS` es para las pruebas de la compuerta (ADR 0170): le dan a `ps`, que siempre
-    // responde, un plazo aparte del de la base, que en ellas no responde nunca.
-    const plazoDePsMs = Number(env.COMPUERTA_PS_MS) || Math.min(5000, plazoMs);
+    const timeoutMs = collectionTimeout(env);
+    const secrets = secretValues(env);
+    // `COMPUERTA_PS_MS` is for the gate's tests (ADR 0170): it gives `ps`, which always answers, a
+    // deadline separate from the database's, which in them never answers.
+    const psTimeoutMs = Number(env.COMPUERTA_PS_MS) || Math.min(5000, timeoutMs);
     const [ps, base] = await Promise.all([
-      correr("ps", ["-axo", "pid=,ppid=,pgid=,etime=,state=,command="], {
-        cwd: arbol,
+      runCommand("ps", ["-axo", "pid=,ppid=,pgid=,etime=,state=,command="], {
+        cwd: tree,
         env: { PATH: env.PATH ?? "" },
-        limiteMs: plazoDePsMs,
+        limitMs: psTimeoutMs,
       }),
       (env.TEST_DATABASE_URL ?? "").trim() === ""
         ? Promise.resolve(null)
-        : correr(process.execPath, [HIJO_DE_LA_BASE, arbol], {
-            cwd: arbol,
-            // Solo lo que necesita: el hijo carga código del árbol del PR y no ve el resto del entorno.
+        : runCommand(process.execPath, [DATABASE_CHILD, tree], {
+            cwd: tree,
+            // Only what it needs: the child loads code from the PR's tree and does not see the rest of the environment.
             env: { PATH: env.PATH ?? "", TEST_DATABASE_URL: env.TEST_DATABASE_URL },
-            limiteMs: plazoMs,
+            limitMs: timeoutMs,
           }),
     ]);
 
-    const lineas = [
-      fin === null
-        ? `Rastro de un paquete que no terminó (compuerta, issue #443, ADR 0129)`
-        : `Rastro de un paquete que terminó sin dejar informe (compuerta, ADR 0170)`,
-      `Paquete: ${paquete}`,
-      `Fase: ${fase}`,
-      fin === null
-        ? `Pasó el tope de ${Math.round(limiteMs / 1000)} s; recogido el ${ahora.toISOString()}`
-        : `Terminó solo: ${limpiarLinea(fin, secretos)}; recogido el ${ahora.toISOString()}`,
-      `Comando: ${limpiarLinea(comando, secretos)}`,
-      "No se escribe aquí ninguna variable de entorno ni el valor de ninguna consulta.",
+    const lines = [
+      end === null
+        ? `Trace of a package that did not finish (test gate, ADR 0129)`
+        : `Trace of a package that finished without leaving a report (test gate, ADR 0170)`,
+      `Package: ${pkg}`,
+      `Phase: ${phase}`,
+      end === null
+        ? `It passed the limit of ${Math.round(limitMs / 1000)} s; collected on ${after.toISOString()}`
+        : `It finished on its own: ${cleanLine(end, secrets)}; collected on ${after.toISOString()}`,
+      `Command: ${cleanLine(command, secrets)}`,
+      "No environment variable and no query value is written here.",
       "",
-      `== Final de la salida del paquete (hasta ${TOPE_DE_SALIDA} caracteres)`,
-      limpiarTexto(finalDeLaSalida(salida), secretos),
+      `== End of the package's output (up to ${OUTPUT_LIMIT} characters)`,
+      cleanText(outputTail(output), secrets),
     ];
-    if (reporte !== null) {
-      lineas.push("", "== Lo que vitest tenía en marcha (según el reportero de la compuerta)");
-      let enCurso = null;
+    if (reportData !== null) {
+      lines.push("", "== What vitest had under way (according to the gate's reporter)");
+      let inProgress = null;
       try {
-        enCurso = enCursoSegunElReporte(readFileSync(reporte, "utf8"));
+        inProgress = inProgressPerReport(readFileSync(reportData, "utf8"));
       } catch {
-        lineas.push("No se pudo leer lo que anotó el reportero.");
+        lines.push("Could not read what the reporter noted down.");
       }
-      if (enCurso !== null) {
-        const sinArbol = (ruta) => {
-          const relativa = relative(arbol, ruta);
-          return relativa.startsWith("..") ? ruta : relativa;
+      if (inProgress !== null) {
+        const withoutTree = (filePath) => {
+          const relativePath = relative(tree, filePath);
+          return relativePath.startsWith("..") ? filePath : relativePath;
         };
-        // El nombre de una prueba puede traer saltos de línea: aquí cada una ocupa una sola.
-        const limpio = (texto) => limpiarLinea(enUnaLinea(texto), secretos);
-        lineas.push("Archivos que empezaron y no terminaron:");
-        for (const archivo of enCurso.archivos.slice(0, TOPE_DE_PROCESOS)) {
-          lineas.push(`  ${limpio(sinArbol(archivo))}`);
+        // A test's name can carry line breaks: here each one takes a single line.
+        const clean = (text) => cleanLine(onOneLine(text), secrets);
+        lines.push("Files that started and did not finish:");
+        for (const file of inProgress.files.slice(0, PROCESS_LIMIT)) {
+          lines.push(`  ${clean(withoutTree(file))}`);
         }
-        if (enCurso.archivos.length === 0) lineas.push("  (ninguno)");
-        lineas.push("Pruebas que empezaron y no terminaron:");
-        for (const prueba of enCurso.pruebas.slice(0, TOPE_DE_PROCESOS)) {
-          lineas.push(`  ${limpio(sinArbol(prueba.archivo))} :: ${limpio(prueba.nombre)}`);
+        if (inProgress.files.length === 0) lines.push("  (none)");
+        lines.push("Tests that started and did not finish:");
+        for (const testItem of inProgress.tests.slice(0, PROCESS_LIMIT)) {
+          lines.push(`  ${clean(withoutTree(testItem.file))} :: ${clean(testItem.name)}`);
         }
-        if (enCurso.pruebas.length === 0) lineas.push("  (ninguna)");
+        if (inProgress.tests.length === 0) lines.push("  (none)");
       }
     }
-    lineas.push("", "== Procesos del grupo del paquete (y los que cuelgan de ellos)");
-    if (ps.vencido || ps.codigo !== 0) {
-      lineas.push(
-        `No se pudo listar los procesos (${ps.vencido ? `no respondió en ${Math.round(plazoDePsMs / 1000)} s` : `salió con ${ps.codigo}`}).`,
+    lines.push("", "== Processes of the package's group (and those hanging from them)");
+    if (ps.expired || ps.code !== 0) {
+      lines.push(
+        `Could not list the processes (${ps.expired ? `no answer in ${Math.round(psTimeoutMs / 1000)} s` : `exited with ${ps.code}`}).`,
       );
     } else {
-      const procesos = procesosDelGrupo(ps.salida, pid);
-      lineas.push("pid ppid grupo tiempo estado comando");
-      for (const p of procesos.slice(0, TOPE_DE_PROCESOS)) {
-        lineas.push(
-          `${p.pid} ${p.ppid} ${p.grupo} ${p.tiempo} ${p.estado} ${limpiarLinea(p.comando, secretos)}${p.otroGrupo ? "   (en otro grupo, hijo de uno del paquete)" : ""}`,
+      const processes = groupProcesses(ps.output, pid);
+      lines.push("pid ppid group time status command");
+      for (const p of processes.slice(0, PROCESS_LIMIT)) {
+        lines.push(
+          `${p.pid} ${p.ppid} ${p.group} ${p.elapsed} ${p.status} ${cleanLine(p.command, secrets)}${p.otherGroup ? "   (in another group, a child of one of the package's)" : ""}`,
         );
       }
-      if (procesos.length === 0) lineas.push("(ninguno: el grupo ya no existía)");
-      if (procesos.length > TOPE_DE_PROCESOS)
-        lineas.push(`… y ${procesos.length - TOPE_DE_PROCESOS} más`);
+      if (processes.length === 0) lines.push("(none: the group no longer existed)");
+      if (processes.length > PROCESS_LIMIT)
+        lines.push(`… and ${processes.length - PROCESS_LIMIT} more`);
     }
-    lineas.push("", "== Lo que espera la base de datos");
+    lines.push("", "== What the database is waiting for");
     if (base === null) {
-      lineas.push("No hay TEST_DATABASE_URL: no se miró la base.");
-    } else if (base.vencido) {
-      lineas.push(
-        `La base no respondió en ${Math.round(plazoMs / 1000)} s: se anota y se sigue. No hay sesiones que mostrar.`,
+      lines.push("There is no TEST_DATABASE_URL: the database was not looked at.");
+    } else if (base.expired) {
+      lines.push(
+        `The database did not answer in ${Math.round(timeoutMs / 1000)} s: it is noted and it carries on. There are no sessions to show.`,
       );
     } else {
-      // Una respuesta con otra forma pierde esta sección, no el rastro entero.
+      // An answer with another shape loses this section, not the whole trace.
       try {
-        lineas.push(...textoDeLaBase(leerRespuestaDeLaBase(base.salida), secretos));
+        lines.push(...databaseText(readDatabaseReply(base.output), secrets));
       } catch {
-        lineas.push("No se pudo leer lo que respondió quien mira la base.");
+        lines.push("Could not read what the database watcher answered.");
       }
     }
-    lineas.push("");
+    lines.push("");
 
-    const carpeta = carpetaDeRastros(env);
-    const ruta = escribirArchivo(carpeta, paquete.replaceAll("/", "_"), lineas.join("\n"), ahora);
-    deEstaCorrida.add(ruta);
-    for (const nota of podarRastros(carpeta, { protegidos: deEstaCorrida })) avisos.push(nota);
-    return { ruta, avisos };
+    const folder = tracesFolder(env);
+    const filePath = writeTextFile(folder, pkg.replaceAll("/", "_"), lines.join("\n"), after);
+    ofThisRun.add(filePath);
+    for (const noteText of pruneTraces(folder, { protectedOnes: ofThisRun }))
+      notices.push(noteText);
+    return { filePath, notices };
   } catch (error) {
     return {
-      ruta: null,
-      motivo: `no se pudo guardar el rastro: ${error instanceof Error ? error.message : String(error)}`,
-      avisos,
+      filePath: null,
+      reason: `could not save the trace: ${error instanceof Error ? error.message : String(error)}`,
+      notices,
     };
   }
 }

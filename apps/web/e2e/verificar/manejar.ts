@@ -1,5 +1,5 @@
 /**
- * La mano de la habilidad `verificar-mixto` (ADR 0148): una tanda de pasos sobre una página del
+ * La mano de la habilidad `verify-mixto` (ADR 0148): una tanda de pasos sobre una página del
  * navegador de Playwright, por rol y nombre accesible, nunca por coordenadas. La sesión (galletas
  * y la última dirección) queda guardada y la tanda siguiente la retoma; lo que está a medio
  * escribir en un formulario no. Después de cada paso que hace algo, deja en la evidencia la

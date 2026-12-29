@@ -1,8 +1,8 @@
-// Las declaraciones del PR (ADR 0119). El PR no escribe cifras: copia las líneas que la compuerta
-// imprime y escribe solo la razón. Un texto del cuerpo de un PR es dato: se lee con una expresión
-// fija y nunca se ejecuta.
+// The PR's declarations (ADR 0119). The PR writes no figures: it copies the lines the gate prints and
+// writes only the reason. A text in a PR's body is data: it is read with a fixed expression and never
+// executed.
 
-export const TIPOS = [
+export const KINDS = [
   "cambia-conducta",
   "cambia-conducta-archivo",
   "quita",
@@ -20,8 +20,8 @@ export const TIPOS = [
   "residuo",
 ];
 
-/** Los tipos que se pueden declarar por archivo entero, sin nombrar cada prueba. */
-const POR_ARCHIVO = {
+/** The kinds that can be declared for a whole file, without naming each test. */
+const PER_FILE = {
   "cambia-conducta": "cambia-conducta-archivo",
   quita: "quita-archivo",
   "igual-con-main": "igual-con-main-archivo",
@@ -29,110 +29,104 @@ const POR_ARCHIVO = {
 };
 
 /**
- * Una falla con la máquina cargada puede no repetirse. Su declaración no queda «sin uso» porque
- * esta vez la prueba pasó: basta con que lo que nombra haya corrido con carga. Marca esas
- * declaraciones como usadas y las devuelve. `corrieron` son los identificadores de las pruebas y
- * las rutas de los archivos que corrieron con carga.
+ * A failure with the machine loaded may not repeat. Its declaration is not left "unused" because this
+ * time the test passed: it is enough that what it names has run under load. Marks those declarations
+ * as used and returns them. `ran` holds the identifiers of the tests and the paths of the files that
+ * ran under load.
  */
-export function usarLasDeCarga(declaraciones, corrieron) {
-  const limpios = {
-    "falla-con-carga": new Set([...corrieron.pruebas].map(limpiarClave)),
-    "falla-con-carga-archivo": new Set([...corrieron.archivos].map(limpiarClave)),
+export function useUnderLoadOnes(declarations, ran) {
+  const cleanKeys = {
+    "falla-con-carga": new Set([...ran.tests].map(cleanKey)),
+    "falla-con-carga-archivo": new Set([...ran.files].map(cleanKey)),
   };
-  const usadas = declaraciones.filter((d) => limpios[d.tipo]?.has(d.clave));
-  for (const d of usadas) d.usada = true;
-  return usadas;
+  const used = declarations.filter((d) => cleanKeys[d.kind]?.has(d.key));
+  for (const d of used) d.used = true;
+  return used;
 }
 
-const RAZON_MINIMA = 8;
-const BLOQUE = /```compuerta[^\n]*\n([\s\S]*?)```/g;
-/** Una línea que abre un bloque: la marca al principio, no mencionada a mitad de una frase. */
-const APERTURA = /^[ \t]*```compuerta/gm;
+const MIN_RATIONALE = 8;
+const BLOCK = /```compuerta[^\n]*\n([\s\S]*?)```/g;
+/** A line that opens a block: the mark at the start, not mentioned in the middle of a sentence. */
+const OPENING = /^[ \t]*```compuerta/gm;
 
-/** Un nombre de prueba puede traer " | ": se escribe " ¦ " para no confundirlo con la razón. */
-export function limpiarClave(clave) {
-  return clave.replaceAll(" | ", " ¦ ");
+/** A test's name can carry " | ": it is written " ¦ " so as not to confuse it with the reason. */
+export function cleanKey(key) {
+  return key.replaceAll(" | ", " ¦ ");
 }
 
-/** La línea que se pega en el PR, sin la razón. */
-export function lineaParaPegar(tipo, clave) {
-  return `${tipo}: ${limpiarClave(clave)} | `;
+/** The line that is pasted into the PR, without the reason. */
+export function lineToPaste(kind, key) {
+  return `${kind}: ${cleanKey(key)} | `;
 }
 
-/** Lee los bloques `compuerta` de un texto. Devuelve las declaraciones y los errores de forma. */
-export function leerDeclaraciones(texto) {
-  const declaraciones = [];
-  const errores = [];
-  const bloques = [...(texto ?? "").matchAll(BLOQUE)];
-  // Un bloque que se abre y no se cierra no se puede leer: no es lo mismo que no declarar nada.
-  for (const apertura of (texto ?? "").matchAll(APERTURA)) {
-    const leido = bloques.some(
-      (b) =>
-        apertura.index < b.index + b[0].length && apertura.index + apertura[0].length > b.index,
+/** Reads the `compuerta` blocks of a text. Returns the declarations and the errors of form. */
+export function readDeclarations(text) {
+  const declarations = [];
+  const errors = [];
+  const blocks = [...(text ?? "").matchAll(BLOCK)];
+  // A block that is opened and not closed cannot be read: it is not the same as declaring nothing.
+  for (const opening of (text ?? "").matchAll(OPENING)) {
+    const readResult = blocks.some(
+      (b) => opening.index < b.index + b[0].length && opening.index + opening[0].length > b.index,
     );
-    if (!leido) {
-      const linea = texto.slice(0, apertura.index).split("\n").length;
-      errores.push(`Un bloque compuerta quedó sin cerrar (línea ${linea} de la descripción)`);
+    if (!readResult) {
+      const line = text.slice(0, opening.index).split("\n").length;
+      errors.push(`A compuerta block was left unclosed (line ${line} of the description)`);
     }
   }
-  for (const bloque of bloques) {
-    for (const cruda of bloque[1].split("\n")) {
-      const linea = cruda.trim();
-      if (linea === "" || linea.startsWith("#")) continue;
-      const corte = /^([a-z-]+):\s+(.+?)\s+\|\s+(.*)$/.exec(linea);
-      if (corte === null) {
-        errores.push(`Declaración mal escrita (se espera "tipo: clave | razón"): ${linea}`);
+  for (const block of blocks) {
+    for (const rawLine of block[1].split("\n")) {
+      const line = rawLine.trim();
+      if (line === "" || line.startsWith("#")) continue;
+      const match = /^([a-z-]+):\s+(.+?)\s+\|\s+(.*)$/.exec(line);
+      if (match === null) {
+        errors.push(`Badly written declaration ("kind: key | reason" is expected): ${line}`);
         continue;
       }
-      const [, tipo, clave, razon] = corte;
-      if (!TIPOS.includes(tipo)) {
-        errores.push(`Declaración de un tipo que no existe (${tipo}): ${linea}`);
+      const [, kind, key, rationale] = match;
+      if (!KINDS.includes(kind)) {
+        errors.push(`Declaration of a kind that does not exist (${kind}): ${line}`);
         continue;
       }
-      if (razon.trim().length < RAZON_MINIMA) {
-        errores.push(`Declaración sin razón (escribe por qué, en una línea): ${linea}`);
+      if (rationale.trim().length < MIN_RATIONALE) {
+        errors.push(`Declaration with no reason (write why, on one line): ${line}`);
         continue;
       }
-      declaraciones.push({ tipo, clave, razon: razon.trim(), usada: false });
+      declarations.push({ kind, key, rationale: rationale.trim(), used: false });
     }
   }
-  return { declaraciones, errores };
+  return { declarations, errors };
 }
 
 /**
- * Cruza lo que la compuerta encontró con lo que el PR declaró. Cada hallazgo declarable pide una
- * línea exacta (o, para una prueba, la de su archivo entero). Una declaración que no corresponde a
- * ningún hallazgo es un error: no se pre-declara nada ni se deja basura de un PR anterior.
+ * Crosses what the gate found with what the PR declared. Each declarable finding asks for an exact
+ * line (or, for a test, that of its whole file). A declaration that corresponds to no finding is an
+ * error: nothing is declared in advance and no leftovers of an earlier PR are kept.
  */
-export function cruzar(hallazgos, declaraciones) {
-  const rojos = [];
-  const declarados = [];
-  for (const hallazgo of hallazgos) {
-    const clave = limpiarClave(hallazgo.clave);
-    const exacta = declaraciones.find((d) => d.tipo === hallazgo.tipo && d.clave === clave);
-    const porArchivoTipo = POR_ARCHIVO[hallazgo.tipo];
-    const porArchivo =
-      porArchivoTipo === undefined || hallazgo.archivo === undefined
+export function crossCheck(findings, declarations) {
+  const reds = [];
+  const declared = [];
+  for (const finding of findings) {
+    const key = cleanKey(finding.key);
+    const exact = declarations.find((d) => d.kind === finding.kind && d.key === key);
+    const perFileKind = PER_FILE[finding.kind];
+    const perFile =
+      perFileKind === undefined || finding.file === undefined
         ? undefined
-        : declaraciones.find(
-            (d) => d.tipo === porArchivoTipo && d.clave === limpiarClave(hallazgo.archivo),
-          );
-    const declaracion = exacta ?? porArchivo;
-    if (declaracion === undefined) {
-      rojos.push(
-        `${hallazgo.mensaje}\n    Si es a propósito, pega en el cuerpo del PR (bloque compuerta) y ` +
-          `escribe la razón:\n      ${lineaParaPegar(hallazgo.tipo, hallazgo.clave)}<razón>`,
+        : declarations.find((d) => d.kind === perFileKind && d.key === cleanKey(finding.file));
+    const declaration = exact ?? perFile;
+    if (declaration === undefined) {
+      reds.push(
+        `${finding.message}\n    If it is on purpose, paste into the PR's body (compuerta block) and ` +
+          `write the reason:\n      ${lineToPaste(finding.kind, finding.key)}<reason>`,
       );
     } else {
-      declaracion.usada = true;
-      declarados.push({ hallazgo, declaracion });
+      declaration.used = true;
+      declared.push({ finding, declaration });
     }
   }
-  const sinUso = declaraciones
-    .filter((d) => !d.usada)
-    .map(
-      (d) =>
-        `Declaración sin uso (no corresponde a nada que la compuerta haya marcado): ${d.tipo}: ${d.clave}`,
-    );
-  return { rojos, declarados, sinUso };
+  const unused = declarations
+    .filter((d) => !d.used)
+    .map((d) => `Unused declaration (it matches nothing the gate flagged): ${d.kind}: ${d.key}`);
+  return { reds, declared, unused };
 }

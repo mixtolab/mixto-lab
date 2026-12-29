@@ -12,7 +12,7 @@ import {
 } from "./e2e/env";
 
 /**
- * El navegador dentro de la imagen fijada de Playwright (`scripts/navegador-de-recorridos.mjs`,
+ * El navegador dentro de la imagen fijada de Playwright (`scripts/e2e-browser.mjs`,
  * ADR 0260). Sin esta variable se usa el del equipo, como en un Mac.
  */
 const BROWSER_WS = process.env.FLOWS_BROWSER_WS;

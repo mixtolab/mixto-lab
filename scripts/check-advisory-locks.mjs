@@ -1,17 +1,17 @@
-// Ningún candado suelto de la base (`pg_advisory_*`) en el código del producto (ADR 0067).
-// Un candado de número suelto no es de nadie: cualquier sesión de la misma base que repita el
-// número lo toma, también la consulta de una persona por el almacén (ADR 0033, ADR 0054). El turno
-// de cada cosa que lo necesita va sobre algo que solo la app puede nombrar, como una tabla.
+// No loose database lock (`pg_advisory_*`) in the product's code (ADR 0067).
+// A loose numbered lock belongs to nobody: any session of the same database that repeats the
+// number takes it, a person's query on the warehouse too (ADR 0033, ADR 0054). The turn
+// of each thing that needs it goes over something only the app can name, such as a table.
 //
-// Uso: node scripts/check-advisory-locks.mjs
-// Mira el texto de los archivos de código y SQL de `apps/`, `packages/` y `deploy/`, sin contar
-// los comentarios (un comentario que explica por qué no se usa uno no es un uso). No mira las
-// pruebas: sus compuertas y sus casos de contención las arma cada prueba. Falla si encuentra
-// alguno, salvo en `PERMITIDOS`: archivos de apoyo de las pruebas, cuya llave sale del nombre de
-// una base de prueba que ellos mismos crean, y que además no pueden usar un número escrito.
+// Usage: node scripts/check-advisory-locks.mjs
+// It looks at the text of the code and SQL files of `apps/`, `packages/` and `deploy/`, not counting
+// the comments (a comment that explains why one is not used is not a use). It does not look at
+// tests: their gates and contention cases are built by each test. It fails if it finds
+// one, except in `ALLOWED`: test support files, whose key comes from the name of
+// a test database they create themselves, and which besides cannot use a written number.
 import { readdirSync, readFileSync } from "node:fs";
 import { join, sep } from "node:path";
-import { llamadoDirecto } from "../deploy/llamado-directo.mjs";
+import { calledDirectly } from "../deploy/direct-call.mjs";
 
 const DIRS = ["apps", "packages", "deploy"];
 const SKIP_DIRS = new Set(["node_modules", ".next", "dist", "build", ".turbo", "coverage", "out"]);
@@ -21,22 +21,22 @@ const SQL = /\.sql$/;
 const ADVISORY = /\bpg_(?:try_)?advisory_\w+/g;
 
 /**
- * Archivos de apoyo de las pruebas que sí usan candados sueltos, con su razón. Solo corren en el
- * Postgres de prueba y toman la llave de un nombre de base; una llave escrita con número falla.
+ * Test support files that do use loose locks, with their reason. They only run on the
+ * test Postgres and take the key from a database name; a key written as a number fails.
  */
-export const PERMITIDOS = new Map([
+export const ALLOWED = new Map([
   [
     "packages/db/src/test-database-cleanup.ts",
-    "apoyo de las pruebas (ADR 0053): la llave sale del nombre de la base de prueba",
+    "test support (ADR 0053): the key comes from the name of the test database",
   ],
   [
     "packages/db/src/test-gate.ts",
-    "apoyo de las pruebas (ADR 0086): la llave sale del nombre del semáforo, en su propio espacio",
+    "test support (ADR 0086): the key comes from the semaphore's name, in its own space",
   ],
 ]);
 
-/** Palabras tras las cuales una `/` abre una expresión regular y no una división. */
-const ANTES_DE_REGEX = new Set([
+/** Words after which a `/` opens a regular expression and not a division. */
+const BEFORE_REGEX = new Set([
   "return",
   "typeof",
   "case",
@@ -51,182 +51,182 @@ const ANTES_DE_REGEX = new Set([
 ]);
 
 /**
- * Si en `texto[i]` (una `/`) empieza una expresión regular, devuelve dónde termina (el índice de
- * su `/` de cierre); si no, -1. Se decide por lo que va antes: después de un operador, un paréntesis
- * que abre o el inicio, es una expresión regular; después de un valor, es una división. Una
- * expresión regular no cruza líneas: si no cierra en la suya, no lo era.
+ * If a regular expression starts at `text[i]` (a `/`), returns where it ends (the index of
+ * its closing `/`); if not, -1. It is decided by what comes before: after an operator, an
+ * opening parenthesis or the start, it is a regular expression; after a value, it is a division. A
+ * regular expression does not cross lines: if it does not close on its own, it was not one.
  */
-export function finDeRegex(texto, i, anterior) {
-  const previo = anterior.trimEnd();
-  const ultima = previo.at(-1);
-  if (ultima !== undefined && !"(,=:[!&|?{};+-*%<>~^".includes(ultima)) {
-    const palabra = /[A-Za-z_$][\w$]*$/.exec(previo)?.[0];
-    if (palabra === undefined || !ANTES_DE_REGEX.has(palabra)) return -1;
+export function regexEnd(text, i, previousText) {
+  const previous = previousText.trimEnd();
+  const last = previous.at(-1);
+  if (last !== undefined && !"(,=:[!&|?{};+-*%<>~^".includes(last)) {
+    const word = /[A-Za-z_$][\w$]*$/.exec(previous)?.[0];
+    if (word === undefined || !BEFORE_REGEX.has(word)) return -1;
   }
-  let enClase = false;
-  for (let j = i + 1; j < texto.length; j += 1) {
-    const c = texto[j];
+  let inClass = false;
+  for (let j = i + 1; j < text.length; j += 1) {
+    const c = text[j];
     if (c === "\n") return -1;
     if (c === "\\") j += 1;
-    else if (c === "[") enClase = true;
-    else if (c === "]") enClase = false;
-    else if (c === "/" && !enClase) return j;
+    else if (c === "[") inClass = true;
+    else if (c === "]") inClass = false;
+    else if (c === "/" && !inClass) return j;
   }
   return -1;
 }
 
 /**
- * Devuelve el texto sin sus comentarios, con las mismas líneas. Las cadenas y las plantillas se
- * dejan: ahí es donde viaja el SQL. En SQL son comentarios `--` y los de bloque; en código, `//` y
- * los de bloque.
+ * Returns the text without its comments, with the same lines. Strings and templates are
+ * left: that is where SQL travels. In SQL `--` and block ones are comments; in code, `//` and
+ * block ones.
  */
-export function sinComentarios(texto, esSql) {
-  let salida = "";
+export function withoutComments(text, isSql) {
+  let output = "";
   let i = 0;
-  const pila = []; // llaves abiertas de `${` dentro de plantillas
-  let modo = "codigo"; // codigo | plantilla
-  while (i < texto.length) {
-    const c = texto[i];
-    const d = texto[i + 1];
-    if (modo === "plantilla") {
+  const stack = []; // open braces of `${` inside templates
+  let mode = "code"; // code | template
+  while (i < text.length) {
+    const c = text[i];
+    const d = text[i + 1];
+    if (mode === "template") {
       if (c === "\\") {
-        salida += c + (d ?? "");
+        output += c + (d ?? "");
         i += 2;
       } else if (c === "`") {
-        salida += c;
+        output += c;
         i += 1;
-        modo = "codigo";
+        mode = "code";
       } else if (c === "$" && d === "{") {
-        salida += "${";
+        output += "${";
         i += 2;
-        pila.push(1);
-        modo = "codigo";
+        stack.push(1);
+        mode = "code";
       } else {
-        salida += c;
+        output += c;
         i += 1;
       }
       continue;
     }
-    const abreLinea = esSql ? c === "-" && d === "-" : c === "/" && d === "/";
-    if (abreLinea) {
-      while (i < texto.length && texto[i] !== "\n") i += 1;
+    const opensLine = isSql ? c === "-" && d === "-" : c === "/" && d === "/";
+    if (opensLine) {
+      while (i < text.length && text[i] !== "\n") i += 1;
       continue;
     }
-    if (!esSql && c === "/" && d !== "/" && d !== "*") {
-      const fin = finDeRegex(texto, i, salida);
-      if (fin !== -1) {
-        salida += texto.slice(i, fin + 1);
-        i = fin + 1;
+    if (!isSql && c === "/" && d !== "/" && d !== "*") {
+      const end = regexEnd(text, i, output);
+      if (end !== -1) {
+        output += text.slice(i, end + 1);
+        i = end + 1;
         continue;
       }
     }
     if (c === "/" && d === "*") {
-      const fin = texto.indexOf("*/", i + 2);
-      const hasta = fin === -1 ? texto.length : fin + 2;
-      for (let k = i; k < hasta; k += 1) if (texto[k] === "\n") salida += "\n";
-      i = hasta;
+      const end = text.indexOf("*/", i + 2);
+      const until = end === -1 ? text.length : end + 2;
+      for (let k = i; k < until; k += 1) if (text[k] === "\n") output += "\n";
+      i = until;
       continue;
     }
     if (c === "'" || c === '"') {
       let j = i + 1;
-      while (j < texto.length && texto[j] !== c) {
-        if (texto[j] === "\\" && !esSql) j += 1;
-        else if (texto[j] === "\n" && !esSql) break;
+      while (j < text.length && text[j] !== c) {
+        if (text[j] === "\\" && !isSql) j += 1;
+        else if (text[j] === "\n" && !isSql) break;
         j += 1;
       }
-      salida += texto.slice(i, j + 1);
+      output += text.slice(i, j + 1);
       i = j + 1;
       continue;
     }
-    if (c === "`" && !esSql) {
-      salida += c;
+    if (c === "`" && !isSql) {
+      output += c;
       i += 1;
-      modo = "plantilla";
+      mode = "template";
       continue;
     }
-    if (pila.length > 0 && !esSql) {
-      if (c === "{") pila[pila.length - 1] += 1;
+    if (stack.length > 0 && !isSql) {
+      if (c === "{") stack[stack.length - 1] += 1;
       if (c === "}") {
-        pila[pila.length - 1] -= 1;
-        if (pila[pila.length - 1] === 0) {
-          pila.pop();
-          salida += c;
+        stack[stack.length - 1] -= 1;
+        if (stack[stack.length - 1] === 0) {
+          stack.pop();
+          output += c;
           i += 1;
-          modo = "plantilla";
+          mode = "template";
           continue;
         }
       }
     }
-    salida += c;
+    output += c;
     i += 1;
   }
-  return salida;
+  return output;
 }
 
-/** ¿El primer argumento de esta llamada es un parámetro (`$1`) y no un número escrito? */
-function llavePorParametro(codigo, desde) {
-  const resto = codigo.slice(desde).replace(/^\s*\(\s*/, "");
-  return /^\$\d/.test(resto);
+/** Is the first argument of this call a parameter (`$1`) and not a written number? */
+function keyPerParameter(code, from) {
+  const rest = code.slice(from).replace(/^\s*\(\s*/, "");
+  return /^\$\d/.test(rest);
 }
 
-/** Usos de `pg_advisory_*` en un texto, sin contar comentarios. Una línea por uso. */
-export function usosEnTexto(texto, esSql = false) {
-  const codigo = sinComentarios(texto, esSql);
-  const usos = [];
-  for (const m of codigo.matchAll(ADVISORY)) {
-    const linea = codigo.slice(0, m.index).split("\n").length;
-    usos.push({
-      linea,
-      nombre: m[0],
-      porParametro: llavePorParametro(codigo, m.index + m[0].length),
+/** Uses of `pg_advisory_*` in a text, not counting comments. One line per use. */
+export function usesInText(text, isSql = false) {
+  const code = withoutComments(text, isSql);
+  const uses = [];
+  for (const m of code.matchAll(ADVISORY)) {
+    const line = code.slice(0, m.index).split("\n").length;
+    uses.push({
+      line,
+      name: m[0],
+      perParameter: keyPerParameter(code, m.index + m[0].length),
     });
   }
-  return usos;
+  return uses;
 }
 
-function* archivos(raiz, dir) {
-  for (const entrada of readdirSync(join(raiz, dir), { withFileTypes: true })) {
-    const ruta = join(dir, entrada.name);
-    if (entrada.isDirectory()) {
-      if (!SKIP_DIRS.has(entrada.name)) yield* archivos(raiz, ruta);
-    } else if (!TEST.test(entrada.name) && (CODE.test(entrada.name) || SQL.test(entrada.name))) {
-      yield ruta;
+function* files(root, dir) {
+  for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
+    const filePath = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (!SKIP_DIRS.has(entry.name)) yield* files(root, filePath);
+    } else if (!TEST.test(entry.name) && (CODE.test(entry.name) || SQL.test(entry.name))) {
+      yield filePath;
     }
   }
 }
 
-/** Problemas del repo en `raiz`: cada uso de un candado suelto fuera de lo permitido. */
-export function problemasDeCandados(raiz) {
-  const problemas = [];
+/** Problems of the repo at `root`: each use of a loose lock outside what is allowed. */
+export function lockProblems(root) {
+  const problems = [];
   for (const base of DIRS) {
-    let lista;
+    let list;
     try {
-      lista = [...archivos(raiz, base)];
+      list = [...files(root, base)];
     } catch {
-      continue; // la carpeta no existe en esta copia
+      continue; // the folder does not exist in this copy
     }
-    for (const ruta of lista) {
-      const clave = ruta.split(sep).join("/");
-      const usos = usosEnTexto(readFileSync(join(raiz, ruta), "utf8"), SQL.test(ruta));
-      for (const uso of usos) {
-        if (PERMITIDOS.has(clave) && uso.porParametro) continue;
-        const porque = PERMITIDOS.has(clave)
-          ? "ni siquiera en un archivo de apoyo se escribe el número: pasa la llave como parámetro"
-          : "el turno va sobre algo que solo la app nombra, como una tabla (ADR 0067)";
-        problemas.push(`${clave}:${uso.linea}: ${uso.nombre}: ${porque}`);
+    for (const filePath of list) {
+      const key = filePath.split(sep).join("/");
+      const uses = usesInText(readFileSync(join(root, filePath), "utf8"), SQL.test(filePath));
+      for (const usage of uses) {
+        if (ALLOWED.has(key) && usage.perParameter) continue;
+        const why = ALLOWED.has(key)
+          ? "not even in a support file is the number written: pass the key as a parameter"
+          : "the turn goes over something only the app names, such as a table (ADR 0067)";
+        problems.push(`${key}:${usage.line}: ${usage.name}: ${why}`);
       }
     }
   }
-  return problemas;
+  return problems;
 }
 
-if (llamadoDirecto(import.meta.url)) {
-  const raiz = process.cwd();
-  const problemas = problemasDeCandados(raiz);
-  if (problemas.length > 0) {
-    console.error("Candados sueltos de la base (`pg_advisory_*`) en el producto:");
-    for (const p of problemas) console.error(`  - ${p}`);
+if (calledDirectly(import.meta.url)) {
+  const root = process.cwd();
+  const problems = lockProblems(root);
+  if (problems.length > 0) {
+    console.error("Loose database locks (`pg_advisory_*`) in the product:");
+    for (const p of problems) console.error(`  - ${p}`);
     process.exit(1);
   }
-  console.log(`Sin candados sueltos en ${DIRS.join(", ")}.`);
+  console.log(`No loose locks in ${DIRS.join(", ")}.`);
 }

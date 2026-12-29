@@ -144,7 +144,7 @@ al detener: sus 200 ms de gracia quedaban dentro de lo medido.
 ## Cómo repetir
 
 Todo, desde la raíz del repo, con el entorno de pruebas puesto (`TEST_DATABASE_URL`) y después de
-`pnpm install --frozen-lockfile` y `node scripts/generar-conectores.mjs apps/web`. Los guiones se
+`pnpm install --frozen-lockfile` y `node scripts/generate-connectors.mjs apps/web`. Los guiones se
 guardan fuera del repo.
 
 Las pruebas del plazo, una corrida (`PLAZO`, en lo que sigue):

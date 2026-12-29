@@ -1,20 +1,20 @@
-// Genera una migración nueva sin pisar nada de lo que ya hay (ADR 0062).
+// Generates a new migration without overwriting anything already there (ADR 0062).
 //
-// drizzle-kit numera la migración nueva con el `idx` del último del diario más uno, y escribe
-// sin mirar si el archivo ya existe. El diario de main tiene saltos en los nombres (no hay 0022),
-// así que ese número puede ser uno que ya existe (y pisar su foto de `meta/`), o uno libre pero
-// menor que el de la última foto, con lo que la generación siguiente compararía contra la foto
-// equivocada. La opción `migrations.prefix` de drizzle-kit solo ofrece prefijos fijos (índice,
-// fecha, unix, ninguno): no hay uno que sea "el siguiente al mayor que existe".
+// drizzle-kit numbers the new migration with the `idx` of the journal's last one plus one, and writes
+// without looking whether the file already exists. main's journal has gaps in the names (there is no 0022),
+// so that number may be one that already exists (and overwrite its `meta/` snapshot), or a free one but
+// lower than that of the last snapshot, so the next generation would compare against the wrong
+// snapshot. drizzle-kit's `migrations.prefix` option only offers fixed prefixes (index,
+// date, unix, none): there is none that means "the one after the highest that exists".
 //
-// Este guion corre drizzle-kit sobre una COPIA de la carpeta de migraciones, toma lo que generó
-// (el .sql, la foto y la entrada del diario), le pone el número siguiente al mayor que hay en
-// cualquier parte y lo escribe en la carpeta real, solo creando archivos nuevos:
-//   - el .sql y la foto se crean con "solo si no existe", nunca se abren sobre uno que ya está;
-//   - lo que ya estaba en el diario tiene que quedar idéntico y solo se le agrega una entrada;
-//   - si algo no cuadra, falla antes de escribir y la carpeta real queda como estaba.
+// This script runs drizzle-kit on a COPY of the migrations folder, takes what it generated
+// (the .sql, the snapshot and the journal entry), gives it the number after the highest there is
+// anywhere and writes it in the real folder, only creating new files:
+//   - the .sql and the snapshot are created with "only if it does not exist", they are never opened over one that is there;
+//   - what was already in the journal has to stay identical and only one entry is added to it;
+//   - if something does not add up, it fails before writing and the real folder stays as it was.
 //
-// Uso (desde packages/db): pnpm --filter @mixto/db db:generate [--name <nombre>] [--custom]
+// Usage (from packages/db): pnpm --filter @mixto/db db:generate [--name <name>] [--custom]
 import { execFileSync } from "node:child_process";
 import {
   cpSync,
@@ -29,210 +29,210 @@ import {
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { llamadoDirecto } from "../deploy/llamado-directo.mjs";
+import { calledDirectly } from "../deploy/direct-call.mjs";
 import { journalProblems } from "./check-migrations.mjs";
-import { entradasRotas } from "./check-migrations-fixed.mjs";
+import { brokenEntries } from "./check-migrations-fixed.mjs";
 
-/** Lo que drizzle-kit imprime cuando el esquema ya está en las migraciones (versión fijada). */
-const SIN_CAMBIOS = "No schema changes, nothing to migrate";
-const ANCHO = 4;
+/** What drizzle-kit prints when the schema is already in the migrations (pinned version). */
+const NO_CHANGES = "No schema changes, nothing to migrate";
+const WIDTH = 4;
 
-export class GenerarError extends Error {}
+export class GenerateError extends Error {}
 
-const numeroDe = (nombre) => {
-  const m = /^(\d+)_/.exec(nombre);
+const numberOf = (name) => {
+  const m = /^(\d+)_/.exec(name);
   return m ? Number(m[1]) : null;
 };
 
 /**
- * El número de la migración nueva: el siguiente al mayor que aparece en las entradas del diario,
- * en los .sql o en las fotos. No basta con que esté libre: tiene que ser mayor que todos, porque
- * drizzle-kit toma como "la anterior" la última foto por orden de nombre.
+ * The number of the new migration: the one after the highest that appears in the journal entries,
+ * in the .sql files or in the snapshots. Being free is not enough: it has to be higher than all, because
+ * drizzle-kit takes as "the previous one" the last snapshot in name order.
  */
-export function proximoNumero(tags, archivosSql, fotos) {
-  let mayor = -1;
-  for (const nombre of [...tags, ...archivosSql, ...fotos]) {
-    const n = numeroDe(nombre);
-    if (n !== null && n > mayor) mayor = n;
+export function nextNumber(tags, sqlFilesIn, snapshots) {
+  let highest = -1;
+  for (const name of [...tags, ...sqlFilesIn, ...snapshots]) {
+    const n = numberOf(name);
+    if (n !== null && n > highest) highest = n;
   }
-  const siguiente = mayor + 1;
-  if (String(siguiente).length > ANCHO) {
-    throw new GenerarError(
-      `Ya no caben más migraciones con ${ANCHO} dígitos (siguiente: ${siguiente}). El orden por nombre que usa drizzle-kit dejaría de servir.`,
+  const nextIndex = highest + 1;
+  if (String(nextIndex).length > WIDTH) {
+    throw new GenerateError(
+      `No more migrations fit with ${WIDTH} digits (next: ${nextIndex}). The order by name that drizzle-kit uses would stop working.`,
     );
   }
-  return String(siguiente).padStart(ANCHO, "0");
+  return String(nextIndex).padStart(WIDTH, "0");
 }
 
-const leerDiario = (carpeta) =>
-  JSON.parse(readFileSync(join(carpeta, "meta", "_journal.json"), "utf8"));
+const readJournal = (folder) =>
+  JSON.parse(readFileSync(join(folder, "meta", "_journal.json"), "utf8"));
 
-const listar = (carpeta) => ({
-  sql: readdirSync(carpeta).filter((f) => f.endsWith(".sql")),
-  fotos: existsSync(join(carpeta, "meta"))
-    ? readdirSync(join(carpeta, "meta")).filter((f) => f.endsWith("_snapshot.json"))
+const list = (folder) => ({
+  sql: readdirSync(folder).filter((f) => f.endsWith(".sql")),
+  snapshots: existsSync(join(folder, "meta"))
+    ? readdirSync(join(folder, "meta")).filter((f) => f.endsWith("_snapshot.json"))
     : [],
 });
 
 /**
- * Escribe la migración nueva en `carpeta`. Todo lo que hace es crear: el .sql y la foto se abren
- * con la bandera "wx" (falla si ya existen) y el diario se reemplaza entero por un renombrado,
- * después de comprobar que sigue siendo el que se leyó. Si algo falla, quita solo lo que creó.
- * Nunca escribe sobre un archivo existente.
+ * Writes the new migration in `folder`. All it does is create: the .sql and the snapshot are opened
+ * with the "wx" flag (fails if they already exist) and the journal is replaced whole by a rename,
+ * after checking that it is still the one that was read. If something fails, it removes only what it created.
+ * It never writes over an existing file.
  */
-export function escribirMigracion({
-  carpeta,
-  nombreSql,
+export function writeMigration({
+  folder,
+  sqlName,
   sql,
-  nombreFoto,
-  foto,
-  diario,
-  diarioLeido,
+  snapshotName,
+  snapshotData,
+  journalFile,
+  journalRead,
 }) {
-  const rutaSql = join(carpeta, nombreSql);
-  const rutaFoto = join(carpeta, "meta", nombreFoto);
-  const rutaDiario = join(carpeta, "meta", "_journal.json");
-  const ocupados = [rutaSql, rutaFoto].filter((r) => existsSync(r));
-  if (ocupados.length > 0) {
-    throw new GenerarError(
-      `No se escribe nada: ya existe ${ocupados.join(" y ")}. Una migración que ya está en main no se pisa (ADR 0048).`,
+  const sqlPath = join(folder, sqlName);
+  const snapshotPath = join(folder, "meta", snapshotName);
+  const journalPath = join(folder, "meta", "_journal.json");
+  const taken = [sqlPath, snapshotPath].filter((r) => existsSync(r));
+  if (taken.length > 0) {
+    throw new GenerateError(
+      `Nothing is written: ${taken.join(" and ")} already exists. A migration already on main is not overwritten (ADR 0048).`,
     );
   }
-  const creados = [];
-  const rutaTemporal = `${rutaDiario}.${process.pid}.nuevo`;
+  const created = [];
+  const temporaryPath = `${journalPath}.${process.pid}.nuevo`;
   try {
-    writeFileSync(rutaSql, sql, { flag: "wx" });
-    creados.push(rutaSql);
-    writeFileSync(rutaFoto, foto, { flag: "wx" });
-    creados.push(rutaFoto);
-    if (readFileSync(rutaDiario, "utf8") !== diarioLeido) {
-      throw new GenerarError(
-        "El diario cambió mientras se generaba; no se escribe. Vuelve a correr.",
+    writeFileSync(sqlPath, sql, { flag: "wx" });
+    created.push(sqlPath);
+    writeFileSync(snapshotPath, snapshotData, { flag: "wx" });
+    created.push(snapshotPath);
+    if (readFileSync(journalPath, "utf8") !== journalRead) {
+      throw new GenerateError(
+        "The journal changed while generating; nothing is written. Run it again.",
       );
     }
-    writeFileSync(rutaTemporal, JSON.stringify(diario, null, 2), { flag: "wx" });
-    creados.push(rutaTemporal);
-    renameSync(rutaTemporal, rutaDiario);
+    writeFileSync(temporaryPath, JSON.stringify(journalFile, null, 2), { flag: "wx" });
+    created.push(temporaryPath);
+    renameSync(temporaryPath, journalPath);
   } catch (error) {
-    for (const ruta of creados) rmSync(ruta, { force: true });
+    for (const filePath of created) rmSync(filePath, { force: true });
     throw error;
   }
 }
 
 /**
- * Genera la migración que falta para el esquema de `config` y la escribe en `carpeta`.
- * Devuelve `{ tag }`, o `{ tag: null }` si el esquema no trae cambios (no se escribe nada).
- * `config` es el archivo de configuración de drizzle-kit: tiene que leer su carpeta de salida de
- * `MIXTO_MIGRATIONS_OUT` cuando está puesta.
+ * Generates the migration missing for the schema of `config` and writes it in `folder`.
+ * Returns `{ tag }`, or `{ tag: null }` if the schema brings no changes (nothing is written).
+ * `config` is drizzle-kit's configuration file: it has to read its output folder from
+ * `MIXTO_MIGRATIONS_OUT` when it is set.
  */
-export function generarMigracion({
+export function generateMigration({
   dbDir,
   config,
-  carpeta,
+  folder,
   name,
   custom = false,
   log = console.log,
 }) {
-  const diarioLeido = readFileSync(join(carpeta, "meta", "_journal.json"), "utf8");
-  const diarioAntes = JSON.parse(diarioLeido);
-  const { sql: sqlAntes, fotos: fotosAntes } = listar(carpeta);
+  const journalRead = readFileSync(join(folder, "meta", "_journal.json"), "utf8");
+  const journalBefore = JSON.parse(journalRead);
+  const { sql: sqlBefore, snapshots: snapshotsBefore } = list(folder);
 
-  const problemas = journalProblems(diarioAntes.entries, sqlAntes);
-  if (problemas.length > 0) {
-    throw new GenerarError(
-      `El diario de migraciones está roto:\n${problemas.map((p) => `  - ${p}`).join("\n")}`,
+  const problems = journalProblems(journalBefore.entries, sqlBefore);
+  if (problems.length > 0) {
+    throw new GenerateError(
+      `The migrations journal is broken:\n${problems.map((p) => `  - ${p}`).join("\n")}`,
     );
   }
-  const ultima = diarioAntes.entries.at(-1);
-  const fotoUltima = ultima ? `${ultima.tag.split("_")[0]}_snapshot.json` : null;
-  const idFotoUltima = fotoUltima
-    ? JSON.parse(readFileSync(join(carpeta, "meta", fotoUltima), "utf8")).id
+  const last = journalBefore.entries.at(-1);
+  const lastSnapshot = last ? `${last.tag.split("_")[0]}_snapshot.json` : null;
+  const lastSnapshotId = lastSnapshot
+    ? JSON.parse(readFileSync(join(folder, "meta", lastSnapshot), "utf8")).id
     : null;
 
-  const trabajo = mkdtempSync(join(tmpdir(), "mixto-generar-"));
+  const job = mkdtempSync(join(tmpdir(), "mixto-generar-"));
   try {
-    const copia = join(trabajo, "drizzle");
-    cpSync(carpeta, copia, { recursive: true });
+    const copy = join(job, "drizzle");
+    cpSync(folder, copy, { recursive: true });
     const args = ["exec", "drizzle-kit", "generate", "--config", config];
     if (name) args.push("--name", name);
     if (custom) args.push("--custom");
-    let salida;
+    let output;
     try {
-      salida = execFileSync("pnpm", args, {
+      output = execFileSync("pnpm", args, {
         cwd: dbDir,
         encoding: "utf8",
-        // drizzle-kit le antepone "./" a lo que lee de la carpeta, así que la ruta va relativa.
-        env: { ...process.env, MIXTO_MIGRATIONS_OUT: relative(dbDir, copia) },
+        // drizzle-kit prefixes "./" to what it reads from the folder, so the path goes relative.
+        env: { ...process.env, MIXTO_MIGRATIONS_OUT: relative(dbDir, copy) },
       });
     } catch (error) {
-      throw new GenerarError(
-        `drizzle-kit falló; no se escribió nada.\n${error.stdout ?? ""}${error.stderr ?? ""}`,
+      throw new GenerateError(
+        `drizzle-kit failed; nothing was written.\n${error.stdout ?? ""}${error.stderr ?? ""}`,
       );
     }
 
-    const diarioDespues = leerDiario(copia);
-    if (diarioDespues.entries.length === diarioAntes.entries.length) {
-      if (!salida.includes(SIN_CAMBIOS)) {
-        throw new GenerarError(
-          `drizzle-kit no generó nada y tampoco dijo que no hubiera cambios; no se escribió nada.\n${salida}`,
+    const journalAfter = readJournal(copy);
+    if (journalAfter.entries.length === journalBefore.entries.length) {
+      if (!output.includes(NO_CHANGES)) {
+        throw new GenerateError(
+          `drizzle-kit generated nothing and did not say there were no changes either; nothing was written.\n${output}`,
         );
       }
-      log("El esquema no trae cambios: no se generó ninguna migración.");
+      log("The schema brings no changes: no migration was generated.");
       return { tag: null };
     }
-    if (diarioDespues.entries.length !== diarioAntes.entries.length + 1) {
-      throw new GenerarError(
-        "drizzle-kit agregó más de una entrada al diario; no se escribió nada.",
+    if (journalAfter.entries.length !== journalBefore.entries.length + 1) {
+      throw new GenerateError(
+        "drizzle-kit added more than one entry to the journal; nothing was written.",
       );
     }
-    const rotas = entradasRotas(diarioAntes.entries, diarioDespues.entries);
-    if (rotas.length > 0) {
-      throw new GenerarError(
-        `drizzle-kit cambió entradas que ya estaban en el diario (${rotas.map((e) => e.tag).join(", ")}); no se escribió nada.`,
+    const brokenOnes = brokenEntries(journalBefore.entries, journalAfter.entries);
+    if (brokenOnes.length > 0) {
+      throw new GenerateError(
+        `drizzle-kit changed entries that were already in the journal (${brokenOnes.map((e) => e.tag).join(", ")}); nothing was written.`,
       );
     }
 
-    const nueva = diarioDespues.entries.at(-1);
-    const [prefijoDrizzle, ...resto] = nueva.tag.split("_");
-    const nombre = resto.join("_");
-    const numero = proximoNumero(
-      diarioAntes.entries.map((e) => e.tag),
-      sqlAntes,
-      fotosAntes,
+    const added = journalAfter.entries.at(-1);
+    const [drizzlePrefix, ...rest] = added.tag.split("_");
+    const slug = rest.join("_");
+    const number = nextNumber(
+      journalBefore.entries.map((e) => e.tag),
+      sqlBefore,
+      snapshotsBefore,
     );
-    const tag = `${numero}_${nombre}`;
-    const sql = readFileSync(join(copia, `${nueva.tag}.sql`), "utf8");
-    const foto = readFileSync(join(copia, "meta", `${prefijoDrizzle}_snapshot.json`), "utf8");
-    if (idFotoUltima !== null && JSON.parse(foto).prevId !== idFotoUltima) {
-      throw new GenerarError(
-        "La foto nueva no parte de la foto de la última migración del diario; no se escribió nada.",
+    const tag = `${number}_${slug}`;
+    const sql = readFileSync(join(copy, `${added.tag}.sql`), "utf8");
+    const snapshotData = readFileSync(join(copy, "meta", `${drizzlePrefix}_snapshot.json`), "utf8");
+    if (lastSnapshotId !== null && JSON.parse(snapshotData).prevId !== lastSnapshotId) {
+      throw new GenerateError(
+        "The new snapshot does not start from the snapshot of the journal's last migration; nothing was written.",
       );
     }
-    const diario = { ...diarioDespues, entries: [...diarioAntes.entries, { ...nueva, tag }] };
-    const problemasNuevos = journalProblems(diario.entries, [...sqlAntes, `${tag}.sql`]);
-    if (problemasNuevos.length > 0) {
-      throw new GenerarError(
-        `El diario con la migración nueva quedaría roto; no se escribió nada:\n${problemasNuevos.map((p) => `  - ${p}`).join("\n")}`,
+    const journalFile = { ...journalAfter, entries: [...journalBefore.entries, { ...added, tag }] };
+    const newProblems = journalProblems(journalFile.entries, [...sqlBefore, `${tag}.sql`]);
+    if (newProblems.length > 0) {
+      throw new GenerateError(
+        `The journal with the new migration would be broken; nothing was written:\n${newProblems.map((p) => `  - ${p}`).join("\n")}`,
       );
     }
-    escribirMigracion({
-      carpeta,
-      nombreSql: `${tag}.sql`,
+    writeMigration({
+      folder,
+      sqlName: `${tag}.sql`,
       sql,
-      nombreFoto: `${numero}_snapshot.json`,
-      foto,
-      diario,
-      diarioLeido,
+      snapshotName: `${number}_snapshot.json`,
+      snapshotData,
+      journalFile,
+      journalRead,
     });
-    log(`Migración creada: ${tag}.sql (y su foto meta/${numero}_snapshot.json).`);
+    log(`Migration created: ${tag}.sql (and its snapshot meta/${number}_snapshot.json).`);
     return { tag };
   } finally {
-    rmSync(trabajo, { recursive: true, force: true });
+    rmSync(job, { recursive: true, force: true });
   }
 }
 
-/** Lee `--name <nombre>` y `--custom`; cualquier otra cosa se rechaza, no se pasa a ciegas. */
-export function leerArgumentos(argv) {
+/** Reads `--name <name>` and `--custom`; anything else is rejected, not passed on blindly. */
+export function readArguments(argv) {
   let name;
   let custom = false;
   for (let i = 0; i < argv.length; i++) {
@@ -240,27 +240,29 @@ export function leerArgumentos(argv) {
     if (a === "--custom") custom = true;
     else if (a === "--name" && argv[i + 1] !== undefined) name = argv[++i];
     else
-      throw new GenerarError(`Argumento no admitido: ${a}. Se admite --name <nombre> y --custom.`);
+      throw new GenerateError(
+        `Argument not accepted: ${a}. --name <name> and --custom are accepted.`,
+      );
   }
   if (name !== undefined && !/^[a-z0-9_]+$/.test(name)) {
-    throw new GenerarError("El nombre solo puede llevar minúsculas, números y guion bajo.");
+    throw new GenerateError("The name may only carry lowercase letters, numbers and underscore.");
   }
   return { name, custom };
 }
 
-if (llamadoDirecto(import.meta.url)) {
+if (calledDirectly(import.meta.url)) {
   try {
     const dbDir = resolve(fileURLToPath(new URL("../packages/db", import.meta.url)));
-    const { name, custom } = leerArgumentos(process.argv.slice(2));
-    generarMigracion({
+    const { name, custom } = readArguments(process.argv.slice(2));
+    generateMigration({
       dbDir,
       config: "drizzle.config.ts",
-      carpeta: join(dbDir, "drizzle"),
+      folder: join(dbDir, "drizzle"),
       name,
       custom,
     });
   } catch (error) {
-    if (error instanceof GenerarError) {
+    if (error instanceof GenerateError) {
       console.error(error.message);
       process.exit(1);
     }

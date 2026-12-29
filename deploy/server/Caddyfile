@@ -1,8 +1,8 @@
-# Caddy delante de las instancias de la app.
-# - SITE_ADDRESS: el nombre con que se llega a la app (por ejemplo bi.ejemplo.test). Con un
-#   nombre público, Caddy saca y renueva solo su certificado.
-# - TLS_MODE: auto (certificado público) o internal (autoridad propia de Caddy, para redes
-#   internas o pruebas; los navegadores piden confiar en ella).
+# Caddy in front of the app instances.
+# - SITE_ADDRESS: the name the app is reached by (for example bi.example.test). With a
+#   public name, Caddy gets and renews its certificate on its own.
+# - TLS_MODE: auto (public certificate) or internal (Caddy's own authority, for internal
+#   networks or tests; browsers ask you to trust it).
 
 {
 	# Caddy's own redirect to https does not know which port this machine publishes, so with
@@ -18,9 +18,9 @@
 	tls internal
 }
 
-# Reparto entre las instancias: se buscan por nombre en la red interna cada 10 segundos, así
-# que sumar o quitar instancias no exige tocar este archivo. Si una no responde, la petición
-# se reintenta en otra y esa queda fuera 30 segundos.
+# Balancing between the instances: they are looked up by name on the internal network every 10 seconds, so
+# adding or removing instances does not require touching this file. If one does not answer, the request
+# is retried on another and that one stays out for 30 seconds.
 (app-upstreams) {
 	dynamic a {
 		name app
@@ -36,14 +36,14 @@
 	import tls-{$TLS_MODE:auto}
 	encode zstd gzip
 
-	# El punto de entrada de tareas no se ofrece hacia afuera: lo llama el programador por la
-	# red interna (ver más abajo).
+	# The tasks entry point is not offered to the outside: the scheduler calls it over the
+	# internal network (see below).
 	@internal path /api/internal/*
 	respond @internal 404
 
 	reverse_proxy {
 		import app-upstreams
-		# La dirección de quien pide, pisando cualquier valor que traiga la petición.
+		# The requester's address, overwriting whatever value the request carries.
 		header_up X-Real-IP {remote_host}
 	}
 }
@@ -53,7 +53,7 @@
 	redir {$APP_URL}{uri} 308
 }
 
-# Solo para la red interna del compose: este puerto no se publica.
+# Only for the compose internal network: this port is not published.
 :8080 {
 	reverse_proxy {
 		import app-upstreams

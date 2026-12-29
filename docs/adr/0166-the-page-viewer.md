@@ -2,7 +2,7 @@
 
 Fecha: 2026-11-26. Estado: aceptada, revisada. Tarea 9 de F2 (N3). Toca rutas sensibles
 (`packages/widgets/src/`, `.pnpmfile.cjs`, `scripts/connectors-installed.cjs`,
-`scripts/generar-conectores.mjs`): lleva revisión propia antes de entrar a main.
+`scripts/generate-connectors.mjs`): lleva revisión propia antes de entrar a main.
 
 ## Qué faltaba
 
@@ -19,7 +19,7 @@ widgets se podía publicar.
   función que usa la definición. La regla está en `scripts/connectors-installed.cjs`
   (`findWidgets`), junto a la de conectores. `.pnpmfile.cjs` se los suma a la app,
   `check-deps` les aplica la regla de `src/` del 0094 y que no dependan de otro widget ni de un
-  conector, y `scripts/generar-conectores.mjs` escribe dos archivos que no se suben:
+  conector, y `scripts/generate-connectors.mjs` escribe dos archivos que no se suben:
   `apps/web/src/widgets-generated/server.ts` y `client.ts`. Van en una carpeta propia porque la
   prueba del reemplazo atómico del 0081 exige que junto al registro de conectores no quede nada
   más. No cambia ningún `turbo.json`: la tarea `conectores` de la app ya corre el generador y sus
@@ -33,19 +33,19 @@ widgets se podía publicar.
   haya widgets de terceros instalables (F6), quien los instale tiene que dar el origen, no el
   paquete.
 - **La condición de terminada** («sumar uno solo cambia su carpeta y el lockfile») la prueba
-  `scripts/crear-widget.test.mjs` en una copia desechable: suma un widget, compara el contenido de
+  `scripts/create-widget.test.mjs` en una copia desechable: suma un widget, compara el contenido de
   todos los archivos antes y después y exige que fuera de su carpeta solo cambie `pnpm-lock.yaml`,
   que la app compile y que su registro lo liste.
 
 ### 2. Los widgets de prueba solo entran en un armado de prueba, y solo existen con `ENABLE_TEST_WIDGETS=1`
 
-Los recorridos y `verificar-mixto` necesitan un widget que falle al dibujarse y otro que dibuje
+Los recorridos y `verify-mixto` necesitan un widget que falle al dibujarse y otro que dibuje
 filas, en la app armada. `packages/widget-x-mixto-prueba-rota` y `-valor` llevan
 `mixto.testOnly: true` (solo permitido en `widget-x-…`; un valor que no sea booleano detiene el
 registro). Hay dos llaves, y hacen falta las dos:
 
 - **Al armar, `MIXTO_BUILD_TEST_WIDGETS=1`.** Sin ella, el generador
-  (`scripts/generar-conectores.mjs`, `widgetsForBuild`) no los escribe en el registro del servidor
+  (`scripts/generate-connectors.mjs`, `widgetsForBuild`) no los escribe en el registro del servidor
   ni en el mapa de cargas del navegador, y `apps/web/next.config.ts` no los pasa a
   `transpilePackages` (`testWidgetsLeftOut`), así que ni su nombre queda en la configuración que
   guarda el armado. Su código no entra. Otro valor que no sea `1`, `0` o vacío detiene el armado.
@@ -62,7 +62,7 @@ Con la de armado apagada, la de ejecución no hace aparecer nada: no hay qué re
 **Lo prueban:**
 
 - `scripts/widgets-installed.test.mjs`: qué entra según la variable de armado.
-- `scripts/widgets-de-prueba-en-armado.mjs`: revisa un armado (trozos, mapa de cargas, trazas
+- `scripts/test-widgets-in-build.mjs`: revisa un armado (trozos, mapa de cargas, trazas
   `.nft.json`, paquetes) y falla con un rastro de ellos. Lo corren el trabajo `build` de la CI
   sobre `apps/web/.next` y el `Dockerfile` antes de seguir armando la imagen.
 - La prueba de la imagen: arranca la app con `ENABLE_TEST_WIDGETS=1`, comprueba que un widget de

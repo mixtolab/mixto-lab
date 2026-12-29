@@ -1,34 +1,34 @@
-// Control de la cadena de dependencias (línea S4, ADR 0049):
-//   1. Versiones fijadas en todos los package.json del monorepo (sin ^, ~, * ni rangos),
-//      packageManager exacto y save-exact=true en .npmrc.
-//   2. Fallas conocidas en dependencias directas y transitivas (vía `pnpm audit --json`),
-//      bloqueando en umbral high/critical, salvo excepción vigente con razón y fecha.
-//      Si falta la red o falla el registro, falla cerrado (no confunde "sin red" con "sin fallas").
-//   3. Licencias de dependencias instaladas (vía `pnpm licenses list --json`) frente a la lista
-//      permitida derivada del ADR 0002, salvo excepción con razón (y fecha si aplica).
+// Dependency supply chain check (line S4, ADR 0049):
+//   1. Pinned versions in every package.json of the monorepo (no ^, ~, * or ranges),
+//      exact packageManager and save-exact=true in .npmrc.
+//   2. Known vulnerabilities in direct and transitive dependencies (via `pnpm audit --json`),
+//      blocking from the high/critical threshold, unless there is an exception in force with a reason and a date.
+//      If the network is missing or the registry fails, it fails closed (it does not mistake "no network" for "no vulnerabilities").
+//   3. Licenses of the installed dependencies (via `pnpm licenses list --json`) against the allowed
+//      list derived from ADR 0002, unless there is an exception with a reason (and a date if it applies).
 //
-// Uso:
+// Usage:
 //   pnpm check:supply
-//   node scripts/check-supply.mjs [--root <dir>] [--exceptions-file <ruta>]
-//     [--audit-file <ruta>] [--audit-exit-code <n>] [--licenses-file <ruta>] [--today YYYY-MM-DD]
+//   node scripts/check-supply.mjs [--root <dir>] [--exceptions-file <path>]
+//     [--audit-file <path>] [--audit-exit-code <n>] [--licenses-file <path>] [--today YYYY-MM-DD]
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { llamadoDirecto } from "../deploy/llamado-directo.mjs";
+import { calledDirectly } from "../deploy/direct-call.mjs";
 
-/** Gravedades que bloquean el control por política (ADR 0049). */
+/** Severities that block the check by policy (ADR 0049). */
 export const BLOCKING_SEVERITIES = new Set(["high", "critical"]);
 
-/** Todas las gravedades reconocidas; cualquier otra falla cerrada. */
+/** All the recognised severities; any other one fails closed. */
 export const KNOWN_SEVERITIES = new Set(["info", "low", "moderate", "high", "critical"]);
 
-/** Plazos de corrección por gravedad (días), usados en los mensajes del informe (ADR 0049). */
+/** Time limits to fix each severity (days), used in the report's messages (ADR 0049). */
 export const REMEDIATION_SLA = {
   critical: "48 horas",
-  high: "7 días",
-  moderate: "30 días",
-  low: "90 días",
+  high: "7 days",
+  moderate: "30 days",
+  low: "90 days",
   info: "informativa",
 };
 
@@ -40,7 +40,7 @@ function daysUntil(today, date) {
   return Math.round((Date.parse(date) - Date.parse(today)) / 86_400_000);
 }
 
-/** Licencias permisivas compatibles con la Apache-2.0 del repo (ADR 0002 y ADR 0049). */
+/** Permissive licenses compatible with the repo's Apache-2.0 (ADR 0002 and ADR 0049). */
 export const ALLOWED_LICENSES = new Set([
   "MIT",
   "MIT-0",
@@ -65,7 +65,7 @@ const ADVISORY_KEYS = new Set(["id", "package", "reason", "expires", "version"])
 const LICENSE_KEYS = new Set(["package", "license", "reason", "version", "expires"]);
 const TOP_KEYS = new Set(["schemaVersion", "advisories", "licenses"]);
 
-/** Comprueba que una fecha `YYYY-MM-DD` sea un día real del calendario gregoriano. */
+/** Checks that a `YYYY-MM-DD` date is a real day of the Gregorian calendar. */
 export function isValidIsoDate(value) {
   if (typeof value !== "string") return false;
   const match = value.match(ISO_DATE);
@@ -77,22 +77,22 @@ export function isValidIsoDate(value) {
   return dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day;
 }
 
-/** Fecha actual en UTC con formato `YYYY-MM-DD`. */
+/** Current date in UTC in `YYYY-MM-DD` format. */
 export function utcToday(date = new Date()) {
   return date.toISOString().slice(0, 10);
 }
 
 /**
- * Analiza una expresión de licencia SPDX (`MIT`, `MIT OR Apache-2.0`, `Apache-2.0 AND MIT`,
- * paréntesis y `WITH`). Lanza un error si la sintaxis es inválida o está vacía.
- * Precedencia según especificación SPDX: `WITH` > `AND` > `OR`.
+ * Parses an SPDX license expression (`MIT`, `MIT OR Apache-2.0`, `Apache-2.0 AND MIT`,
+ * parentheses and `WITH`). Throws an error if the syntax is invalid or it is empty.
+ * Precedence as in the SPDX specification: `WITH` > `AND` > `OR`.
  */
 export function parseSpdxExpression(input) {
   if (typeof input !== "string") {
-    throw new Error("la licencia no es texto");
+    throw new Error("the license is not text");
   }
   const trimmed = input.trim();
-  if (!trimmed) throw new Error("la licencia está vacía");
+  if (!trimmed) throw new Error("the license is empty");
 
   const tokens = [];
   let i = 0;
@@ -143,28 +143,28 @@ export function parseSpdxExpression(input) {
 
   function parseAtom() {
     const tok = peek();
-    if (!tok) throw new Error(`expresión SPDX incompleta: "${input}"`);
+    if (!tok) throw new Error(`incomplete SPDX expression: "${input}"`);
     if (tok === "(") {
       consume();
       const expr = parseOr();
-      if (consume() !== ")") throw new Error(`falta paréntesis de cierre en "${input}"`);
+      if (consume() !== ")") throw new Error(`missing closing parenthesis in "${input}"`);
       return expr;
     }
     if (tok === ")" || tok === "AND" || tok === "OR" || tok === "WITH") {
-      throw new Error(`símbolo inesperado "${tok}" en "${input}"`);
+      throw new Error(`unexpected symbol "${tok}" in "${input}"`);
     }
     const id = consume();
     if (!SPDX_ID.test(id)) {
-      throw new Error(`identificador SPDX inválido "${id}" en "${input}"`);
+      throw new Error(`invalid SPDX identifier "${id}" in "${input}"`);
     }
     if (peek() === "WITH") {
       consume();
       const exc = consume();
       if (!exc || exc === "(" || exc === ")" || exc === "AND" || exc === "OR" || exc === "WITH") {
-        throw new Error(`falta la excepción tras WITH en "${input}"`);
+        throw new Error(`missing exception after WITH in "${input}"`);
       }
       if (!SPDX_ID.test(exc)) {
-        throw new Error(`excepción SPDX inválida "${exc}" en "${input}"`);
+        throw new Error(`invalid SPDX exception "${exc}" in "${input}"`);
       }
       return { type: "LICENSE", id: `${id} WITH ${exc}` };
     }
@@ -173,12 +173,12 @@ export function parseSpdxExpression(input) {
 
   const ast = parseOr();
   if (pos !== tokens.length) {
-    throw new Error(`texto sobrante "${tokens.slice(pos).join(" ")}" en "${input}"`);
+    throw new Error(`leftover text "${tokens.slice(pos).join(" ")}" in "${input}"`);
   }
   return ast;
 }
 
-/** Evalúa un AST SPDX frente a un conjunto de licencias permitidas. */
+/** Evaluates an SPDX AST against a set of allowed licenses. */
 function evaluateSpdxAst(node, allowed) {
   if (node.type === "LICENSE") return allowed.has(node.id);
   if (node.type === "OR") {
@@ -191,8 +191,8 @@ function evaluateSpdxAst(node, allowed) {
 }
 
 /**
- * Devuelve `true` solo si `expression` es una expresión SPDX válida que puede cumplirse
- * exclusivamente con licencias de `allowed`. Cualquier valor desconocido o mal formado falla.
+ * Returns `true` only if `expression` is a valid SPDX expression that can be satisfied
+ * exclusively with licenses from `allowed`. Any unknown or malformed value fails.
  */
 export function isLicenseAllowed(expression, allowed = ALLOWED_LICENSES) {
   if (typeof expression !== "string") return false;
@@ -208,12 +208,12 @@ export function isLicenseAllowed(expression, allowed = ALLOWED_LICENSES) {
   }
 }
 
-/** Comprueba que un patrón de paquete en una excepción de licencia sea específico y seguro. */
+/** Checks that a package pattern in a license exception is specific and safe. */
 function isValidLicensePackagePattern(pattern) {
   if (typeof pattern !== "string" || !pattern.trim()) return false;
   if (pattern === "*") return false;
   if (pattern.includes("*")) {
-    // Solo se permite comodín de sufijo tras guion (`@img/sharp-libvips-*`, `lightningcss-*`).
+    // Only a suffix wildcard after a hyphen is allowed (`@img/sharp-libvips-*`, `lightningcss-*`).
     if (!pattern.endsWith("-*") || pattern.indexOf("*") !== pattern.length - 1) return false;
     const prefix = pattern.slice(0, -2);
     if (!prefix) return false;
@@ -226,7 +226,7 @@ function isValidLicensePackagePattern(pattern) {
   return true;
 }
 
-/** Comprueba si el nombre de paquete `pkgName` calza con un patrón exacto o prefijo `-*`. */
+/** Checks whether the package name `pkgName` matches an exact pattern or a `-*` prefix. */
 export function matchesPackagePattern(pkgName, pattern) {
   if (pattern.endsWith("-*")) {
     return pkgName.startsWith(pattern.slice(0, -1));
@@ -234,91 +234,91 @@ export function matchesPackagePattern(pkgName, pattern) {
   return pkgName === pattern;
 }
 
-/** Valida la estructura del archivo de excepciones (`scripts/supply-exceptions.json`). */
+/** Validates the structure of the exceptions file (`scripts/supply-exceptions.json`). */
 export function validateExceptions(raw) {
   const errors = [];
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     return {
       ok: false,
-      errors: ["El archivo de excepciones debe ser un objeto JSON."],
+      errors: ["The exceptions file must be a JSON object."],
       data: null,
     };
   }
   for (const key of Object.keys(raw)) {
-    if (!TOP_KEYS.has(key)) errors.push(`Clave no reconocida en excepciones: "${key}".`);
+    if (!TOP_KEYS.has(key)) errors.push(`Unrecognised key in exceptions: "${key}".`);
   }
   if (raw.schemaVersion !== 1) {
     errors.push(
-      `schemaVersion de excepciones no soportada: ${String(raw.schemaVersion)} (esperada: 1).`,
+      `unsupported schemaVersion of exceptions: ${String(raw.schemaVersion)} (expected: 1).`,
     );
   }
   if (!Array.isArray(raw.advisories)) {
-    errors.push('El campo "advisories" de excepciones debe ser una lista.');
+    errors.push('The "advisories" field of exceptions must be a list.');
   } else {
     raw.advisories.forEach((entry, idx) => {
       const tag = `advisories[${idx}]`;
       if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
-        errors.push(`${tag}: debe ser un objeto.`);
+        errors.push(`${tag}: must be an object.`);
         return;
       }
       for (const k of Object.keys(entry)) {
-        if (!ADVISORY_KEYS.has(k)) errors.push(`${tag}: clave no reconocida "${k}".`);
+        if (!ADVISORY_KEYS.has(k)) errors.push(`${tag}: unrecognised key "${k}".`);
       }
       if (typeof entry.id !== "string" || !entry.id.trim()) {
-        errors.push(`${tag}: falta "id" (identificador GHSA, CVE o numérico).`);
+        errors.push(`${tag}: missing "id" (GHSA, CVE or numeric identifier).`);
       }
       if (typeof entry.package !== "string" || !entry.package.trim()) {
-        errors.push(`${tag}: falta "package".`);
+        errors.push(`${tag}: missing "package".`);
       }
       if (typeof entry.reason !== "string" || !entry.reason.trim()) {
-        errors.push(`${tag}: falta "reason" (razón de la excepción).`);
+        errors.push(`${tag}: missing "reason" (reason for the exception).`);
       }
       if (!isValidIsoDate(entry.expires)) {
         errors.push(
-          `${tag}: "expires" debe ser una fecha válida YYYY-MM-DD (recibido: ${String(entry.expires)}).`,
+          `${tag}: "expires" must be a valid YYYY-MM-DD date (received: ${String(entry.expires)}).`,
         );
       }
       if (
         entry.version !== undefined &&
         (typeof entry.version !== "string" || !entry.version.trim())
       ) {
-        errors.push(`${tag}: "version" opcional debe ser un texto no vacío.`);
+        errors.push(`${tag}: optional "version" must be a non-empty text.`);
       }
     });
   }
 
   if (!Array.isArray(raw.licenses)) {
-    errors.push('El campo "licenses" de excepciones debe ser una lista.');
+    errors.push('The "licenses" field of exceptions must be a list.');
   } else {
     raw.licenses.forEach((entry, idx) => {
       const tag = `licenses[${idx}]`;
       if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
-        errors.push(`${tag}: debe ser un objeto.`);
+        errors.push(`${tag}: must be an object.`);
         return;
       }
       for (const k of Object.keys(entry)) {
-        if (!LICENSE_KEYS.has(k)) errors.push(`${tag}: clave no reconocida "${k}".`);
+        if (!LICENSE_KEYS.has(k)) errors.push(`${tag}: unrecognised key "${k}".`);
       }
       if (!isValidLicensePackagePattern(entry.package)) {
         errors.push(
-          `${tag}: "package" debe ser un nombre exacto o un prefijo específico acabado en "-*" (recibido: ${String(entry.package)}).`,
+          `${tag}: "package" must be an exact name or a specific prefix ending in "-*" (received: ${String(entry.package)}).`,
         );
       }
       if (typeof entry.license !== "string" || !entry.license.trim()) {
-        errors.push(`${tag}: falta "license".`);
+        errors.push(`${tag}: missing "license".`);
       }
       if (typeof entry.reason !== "string" || !entry.reason.trim()) {
-        errors.push(`${tag}: falta "reason" (razón de la excepción).`);
+        errors.push(`${tag}: missing "reason" (reason for the exception).`);
       }
       if (
         entry.version !== undefined &&
         (typeof entry.version !== "string" || !entry.version.trim())
       ) {
-        errors.push(`${tag}: "version" opcional debe ser un texto no vacío.`);
+        errors.push(`${tag}: optional "version" must be a non-empty text.`);
       }
       if (entry.expires !== undefined && !isValidIsoDate(entry.expires)) {
         errors.push(
-          `${tag}: "expires" opcional debe ser una fecha válida YYYY-MM-DD (recibido: ${String(entry.expires)}).`,
+          `${tag}: optional "expires" must be a valid YYYY-MM-DD date (received: ${String(entry.expires)}).`,
         );
       }
     });
@@ -328,7 +328,7 @@ export function validateExceptions(raw) {
   return { ok: true, errors: [], data: raw };
 }
 
-/** Descubre todos los `package.json` del monorepo a partir de `pnpm-workspace.yaml` (o `apps`/`packages`). */
+/** Finds every `package.json` of the monorepo from `pnpm-workspace.yaml` (or `apps`/`packages`). */
 export function discoverPackageJsonFiles(root) {
   const files = [];
   const rootPkg = join(root, "package.json");
@@ -369,7 +369,7 @@ export function discoverPackageJsonFiles(root) {
   return files;
 }
 
-/** Lo que pnpm-workspace.yaml puede traer sin que el control lo revise: no fija versiones. */
+/** What pnpm-workspace.yaml may bring without the check reviewing it: it pins no versions. */
 const WORKSPACE_PLAIN_KEYS = new Set([
   "packages",
   "onlyBuiltDependencies",
@@ -377,26 +377,26 @@ const WORKSPACE_PLAIN_KEYS = new Set([
   "neverBuiltDependencies",
 ]);
 
-/** Cada valor de un mapa de paquete -> versión debe ser una versión exacta. */
+/** Each value of a package -> version map must be an exact version. */
 function checkExactMap(file, label, map, errors) {
   if (map === null || typeof map !== "object" || Array.isArray(map)) {
-    errors.push(`${file} (${label}): se esperaba un mapa de paquete a versión exacta.`);
+    errors.push(`${file} (${label}): expected a map from package to exact version.`);
     return;
   }
   for (const [name, spec] of Object.entries(map)) {
     if (typeof spec !== "string" || !EXACT_SEMVER.test(spec)) {
       errors.push(
-        `${file} (${label}): "${name}" usa "${String(spec)}" en vez de una versión exacta.`,
+        `${file} (${label}): "${name}" uses "${String(spec)}" instead of an exact version.`,
       );
     }
   }
 }
 
 /**
- * Lector de la parte de YAML que usa pnpm-workspace.yaml: mapas por sangría, listas con guion,
- * claves y valores con o sin comillas, comentarios. Lo que no entiende (llaves o corchetes en línea,
- * anclas, bloques `|` o `>`, tabuladores, valores en varias líneas, claves repetidas) lo rechaza
- * con un error: nunca lo deja pasar sin mirar. Devuelve `{ value, errors }`.
+ * Reader of the part of YAML that pnpm-workspace.yaml uses: maps by indentation, lists with a dash,
+ * keys and values with or without quotes, comments. What it does not understand (inline braces or
+ * brackets, anchors, `|` or `>` blocks, tabs, values over several lines, repeated keys) it rejects
+ * with an error: it never lets it through without looking. Returns `{ value, errors }`.
  */
 export function parseWorkspaceYaml(text) {
   const errors = [];
@@ -405,14 +405,14 @@ export function parseWorkspaceYaml(text) {
     const n = idx + 1;
     if (raw.trim() === "" || raw.trim().startsWith("#")) return;
     if (/^ *\t/.test(raw)) {
-      errors.push(`línea ${n}: tabulador en la sangría`);
+      errors.push(`line ${n}: tab in the indentation`);
       return;
     }
     const indent = raw.length - raw.trimStart().length;
     lines.push({ n, indent, text: raw.trim() });
   });
 
-  /** Lee un escalar (con o sin comillas) y devuelve el texto o `undefined` si no lo entiende. */
+  /** Reads a scalar (with or without quotes) and returns the text, or `undefined` if it does not understand it. */
   function scalar(rest, n) {
     const first = rest[0];
     if (first === '"' || first === "'") {
@@ -435,36 +435,36 @@ export function parseWorkspaceYaml(text) {
             i += 1;
             continue;
           }
-          errors.push(`línea ${n}: escape no soportado en un texto con comillas`);
+          errors.push(`line ${n}: unsupported escape in a quoted text`);
           return undefined;
         }
         if (first === '"' && c === '"') break;
         out += c;
       }
       if (i >= rest.length) {
-        errors.push(`línea ${n}: comillas sin cerrar`);
+        errors.push(`line ${n}: unclosed quotes`);
         return undefined;
       }
       const tail = rest.slice(i + 1);
       if (tail.trim() !== "" && !/^\s+#/.test(tail)) {
-        errors.push(`línea ${n}: texto después de las comillas`);
+        errors.push(`line ${n}: text after the quotes`);
         return undefined;
       }
       return out;
     }
     if (/^[[{|>&*!%@`]/.test(rest) || rest === "-" || /^-\s/.test(rest) || /^\?\s/.test(rest)) {
-      errors.push(`línea ${n}: forma de YAML no soportada ("${rest.slice(0, 20)}")`);
+      errors.push(`line ${n}: unsupported YAML form ("${rest.slice(0, 20)}")`);
       return undefined;
     }
     const plain = rest.replace(/\s+#.*$/, "").trimEnd();
     if (/:(\s|$)/.test(plain)) {
-      errors.push(`línea ${n}: dos claves en una línea o ":" suelto`);
+      errors.push(`line ${n}: two keys on one line or a loose ":"`);
       return undefined;
     }
     return plain;
   }
 
-  /** Separa `clave: resto`. La clave puede llevar comillas. */
+  /** Splits `key: rest`. The key may be quoted. */
   function splitKey(t, n) {
     let key;
     let after;
@@ -482,31 +482,31 @@ export function parseWorkspaceYaml(text) {
           break;
         }
         if (q === '"' && t[i] === "\\") {
-          errors.push(`línea ${n}: escape no soportado en una clave`);
+          errors.push(`line ${n}: unsupported escape in a key`);
           return undefined;
         }
         out += t[i];
       }
       if (i >= t.length) {
-        errors.push(`línea ${n}: comillas sin cerrar en la clave`);
+        errors.push(`line ${n}: unclosed quotes in the key`);
         return undefined;
       }
       key = out;
       after = t.slice(i + 1);
       if (!/^\s*:(\s|$)/.test(after)) {
-        errors.push(`línea ${n}: se esperaba ":" después de la clave`);
+        errors.push(`line ${n}: expected ":" after the key`);
         return undefined;
       }
       after = after.replace(/^\s*:/, "").trim();
     } else {
       const m = t.match(/^(.*?):(\s+(.*)|)$/);
       if (!m || m[1] === "") {
-        errors.push(`línea ${n}: no es una clave "nombre: valor" ("${t.slice(0, 30)}")`);
+        errors.push(`line ${n}: not a "name: value" key ("${t.slice(0, 30)}")`);
         return undefined;
       }
       key = m[1].trim();
       if (/^[[{&*!?|>%@`]/.test(key)) {
-        errors.push(`línea ${n}: clave con forma de YAML no soportada ("${key}")`);
+        errors.push(`line ${n}: key with an unsupported YAML form ("${key}")`);
         return undefined;
       }
       after = (m[3] ?? "").trim();
@@ -530,13 +530,13 @@ export function parseWorkspaceYaml(text) {
       const rest = line.text.slice(1).trim();
       pos += 1;
       if (rest === "" || rest.startsWith("#")) {
-        errors.push(`línea ${line.n}: elemento de lista vacío o anidado, no soportado`);
+        errors.push(`line ${line.n}: empty or nested list item, not supported`);
         continue;
       }
       const v = scalar(rest, line.n);
       if (v !== undefined) out.push(v);
       if (pos < lines.length && lines[pos].indent > indent) {
-        errors.push(`línea ${lines[pos].n}: valor en varias líneas, no soportado`);
+        errors.push(`line ${lines[pos].n}: value over several lines, not supported`);
         pos += 1;
       }
     }
@@ -548,14 +548,14 @@ export function parseWorkspaceYaml(text) {
     while (pos < lines.length && lines[pos].indent === indent) {
       const line = lines[pos];
       if (line.text === "-" || line.text.startsWith("- ")) {
-        errors.push(`línea ${line.n}: lista dentro de un mapa sin clave`);
+        errors.push(`line ${line.n}: list inside a map with no key`);
         pos += 1;
         continue;
       }
       pos += 1;
       const kv = splitKey(line.text, line.n);
       if (!kv) continue;
-      if (kv.key in out) errors.push(`línea ${line.n}: clave repetida "${kv.key}"`);
+      if (kv.key in out) errors.push(`line ${line.n}: repeated key "${kv.key}"`);
       let value = null;
       if (kv.after === "" || kv.after.startsWith("#")) {
         const next = lines[pos];
@@ -572,14 +572,14 @@ export function parseWorkspaceYaml(text) {
         const v = scalar(kv.after, line.n);
         if (v !== undefined) value = v;
         if (pos < lines.length && lines[pos].indent > indent) {
-          errors.push(`línea ${lines[pos].n}: valor en varias líneas, no soportado`);
+          errors.push(`line ${lines[pos].n}: value over several lines, not supported`);
           pos += 1;
         }
       }
       out[kv.key] = value;
     }
     if (pos < lines.length && lines[pos].indent > indent) {
-      errors.push(`línea ${lines[pos].n}: sangría que no corresponde`);
+      errors.push(`line ${lines[pos].n}: indentation that does not fit`);
       pos += 1;
     }
     return out;
@@ -589,7 +589,7 @@ export function parseWorkspaceYaml(text) {
   if (lines.length > 0) {
     value = block(lines[0].indent);
     while (pos < lines.length) {
-      errors.push(`línea ${lines[pos].n}: no se pudo leer`);
+      errors.push(`line ${lines[pos].n}: could not be read`);
       pos += 1;
     }
   }
@@ -597,13 +597,13 @@ export function parseWorkspaceYaml(text) {
 }
 
 /**
- * Los parches de dependencias (`pnpm patch`, ADR 0218): cada uno es de una versión exacta de un
- * paquete (un parche para un rango cambiaría código que nadie revisó) y está en `patches/`, en el
- * repositorio, donde se revisa como el resto del código.
+ * Dependency patches (`pnpm patch`, ADR 0218): each one is for an exact version of a package (a
+ * patch for a range would change code nobody reviewed) and lives in `patches/`, in the
+ * repository, where it is reviewed like the rest of the code.
  */
 function checkPatchedDependencies(root, file, map, errors) {
   if (map === null || typeof map !== "object" || Array.isArray(map)) {
-    errors.push(`${file} (patchedDependencies): se esperaba un mapa de paquete@versión a parche.`);
+    errors.push(`${file} (patchedDependencies): expected a map from package@version to patch.`);
     return;
   }
   for (const [target, patch] of Object.entries(map)) {
@@ -611,7 +611,7 @@ function checkPatchedDependencies(root, file, map, errors) {
     const version = at > 0 ? target.slice(at + 1) : "";
     if (!EXACT_SEMVER.test(version)) {
       errors.push(
-        `${file} (patchedDependencies): "${target}" no dice una versión exacta del paquete.`,
+        `${file} (patchedDependencies): "${target}" does not say an exact version of the package.`,
       );
     }
     if (
@@ -620,16 +620,16 @@ function checkPatchedDependencies(root, file, map, errors) {
       !existsSync(join(root, patch))
     ) {
       errors.push(
-        `${file} (patchedDependencies): el parche de "${target}" (${String(patch)}) no es un archivo de patches/.`,
+        `${file} (patchedDependencies): the patch of "${target}" (${String(patch)}) is not a file in patches/.`,
       );
     }
   }
 }
 
 /**
- * Ajustes de pnpm que dejan terminar la instalación con un parche sin aplicar: uno de otra versión
- * (`allowUnusedPatches`) o uno que no calza (`ignorePatchFailures`, y su nombre viejo
- * `allowNonAppliedPatches`) quedan como aviso y la librería queda sin parche.
+ * pnpm settings that let the installation finish with a patch not applied: one of another version
+ * (`allowUnusedPatches`) or one that does not fit (`ignorePatchFailures`, and its old name
+ * `allowNonAppliedPatches`) are left as a warning and the library goes without the patch.
  */
 const PATCH_ESCAPES = new Set([
   "allowUnusedPatches",
@@ -638,9 +638,9 @@ const PATCH_ESCAPES = new Set([
 ]);
 
 /**
- * Revisa un campo de la configuración de pnpm (`pnpm-workspace.yaml` o el campo `pnpm` del
- * `package.json` raíz, que pnpm 10 lee los dos): versiones exactas, parches atados a una versión y
- * nada que deje caer un parche. Un campo que el control no conoce falla: no pasa sin revisar.
+ * Reviews a field of pnpm's configuration (`pnpm-workspace.yaml` or the `pnpm` field of the root
+ * `package.json`, since pnpm 10 reads both): exact versions, patches tied to a version and
+ * nothing that lets a patch drop. A field the check does not know fails: it does not pass unreviewed.
  */
 function checkPnpmSetting(root, name, key, val, errors) {
   if (WORKSPACE_PLAIN_KEYS.has(key)) return;
@@ -650,11 +650,11 @@ function checkPnpmSetting(root, name, key, val, errors) {
     checkPatchedDependencies(root, name, val, errors);
   } else if (PATCH_ESCAPES.has(key)) {
     errors.push(
-      `${name}: "${key}" deja terminar la instalación con un parche sin aplicar y la dependencia queda sin parche; no se usa (ADR 0218).`,
+      `${name}: "${key}" lets the installation finish with a patch not applied and the dependency goes without the patch; it is not used (ADR 0218).`,
     );
   } else if (key === "catalogs") {
     if (val === null || typeof val !== "object" || Array.isArray(val)) {
-      errors.push(`${name} (catalogs): se esperaba un mapa de catálogos.`);
+      errors.push(`${name} (catalogs): expected a map of catalogs.`);
       return;
     }
     for (const [cat, entries] of Object.entries(val)) {
@@ -662,14 +662,14 @@ function checkPnpmSetting(root, name, key, val, errors) {
     }
   } else {
     errors.push(
-      `${name}: el campo "${key}" no está revisado por check:supply; revísalo y agrégalo al control antes de usarlo.`,
+      `${name}: the field "${key}" is not reviewed by check:supply; review it and add it to the check before using it.`,
     );
   }
 }
 
 /**
- * Revisa pnpm-workspace.yaml, donde pnpm 10 lee `overrides`, los catálogos y los parches: toda
- * versión que fije debe ser exacta, y un campo que el control no conoce falla (no pasa sin revisar).
+ * Reviews pnpm-workspace.yaml, where pnpm 10 reads `overrides`, the catalogs and the patches: every
+ * version it pins must be exact, and a field the check does not know fails (it does not pass unreviewed).
  */
 export function checkWorkspaceFile(root, errors) {
   const file = join(root, "pnpm-workspace.yaml");
@@ -678,12 +678,12 @@ export function checkWorkspaceFile(root, errors) {
   const { value, errors: parseErrors } = parseWorkspaceYaml(readFileSync(file, "utf8"));
   for (const e of parseErrors) {
     errors.push(
-      `${name}: no se pudo leer con seguridad (${e}). Se rechaza en vez de dejarlo pasar.`,
+      `${name}: could not be read safely (${e}). It is rejected instead of being let through.`,
     );
   }
   if (parseErrors.length > 0) return;
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    errors.push(`${name}: se esperaba un mapa en la raíz.`);
+    errors.push(`${name}: expected a map at the root.`);
     return;
   }
   for (const [key, val] of Object.entries(value)) {
@@ -691,23 +691,23 @@ export function checkWorkspaceFile(root, errors) {
   }
 }
 
-/** Comprueba que todas las dependencias externas de los `package.json` usen versiones exactas. */
+/** Checks that all the external dependencies of the `package.json` files use exact versions. */
 export function checkPinnedVersions(root) {
   const errors = [];
   const files = discoverPackageJsonFiles(root);
   let checkedDeps = 0;
 
   if (!existsSync(join(root, "pnpm-lock.yaml"))) {
-    errors.push("Falta pnpm-lock.yaml en la raíz del repositorio.");
+    errors.push("pnpm-lock.yaml is missing at the root of the repository.");
   }
 
   const npmrcPath = join(root, ".npmrc");
   if (!existsSync(npmrcPath)) {
-    errors.push("Falta .npmrc en la raíz del repositorio (se requiere save-exact=true).");
+    errors.push(".npmrc is missing at the root of the repository (save-exact=true is required).");
   } else {
     const npmrc = readFileSync(npmrcPath, "utf8");
     if (!/^\s*save-exact\s*=\s*true\s*$/m.test(npmrc)) {
-      errors.push(".npmrc debe declarar save-exact=true para fijar versiones nuevas.");
+      errors.push(".npmrc must declare save-exact=true to pin new versions.");
     }
   }
 
@@ -717,7 +717,7 @@ export function checkPinnedVersions(root) {
     try {
       pkg = JSON.parse(readFileSync(file, "utf8"));
     } catch (err) {
-      errors.push(`${rel}: JSON inválido (${err instanceof Error ? err.message : String(err)})`);
+      errors.push(`${rel}: invalid JSON (${err instanceof Error ? err.message : String(err)})`);
       continue;
     }
 
@@ -727,7 +727,7 @@ export function checkPinnedVersions(root) {
         !EXACT_PACKAGE_MANAGER.test(pkg.packageManager)
       ) {
         errors.push(
-          `${rel}: "packageManager" debe fijar una versión exacta de pnpm (recibido: ${String(pkg.packageManager)}).`,
+          `${rel}: "packageManager" must pin an exact version of pnpm (received: ${String(pkg.packageManager)}).`,
         );
       }
     }
@@ -737,13 +737,13 @@ export function checkPinnedVersions(root) {
       if (!deps || typeof deps !== "object") continue;
       for (const [name, spec] of Object.entries(deps)) {
         if (typeof spec !== "string") {
-          errors.push(`${rel} (${block}): "${name}" tiene una versión inválida.`);
+          errors.push(`${rel} (${block}): "${name}" has an invalid version.`);
           continue;
         }
         if (spec.startsWith("workspace:")) {
           if (!name.startsWith("@mixto/")) {
             errors.push(
-              `${rel} (${block}): "${name}" usa "${spec}" pero no es un paquete interno.`,
+              `${rel} (${block}): "${name}" uses "${spec}" but it is not an internal package.`,
             );
           }
           continue;
@@ -751,27 +751,27 @@ export function checkPinnedVersions(root) {
         checkedDeps += 1;
         if (!EXACT_SEMVER.test(spec)) {
           errors.push(
-            `${rel} (${block}): "${name}" usa "${spec}" en vez de una versión exacta (sin ^, ~, * ni rangos).`,
+            `${rel} (${block}): "${name}" uses "${spec}" instead of an exact version (no ^, ~, * or ranges).`,
           );
         }
       }
     }
 
-    // pnpm 10 lee su configuración también del campo `pnpm` del package.json raíz: ahí van las
-    // mismas reglas que en pnpm-workspace.yaml (un parche sin versión o un ajuste que deja caer un
-    // parche pasaría por aquí sin aviso).
+    // pnpm 10 also reads its configuration from the `pnpm` field of the root package.json: the same
+    // rules as in pnpm-workspace.yaml go there (a patch with no version or a setting that lets a
+    // patch drop would get through here without notice).
     if (rel === "package.json" && pkg.pnpm !== undefined) {
       if (pkg.pnpm === null || typeof pkg.pnpm !== "object" || Array.isArray(pkg.pnpm)) {
-        errors.push(`${rel} (pnpm): se esperaba un mapa.`);
+        errors.push(`${rel} (pnpm): expected a map.`);
       } else {
         for (const [key, val] of Object.entries(pkg.pnpm)) {
-          // `overrides` se mira abajo, con los otros dos sitios de donde pnpm los lee.
+          // `overrides` is looked at below, with the other two places pnpm reads them from.
           if (key !== "overrides") checkPnpmSetting(root, `${rel} (pnpm)`, key, val, errors);
         }
       }
     }
 
-    // pnpm lee los `override` de tres sitios del package.json; se miran todos, no el primero.
+    // pnpm reads `override` entries from three places of package.json; all of them are looked at, not the first.
     const overrideBlocks = [
       ["pnpm.overrides", pkg.pnpm?.overrides],
       ["overrides", pkg.overrides],
@@ -789,15 +789,15 @@ export function checkPinnedVersions(root) {
 }
 
 /**
- * Interpreta la salida cruda de `pnpm audit --json`.
- * Falla cerrado si el comando no devolvió una respuesta válida del registro (por ejemplo sin red).
+ * Interprets the raw output of `pnpm audit --json`.
+ * Fails closed if the command did not return a valid answer from the registry (for example with no network).
  */
 export function parseAuditOutput({ stdout, stderr = "", exitCode = 0, spawnError = null }) {
   if (spawnError) {
     return {
       ok: false,
       unavailable: true,
-      message: `No se pudo ejecutar pnpm audit (${spawnError.message}). Esto NO significa que no haya fallas.`,
+      message: `Could not run pnpm audit (${spawnError.message}). This does NOT mean there are no vulnerabilities.`,
       advisories: [],
     };
   }
@@ -807,7 +807,7 @@ export function parseAuditOutput({ stdout, stderr = "", exitCode = 0, spawnError
     return {
       ok: false,
       unavailable: true,
-      message: `No se pudo consultar la base de fallas conocidas (salida vacía${detail ? `: ${detail}` : ""}). Sin red no se puede dar el control por bueno.`,
+      message: `Could not query the database of known vulnerabilities (empty output${detail ? `: ${detail}` : ""}). With no network the check cannot be taken as passed.`,
       advisories: [],
     };
   }
@@ -820,7 +820,7 @@ export function parseAuditOutput({ stdout, stderr = "", exitCode = 0, spawnError
     return {
       ok: false,
       unavailable: true,
-      message: `No se pudo consultar la base de fallas conocidas (respuesta no JSON del registro: ${snippet}). Sin red o ante un error del registro, esto NO significa que no haya fallas.`,
+      message: `Could not query the database of known vulnerabilities (non-JSON answer from the registry: ${snippet}). With no network or on a registry error, this does NOT mean there are no vulnerabilities.`,
       advisories: [],
     };
   }
@@ -830,7 +830,7 @@ export function parseAuditOutput({ stdout, stderr = "", exitCode = 0, spawnError
       ok: false,
       unavailable: true,
       message:
-        "La respuesta de pnpm audit no tiene el formato esperado. Esto NO significa que no haya fallas.",
+        "The answer of pnpm audit does not have the expected format. This does NOT mean there are no vulnerabilities.",
       advisories: [],
     };
   }
@@ -841,7 +841,7 @@ export function parseAuditOutput({ stdout, stderr = "", exitCode = 0, spawnError
     return {
       ok: false,
       unavailable: true,
-      message: `No se pudo consultar la base de fallas conocidas por falta de red o falla del registro (${code}${msg}). Esto NO significa que no haya fallas.`,
+      message: `Could not query the database of known vulnerabilities for lack of network or a registry failure (${code}${msg}). This does NOT mean there are no vulnerabilities.`,
       advisories: [],
     };
   }
@@ -857,7 +857,7 @@ export function parseAuditOutput({ stdout, stderr = "", exitCode = 0, spawnError
       ok: false,
       unavailable: true,
       message:
-        "La respuesta de pnpm audit no trae el bloque de fallas ni metadatos. Esto NO significa que no haya fallas.",
+        "The answer of pnpm audit brings neither the vulnerabilities block nor metadata. This does NOT mean there are no vulnerabilities.",
       advisories: [],
     };
   }
@@ -868,7 +868,7 @@ export function parseAuditOutput({ stdout, stderr = "", exitCode = 0, spawnError
     return {
       ok: false,
       unavailable: true,
-      message: `pnpm audit terminó con código ${exitCode} sin entregar fallas${detail ? ` (${detail})` : ""}. Esto NO significa que no haya fallas.`,
+      message: `pnpm audit exited with code ${exitCode} without delivering vulnerabilities${detail ? ` (${detail})` : ""}. This does NOT mean there are no vulnerabilities.`,
       advisories: [],
     };
   }
@@ -876,7 +876,7 @@ export function parseAuditOutput({ stdout, stderr = "", exitCode = 0, spawnError
   return { ok: true, unavailable: false, message: null, advisories, metadata: parsed.metadata };
 }
 
-/** Comprueba si una excepción de falla coincide con un aviso concreto de `pnpm audit`. */
+/** Checks whether a vulnerability exception matches a specific advisory of `pnpm audit`. */
 function matchesAdvisoryException(advisory, exc) {
   if (exc.package !== advisory.module_name) return false;
   const ids = new Set();
@@ -895,7 +895,7 @@ function matchesAdvisoryException(advisory, exc) {
   return true;
 }
 
-/** Evalúa las fallas conocidas frente al umbral de política y las excepciones vigentes. */
+/** Evaluates the known vulnerabilities against the policy threshold and the exceptions in force. */
 export function evaluateAdvisories(advisories, exceptions, today) {
   const failures = [];
   const warnings = [];
@@ -905,7 +905,7 @@ export function evaluateAdvisories(advisories, exceptions, today) {
   for (const exc of exceptions.advisories) {
     if (today > exc.expires) {
       expiredExceptions.push(
-        `Excepción de falla vencida: ${exc.id} en "${exc.package}" venció el ${exc.expires} (hoy es ${today}). Razón registrada: ${exc.reason}`,
+        `Expired vulnerability exception: ${exc.id} in "${exc.package}" expired on ${exc.expires} (today is ${today}). Recorded reason: ${exc.reason}`,
       );
     }
   }
@@ -920,14 +920,16 @@ export function evaluateAdvisories(advisories, exceptions, today) {
     const paths = Array.isArray(adv.findings)
       ? adv.findings.flatMap((f) => (Array.isArray(f.paths) ? f.paths : [])).slice(0, 3)
       : [];
-    const title = adv.title ?? "Falla sin título";
+    const title = adv.title ?? "Untitled vulnerability";
     const where = `${pkg}${versions ? `@${versions}` : ""}`;
     const pathNote = paths.length > 0 ? ` [${paths.join("; ")}]` : "";
 
     const isBlocking = !KNOWN_SEVERITIES.has(severity) || BLOCKING_SEVERITIES.has(severity);
     if (!isBlocking) {
-      const sla = REMEDIATION_SLA[severity] ?? "según política";
-      warnings.push(`Aviso (${severity}, plazo ${sla}): ${id} en ${where} — ${title}${pathNote}`);
+      const sla = REMEDIATION_SLA[severity] ?? "as the policy says";
+      warnings.push(
+        `Advisory (${severity}, time limit ${sla}): ${id} in ${where} — ${title}${pathNote}`,
+      );
       continue;
     }
 
@@ -938,13 +940,13 @@ export function evaluateAdvisories(advisories, exceptions, today) {
     const active = current.find((exc) => daysUntil(today, exc.expires) <= maxDays);
     if (!active && current[0]) {
       failures.push(
-        `Falla ${severity} con una excepción más larga de lo permitido (${maxDays} días; vence el ${current[0].expires}, hoy es ${today}): ${id} en ${where} — ${title}${pathNote}`,
+        `Vulnerability ${severity} with an exception longer than allowed (${maxDays} days; it expires on ${current[0].expires}, today is ${today}): ${id} in ${where} — ${title}${pathNote}`,
       );
       continue;
     }
     if (active) {
       excepted.push(
-        `Excepción vigente hasta ${active.expires}: ${id} (${severity}) en ${where} — ${active.reason}`,
+        `Exception in force until ${active.expires}: ${id} (${severity}) in ${where} — ${active.reason}`,
       );
       continue;
     }
@@ -952,14 +954,14 @@ export function evaluateAdvisories(advisories, exceptions, today) {
     const expired = matching.find((exc) => today > exc.expires);
     if (expired) {
       failures.push(
-        `Falla ${severity} con excepción vencida (${expired.expires}): ${id} en ${where} — ${title}${pathNote}`,
+        `Vulnerability ${severity} with an expired exception (${expired.expires}): ${id} in ${where} — ${title}${pathNote}`,
       );
       continue;
     }
 
     const sla = REMEDIATION_SLA[severity] ?? "inmediata";
     failures.push(
-      `Falla ${severity} sobre el umbral (plazo ${sla}): ${id} en ${where} — ${title}${pathNote}`,
+      `Vulnerability ${severity} over the threshold (time limit ${sla}): ${id} in ${where} — ${title}${pathNote}`,
     );
   }
 
@@ -970,12 +972,12 @@ export function evaluateAdvisories(advisories, exceptions, today) {
   };
 }
 
-/** Interpreta la salida de `pnpm licenses list --json`. */
+/** Interprets the output of `pnpm licenses list --json`. */
 export function parseLicensesOutput({ stdout, stderr = "", exitCode = 0, spawnError = null }) {
   if (spawnError) {
     return {
       ok: false,
-      message: `No se pudo ejecutar pnpm licenses list (${spawnError.message}).`,
+      message: `Could not run pnpm licenses list (${spawnError.message}).`,
       packages: [],
     };
   }
@@ -984,7 +986,7 @@ export function parseLicensesOutput({ stdout, stderr = "", exitCode = 0, spawnEr
     const detail = String(stderr ?? "").trim() || text;
     return {
       ok: false,
-      message: `No se pudieron leer las licencias instaladas (código ${exitCode}${detail ? `: ${detail}` : ""}). Corre pnpm install --frozen-lockfile primero.`,
+      message: `Could not read the installed licenses (code ${exitCode}${detail ? `: ${detail}` : ""}). Run pnpm install --frozen-lockfile first.`,
       packages: [],
     };
   }
@@ -995,7 +997,7 @@ export function parseLicensesOutput({ stdout, stderr = "", exitCode = 0, spawnEr
   } catch {
     return {
       ok: false,
-      message: "La salida de pnpm licenses list no es JSON válido.",
+      message: "The output of pnpm licenses list is not valid JSON.",
       packages: [],
     };
   }
@@ -1003,7 +1005,7 @@ export function parseLicensesOutput({ stdout, stderr = "", exitCode = 0, spawnEr
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     return {
       ok: false,
-      message: "La salida de pnpm licenses list no tiene el formato esperado.",
+      message: "The output of pnpm licenses list does not have the expected format.",
       packages: [],
     };
   }
@@ -1013,7 +1015,7 @@ export function parseLicensesOutput({ stdout, stderr = "", exitCode = 0, spawnEr
     if (!Array.isArray(entries)) {
       return {
         ok: false,
-        message: `Formato inválido en licencias para "${groupLicense}".`,
+        message: `Invalid format in licenses for "${groupLicense}".`,
         packages: [],
       };
     }
@@ -1021,14 +1023,14 @@ export function parseLicensesOutput({ stdout, stderr = "", exitCode = 0, spawnEr
       if (!entry || typeof entry !== "object" || typeof entry.name !== "string") {
         return {
           ok: false,
-          message: `Entrada inválida de paquete bajo licencia "${groupLicense}".`,
+          message: `Invalid package entry under license "${groupLicense}".`,
           packages: [],
         };
       }
       const versions =
         Array.isArray(entry.versions) && entry.versions.length > 0
           ? entry.versions.map(String)
-          : ["(sin versión)"];
+          : ["(no version)"];
       const license = typeof entry.license === "string" ? entry.license : groupLicense;
       packages.push({
         name: entry.name,
@@ -1045,7 +1047,7 @@ export function parseLicensesOutput({ stdout, stderr = "", exitCode = 0, spawnEr
     return {
       ok: false,
       message:
-        "No se encontraron dependencias instaladas al revisar licencias. Corre pnpm install --frozen-lockfile primero.",
+        "No installed dependencies were found when reviewing licenses. Run pnpm install --frozen-lockfile first.",
       packages: [],
     };
   }
@@ -1053,7 +1055,7 @@ export function parseLicensesOutput({ stdout, stderr = "", exitCode = 0, spawnEr
   return { ok: true, message: null, packages };
 }
 
-/** Evalúa las licencias de cada paquete frente a la lista permitida y las excepciones. */
+/** Evaluates each package's licenses against the allowed list and the exceptions. */
 export function evaluateLicenses(packages, exceptions, today) {
   const failures = [];
   const excepted = [];
@@ -1062,7 +1064,7 @@ export function evaluateLicenses(packages, exceptions, today) {
   for (const exc of exceptions.licenses) {
     if (exc.expires !== undefined && today > exc.expires) {
       expiredExceptions.push(
-        `Excepción de licencia vencida: "${exc.package}" (${exc.license}) venció el ${exc.expires} (hoy es ${today}). Razón registrada: ${exc.reason}`,
+        `Expired license exception: "${exc.package}" (${exc.license}) expired on ${exc.expires} (today is ${today}). Recorded reason: ${exc.reason}`,
       );
     }
   }
@@ -1071,7 +1073,7 @@ export function evaluateLicenses(packages, exceptions, today) {
     const versionList = pkg.versions.join(", ");
     if (pkg.license !== pkg.groupLicense) {
       failures.push(
-        `Licencia inconsistente en ${pkg.name}@${versionList}: grupo "${pkg.groupLicense}" vs paquete "${pkg.license}".`,
+        `Inconsistent license in ${pkg.name}@${versionList}: group "${pkg.groupLicense}" vs package "${pkg.license}".`,
       );
       continue;
     }
@@ -1089,9 +1091,9 @@ export function evaluateLicenses(packages, exceptions, today) {
 
     const active = matching.find((exc) => exc.expires === undefined || today <= exc.expires);
     if (active) {
-      const until = active.expires ? ` (vigente hasta ${active.expires})` : "";
+      const until = active.expires ? ` (in force until ${active.expires})` : "";
       excepted.push(
-        `Excepción de licencia${until}: ${pkg.name}@${versionList} [${pkg.license}] — ${active.reason}`,
+        `License exception${until}: ${pkg.name}@${versionList} [${pkg.license}] — ${active.reason}`,
       );
       continue;
     }
@@ -1099,13 +1101,13 @@ export function evaluateLicenses(packages, exceptions, today) {
     const expired = matching.find((exc) => exc.expires !== undefined && today > exc.expires);
     if (expired) {
       failures.push(
-        `Licencia no permitida con excepción vencida (${expired.expires}): ${pkg.name}@${versionList} tiene "${pkg.license || "(vacía)"}".`,
+        `License not allowed with an expired exception (${expired.expires}): ${pkg.name}@${versionList} has "${pkg.license || "(empty)"}".`,
       );
       continue;
     }
 
     failures.push(
-      `Licencia no permitida o desconocida: ${pkg.name}@${versionList} tiene "${pkg.license || "(vacía)"}".`,
+      `License not allowed or unknown: ${pkg.name}@${versionList} has "${pkg.license || "(empty)"}".`,
     );
   }
 
@@ -1115,7 +1117,7 @@ export function evaluateLicenses(packages, exceptions, today) {
   };
 }
 
-/** Ejecuta el control completo con datos reales o inyectados (para pruebas sin red). */
+/** Runs the whole check with real or injected data (for tests with no network). */
 export function runSupplyCheck({
   root,
   exceptionsPath = join(root, "scripts", "supply-exceptions.json"),
@@ -1126,7 +1128,7 @@ export function runSupplyCheck({
   if (!isValidIsoDate(today)) {
     return {
       ok: false,
-      errors: [`Fecha de evaluación inválida: "${today}" (usa YYYY-MM-DD).`],
+      errors: [`Invalid evaluation date: "${today}" (use YYYY-MM-DD).`],
       warnings: [],
       excepted: [],
       summary: null,
@@ -1137,15 +1139,15 @@ export function runSupplyCheck({
   const warnings = [];
   const excepted = [];
 
-  // 1. Versiones fijadas
+  // 1. Pinned versions
   const pinned = checkPinnedVersions(root);
   errors.push(...pinned.errors);
 
-  // 2. Excepciones
+  // 2. Exceptions
   let exceptions = null;
   if (!existsSync(exceptionsPath)) {
     errors.push(
-      `Falta el archivo de excepciones: ${relative(root, exceptionsPath) || exceptionsPath}`,
+      `The exceptions file is missing: ${relative(root, exceptionsPath) || exceptionsPath}`,
     );
   } else {
     try {
@@ -1155,12 +1157,12 @@ export function runSupplyCheck({
       else exceptions = validated.data;
     } catch (err) {
       errors.push(
-        `No se pudo leer el archivo de excepciones (${err instanceof Error ? err.message : String(err)}).`,
+        `Could not read the exceptions file (${err instanceof Error ? err.message : String(err)}).`,
       );
     }
   }
 
-  // 3. Fallas conocidas
+  // 3. Known vulnerabilities
   let auditRaw = auditResult;
   if (auditRaw === null) {
     const proc = spawnSync("pnpm", ["audit", "--json"], {
@@ -1186,7 +1188,7 @@ export function runSupplyCheck({
     excepted.push(...evalAdv.excepted);
   }
 
-  // 4. Licencias
+  // 4. Licenses
   let licensesRaw = licensesResult;
   if (licensesRaw === null) {
     const proc = spawnSync("pnpm", ["licenses", "list", "--json"], {
@@ -1240,17 +1242,17 @@ function parseCliArgs(argv) {
       arg === "--today"
     ) {
       const value = argv[i + 1];
-      if (!value) throw new Error(`Falta el valor de ${arg}`);
+      if (!value) throw new Error(`Missing the value of ${arg}`);
       opts[arg.slice(2)] = value;
       i += 1;
     } else {
-      throw new Error(`Opción no reconocida: ${arg}`);
+      throw new Error(`Unrecognised option: ${arg}`);
     }
   }
   return opts;
 }
 
-if (llamadoDirecto(import.meta.url)) {
+if (calledDirectly(import.meta.url)) {
   const defaultRoot = fileURLToPath(new URL("..", import.meta.url));
   let opts;
   try {
@@ -1266,7 +1268,7 @@ if (llamadoDirecto(import.meta.url)) {
   if (opts["audit-file"]) {
     const exitCode = opts["audit-exit-code"] !== undefined ? Number(opts["audit-exit-code"]) : 0;
     if (!Number.isInteger(exitCode)) {
-      console.error(`--audit-exit-code debe ser un entero (recibido: ${opts["audit-exit-code"]})`);
+      console.error(`--audit-exit-code must be an integer (received: ${opts["audit-exit-code"]})`);
       process.exit(2);
     }
     auditResult = { stdout: readFileSync(opts["audit-file"], "utf8"), stderr: "", exitCode };
@@ -1290,20 +1292,20 @@ if (llamadoDirecto(import.meta.url)) {
 
   if (result.warnings.length > 0) {
     console.warn(
-      `Avisos de cadena de dependencias:\n${result.warnings.map((w) => `  - ${w}`).join("\n")}`,
+      `Dependency supply chain notices:\n${result.warnings.map((w) => `  - ${w}`).join("\n")}`,
     );
   }
   if (result.excepted.length > 0) {
-    console.log(`Excepciones aplicadas:\n${result.excepted.map((e) => `  - ${e}`).join("\n")}`);
+    console.log(`Exceptions applied:\n${result.excepted.map((e) => `  - ${e}`).join("\n")}`);
   }
   if (!result.ok) {
     console.error(
-      `Control de cadena de dependencias falló:\n${result.errors.map((e) => `  - ${e}`).join("\n")}`,
+      `The dependency supply chain check failed:\n${result.errors.map((e) => `  - ${e}`).join("\n")}`,
     );
     process.exit(1);
   }
-  const advWord = result.summary.advisoriesCount === 1 ? "aviso" : "avisos";
+  const advWord = result.summary.advisoriesCount === 1 ? "advisory" : "advisories";
   console.log(
-    `Cadena de dependencias en verde: ${result.summary.pinnedDependencies} dependencias fijadas en ${result.summary.packageFiles} manifiestos, ${result.summary.licensedPackagesCount} paquetes revisados por licencia, ${result.summary.advisoriesCount} ${advWord} en auditoría (umbral: high/critical).`,
+    `Dependency supply chain green: ${result.summary.pinnedDependencies} dependencies pinned in ${result.summary.packageFiles} manifests, ${result.summary.licensedPackagesCount} packages reviewed by license, ${result.summary.advisoriesCount} ${advWord} in the audit (threshold: high/critical).`,
   );
 }

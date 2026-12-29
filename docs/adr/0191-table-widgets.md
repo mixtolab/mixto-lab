@@ -6,7 +6,7 @@ va en un segundo PR, que cierra otro cambio. No toca rutas sensibles ni agrega m
 `packages/widget-table` y `packages/widget-ranking-list` cambian `pnpm-lock.yaml`, los textos
 `widgets.table` y `widgets.rankingList`, la pieza común (`packages/widgets-kit/src/bar.tsx`, punto
 6, y `check-menu.tsx`, punto 9), los recorridos, la receta de tablas del mapa de funcionalidades
-(`.claude/skills/verificar-mixto/funciones/paginas.md`) y estos documentos.
+(`.claude/skills/verify-mixto/features/pages.md`) y estos documentos.
 
 ## Qué se decide
 
@@ -127,7 +127,7 @@ mayor.
 La primera versión de «Columnas» era un `<details>` con casillas. Funcionaba con el ratón, pero no
 se cerraba con Escape ni con un clic afuera, se quedaba abierto encima de la tabla y no devolvía el
 foco al botón: no cumple el criterio de Accesibilidad de F2. Además tapaba la tabla: en
-`verificar-mixto` (28-nov, evidencia `2026-11-28T14-50-12-594Z-ADSE4e`, paso 55), con «Columnas»
+`verify-mixto` (28-nov, evidencia `2026-11-28T14-50-12-594Z-ADSE4e`, paso 55), con «Columnas»
 abierto, el clic en el encabezado «Venta» para ordenar no llegaba, porque la lista de casillas
 quedaba encima del botón. El hilo de la tarea lo cambió al pausar (28-nov) y el relevo lo
 terminó, en vez de descartarlo:

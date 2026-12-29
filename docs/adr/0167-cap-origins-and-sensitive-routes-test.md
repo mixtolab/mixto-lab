@@ -32,7 +32,7 @@ campo tampoco acepta. La fusión está en `problemsFromZod` y no en `finishProbl
 de la definición de un tipo de widget (`packages/widgets/src/manifest.ts`) usa lo primero sin pasar
 por lo segundo. No cambian la forma del problema ni la lista de razones.
 
-**La prueba de la lista corre el comando del documento** (`scripts/rutas-sensibles.test.mjs`). Saca
+**La prueba de la lista corre el comando del documento** (`scripts/sensitive-routes.test.mjs`). Saca
 el filtro del bloque de «Cómo se mira» y lo ejecuta con `sh`, para no escribir la regla dos veces.
 Comprueba que cada fila de la tabla tiene muestras, que cada muestra existe en el repo y queda
 marcada, que lo que queda fuera no se marca, y que una prueba agregada no cuenta.
@@ -65,7 +65,7 @@ archivos (se agrega `| wc -l` para contarlos).
 - La prueba lee las rutas escritas entre comillas en cada celda de la tabla: cada una tiene su
   muestra en la fila, y todo archivo que nombra queda marcado (cambio de la revisión, abajo). Una ruta
   escrita sin comillas no la ve.
-- `scripts/rutas-sensibles.test.mjs` y `sensitive-routes.txt` no están en la lista. Sumarlos haría que
+- `scripts/sensitive-routes.test.mjs` y `sensitive-routes.txt` no están en la lista. Sumarlos haría que
   un cambio a la lista lleve revisión propia: es una decisión sobre qué se revisa, y no se tomó aquí.
 - `too_many_problems` por el tope de opciones de un widget (`packages/widgets/src/page.ts`) corta los
   avisos de Zod antes de traducirlos. Si el corte cae entre los dos de un mismo campo, sale el del
@@ -85,7 +85,7 @@ Revisión (Opus 5.5, 26-nov-2026).
   «Rutas». Exige que alguna muestra de su fila calce con ella y que todo archivo de `git ls-files` que
   nombra quede marcado por el comando. Lo segundo ataja una ruta más ancha que su expresión: con
   `packages/core/src/data*` la muestra de `data-access.ts` calza, pero `datasets.ts` no se marca. Lo
-  que una fila nombra para dejarlo fuera (`*/*/vitest.config.ts`) va en `NOMBRADAS_FUERA`: la fila
+  que una fila nombra para dejarlo fuera (`*/*/vitest.config.ts`) va en `NAMED_OUTSIDE`: la fila
   tiene que seguir nombrándolo, y ningún archivo suyo puede quedar marcado. Hay casos fijos que dan
   rojo con cada uno de estos cambios:
   - una ruta nueva en una fila, con y sin su alternativa en la lista;

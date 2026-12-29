@@ -27,10 +27,10 @@ fallar la otra.
 - `serve.ts` se lanza con `node --import tsx`, no con el comando `tsx`: ese pone un proceso en
   medio que lo mata si no contesta el aviso en 30 ms, y con la máquina cargada no alcanzaba a
   borrar. Por la misma regla, lo que una prueba crea lo borra ella: sus carpetas temporales, y
-  los contenedores con `docker rm -f -v` (`scripts/pruebas-sin-restos.test.mjs`).
+  los contenedores con `docker rm -f -v` (`scripts/tests-leave-nothing.test.mjs`).
 - Con puertos libres, dos corridas sobre **el mismo Postgres** ya no se frenaban por el puerto, y
   la segunda habría borrado las bases de la primera, que se llaman igual. `serve.ts` toma el turno
-  de su base mientras corre (el candado de servidor que ya usa `verificar-mixto`): la segunda
+  de su base mientras corre (el candado de servidor que ya usa `verify-mixto`): la segunda
   falla a los diez segundos diciendo por qué, sin tocar nada.
 
 ## Lo que se supone

@@ -11,17 +11,17 @@ import {
 
 /** Fila de la tabla del documento para cada medida. */
 const ROWS: Record<keyof SizeTarget, string> = {
-  concurrentUsers: "Personas a la vez",
-  pages: "Páginas",
-  rowsPerQuery: "Filas por consulta",
-  schedulesPerHour: "Programaciones por hora",
-  ownStoreGb: "Almacén propio (GB)",
+  concurrentUsers: "Concurrent users",
+  pages: "Pages",
+  rowsPerQuery: "Rows per query",
+  schedulesPerHour: "Schedules per hour",
+  ownStoreGb: "Own store (GB)",
 };
 
 const DOC = new URL("../../../docs/size-targets.md", import.meta.url);
 
 /** Lee una tabla de tres tallas del documento, por su título: medida → [chica, mediana, grande]. */
-function documentTable(text: string, title = "## Las tres tallas"): Map<string, number[]> {
+function documentTable(text: string, title = "## The three sizes"): Map<string, number[]> {
   const section = text.split(title)[1]?.split("\n## ")[0] ?? "";
   const table = new Map<string, number[]>();
   for (const line of section.split("\n")) {
@@ -29,7 +29,7 @@ function documentTable(text: string, title = "## Las tres tallas"): Map<string, 
       .split("|")
       .map((c) => c.trim())
       .filter((c) => c !== "");
-    if (cells.length !== 4 || ["Medida", "Memoria"].includes(cells[0] ?? "")) continue;
+    if (cells.length !== 4 || ["Measure", "Memory"].includes(cells[0] ?? "")) continue;
     if (cells[0]?.startsWith("---")) continue;
     const [name, ...values] = cells;
     if (name)
@@ -74,23 +74,25 @@ describe("metas de tamaño", () => {
   });
 });
 
-/** Fila de la tabla «La memoria de una instancia» para cada número de `SIZE_MACHINES`. */
+/** Fila de la tabla «An instance's memory» para cada número de `SIZE_MACHINES`. */
 const MACHINE_ROWS: Record<keyof SizeMachine, string> = {
-  appMemoryMb: "Memoria de la app (MiB)",
-  shapeWorkers: "Hilos de formas",
-  shapeWorkerMemoryMb: "Memoria de cada hilo (MiB)",
-  shapeRowsMb: "Filas de los pedidos en curso (MiB)",
+  appMemoryMb: "App memory (MiB)",
+  shapeWorkers: "Shape threads",
+  shapeWorkerMemoryMb: "Memory per thread (MiB)",
+  shapeRowsMb: "Rows of requests in flight (MiB)",
 };
 
 describe("la memoria de una instancia", () => {
   it("el documento dice exactamente los mismos números", () => {
     const text = readFileSync(DOC, "utf8");
-    const table = documentTable(text, "## La memoria de una instancia");
+    const table = documentTable(text, "## An instance's memory");
     expect([...table.keys()].sort()).toEqual(Object.values(MACHINE_ROWS).sort());
     for (const [key, row] of Object.entries(MACHINE_ROWS) as [keyof SizeMachine, string][]) {
       expect(table.get(row), row).toEqual(SIZE_NAMES.map((s) => SIZE_MACHINES[s][key]));
     }
-    expect(text).toContain(`**De esa memoria, ${APP_SERVER_MEMORY_MB} MiB son del servidor`);
+    expect(text).toContain(
+      `**Of that memory, ${APP_SERVER_MEMORY_MB} MiB belong to the app server`,
+    );
   });
 
   it("ninguna talla da a sus hilos y a las filas en curso, sumados, más memoria que la que le deja a las formas", () => {
