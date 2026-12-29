@@ -193,6 +193,9 @@ export const SECURITY_LOG_LIMITS = {
   "auth.address_unresolved": { perSubject: 10, global: 10 },
   "auth.library": { perSubject: 10, global: 100 },
   "authz.denied": { perSubject: 10, global: 200 },
+  // A write sent from another site. The sender picks the `Origin` header, so there is a single
+  // budget: changing it does not open new ones.
+  "request.cross_site_rejected": { perSubject: 20, global: 20 },
   // Una llave de agente que no vale (ADR 0262). Nunca lleva la llave.
   "auth.agent_key_rejected": { perSubject: 10, global: 200 },
   // El límite de peticiones. Las llaves de una persona, una dirección o un flujo van en un

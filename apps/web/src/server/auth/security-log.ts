@@ -160,6 +160,9 @@ export interface SecurityLogOptions {
   maxSubjects?: number;
 }
 
+/** A real origin is scheme, host and port: this is plenty. */
+const MAX_ORIGIN_LENGTH = 200;
+
 export function createSecurityLog(options: SecurityLogOptions) {
   const { logger } = options;
   const clock = options.now ?? (() => new Date());
@@ -377,6 +380,21 @@ export function createSecurityLog(options: SecurityLogOptions) {
     },
 
     denied,
+
+    /** A write that came from another site. `origin` is clipped: the caller writes it. */
+    crossSiteRejected(event: {
+      requestId: string;
+      method: string;
+      path: string;
+      origin: string | null;
+    }): void {
+      write("request.cross_site_rejected", "warn", "all", {
+        requestId: event.requestId,
+        method: event.method,
+        path: event.path,
+        origin: event.origin?.slice(0, MAX_ORIGIN_LENGTH),
+      });
+    },
 
     /** Un intento de entrar por la puerta de los agentes con una llave que no vale (ADR 0262). */
     agentKeyRejected(request: RequestInfo): void {

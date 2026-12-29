@@ -47,6 +47,7 @@ function build(
       "auth.address_unresolved": { perSubject: 3, global: 3 },
       "auth.library": { perSubject: 3, global: 5 },
       "authz.denied": { perSubject: 3, global: 5 },
+      "request.cross_site_rejected": { perSubject: 3, global: 5 },
       "auth.agent_key_rejected": { perSubject: 3, global: 5 },
       "request.rate_limited": { perSubject: 3, global: 5 },
       "request.rate_limited_shared": { perSubject: 3, global: 5 },
@@ -189,6 +190,7 @@ describe("el volumen del registro de seguridad", () => {
         "auth.address_unresolved": { perSubject: 1, global: 1 },
         "auth.library": { perSubject: 1, global: 1 },
         "authz.denied": { perSubject: 1, global: 1 },
+        "request.cross_site_rejected": { perSubject: 1, global: 1 },
         "auth.agent_key_rejected": { perSubject: 1, global: 1 },
         "request.rate_limited": { perSubject: 1, global: 1 },
         "request.rate_limited_shared": { perSubject: 1, global: 1 },
@@ -372,5 +374,26 @@ describe("lo que nunca llega al registro", () => {
     const { log, named } = build();
     log.signedIn({ userId: "persona-1", method: "password" }, { address: null, route: "/login" });
     expect(named("auth.signed_in")[0]).not.toHaveProperty("address");
+  });
+});
+
+describe("a write from another site", () => {
+  it("does not log a line per request even with changing origins, and clips what arrives", () => {
+    const lines: Record<string, unknown>[] = [];
+    const log = createSecurityLog({
+      logger: createLogger({ sink: (line) => lines.push(JSON.parse(line)) }),
+      timers: false,
+    });
+    for (let i = 0; i < 500; i += 1) {
+      log.crossSiteRejected({
+        requestId: `r${i}`,
+        method: "POST",
+        path: "/api/x",
+        origin: `https://other-${i}.example.test/${"a".repeat(5000)}`,
+      });
+    }
+    const written = lines.filter((line) => line.msg === "request.cross_site_rejected");
+    expect(written).toHaveLength(20);
+    expect(String(written[0]?.origin)).toHaveLength(200);
   });
 });

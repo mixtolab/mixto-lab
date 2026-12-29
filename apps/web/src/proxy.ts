@@ -3,6 +3,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { SESSION_COOKIE } from "./server/auth/auth";
 import { getAuthService } from "./server/auth/instance";
 import { isTokenPath, pathForLog } from "./server/auth/paths";
+import { createSecurityLog } from "./server/auth/security-log";
 import { getConfig } from "./server/config";
 import {
   isCrossSiteWrite,
@@ -38,6 +39,14 @@ function withSecurityHeaders<T extends Response>(
   return response;
 }
 
+/** One per process: the line cap covers every request, not each one. */
+let securityLog: ReturnType<typeof createSecurityLog> | undefined;
+
+function crossSiteLog(logger: ReturnType<typeof createLogger>) {
+  securityLog ??= createSecurityLog({ logger });
+  return securityLog;
+}
+
 /**
  * Corre antes de toda respuesta de la app, también la de un archivo estático (ver
  * `server/request-guard` y `server/security-headers`):
@@ -60,7 +69,7 @@ export async function proxy(request: NextRequest) {
   const nonce = newNonce();
 
   if (isCrossSiteWrite(request, new URL(config.APP_URL).origin)) {
-    logger.warn("request.cross_site_rejected", {
+    crossSiteLog(logger).crossSiteRejected({
       requestId,
       method: request.method,
       path: pathForLog(pathname),
