@@ -2,7 +2,7 @@
  * Tinta (ADR 0149) fue el tema de fábrica hasta la versión 2 del tema guardado. Desde la 3 lo es
  * la base nueva (ADR 0198), y Tinta queda como foto fija en `factoryThemeV2`: con ella se completa
  * un tema de la versión 2 para que conserve su aspecto (ADR 0213). La lista de sus valores es la
- * sección «Tinta (elegida)» de `packages/core/fixtures/theme/tinta-values.md`; aquí se lee y se compara token por
+ * sección «Tinta (elegida)» de `docs/brand/mockup/values.md`; aquí se lee y se compara token por
  * token con la foto, así que si cambia uno de los dos lados esta prueba da rojo.
  *
  * Las medidas (letra, pesos, esquinas) ya no son las de Tinta: son las de la base (ADR 0214), y no
@@ -18,7 +18,7 @@ import { describe, expect, it } from "vitest";
 import { factoryThemeV2, THEME_MODES, type ThemeMode } from "./theme";
 
 const DOCUMENT = readFileSync(
-  fileURLToPath(new URL("../fixtures/theme/tinta-values.md", import.meta.url)),
+  fileURLToPath(new URL("../../../docs/brand/mockup/values.md", import.meta.url)),
   "utf8",
 );
 
@@ -56,7 +56,8 @@ function section(text: string, heading: string): string {
 /** Las filas de una tabla por su título de primera columna: cada celda, sin los bordes. */
 function table(text: string, firstColumn: string): string[][] {
   const lines = text.split("\n");
-  const start = lines.findIndex((line) => line.startsWith(`| ${firstColumn} |`));
+  // By its first cell, whatever padding the formatter left in the columns.
+  const start = lines.findIndex((line) => line.split("|")[1]?.trim() === firstColumn);
   if (start < 0) throw new Error(`no table ${firstColumn}`);
   const rows: string[][] = [];
   // Después del título viene la línea de guiones.
@@ -139,7 +140,7 @@ function differences(document: string): string[] {
  * cuando la maqueta se vuelve a generar.
  */
 function withRow(token: string, change: (row: string) => string): string {
-  const row = new RegExp(`^\\| \`${token}\` \\|.*\n`, "m").exec(DOCUMENT)?.[0];
+  const row = new RegExp(`^\\| \`${token}\` *\\|.*\n`, "m").exec(DOCUMENT)?.[0];
   if (row === undefined) throw new Error(`the document has no row for ${token}`);
   return DOCUMENT.replace(row, change(row));
 }

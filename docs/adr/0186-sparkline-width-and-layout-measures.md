@@ -11,7 +11,7 @@ textos del catálogo de tokens y sus pruebas. El esquema del tema no cambia.
 La tarea 12 (ADR 0173) dejó en los widgets de indicadores medidas que no salían del tema:
 
 - **La chispa** (la línea del minigráfico) iba en 1 px (`--mx-border-thin`): la maqueta Tinta la
-  aprobó en 1,25 px (`packages/core/fixtures/theme/tinta-values.md`), y el tema solo tenía grosores de 1 y 2.
+  aprobó en 1,25 px (`docs/brand/mockup/values.md`), y el tema solo tenía grosores de 1 y 2.
 - **Dos medidas de disposición escritas en clases:** el ancho mínimo de una columna de la fila de
   indicadores (`minmax(min(100%,10rem),1fr)`) y los anchos de celda desde los que crece la cifra
   dentro del medidor (`@min-[10rem]:` y `@3xs:`, que en Tailwind vale 16 rem).
