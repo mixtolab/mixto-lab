@@ -288,6 +288,60 @@ describe("reglas de cada familia", () => {
     ]);
   });
 
+  describe("qué opción deja la conexión sin cifrar (ADR 0286)", () => {
+    const withOption = (extra: object) => [
+      {
+        key: "encryption",
+        kind: "select",
+        label,
+        required: false,
+        options: [
+          { value: "on", label },
+          { value: "off", label, ...extra },
+        ],
+      },
+    ];
+
+    it("se declara en los datos de la conexión, y solo con `true`", () => {
+      const config = { fields: withOption({ unencrypted: true }) };
+      expect(parseManifest({ ...SQL, config }).config).toEqual(config);
+      expect(pathsOf({ ...SQL, config: { fields: withOption({ unencrypted: false }) } })).toEqual([
+        "config.fields.0.options.1.unencrypted",
+      ]);
+    });
+
+    it("no va en las opciones de un recurso", () => {
+      const resource = { fields: withOption({ unencrypted: true }) };
+      expect(problemsOf({ ...ROWS, resource })).toEqual([
+        {
+          path: "resource.fields",
+          problem: '"encryption" says how to encrypt: that goes in the connection',
+        },
+      ]);
+    });
+  });
+
+  it("pedir una credencial que no escriba es optativo, y solo se declara con `true` (ADR 0286)", () => {
+    for (const manifest of [SQL, ROWS]) {
+      expect(parseManifest(manifest)).not.toHaveProperty("requiresReadOnlyCredential");
+      const declared = { ...manifest, requiresReadOnlyCredential: true };
+      expect(parseManifest(declared)).toEqual(declared);
+      expect(pathsOf({ ...manifest, requiresReadOnlyCredential: false })).toEqual([
+        "requiresReadOnlyCredential",
+      ]);
+    }
+    // Una sesión que rechaza escribir con cualquier credencial no necesita pedir una.
+    const both = { ...SQL, capabilities: ["read_only_session"], requiresReadOnlyCredential: true };
+    expect(pathsOf(both)).toEqual(["requiresReadOnlyCredential"]);
+  });
+
+  it("an address goes in the connection, not in the options of a resource", () => {
+    const fields = [{ key: "host", kind: "text", label, required: true, format: "server" }];
+    expect(problemsOf({ ...ROWS, resource: { fields } })).toEqual([
+      { path: "resource.fields", problem: '"host" is an address: addresses go in the connection' },
+    ]);
+  });
+
   it("las extensiones van sin punto, en minúsculas y sin repetir", () => {
     const withExtensions = (extensions: unknown) => ({
       ...ROWS,

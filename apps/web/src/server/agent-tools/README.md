@@ -1,8 +1,8 @@
-# Herramientas de los agentes
+# Agent tools
 
-Cada herramienta que la app ofrece a un agente es una carpeta de aquí con su `index.ts`, que exporta
-`tool` (ADR 0258 y 0262). La carpeta se llama igual que la herramienta. Sumar una es crear su
-carpeta: no se toca ningún archivo de fuera.
+Each tool the app offers to an agent is a folder in here with its `index.ts`, which exports `tool`
+(ADR 0258 and 0262). The folder has the same name as the tool. To add one, create its folder: no
+file outside it changes.
 
 ```ts
 import { defineTool } from "@mixto/tools";
@@ -13,10 +13,10 @@ export const tool = defineTool<AgentToolServices>()({
 });
 ```
 
-Solo el registro generado importa una herramienta; lo comprueba `scripts/check-deps.mjs`. Nadie más
-llama a su `run`: a una herramienta la ejecuta `runTool`, con sus permisos, topes y registro.
+Only the generated registry imports a tool; `scripts/check-deps.mjs` checks it. Nothing else calls
+its `run`: tools are executed by `runTool`, with their permissions, limits and logging.
 
-Una herramienta que lee datos los pide como agente (ADR 0271): filas con `runQuery` y
-`origin: "agent"`, y lo demás con `runAgentShapes` (`server/agent-data.ts`). Nunca con
-`runShapedQuery`. Lo que comparten está en `agent-door/data.ts`, y su arnés de prueba, en
-`agent-door/testing/data-world.ts`. Una nueva se suma también a `agent-door/leaks.test.ts`.
+A tool that reads data asks for it as an agent (ADR 0271): rows with `runQuery` and
+`origin: "agent"`, and everything else with `runAgentShapes` (`server/agent-data.ts`). Never with
+`runShapedQuery`. What the tools share is in `agent-door/data.ts`, and their test harness in
+`agent-door/testing/data-world.ts`. A new tool is also added to `agent-door/leaks.test.ts`.

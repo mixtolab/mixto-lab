@@ -23,17 +23,18 @@
 
 import {
   type AnyConnector,
-  assertFieldValues,
+  assertTypedValues,
   type ConnectorNetwork,
   type ConnectorRegistry,
   type FieldValue,
   type FieldValues,
   guardConnector,
   hasControlCharacters,
+  misshapenAddresses,
+  refusesQueries,
   SourceError,
   secretKeysOf,
   splitSecrets,
-  type TestReport,
 } from "@mixto/connectors";
 import {
   type Actor,
@@ -63,6 +64,7 @@ import {
   type MaterializationStore,
 } from "@mixto/platform";
 import { and, asc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
+import type { ConnectionTestReport } from "@/lib/connector-form";
 import type { ConnectionTestGuard } from "./connection-test-limit";
 import {
   type ConnectionProblem,
@@ -330,7 +332,15 @@ async function detailOf(deps: ConnectionDeps, db: DatabaseExecutor, row: Row) {
   // por si dejó un secreto en un campo legible.
   const already = new Set(Object.values(storedPlain(row.config)));
   const config: Record<string, FieldValue> = {};
-  for (const [key, value] of Object.entries(legibleOf(installed, opened))) {
+  // An address without the form its field declares is not shown: nobody knows what it carries. The
+  // audit log takes its copy from here, so it does not keep it either.
+  const legible = legibleOf(installed, opened);
+  const hidden = misshapenAddresses(installed.manifest.config.fields, legible);
+  const shown = withoutKeys(
+    legible,
+    hidden.map(({ field }) => field),
+  );
+  for (const [key, value] of Object.entries(shown)) {
     config[key] =
       typeof value !== "string" || already.has(value) ? value : opened.redactor.text(value);
   }
@@ -400,7 +410,7 @@ export async function createConnection(
   // Antes de contar: quien no administra no gasta cupo, ni lo gasta un formulario mal llenado.
   await assertManager(deps.db, actor, input.workspaceId);
   const connector = deps.registry.require(input.connectorId);
-  const values = assertFieldValues(connector.manifest.config.fields, input.config);
+  const values = assertTypedValues(connector.manifest.config.fields, input.config);
   // Un conector sin un solo dato de configuración no tiene destino ni clave que probar.
   if (connector.manifest.config.fields.length > 0) {
     await deps.testGuard.admitCreate(actor, { workspaceId: input.workspaceId });
@@ -494,7 +504,7 @@ function mergeConfig(
   }
   // Lo guardado no se leyó entero: antes que nada, que no quede un secreto sin decidir.
   if (unwritten.length > 0) throw secretsRequired(unwritten);
-  const values = assertFieldValues(fields, merged);
+  const values = assertTypedValues(fields, merged, opened.values);
   const reused = kept.filter((key) => Object.hasOwn(values, key));
   const legible = splitSecrets(connector.manifest, values).plain;
   if (reused.length > 0 && !sameValues(legible, legibleOf(connector, opened))) {
@@ -932,7 +942,7 @@ async function runTest(
   given: AbortSignal | undefined,
   /** Los secretos guardados que se abrieron para esta prueba (`OpenedConfig.secrets`). */
   known: readonly string[] = [],
-): Promise<TestReport> {
+): Promise<ConnectionTestReport> {
   const timeout = AbortSignal.timeout(deps.testTimeoutMs ?? CONNECTION_TEST_TIMEOUT_MS);
   const signal = given === undefined ? timeout : AbortSignal.any([given, timeout]);
   // Si venció el plazo, es un error de la fuente de clase `timeout`. Si canceló quien pidió la
@@ -953,7 +963,10 @@ async function runTest(
     signal.addEventListener("abort", onAbort, { once: true });
   });
   try {
-    return await Promise.race([test, gaveUp]);
+    const report = await Promise.race([test, gaveUp]);
+    return refusesQueries(installed.manifest, report)
+      ? { ...report, queriesRefused: true }
+      : report;
   } finally {
     signal.removeEventListener("abort", onAbort);
     // Si se dejó de esperar, lo que el conector diga después ya no le importa a nadie.
@@ -969,7 +982,7 @@ export async function testConnection(
   deps: ConnectionTestDeps,
   actor: Actor,
   target: Target & { signal?: AbortSignal },
-): Promise<TestReport> {
+): Promise<ConnectionTestReport> {
   await assertManager(deps.db, actor, target.workspaceId, target.connectionId);
   // Primero que la conexión sea de este espacio: sus llaves del límite llevan su número, y una
   // persona de otro espacio no puede gastar el cupo de una conexión ajena escribiendo su número.
@@ -1001,7 +1014,7 @@ export async function testConnection(
         after: { ok },
       });
     });
-  let report: TestReport;
+  let report: ConnectionTestReport;
   try {
     report = await runTest(
       deps,
@@ -1015,7 +1028,8 @@ export async function testConnection(
     await record(false);
     throw error;
   }
-  await record(report.ok);
+  // Llegar a la fuente no basta: si con esa credencial no se va a consultar, no funcionó.
+  await record(report.ok && report.queriesRefused !== true);
   return report;
 }
 
@@ -1028,7 +1042,7 @@ export async function testConnectionDraft(
   deps: ConnectionTestDeps,
   actor: Actor,
   draft: DraftTest,
-): Promise<TestReport> {
+): Promise<ConnectionTestReport> {
   await assertManager(deps.db, actor, draft.workspaceId, draft.connectionId);
   // Antes de resolver nada ni abrir la red: es el camino de sondeo (ADR 0125).
   await deps.testGuard.admitDraft(actor, draft);
@@ -1037,7 +1051,7 @@ export async function testConnectionDraft(
   let known: readonly string[] = [];
   const clear = assertClearable(installed, draft.clearSecrets ?? []);
   if (draft.connectionId === undefined) {
-    values = assertFieldValues(installed.manifest.config.fields, draft.config);
+    values = assertTypedValues(installed.manifest.config.fields, draft.config);
   } else {
     const row = await findRow(deps.db, {
       workspaceId: draft.workspaceId,

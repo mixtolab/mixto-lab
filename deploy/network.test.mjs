@@ -70,6 +70,15 @@ describe("deploy/server/compose.yaml: la red interna", () => {
     assert.match(CADDYFILE, /@internal path \/api\/internal\/\*\n\s*respond @internal 404/);
   });
 
+  it("plain http goes to the address of the installation, with its port", () => {
+    const proxy = all.find((service) => service.name === "proxy");
+    assert.ok(proxy);
+    assert.match(proxy.text, /^ {6}APP_URL: \$\{APP_URL:\?/m);
+    // Caddy's own redirect always leaves the port out, so it has to be off for ours to answer.
+    assert.match(CADDYFILE, /^\tauto_https disable_redirects$/m);
+    assert.match(CADDYFILE, /^:80 \{\n\tredir \{\$APP_URL\}\{uri\} 308\n\}$/m);
+  });
+
   it("no hay una red declarada que saque el tramo interno de la máquina", () => {
     // Una red `overlay` o un `network_mode: host` cambian lo que el ADR 0120 supone.
     assert.doesNotMatch(COMPOSE, /driver:\s*overlay/);

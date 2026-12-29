@@ -65,6 +65,7 @@ export const S3_FIELDS = [
   {
     key: "endpoint",
     kind: "text",
+    format: "web_address",
     label: { en: "Address of the store", es: "Dirección del almacén" },
     help: {
       en: "The address of the object store's service, without the bucket.",

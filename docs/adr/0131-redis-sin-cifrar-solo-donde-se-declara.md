@@ -67,5 +67,6 @@ se negaba a arrancar.
   lleva su `PLAINTEXT_NETWORKS`, o usa `rediss://`.
 - Si el compose pasa a más de una máquina, el Redis deja de estar en la red interna: pasa a `rediss://`
   y `PLAINTEXT_NETWORKS` no lo cubre.
-- `docs/instalacion.md` ("La caché en Redis" y "Cómo viaja cada conexión") dice lo mismo que esta
+- `docs/instalacion.md` ([Caching in Redis](../instalacion.md#caching-in-redis-optional) y
+  [How each connection travels](../instalacion.md#how-each-connection-travels)) dice lo mismo que esta
   decisión; su texto va en el PR porque otro cambio lo tenía abierto.

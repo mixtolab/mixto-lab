@@ -174,5 +174,10 @@ export const dataModelAnswerDto = z.object({
    * alguna pasó de su plazo. Vacío si se consultó en vivo.
    */
   saved: z.object({ readAt: isoDate, late: z.boolean() }).nullable(),
+  /**
+   * Los resúmenes que respondieron en lugar de su detalle (ADR 0286), y por qué tablas del modelo.
+   * Sin número ni nombre si quien pregunta no puede ver el resumen.
+   */
+  summaries: z.array(z.object({ id: z.string(), name: z.string(), tables: z.array(z.string()) })),
 });
 export type DataModelAnswerDto = z.output<typeof dataModelAnswerDto>;

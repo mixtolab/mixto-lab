@@ -269,7 +269,7 @@ else
     docker compose up -d --wait db ||
       die "The database did not start, so there is no backup: nothing was changed."
     # Ninguna instancia de la versión que corría puede seguir viva: la versión nueva da por hecho
-    # que no queda ninguna (docs/despliegue/servidor.md, "Actualizar"; ADR 0064). Las de esta
+    # que no queda ninguna (docs/despliegue/servidor.md, "Upgrading"; ADR 0064). Las de esta
     # instalación se acaban de detener. Primero se mira qué otros contenedores alcanzan la base:
     # una instancia levantada a mano aparece ahí aunque en este momento no tenga ninguna conexión
     # abierta. No se detiene desde aquí: se dice cuál es y lo decide quien actualiza.

@@ -220,7 +220,7 @@ es 1. Con varios topes sobre lo mismo manda el menor.
 | `CONNECTION_DRAFT_MAX_PER_PERSON`               | 30         | 1–10 000                         |
 | `CONNECTION_DRAFT_MAX_PER_WORKSPACE`            | 90         | 1–10 000, mayor que el anterior  |
 
-Están en `apps/web/.env.example` y en `docs/instalacion.md` ("El límite de peticiones"). Los topes son
+Están en `apps/web/.env.example` y en `docs/instalacion.md` ([Rate limits](../instalacion.md#rate-limits)). Los topes son
 un campo **obligatorio** de `OidcDeps` (`createOidc`) y de `ConnectionTestDeps` (`testGuard`):
 olvidarlos sería quedar sin límite, y el compilador lo impide.
 

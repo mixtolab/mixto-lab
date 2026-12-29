@@ -37,6 +37,7 @@ export const MONGODB_CONNECTION_FIELDS = [
   {
     key: "servers",
     kind: "text",
+    format: "servers",
     label: { en: "Server or servers", es: "Servidor o servidores" },
     help: {
       en: "Name or address, with its port if it is not 27017. For a replica set, write one or more of its servers separated by commas: the others are found from there.",
@@ -136,7 +137,11 @@ export const MONGODB_CONNECTION_FIELDS = [
         value: "require",
         label: { en: "Encrypt without verifying", es: "Cifrar sin verificar" },
       },
-      { value: "disable", label: { en: "Do not encrypt", es: "No cifrar" } },
+      {
+        value: "disable",
+        label: { en: "Do not encrypt", es: "No cifrar" },
+        unencrypted: true,
+      },
     ],
   },
 ] as const satisfies readonly ConnectorField[];

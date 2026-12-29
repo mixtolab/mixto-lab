@@ -181,6 +181,10 @@
       "notAnOption": "Choose an option from the list.",
       "notANumber": "Enter a whole number.",
       "invalidCharacters": "It has characters that are not accepted.",
+      "notAServer": "Enter only the server name or its IP. Anything else (port, user, password) goes in its own field.",
+      "notAServerList": "Enter only the servers, separated by commas, with their port if needed. The user and the password go in their own fields.",
+      "notAWebAddress": "Enter an address that starts with https:// or http://, without a user, password, parameters (?) or #.",
+      "addressRequired": "What was stored does not have the form this field asks for. Enter it again.",
       "wrongPassword": "The current password is not correct.",
       "passwordChangedMeanwhile": "Your password just changed somewhere else. Type the current one again.",
       "noLocalPassword": "Your account has no password here: you sign in with the identity provider.",
@@ -289,7 +293,8 @@
       "newerVersion": "A newer version of the connector saved this connection. Only the name can be changed here.",
       "unreadable": "The stored details of this connection cannot be read. Enter them again.",
       "secretsRequired": "To change these details, the marked secrets must be entered again.",
-      "nameTaken": "There is already a connection with that name."
+      "nameTaken": "There is already a connection with that name.",
+      "unencrypted": "With this option nothing is encrypted. If the server is on another machine, the data travels in plain sight: someone on the network can read it and may get the password."
     },
     "test": {
       "title": "Connection test",
@@ -297,6 +302,7 @@
       "running": "Testing…",
       "ok": "The connection works.",
       "failed": "The connection did not work.",
+      "refused": "The source responds, but it will not be queried with this credential.",
       "version": "Source version",
       "sourceMessage": "Message from the source",
       "steps": {
@@ -315,6 +321,10 @@
         "detected": "This credential can write to the source. Mixto Lab only reads, but the credential is the only real guarantee: use a read-only one (create another one or, if the source is shared with the account, share it as a reader only).",
         "not_detected": "No write permission was found for this credential.",
         "unknown": "Could not check whether the credential can write."
+      },
+      "writeRefused": {
+        "detected": "This credential can write to the source. This connector only queries with one that cannot, so no query will run. Use a read-only credential.",
+        "unknown": "Could not check whether the credential can write. This connector only queries after checking that it cannot, so no query will run for now."
       }
     },
     "errorClass": {
@@ -714,8 +724,67 @@
         "agent_grant_all_revoked": "All agent keys revoked",
         "dataset_saved_changed": "Dataset saved mode changed",
         "dataset_saved_refreshed": "Dataset saved copy refreshed",
-        "theme_factory_accepted": "New default theme accepted"
+        "theme_factory_accepted": "New default theme accepted",
+        "agent_settings_changed": "Agent switch or limit changed"
       }
+    },
+    "agents": {
+      "title": "Agents",
+      "intro": "Decide here whether outside agents can enter this workspace, how much they can ask for and what each one did. An agent always acts with the permissions of the person who authorized it.",
+      "stateOn": "Agents can enter this workspace.",
+      "stateOff": "Agents cannot enter this workspace. No authorization works while this stays off.",
+      "enabled": "Let agents in",
+      "enabledHint": "When turned off, the next call from any agent is refused even if its authorization is still valid. A response already on its way is not delivered.",
+      "callsPerDay": "Calls per day for each authorization",
+      "retentionDays": "Days the activity is kept",
+      "retentionDaysHint": "After that, each recorded call is deleted. Empty: {count}.",
+      "callsPerDayHint": "Counts the last 24 hours from the first call. Empty: {count}.",
+      "unknownGrant": "Deleted authorization",
+      "unknownPerson": "Removed person",
+      "unknownTool": "Tool that does not exist",
+      "outcomes": {
+        "ok": "Succeeded",
+        "denied": "Not allowed",
+        "limited": "Held back",
+        "rejected": "Rejected",
+        "interrupted": "Interrupted",
+        "withheld": "Answer withheld",
+        "failed": "Failed",
+        "unfinished": "Not finished"
+      },
+      "limited": {
+        "empty": "No call was held back.",
+        "line": "{reason}: {calls, plural, one {# call} other {# calls}}, the last on {when}",
+        "reasons": {
+          "per_minute": "Too many per minute",
+          "per_day": "Daily limit",
+          "agents_off": "Door turned off"
+        },
+        "window": "Last 24 hours"
+      },
+      "activity": {
+        "title": "Activity",
+        "intro": "Every call that reaches a tool. What the agent sent and the values it read are not stored.",
+        "filterGrant": "Authorization",
+        "filterOutcome": "Result",
+        "all": "All",
+        "apply": "Filter",
+        "empty": "No calls match those filters.",
+        "staleCursor": "That link to an earlier page no longer works. The list starts from the beginning.",
+        "by": "{grant}, by {person}",
+        "detail": "{ms} ms · {rows} rows · {bytes}",
+        "cut": "The response was shortened to fit.",
+        "uncertain": "A draft may have been saved even though the call failed.",
+        "older": "See older",
+        "resultAll": "All results",
+        "grantAll": "All authorizations"
+      },
+      "settingsTitle": "Switch and limits",
+      "settingsIntro": "Who can come in and how much each authorization may ask for.",
+      "limitedPanel": "Blocked calls",
+      "activityPanel": "Call activity",
+      "chipOn": "Door open",
+      "chipOff": "Door closed"
     }
   },
   "invite": {
@@ -1475,7 +1544,7 @@
         "liveHint": "Queries the source every time, with whatever cache it has.",
         "saved": "Saved",
         "savedHint": "Reads the latest copy, which is updated when refreshing. A data model that joins this dataset with one that has no copy can read both from the source: that is decided below.",
-        "savedHintDerived": "Reads the latest copy, which is updated when refreshing. Data models cannot read yet from a dataset built on others.",
+        "savedHintDerived": "Reads the latest copy, which is updated when refreshing. A data model reads this copy too: without it, it does not answer with this dataset.",
         "liveHintDerived": "Computes every time over whatever copies its sources have at that moment."
       },
       "blockers": {
@@ -1676,7 +1745,7 @@
       },
       "summary": {
         "title": "Summary of",
-        "intro": "Declare that this dataset summarizes another, which columns it groups by and what each count brings. It does not change the query: it lets the summary be used instead of the detail when the answer is the same.",
+        "intro": "Declare that this dataset summarizes another, which columns it groups by and what each count brings. It does not change the query. A data model uses it instead of the detail when the answer is the same: if its copy came from the current copy of the detail and the person asking sees the whole detail.",
         "detail": "Summarizes",
         "none": "It is not a summary",
         "unavailable": "A dataset you cannot see",
@@ -2170,7 +2239,8 @@
       "photo_date": "Stock figures come from the latest snapshot available.",
       "photo_missing": "Some data is missing from that day's snapshot.",
       "source_freshness": "The data may not be up to date.",
-      "empty_operands": "Some calculations came out empty because a value was missing."
+      "empty_operands": "Some calculations came out empty because a value was missing.",
+      "comparison_required": "A calculation looks at the period it's compared with, and nothing is being compared now, so it's left empty."
     },
     "emptyVariables": "Nothing chosen for: {names}. Calculations that use it are left empty.",
     "formulas": "How it is calculated",
@@ -2563,7 +2633,8 @@
     "side": {
       "label": "Tools",
       "gallery": "Widgets",
-      "versions": "Versions"
+      "versions": "Versions",
+      "formulas": "Formulas"
     },
     "gallery": {
       "intro": "Choose a widget to add it to the page.",
@@ -2733,7 +2804,7 @@
       "invalid_value": "The filter value does not match the column type.",
       "duplicate_field": "The data would have two fields with the same name.",
       "formula_too_large": "The formula is too long.",
-      "formula_not_in_widget": "The formula uses something only a data model has.",
+      "formula_not_in_widget": "The formula uses something this widget doesn't have: a table of a data model, or a period to compare with.",
       "formula_syntax": "The formula cannot be understood.",
       "formula_unknown_function": "The formula uses a function that does not exist.",
       "formula_wrong_arguments": "A function in the formula gets more or fewer values than it takes.",
@@ -2793,6 +2864,33 @@
       "deleted": "\"{name}\" was deleted.",
       "undo": "Undo",
       "restoreNeedsData": "You cannot restore it: its published version uses data you cannot query."
+    },
+    "formulas": {
+      "intro": "The calculated fields of each widget that reads a dataset. What you apply goes into the document and is saved with the rest.",
+      "needsJson": "Fix the page code to write formulas.",
+      "none": "No widget on this page reads a dataset.",
+      "widget": "Widget",
+      "empty": "This widget has no calculated fields yet.",
+      "edit": "Edit",
+      "editOf": "Edit {name}",
+      "add": "New formula",
+      "name": "Field name",
+      "nameHint": "Lowercase, no spaces: that is how slots and other formulas name it.",
+      "nameBad": "Use lowercase letters, numbers and underscores, starting with a letter.",
+      "nameTaken": "This widget already has a field with that name.",
+      "lost": "This field changed in the page code, so what you wrote here can no longer be applied. Close it and open it again.",
+      "formula": "Formula",
+      "hintAggregated": "The widget groups: the formula takes summaries, like SUM([amount]) or a measure of the widget.",
+      "hintRows": "The widget does not group: the formula goes row by row, like [price] * [quantity].",
+      "checking": "Checking the formula against the data…",
+      "apply": "Apply",
+      "close": "Close",
+      "problem": "The formula has a problem.",
+      "kept": {
+        "ratio": "Saved as a ratio, and gives the same as this formula.",
+        "share": "Saved as a share, and gives the same as this formula.",
+        "cumulative": "Saved as a running total, and gives the same as this formula."
+      }
     }
   },
   "models": {
@@ -2964,9 +3062,6 @@
       "column": "Column",
       "formulaLabel": "Formula",
       "formulaHint": "Use [metric], [table].[column], the operators + - * / and functions such as SUM, AVERAGE or COUNTROWS.",
-      "formulaBad": "The formula is not understood near character {at}.",
-      "insert": "Insert",
-      "insertChoose": "Choose a column or metric…",
       "overTime": "Across dates",
       "last": "Take the last date",
       "first": "Take the first date",
@@ -3108,5 +3203,257 @@
       "cycle": "The metric ends up using itself."
     },
     "actions": "Actions"
+  },
+  "formulaEditor": {
+    "insertLabel": "Add to the formula",
+    "insertChoose": "Choose what to add",
+    "functionsLabel": "Functions",
+    "functionsHint": "Pick one to see what it does and add it where the cursor is.",
+    "insert": "Add",
+    "example": "Example: <code>{example}</code>",
+    "useExample": "Use the example",
+    "now": "You are writing: {part}",
+    "noArguments": "It takes nothing between the parentheses.",
+    "keyboard": "Type and suggestions appear: arrows to move, Enter to pick and Ctrl+Space to see them all.",
+    "problemAt": "Near “{text}”: {problem}",
+    "problemAll": "{problem}",
+    "fine": "The formula makes sense.",
+    "kind": {
+      "measure": "metric",
+      "column": "column",
+      "variable": "variable",
+      "table": "table",
+      "function": "function"
+    },
+    "families": {
+      "condition": "Conditions",
+      "number": "Numbers",
+      "text": "Text",
+      "date": "Dates",
+      "summary": "Summaries",
+      "context": "Across groups and periods"
+    },
+    "fn": {
+      "if": {
+        "signature": "IF(condition, if true, if false)",
+        "use": "Picks one of two values depending on a condition.",
+        "example": "IF([units] > 10, \"Large\", \"Small\")"
+      },
+      "case": {
+        "signature": "CASE(condition, value, …, otherwise)",
+        "use": "Checks the conditions in order and returns the value of the first one that holds. A last value with no condition is used when none holds.",
+        "example": "CASE([score] >= 6, \"High\", [score] >= 4, \"Medium\", \"Low\")"
+      },
+      "ifempty": {
+        "signature": "IFEMPTY(value, if empty)",
+        "use": "Returns the value, or the second one when the first is empty.",
+        "example": "IFEMPTY([discount], 0)"
+      },
+      "isempty": {
+        "signature": "ISEMPTY(value)",
+        "use": "Tells whether the value is empty.",
+        "example": "ISEMPTY([district])"
+      },
+      "in": {
+        "signature": "IN(value, option, …)",
+        "use": "Tells whether the value equals any of the options.",
+        "example": "IN([channel], \"Store\", \"Web\")"
+      },
+      "and": {
+        "signature": "AND(condition, condition, …)",
+        "use": "Holds when all of them hold.",
+        "example": "AND([active], [units] > 0)"
+      },
+      "or": {
+        "signature": "OR(condition, condition, …)",
+        "use": "Holds when any of them holds.",
+        "example": "OR([region] = \"North\", [region] = \"South\")"
+      },
+      "not": {
+        "signature": "NOT(condition)",
+        "use": "Turns a condition around.",
+        "example": "NOT([active])"
+      },
+      "abs": {
+        "signature": "ABS(number)",
+        "use": "The number without its sign.",
+        "example": "ABS([difference])"
+      },
+      "round": {
+        "signature": "ROUND(number, decimals)",
+        "use": "Rounds to that many decimals. A half goes away from zero. Negative decimals round to tens, hundreds or thousands.",
+        "example": "ROUND([price] * 1.19, 0)"
+      },
+      "floor": {
+        "signature": "FLOOR(number)",
+        "use": "The whole number below.",
+        "example": "FLOOR([kilos])"
+      },
+      "ceiling": {
+        "signature": "CEILING(number)",
+        "use": "The whole number above.",
+        "example": "CEILING([boxes] / 12)"
+      },
+      "len": {
+        "signature": "LEN(text)",
+        "use": "How many letters the text has.",
+        "example": "LEN([code])"
+      },
+      "left": {
+        "signature": "LEFT(text, how many)",
+        "use": "The first letters of the text.",
+        "example": "LEFT([code], 3)"
+      },
+      "right": {
+        "signature": "RIGHT(text, how many)",
+        "use": "The last letters of the text.",
+        "example": "RIGHT([code], 2)"
+      },
+      "mid": {
+        "signature": "MID(text, from, how many)",
+        "use": "A piece of the text. The first letter is 1.",
+        "example": "MID([code], 2, 3)"
+      },
+      "trim": {
+        "signature": "TRIM(text)",
+        "use": "Removes spaces at the start and the end.",
+        "example": "TRIM([name])"
+      },
+      "upper": {
+        "signature": "UPPER(text)",
+        "use": "The text in capital letters.",
+        "example": "UPPER([region])"
+      },
+      "lower": {
+        "signature": "LOWER(text)",
+        "use": "The text in small letters.",
+        "example": "LOWER([email])"
+      },
+      "contains": {
+        "signature": "CONTAINS(text, what to look for)",
+        "use": "Tells whether the text has what you look for inside it.",
+        "example": "CONTAINS([product], \"tea\")"
+      },
+      "startswith": {
+        "signature": "STARTSWITH(text, start)",
+        "use": "Tells whether the text starts like that.",
+        "example": "STARTSWITH([code], \"A\")"
+      },
+      "replace": {
+        "signature": "REPLACE(text, what to look for, replace with)",
+        "use": "Changes every place where what you look for appears.",
+        "example": "REPLACE([phone], \" \", \"\")"
+      },
+      "year": {
+        "signature": "YEAR(date)",
+        "use": "The year of the date.",
+        "example": "YEAR([date])"
+      },
+      "quarter": {
+        "signature": "QUARTER(date)",
+        "use": "The quarter of the date, from 1 to 4.",
+        "example": "QUARTER([date])"
+      },
+      "month": {
+        "signature": "MONTH(date)",
+        "use": "The month of the date, from 1 to 12.",
+        "example": "MONTH([date])"
+      },
+      "day": {
+        "signature": "DAY(date)",
+        "use": "The day of the month.",
+        "example": "DAY([date])"
+      },
+      "weekday": {
+        "signature": "WEEKDAY(date)",
+        "use": "The day of the week, from 1 to 7. Day 1 is the first day of the week in the settings.",
+        "example": "WEEKDAY([date])"
+      },
+      "hour": {
+        "signature": "HOUR(date and time)",
+        "use": "The hour, from 0 to 23.",
+        "example": "HOUR([moment])"
+      },
+      "date": {
+        "signature": "DATE(year, month, day)",
+        "use": "Builds a date.",
+        "example": "DATE(2026, 12, 1)"
+      },
+      "periodstart": {
+        "signature": "PERIODSTART(date, period)",
+        "use": "The first day of the date's period: \"day\", \"week\", \"month\", \"quarter\" or \"year\".",
+        "example": "PERIODSTART([date], \"month\")"
+      },
+      "dateadd": {
+        "signature": "DATEADD(date, how many, period)",
+        "use": "Moves the date by that many periods. A negative number goes back.",
+        "example": "DATEADD([date], -1, \"month\")"
+      },
+      "datediff": {
+        "signature": "DATEDIFF(from, to, period)",
+        "use": "How many periods there are from one date to the other.",
+        "example": "DATEDIFF([ordered], [delivered], \"day\")"
+      },
+      "today": {
+        "signature": "TODAY()",
+        "use": "Today's date, in the time zone in the settings.",
+        "example": "DATEDIFF([date], TODAY(), \"day\")"
+      },
+      "sum": {
+        "signature": "SUM(number, only if)",
+        "use": "Adds up the values of the rows. The condition, if given, picks which rows are added.",
+        "example": "SUM([amount], [channel] = \"Web\")"
+      },
+      "average": {
+        "signature": "AVERAGE(number, only if)",
+        "use": "The average of the rows, leaving out empty ones.",
+        "example": "AVERAGE([score])"
+      },
+      "count": {
+        "signature": "COUNT(value, only if)",
+        "use": "How many rows have the value filled in.",
+        "example": "COUNT([email])"
+      },
+      "countunique": {
+        "signature": "COUNTUNIQUE(value, only if)",
+        "use": "How many different values there are.",
+        "example": "COUNTUNIQUE([customer])"
+      },
+      "countrows": {
+        "signature": "COUNTROWS(table, only if)",
+        "use": "How many rows there are. In a data model, you say which table.",
+        "example": "COUNTROWS()"
+      },
+      "min": {
+        "signature": "MIN(value, only if)",
+        "use": "The smallest value, or the earliest date.",
+        "example": "MIN([date])"
+      },
+      "max": {
+        "signature": "MAX(value, only if)",
+        "use": "The largest value, or the latest date.",
+        "example": "MAX([date])"
+      },
+      "total": {
+        "signature": "TOTAL(summary, keep by…)",
+        "use": "The summary over all rows, not split by group. Columns named after it stay as a split.",
+        "example": "SUM([amount]) / TOTAL(SUM([amount]))"
+      },
+      "running": {
+        "signature": "RUNNING(number)",
+        "use": "The running total, in the order the rows are shown.",
+        "example": "RUNNING(SUM([amount]))"
+      },
+      "compared": {
+        "signature": "COMPARED(summary)",
+        "use": "The same summary in the period being compared with.",
+        "example": "SUM([amount]) - COMPARED(SUM([amount]))"
+      },
+      "change": {
+        "signature": "CHANGE(number)",
+        "use": "How much it changed against the period being compared with, as a fraction: 0.1 is 10% more.",
+        "example": "CHANGE(SUM([amount]))"
+      }
+    }
   }
 }

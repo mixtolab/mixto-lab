@@ -1,29 +1,36 @@
-# Conector de MySQL y compatibles
+# Connector for MySQL and compatible databases
 
-Las decisiones están en `docs/adr/0233-mysql-y-compatibles.md`.
+The decisions are in `docs/adr/0233-mysql-y-compatibles.md`.
 
-## Límites conocidos al resumir tablas grandes
+## Known limits when summarizing large tables
 
-- **Un `ORDER BY` dentro de una vista no se ve.** MySQL no siempre conserva el orden de una consulta
-  al resumirla, y MariaDB nunca. Cuando el `ORDER BY` está escrito en la consulta del dataset, Mixto Lab lo reconoce y
-  el widget lo dice. Si está dentro de una vista, sobre todo una que une tablas, puede mostrar otras
-  primeras filas u otro orden de grupos sin avisar. **Cómo evitarlo:** quita el `ORDER BY` de la
-  vista y ordena en el gráfico.
-- **Columnas `FLOAT` y `DOUBLE`:** se listan y agrupan, pero no se suman, promedian, comparan ni se
-  saca su menor o mayor sobre tablas grandes. Con columnas `DECIMAL` sí.
-- **MariaDB, sin orden pedido, entrega los grupos en el orden que quiere.** Si ni la consulta ni el
-  gráfico piden un orden y hay un límite, los primeros grupos pueden ser otros que con una tabla chica.
-  **Cómo evitarlo:** ordena en el gráfico.
-- **MariaDB con permisos por fila y un `ORDER BY` en la consulta** trae a la aplicación todas las filas
-  para filtrarlas ahí, porque filtrarlas en la base pierde el orden. Con tablas grandes tarda, y puede
-  pasar el plazo. **Cómo evitarlo:** quita el `ORDER BY` de la consulta y ordena en el gráfico.
+- **An `ORDER BY` inside a view goes unseen.** MySQL does not always keep a query's order when it
+  summarizes the query, and MariaDB never does. When the `ORDER BY` is written in the dataset query,
+  Mixto Lab recognizes it and the widget says so. When it is inside a view, especially one that
+  joins tables, the widget may show different first rows or a different group order without any
+  warning. **How to avoid it:** remove the `ORDER BY` from the view and sort in the chart.
+- **`FLOAT` and `DOUBLE` columns** can be listed and grouped by, but on large tables they are not
+  summed, averaged or compared, and their minimum and maximum are not computed. `DECIMAL` columns
+  are.
+- **MariaDB, when no order is requested, returns groups in whatever order it likes.** If neither the
+  query nor the chart asks for an order and there is a limit, the first groups may differ from the
+  ones you get with a small table. **How to avoid it:** sort in the chart.
+- **MariaDB with row-level permissions and an `ORDER BY` in the query** brings every row to the app
+  to filter them there, because filtering them in the database loses the order. With large tables
+  this is slow and can exceed the time limit. **How to avoid it:** remove the `ORDER BY` from the
+  query and sort in the chart.
 
-## Límites conocidos de las fórmulas en la fuente
+## Known limits of formulas in the source
 
-- **Una cuenta que no cabe falla.** MySQL guarda hasta 35 cifras enteras y 30 decimales; en MariaDB se prometen 27 y 30. Una
-  fórmula que los pasa da el error general de la fuente, en vez de una cifra recortada (ADR 0266 y 0270).
-- **Una fórmula con muchas cuentas una dentro de otra no se calcula en la fuente.** Las dos admiten 63 `SELECT`
-  anidados. Una suma larga no los gasta; más de unos ocho productos uno dentro de otro, sí.
-- **`UPPER`, `LOWER` y las fechas de un momento en otra zona** no se calculan en la fuente.
-- **MariaDB con el parche al día.** Hay versiones que calculan mal lo que usa una fórmula. El conector revisa el servidor
-  antes de la primera, y en esas la fórmula falla con el motivo. Funcionan 10.11.10, 11.4.4 y las más nuevas de esas dos líneas; las demás probadas están en el ADR 0270.
+- **A calculation that does not fit fails.** MySQL holds up to 35 integer digits and 30 decimals; on
+  MariaDB the promise is 27 and 30. A formula that exceeds them gives the source's general error
+  instead of a truncated figure (ADR 0266 and 0270).
+- **A formula with many calculations nested inside each other is not computed in the source.** Both
+  databases accept 63 nested `SELECT`s. A long sum does not use them up; more than about eight
+  products inside one another does.
+- **`UPPER`, `LOWER` and the dates of an instant in another time zone** are not computed in the
+  source.
+- **Keep MariaDB patched.** Some versions miscalculate something that formulas use. The connector
+  checks the server before the first formula, and on those versions the formula fails and says why.
+  10.11.10, 11.4.4 and anything newer in those two series work; the other versions tested are listed
+  in ADR 0270.

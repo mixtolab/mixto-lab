@@ -1,6 +1,5 @@
 "use client";
 
-import type { TestReport } from "@mixto/connectors";
 import { useRouter } from "next/navigation";
 import { useMessages, useTranslations } from "next-intl";
 import { type ChangeEvent, type ReactNode, useEffect, useRef, useState } from "react";
@@ -9,6 +8,7 @@ import { buttonPrimary, buttonSecondary } from "@/components/state-panel";
 import { callApi } from "@/lib/api-client";
 import {
   type ApiProblem,
+  type ConnectionTestReport,
   errorsByField,
   type FormDefinition,
   type FormField,
@@ -17,6 +17,7 @@ import {
   groupFields,
   initialValues,
   isTestReport,
+  leavesUnencrypted,
   minutesToWait,
   secretsToRewrite,
   toConfig,
@@ -96,7 +97,7 @@ export function ConnectionForm({
   const [cleared, setCleared] = useState<ReadonlySet<string>>(new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [banner, setBanner] = useState<Banner>(null);
-  const [report, setReport] = useState<TestReport | null>(null);
+  const [report, setReport] = useState<ConnectionTestReport | null>(null);
   const [busy, setBusy] = useState<"save" | "test" | null>(null);
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
@@ -263,13 +264,18 @@ export function ConnectionForm({
       : isStored
         ? t("form.secretStored")
         : field.help;
+    const unencrypted = leavesUnencrypted(field, values);
+    const described = describedBy(id, error, hint);
     const common = {
       id,
       // Un secreto no lleva nombre: si el navegador enviara el formulario por su cuenta, antes
       // de que cargue el código de la página, lo pondría en la dirección.
       ...(field.kind === "secret" ? {} : { name: field.key }),
       disabled: busy !== null || nameOnly || dropped,
-      ...describedBy(id, error, hint),
+      ...described,
+      ...(unencrypted
+        ? { "aria-describedby": [described["aria-describedby"], `${id}-warning`].join(" ").trim() }
+        : {}),
     };
     let control: ReactNode;
     switch (field.kind) {
@@ -350,6 +356,12 @@ export function ConnectionForm({
         <Field id={id} label={field.label} hint={hint} error={error}>
           {control}
         </Field>
+        {/* La zona existe siempre: así un lector de pantalla anuncia el aviso cuando aparece. */}
+        {field.options.some((option) => option.unencrypted) ? (
+          <p id={`${id}-warning`} role="status" className="text-body text-warning empty:hidden">
+            {unencrypted ? t("form.unencrypted") : null}
+          </p>
+        ) : null}
         {isStored && !field.required ? (
           <label className="flex items-center gap-2 text-body">
             <input

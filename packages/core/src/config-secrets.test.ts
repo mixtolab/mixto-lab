@@ -19,8 +19,8 @@ const INVENTORY = readFileSync(
   "utf8",
 );
 
-const SECRETS_HEADING = "## Secretos de la configuración";
-const PLAIN_HEADING = "## Variables de la configuración que no son secretas";
+const SECRETS_HEADING = "## Configuration secrets";
+const PLAIN_HEADING = "## Configuration variables that are not secret";
 /** Las columnas de la tabla de secretos, después del nombre: algoritmo, lugar y rotación. */
 const SECRET_COLUMNS = 3;
 
@@ -189,7 +189,7 @@ describe("el inventario de llaves", () => {
         "S3_SECRET_ACCESS_KEY",
       ]),
     );
-    expect(INVENTORY).toContain("Claves de los roles de lectura del almacén");
+    expect(INVENTORY).toContain("Passwords of the store's read roles");
   });
 });
 
@@ -223,8 +223,8 @@ describe("la regla del inventario, con cada falla armada a propósito", () => {
       "NUEVA_API_TOKEN: su nombre dice que es un secreto y config.ts no la declara con markSecret",
     );
     const named = INVENTORY.replace(
-      "## Variables de la configuración que no son secretas",
-      "## Secretos de la configuración (otro)\n\n## Variables de la configuración que no son secretas",
+      "## Configuration variables that are not secret",
+      "## Configuration secrets (another)\n\n## Configuration variables that are not secret",
     ).replace("- `APP_URL`", "- `APP_URL`, `NUEVA_API_TOKEN`");
     expect(inventoryProblems({ ...base(), read, inventory: named })).toContain(
       "NUEVA_API_TOKEN: su nombre dice que es un secreto y config.ts no la declara con markSecret",
@@ -340,7 +340,7 @@ describe("la marca de secreto", () => {
 });
 
 describe("retirar la llave vieja", () => {
-  const rotation = INVENTORY.slice(INVENTORY.indexOf("## Rotar la llave maestra"));
+  const rotation = INVENTORY.slice(INVENTORY.indexOf("## Rotating the master key"));
 
   it("se decide mirando la base, no la falta de una fila de auditoría", () => {
     // La consulta que dice qué queda con cada llave, y la de las consultas en cola.
@@ -348,13 +348,13 @@ describe("retirar la llave vieja", () => {
     expect(rotation).toContain("from query_job");
     // Un espacio sin fila puede tener secretos con la llave vieja (el lote no le llegó, o los
     // suyos solo fallan): el inventario no puede decir que no tenía nada que cambiar.
-    expect(rotation).not.toContain("no había nada que cambiar no tiene fila");
+    expect(rotation).not.toMatch(/nothing to (change|reseal|rotate)/);
   });
 
   it("el inventario nombra cada lugar donde vive algo sellado con la llave maestra", () => {
     const stored = INVENTORY.slice(
-      INVENTORY.indexOf("## Llaves derivadas y secretos guardados"),
-      INVENTORY.indexOf("## Rotar la llave maestra"),
+      INVENTORY.indexOf("## Derived keys and stored secrets"),
+      INVENTORY.indexOf("## Rotating the master key"),
     );
     for (const place of ["connection_secret", "app_setting", "query_job"]) {
       expect(stored).toContain(place);

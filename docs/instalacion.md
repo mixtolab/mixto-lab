@@ -1,605 +1,608 @@
-# Guía de instalación
+# Installation guide
 
-F0, tarea 16. Fecha: 2026-11-17.
+There are three ways to install Mixto Lab. Choose one:
 
-Hay tres formas de instalar Mixto Lab. Elige una:
+| Way                                       | What it is for                                                                                        | Guide                                                |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| **Server mode with Docker** (recommended) | A machine of your own. One command gives you HTTPS, two instances, scheduled tasks and a daily backup | [despliegue/servidor.md](despliegue/servidor.md)     |
+| **Serverless mode**                       | A functions platform with no resident process                                                         | [despliegue/serverless.md](despliegue/serverless.md) |
+| **By hand, from the code**                | Development, or a machine where Docker cannot be used                                                 | This page, from "What you need"                      |
 
-| Forma                                      | Para qué                                                                                        | Guía                                                 |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| **Modo servidor con Docker** (recomendada) | Una máquina propia. Un comando deja HTTPS, dos instancias, tareas programadas y respaldo diario | [despliegue/servidor.md](despliegue/servidor.md)     |
-| **Modo serverless**                        | Una plataforma de funciones sin proceso residente                                               | [despliegue/serverless.md](despliegue/serverless.md) |
-| **A mano, desde el código**                | Desarrollo, o una máquina donde no se puede usar Docker                                         | Esta página, desde "Qué necesitas"                   |
-
-Para restaurar un respaldo o volver a la versión anterior tras una actualización fallida:
+To restore a backup or go back to the previous version after a failed upgrade:
 [despliegue/restaurar.md](despliegue/restaurar.md).
 
-El resto de esta página es la instalación a mano: deja Mixto Lab andando en una máquina, desde el
-código.
+The rest of this page is the installation by hand: it leaves Mixto Lab running on one machine, from
+the code.
 
-## Qué necesitas
+## What you need
 
-- Una máquina con **Node.js 24** y **pnpm 10** (`corepack enable`).
-- **Postgres 16 o superior**, con una base vacía y un usuario que pueda crear tablas en ella. La
-  conexión para migrar tiene que ser directa a Postgres, no por un intermediario que reparte
-  conexiones: si el proceso que migra muere, la base lo nota y suelta el turno solo si la conexión
-  es directa (ADR 0054).
-- Ese usuario necesita además **poder crear roles** (`CREATEROLE`, o ser superusuario, como el
-  de la base del modo servidor). Con eso la app crea, para cada conexión de archivos o
-  planillas, un rol que solo puede leer las tablas que esa conexión copió (el almacén de
-  materialización, ADR 0033 y 0064). Los roles se llaman `mixto_reader_…`, los esquemas de esas
-  tablas `mixto_data_…`, y la app los mantiene sola: no se tocan a mano. Sin el permiso, todo lo
-  demás anda y lo que necesita el almacén avisa que no está disponible. Esos roles entran con su
-  clave por la misma dirección de `DATABASE_URL`, así que la base tiene que aceptar claves
-  (`scram-sha-256` en `pg_hba.conf`, lo de siempre) para cualquier usuario de esa base.
-- Un lugar donde guardar archivos: una carpeta del disco, o un almacenamiento con protocolo S3.
-- Alguien que llame cada minuto a la dirección de tareas (ver más abajo).
+- A machine with **Node.js 24** and **pnpm 10** (`corepack enable`).
+- **Postgres 16 or later**, with an empty database and a user that can create tables in it. The
+  connection used to migrate has to go straight to Postgres, not through a connection pooler: if the
+  migrating process dies, the database notices and releases its turn only if the connection is
+  direct (ADR 0054).
+- That user also needs to be able to **create roles** (`CREATEROLE`, or be a superuser, like the
+  database user in server mode). With it, for each file or spreadsheet connection, the app creates a
+  role that can only read the tables that connection copied (the materialization store, ADR 0033 and
+  0064). The roles are called `mixto_reader_…`, the schemas of those tables `mixto_data_…`, and the
+  app maintains them on its own: do not touch them by hand. Without this permission everything else
+  works, and whatever needs the store reports that it is unavailable. Those roles sign in with their
+  own password at the same address as `DATABASE_URL`, so the database has to accept passwords
+  (`scram-sha-256` in `pg_hba.conf`, the usual setup) for any user of that database.
+- A place to keep files: a folder on disk, or storage that speaks the S3 protocol.
+- Something that calls the tasks address every minute (see below).
 
-Nada más: ni Redis, ni correo, ni un proveedor de identidad. Esas piezas son opcionales.
+Nothing else: no Redis, no email, no identity provider. Those pieces are optional.
 
-## 1. Traer el código y construirlo
+## 1. Get the code and build it
 
 ```
-git clone <dirección de este repositorio> mixto-lab
+git clone <address of this repository> mixto-lab
 cd mixto-lab
 pnpm install --frozen-lockfile
 pnpm build
 ```
 
-## 2. Escribir la configuración
+## 2. Write the configuration
 
-La app lee su configuración de variables de entorno y **se niega a arrancar** si falta una o tiene
-un valor inválido: el aviso nombra cada variable con problema. Estas son las obligatorias:
+The app reads its configuration from environment variables and **refuses to start** if one is
+missing or has an invalid value: the message names every variable with a problem. These are the
+required ones:
 
-| Variable       | Qué es                                                                                                    |
-| -------------- | --------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL` | Dirección de la base, `postgres://usuario:clave@servidor:5432/base`                                       |
-| `APP_URL`      | Dirección con la que la gente abre la app, con `http://` o `https://` y sin ruta                          |
-| `AUTH_SECRET`  | Texto al azar de al menos 32 caracteres. Firma las sesiones                                               |
-| `TICK_SECRET`  | Otro texto al azar de al menos 32 caracteres, distinto del anterior. Autoriza las tareas                  |
-| `MASTER_KEY`   | Llave que cifra los secretos guardados: `identificador:llave`, con la llave de 32 bytes al azar en base64 |
-| `FILES_DIR`    | Carpeta de archivos, si `FILES_DRIVER=disk` (el valor por defecto)                                        |
+| Variable       | What it is                                                                                           |
+| -------------- | ---------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL` | Address of the database, `postgres://user:password@server:5432/database`                             |
+| `APP_URL`      | Address people use to open the app, with `http://` or `https://` and no path                         |
+| `AUTH_SECRET`  | Random text of at least 32 characters. Signs the sessions                                            |
+| `TICK_SECRET`  | Another random text of at least 32 characters, different from the previous one. Authorizes the tasks |
+| `MASTER_KEY`   | Key that encrypts the saved secrets: `identifier:key`, with a random 32-byte key in base64           |
+| `FILES_DIR`    | Files folder, if `FILES_DRIVER=disk` (the default)                                                   |
 
-Para generar los textos al azar:
+To generate the random texts:
 
 ```
-openssl rand -base64 32        # AUTH_SECRET y TICK_SECRET (uno cada uno)
-echo "principal:$(openssl rand -base64 32)"   # MASTER_KEY
+openssl rand -base64 32        # AUTH_SECRET and TICK_SECRET (one each)
+echo "main:$(openssl rand -base64 32)"   # MASTER_KEY
 ```
 
-Los tres tienen que ser distintos entre sí. Opcionales, con su valor por defecto:
+All three have to be different from each other. Optional ones, with their default:
 
-| Variable                                                                              | Por defecto                                                 | Para qué                                                                                                                                                                                                                                                                                                                                                  |
-| ------------------------------------------------------------------------------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_POOL_MAX`                                                                   | 10                                                          | Conexiones a la base por instancia con el usuario de la app, y otras tantas como mucho para leer el almacén de materialización: el doble en total                                                                                                                                                                                                         |
-| `DATABASE_CONNECT_TIMEOUT_SECONDS`                                                    | 10                                                          | Segundos que se espera una conexión a la base, libre o nueva. Pasado eso, lo que la pidió falla con un error a la vista                                                                                                                                                                                                                                   |
-| `DATABASE_QUERY_TIMEOUT_SECONDS`, `DATABASE_LONG_QUERY_TIMEOUT_SECONDS`               | 30, 900                                                     | Segundos por sentencia a la base: lo corto (las peticiones) y lo largo (tareas y cargas del almacén). La que vence falla y se le pide a la base que la corte; si el pedido no llega, una sentencia suelta puede quedar aplicada. El largo no baja del corto. Las migraciones, sin plazo                                                                   |
-| `DATABASE_KEEPALIVE_SECONDS`                                                          | 30                                                          | Segundos sin tráfico antes de que cada conexión a la base mande su primera señal de vida, para notar una red cortada                                                                                                                                                                                                                                      |
-| `RUN_MODE`                                                                            | `server`                                                    | `serverless` si no hay proceso residente                                                                                                                                                                                                                                                                                                                  |
-| `INSTANCE_COUNT`                                                                      | 1                                                           | Cuántas instancias corren. Con más de una, la caché no puede ser `memory`                                                                                                                                                                                                                                                                                 |
-| `CACHE_DRIVER`                                                                        | `postgres`                                                  | `memory`, `postgres` o `redis`. Con `redis`, pide `REDIS_URL` (ver "La caché en Redis", más abajo)                                                                                                                                                                                                                                                        |
-| `REDIS_URL`                                                                           | vacío                                                       | Dirección de Redis si `CACHE_DRIVER=redis`: `redis://[usuario:clave@]servidor[:puerto][/base]`, o `rediss://` si va cifrada. Lleva la clave: la app nunca la escribe en el registro ni en un error                                                                                                                                                        |
-| `REDIS_CONNECT_TIMEOUT_SECONDS`, `REDIS_COMMAND_TIMEOUT_SECONDS`                      | 10, 3                                                       | Segundos que se espera la conexión a Redis y la respuesta de cada comando. Pasado el plazo, la operación falla con un error a la vista y esa conexión se cierra                                                                                                                                                                                           |
-| `REDIS_KEEPALIVE_SECONDS`                                                             | 30                                                          | Segundos sin tráfico antes de que cada conexión a Redis mande su primera señal de vida, para notar una red cortada                                                                                                                                                                                                                                        |
-| `FILES_DRIVER`                                                                        | `disk`                                                      | `s3` para un almacenamiento con protocolo S3; pide `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` y `S3_SECRET_ACCESS_KEY`                                                                                                                                                                                                                   |
-| `PLAINTEXT_NETWORKS`                                                                  | vacío                                                       | Con quién aceptas hablar sin cifrar, además de esta máquina; ver "Cómo viaja cada conexión"                                                                                                                                                                                                                                                               |
-| `S3_URL_STYLE`                                                                        | `path`                                                      | `virtual` si el servicio pone el contenedor en el nombre del servidor                                                                                                                                                                                                                                                                                     |
-| `LOG_LEVEL`                                                                           | `info`                                                      | Nivel del registro, que sale en JSON con un identificador por petición                                                                                                                                                                                                                                                                                    |
-| `CLIENT_IP_HEADER` y `TRUSTED_PROXIES`                                                | vacío                                                       | La cabecera en la que el intermediario pone la dirección de quien pide, y en quién confiar si la encadena. Obligatoria en serverless. Sin ella, el límite por dirección no existe (entrada con contraseña, recuperación, inicio y vuelta del proveedor). Ver "El límite de peticiones", más abajo                                                         |
-| `SESSION_MAX_AGE_HOURS`                                                               | 720                                                         | Horas que vive como máximo una sesión desde que se entró, aunque se use a diario. Pasado eso hay que volver a entrar (ADR 0112)                                                                                                                                                                                                                           |
-| `SESSION_MAX_PER_ACCOUNT`                                                             | 10                                                          | Sesiones abiertas a la vez por cuenta. Al entrar una vez más, se cierra la usada hace más tiempo                                                                                                                                                                                                                                                          |
-| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`                                 | vacío                                                       | Entrar con un proveedor de identidad. Las tres o ninguna; ver más abajo                                                                                                                                                                                                                                                                                   |
-| `OIDC_NAME`, `OIDC_SCOPES`                                                            | genérico, `openid email profile`                            | Texto del botón y permisos que se piden al proveedor                                                                                                                                                                                                                                                                                                      |
-| `OIDC_CALLBACK_MAX_PER_FLOW`                                                          | 3                                                           | Veces que sirve una misma cookie de flujo en la vuelta del proveedor de identidad (vive diez minutos). Pasado el tope, la vuelta no llega al proveedor (ADR 0125). Entre 1 y 20                                                                                                                                                                           |
-| `OIDC_CALLBACK_MAX_FAILURES_PER_ADDRESS`, `OIDC_CALLBACK_MAX_FAILURES`                | 20, 200                                                     | Vueltas del proveedor que no terminaron en entrada que se aceptan en 15 minutos por dirección de origen (solo con `CLIENT_IP_HEADER`) y entre todas. Una entrada que sale bien no gasta cupo. El segundo tiene que ser mayor que el primero, o la app no arranca. Ver "El límite de peticiones", más abajo                                                |
-| `OIDC_START_MAX_PER_ADDRESS`                                                          | 30                                                          | Entradas con proveedor que una misma dirección puede empezar en 15 minutos (solo con `CLIENT_IP_HEADER`). Un inicio que termina en entrada no gasta cupo (ADR 0133). Entre 1 y 10000                                                                                                                                                                      |
-| `OIDC_DISCOVERY_RETRY_SECONDS`                                                        | 30                                                          | Segundos que la app recuerda que el proveedor no entregó su configuración antes de volver a preguntarle (ADR 0133). Entre 1 y 3600                                                                                                                                                                                                                        |
-| `CONNECTION_TEST_MAX_PER_PERSON`                                                      | 60                                                          | Pruebas de conexión por hora de una misma persona, guardadas y borradores sumadas, en todos sus espacios. Crear una conexión y cambiar su destino o su clave también cuentan                                                                                                                                                                              |
-| `CONNECTION_TEST_MAX_PER_PERSON_AND_CONNECTION`, `CONNECTION_TEST_MAX_PER_CONNECTION` | 20, 60                                                      | Pruebas por hora de una persona a una misma conexión guardada, y de todas las personas a esa conexión. El segundo tiene que ser mayor que el primero                                                                                                                                                                                                      |
-| `CONNECTION_DRAFT_MAX_PER_PERSON`, `CONNECTION_DRAFT_MAX_PER_WORKSPACE`               | 30, 90                                                      | Borradores de prueba (datos que todavía no se guardan) por hora de una persona, en todos sus espacios, y de todo un espacio. El segundo tiene que ser mayor que el primero                                                                                                                                                                                |
-| `SMTP_HOST`, `MAIL_FROM`                                                              | vacío                                                       | Envío de correo. Los dos o ninguno; ver más abajo                                                                                                                                                                                                                                                                                                         |
-| `SMTP_PORT`, `SMTP_SECURITY`                                                          | 587, `starttls`                                             | Puerto y cifrado del servidor de correo: `starttls`, `tls` o `none`                                                                                                                                                                                                                                                                                       |
-| `SMTP_USER`, `SMTP_PASSWORD`                                                          | vacío                                                       | Usuario y contraseña del servidor de correo, si los pide. Van juntos                                                                                                                                                                                                                                                                                      |
-| `MASTER_KEY_READ_ONLY`                                                                | vacío                                                       | Llaves anteriores que solo abren, mientras se rota la llave maestra                                                                                                                                                                                                                                                                                       |
-| `CONNECTOR_PRIVATE_NETWORKS`                                                          | `allow`                                                     | Si los conectores llegan a redes privadas y a esta máquina: `allow`, `deny` o una lista de rangos que sí. Ver más abajo                                                                                                                                                                                                                                   |
-| `CONNECTOR_BLOCKED_NETWORKS`                                                          | vacío                                                       | Rangos que los conectores no pueden alcanzar además, sean públicos o privados                                                                                                                                                                                                                                                                             |
-| `CONNECTOR_INSTALLATION_SERVICES`                                                     | vacío (el compose pone `app,proxy`)                         | Servicios de esta instalación que las conexiones no alcanzan nunca, además de los que salen solos de la configuración: nombre o IP, con o sin puerto. Ver más abajo                                                                                                                                                                                       |
-| `CONNECTOR_INSTALLATION_ALLOW`                                                        | vacío                                                       | Servicios de la instalación que las conexiones sí alcanzan, a propósito: `database`, `files`, `cache` o `app`. Ver más abajo                                                                                                                                                                                                                              |
-| `ENABLE_TEST_WIDGETS`                                                                 | `0`                                                         | Solo para probar la app: con `1` registra los widgets de prueba de un armado hecho con `MIXTO_BUILD_TEST_WIDGETS=1`. Una instalación real no la pone. Ver "Widgets de prueba"                                                                                                                                                                             |
-| `PORT`                                                                                | 3000                                                        | Puerto en que escucha la app (lo lee el servidor de Next). Las conexiones no llegan a la app por él                                                                                                                                                                                                                                                       |
-| `QUERY_MAX_ROWS`, `QUERY_TIMEOUT_SECONDS`                                             | 100000, 60                                                  | Filas y segundos de cada consulta, como máximo. Lo que llega al tope de filas sale truncado; lo que pasa del tiempo se corta                                                                                                                                                                                                                              |
-| `QUERY_MAX_RESULT_MB`, `QUERY_MAX_READ_GB`                                            | 50, 10                                                      | Megabytes del resultado y gigabytes que la fuente puede leer en una consulta. Una conexión o un conjunto de datos pueden bajar estos cuatro, nunca subirlos                                                                                                                                                                                               |
-| `QUERY_CACHE_DEFAULT_SECONDS`                                                         | 0 (sin caché)                                               | Segundos que vale un resultado guardado cuando ni el conjunto de datos ni su conexión eligen una política de caché. Con 0 (por defecto) todo se consulta a la fuente, como antes de la caché                                                                                                                                                              |
-| `QUERY_CACHE_MAX_AGE_HOURS`, `QUERY_CACHE_INLINE_MAX_KB`                              | 720, 256                                                    | Horas que vive como máximo un resultado guardado, también con la política manual; y kilobytes (ya comprimido) desde los que un resultado va al almacenamiento de archivos y en la caché queda solo su referencia                                                                                                                                          |
-| `AGENT_DATA_OUTPUT_DEFAULT`                                                           | `rows`                                                      | Qué recibe un agente de los datos de una conexión que no eligió su nivel. `rows`: filas, con las columnas sensibles vacías. `aggregates`: solo cifras que juntan filas. `structure`: ningún dato. Cada conexión elige el suyo en su pantalla                                                                                                              |
-| `QUERY_RUN_RETENTION_DAYS`                                                            | 90                                                          | Días que se guarda el historial de ejecuciones; la limpieza horaria borra lo más viejo                                                                                                                                                                                                                                                                    |
-| `UPLOAD_MAX_MB`, `MATERIALIZATION_MAX_ROWS`                                           | 200, 5000000                                                | Megabytes de cada archivo que sube una persona y filas que puede tener una tabla cargada desde un archivo. Se suben por trozos de 4 MB                                                                                                                                                                                                                    |
-| `SAVED_DATASET_MAX_ROWS`, `SAVED_DATASET_MAX_MB`                                      | 5000000, 2048                                               | Filas y megabytes que puede tener la copia de un dataset guardado. Es el techo: cada dataset puede pedir menos. Pasarse hace fallar el refresco y se sigue leyendo la copia anterior                                                                                                                                                                      |
-| `SAVED_DATASETS_WORKSPACE_MAX_MB`                                                     | 10240                                                       | Megabytes que pueden ocupar juntas las copias en uso de un espacio. Mientras se refresca una, la nueva y la anterior ocupan disco a la vez, así que deja libre al menos lo que pese la copia más grande                                                                                                                                                   |
-| `QUERY_MAX_CONCURRENT`                                                                | 4                                                           | Consultas que corren a la vez contra una misma conexión, sumando todas las instancias. Cada conexión puede bajarlo (pantalla de la conexión), nunca subirlo                                                                                                                                                                                               |
-| `QUERY_QUEUE_MAX`, `QUERY_QUEUE_WAIT_SECONDS`                                         | 16, 30                                                      | Las que no caben esperan su turno: a lo más tantas esperando por conexión y tantos segundos cada una. Pasado eso responden «demasiadas peticiones» (429)                                                                                                                                                                                                  |
-| `QUERY_MAX_PER_PERSON`                                                                | 6                                                           | Consultas de primer plano que puede tener corriendo una misma persona, sumando todas sus conexiones y todas las instancias. En una conexión de tope 3 o más, una persona ocupa a lo más el tope menos 1: siempre queda un lugar para otra. Un valor mayor que el tope de la conexión no es un error: manda el menor                                       |
-| `QUERY_QUEUE_PER_PERSON`                                                              | 8                                                           | Cuántas consultas de una persona pueden esperar en la cola de una conexión. Una persona no se queda con toda la cola; pasado esto, a ella sola se le responde «tienes demasiadas consultas» (429)                                                                                                                                                         |
-| `QUERY_JOBS_PER_PERSON`                                                               | 20                                                          | Consultas largas de primer plano que una persona puede tener pendientes o corriendo. Los refrescos de lo vencido y el precalentado no cuentan. Pasado esto, pedir otra responde 429                                                                                                                                                                       |
-| `MATERIALIZATION_POOL_MAX`                                                            | `DATABASE_POOL_MAX`                                         | Conexiones para leer el almacén de materialización por instancia, entre todos los espacios. Sin valor, las del pool de la base                                                                                                                                                                                                                            |
-| `MATERIALIZATION_POOL_MAX_PER_SPACE`                                                  | la mitad del anterior, hacia arriba (mínimo 1)              | Cuántas de esas conexiones puede tener un solo espacio: ningún espacio ocupa todas las de una instancia. Mayor que el total no es un error: manda el total                                                                                                                                                                                                |
-| `QUERY_JOB_TIMEOUT_SECONDS`                                                           | 900                                                         | Tiempo máximo de una consulta larga, la que se pide por `queries/jobs` y corre por la cola. Aparte del de las que esperan respuesta                                                                                                                                                                                                                       |
-| `QUERY_JOB_RESULT_HOURS`                                                              | 24                                                          | Cuántas horas se guarda el resultado de una consulta larga antes de borrarlo                                                                                                                                                                                                                                                                              |
-| `INSTALLATION_SIZE`                                                                   | `small`                                                     | La talla de la instalación: `small`, `medium` o `large` ([metas de tamaño](metas-de-tamano.md)). De ella salen los valores de fábrica de las tres de abajo                                                                                                                                                                                                |
-| `SHAPE_WORKERS`, `SHAPE_WORKER_MEMORY_MB`                                             | los de la talla: 1 y 256 en la chica, 2 y 1024 en las otras | Hilos que calculan las formas de las páginas a la vez, en cada instancia, y el tope de memoria de cada uno en MiB (mínimo 128). Más hilos o más memoria por hilo piden más memoria en la máquina: con los de la talla, la forma más pesada cabe en lo que la talla le deja a la app ([ADR 0175](adr/0175-las-formas-corren-en-hilos.md))                  |
-| `SHAPE_ROWS_MB`                                                                       | el de la talla: 96 en la chica, 768 en las otras            | Lo que pueden ocupar, sumadas, las filas de los pedidos de formas que esperan o corren, en MiB. Un pedido que no cabe recibe `rate_limited` en el acto; uno que no cabría ni solo sale con sus formas en `shape_too_heavy`. Si subes `QUERY_MAX_ROWS` o `QUERY_MAX_RESULT_MB`, súbelo también y mide ([ADR 0175](adr/0175-las-formas-corren-en-hilos.md)) |
+| Variable                                                                              | Default                                                    | What it is for                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------------------------------------------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_POOL_MAX`                                                                   | 10                                                         | Connections to the database per instance with the app's user, and at most as many again to read the materialization store: double in total                                                                                                                                                                                                                                                    |
+| `DATABASE_CONNECT_TIMEOUT_SECONDS`                                                    | 10                                                         | Seconds to wait for a database connection, idle or new. After that, whatever asked for it fails with a visible error                                                                                                                                                                                                                                                                          |
+| `DATABASE_QUERY_TIMEOUT_SECONDS`, `DATABASE_LONG_QUERY_TIMEOUT_SECONDS`               | 30, 900                                                    | Seconds per database statement: short work (requests) and long work (tasks and store loads). One that runs out fails, and the database is asked to cancel it; if that request does not arrive, a standalone statement may end up applied. The long one cannot be lower than the short one. Migrations have no time limit                                                                      |
+| `DATABASE_KEEPALIVE_SECONDS`                                                          | 30                                                         | Seconds without traffic before each database connection sends its first keepalive, to notice a broken network                                                                                                                                                                                                                                                                                 |
+| `RUN_MODE`                                                                            | `server`                                                   | `serverless` if there is no resident process                                                                                                                                                                                                                                                                                                                                                  |
+| `INSTANCE_COUNT`                                                                      | 1                                                          | How many instances run. With more than one, the cache cannot be `memory`                                                                                                                                                                                                                                                                                                                      |
+| `CACHE_DRIVER`                                                                        | `postgres`                                                 | `memory`, `postgres` or `redis`. With `redis`, it requires `REDIS_URL` (see "Caching in Redis" below)                                                                                                                                                                                                                                                                                         |
+| `REDIS_URL`                                                                           | empty                                                      | Address of Redis if `CACHE_DRIVER=redis`: `redis://[user:password@]server[:port][/database]`, or `rediss://` if it is encrypted. It contains the password: the app never writes it to the log or to an error                                                                                                                                                                                  |
+| `REDIS_CONNECT_TIMEOUT_SECONDS`, `REDIS_COMMAND_TIMEOUT_SECONDS`                      | 10, 3                                                      | Seconds to wait for the connection to Redis and for each command's answer. Past that limit, the operation fails with a visible error and that connection is closed                                                                                                                                                                                                                            |
+| `REDIS_KEEPALIVE_SECONDS`                                                             | 30                                                         | Seconds without traffic before each Redis connection sends its first keepalive, to notice a broken network                                                                                                                                                                                                                                                                                    |
+| `FILES_DRIVER`                                                                        | `disk`                                                     | `s3` for storage that speaks the S3 protocol; it requires `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`                                                                                                                                                                                                                                              |
+| `PLAINTEXT_NETWORKS`                                                                  | empty                                                      | Who you accept talking to unencrypted, besides this machine; see "How each connection travels"                                                                                                                                                                                                                                                                                                |
+| `S3_URL_STYLE`                                                                        | `path`                                                     | `virtual` if the service puts the bucket in the server name                                                                                                                                                                                                                                                                                                                                   |
+| `LOG_LEVEL`                                                                           | `info`                                                     | Level of the log, which comes out as JSON with one identifier per request                                                                                                                                                                                                                                                                                                                     |
+| `CLIENT_IP_HEADER` and `TRUSTED_PROXIES`                                              | empty                                                      | The header in which the proxy puts the requester's address, and whom to trust if it chains addresses. Required in serverless. Without it, there is no per-address limit (password sign-in, recovery, provider start and callback). See "Rate limits" below                                                                                                                                    |
+| `SESSION_MAX_AGE_HOURS`                                                               | 720                                                        | Maximum hours a session lives from sign-in, even if it is used daily. After that you have to sign in again (ADR 0112)                                                                                                                                                                                                                                                                         |
+| `SESSION_MAX_PER_ACCOUNT`                                                             | 10                                                         | Sessions open at once per account. Signing in one more time closes the least recently used one                                                                                                                                                                                                                                                                                                |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`                                 | empty                                                      | Sign in with an identity provider. All three or none; see below                                                                                                                                                                                                                                                                                                                               |
+| `OIDC_NAME`, `OIDC_SCOPES`                                                            | generic, `openid email profile`                            | Text on the button and scopes requested from the provider                                                                                                                                                                                                                                                                                                                                     |
+| `OIDC_CALLBACK_MAX_PER_FLOW`                                                          | 3                                                          | Times the same flow cookie can be used on the identity provider's callback (it lives ten minutes). Past the limit, the callback does not reach the provider (ADR 0125). Between 1 and 20                                                                                                                                                                                                      |
+| `OIDC_CALLBACK_MAX_FAILURES_PER_ADDRESS`, `OIDC_CALLBACK_MAX_FAILURES`                | 20, 200                                                    | Provider callbacks that did not end in a sign-in that are accepted in 15 minutes per source address (only with `CLIENT_IP_HEADER`) and in total. A successful sign-in does not use up quota. The second has to be higher than the first, or the app does not start. See "Rate limits" below                                                                                                   |
+| `OIDC_START_MAX_PER_ADDRESS`                                                          | 30                                                         | Provider sign-ins that one address can start in 15 minutes (only with `CLIENT_IP_HEADER`). A start that ends in a sign-in does not use up quota (ADR 0133). Between 1 and 10000                                                                                                                                                                                                               |
+| `OIDC_DISCOVERY_RETRY_SECONDS`                                                        | 30                                                         | Seconds the app remembers that the provider did not deliver its configuration before asking again (ADR 0133). Between 1 and 3600                                                                                                                                                                                                                                                              |
+| `CONNECTION_TEST_MAX_PER_PERSON`                                                      | 60                                                         | Connection tests per hour by one person, saved ones and drafts together, across all their workspaces. Creating a connection and changing its destination or password also count                                                                                                                                                                                                               |
+| `CONNECTION_TEST_MAX_PER_PERSON_AND_CONNECTION`, `CONNECTION_TEST_MAX_PER_CONNECTION` | 20, 60                                                     | Tests per hour by one person on the same saved connection, and by everyone on that connection. The second has to be higher than the first                                                                                                                                                                                                                                                     |
+| `CONNECTION_DRAFT_MAX_PER_PERSON`, `CONNECTION_DRAFT_MAX_PER_WORKSPACE`               | 30, 90                                                     | Draft tests (of details not saved yet) per hour by one person, across all their workspaces, and by a whole workspace. The second has to be higher than the first                                                                                                                                                                                                                              |
+| `SMTP_HOST`, `MAIL_FROM`                                                              | empty                                                      | Sending email. Both or neither; see below                                                                                                                                                                                                                                                                                                                                                     |
+| `SMTP_PORT`, `SMTP_SECURITY`                                                          | 587, `starttls`                                            | Port and encryption of the mail server: `starttls`, `tls` or `none`                                                                                                                                                                                                                                                                                                                           |
+| `SMTP_USER`, `SMTP_PASSWORD`                                                          | empty                                                      | User and password of the mail server, if it asks for them. They go together                                                                                                                                                                                                                                                                                                                   |
+| `MASTER_KEY_READ_ONLY`                                                                | empty                                                      | Earlier keys that only open, while the master key is being rotated                                                                                                                                                                                                                                                                                                                            |
+| `CONNECTOR_PRIVATE_NETWORKS`                                                          | `allow`                                                    | Whether connectors can reach private networks and this machine: `allow`, `deny` or a list of ranges that they can. See below                                                                                                                                                                                                                                                                  |
+| `CONNECTOR_BLOCKED_NETWORKS`                                                          | empty                                                      | Ranges that connectors additionally cannot reach, public or private                                                                                                                                                                                                                                                                                                                           |
+| `CONNECTOR_INSTALLATION_SERVICES`                                                     | empty (the compose file sets `app,proxy`)                  | Services of this installation that connections never reach, besides those taken automatically from the configuration: name or IP, with or without a port. See below                                                                                                                                                                                                                           |
+| `CONNECTOR_INSTALLATION_ALLOW`                                                        | empty                                                      | Services of the installation that connections can reach, on purpose: `database`, `files`, `cache` or `app`. See below                                                                                                                                                                                                                                                                         |
+| `ENABLE_TEST_WIDGETS`                                                                 | `0`                                                        | Only for testing the app: `1` registers the test widgets of a build made with `MIXTO_BUILD_TEST_WIDGETS=1`. A real installation does not set it. See "Test widgets"                                                                                                                                                                                                                           |
+| `PORT`                                                                                | 3000                                                       | Port the app listens on (read by the Next server). Connections cannot reach the app through it                                                                                                                                                                                                                                                                                                |
+| `QUERY_MAX_ROWS`, `QUERY_TIMEOUT_SECONDS`                                             | 100000, 60                                                 | Rows and seconds of each query, at most. What reaches the row limit comes out truncated; what exceeds the time is cut off                                                                                                                                                                                                                                                                     |
+| `QUERY_MAX_RESULT_MB`, `QUERY_MAX_READ_GB`                                            | 50, 10                                                     | Megabytes of the result and gigabytes the source may read in one query. A connection or a dataset can lower these four, never raise them                                                                                                                                                                                                                                                      |
+| `QUERY_CACHE_DEFAULT_SECONDS`                                                         | 0 (no cache)                                               | Seconds a saved result is valid when neither the dataset nor its connection chooses a cache policy. With 0 (the default) everything is queried at the source, as before there was a cache                                                                                                                                                                                                     |
+| `QUERY_CACHE_MAX_AGE_HOURS`, `QUERY_CACHE_INLINE_MAX_KB`                              | 720, 256                                                   | Maximum hours a saved result lives, also under the manual policy; and kilobytes (already compressed) from which a result goes to file storage and only its reference stays in the cache                                                                                                                                                                                                       |
+| `AGENT_DATA_OUTPUT_DEFAULT`                                                           | `rows`                                                     | What an agent receives of the data of a connection that has not chosen its level. `rows`: rows, with the sensitive columns empty. `aggregates`: only figures that combine rows. `structure`: no data. Each connection chooses its own on its screen                                                                                                                                           |
+| `QUERY_RUN_RETENTION_DAYS`                                                            | 90                                                         | Days the run history is kept; the hourly cleanup deletes anything older                                                                                                                                                                                                                                                                                                                       |
+| `UPLOAD_MAX_MB`, `MATERIALIZATION_MAX_ROWS`                                           | 200, 5000000                                               | Megabytes of each file a person uploads and rows a table loaded from a file can have. Files are uploaded in 4 MB chunks                                                                                                                                                                                                                                                                       |
+| `SAVED_DATASET_MAX_ROWS`, `SAVED_DATASET_MAX_MB`                                      | 5000000, 2048                                              | Rows and megabytes the copy of a saved dataset can have. This is the ceiling: each dataset can ask for less. Going over makes the refresh fail, and the previous copy is still read                                                                                                                                                                                                           |
+| `SAVED_DATASETS_WORKSPACE_MAX_MB`                                                     | 10240                                                      | Megabytes that a workspace's copies in use can take up together. While one is being refreshed, the new and the previous one take up disk at the same time, so leave free at least as much as the largest copy weighs                                                                                                                                                                          |
+| `QUERY_MAX_CONCURRENT`                                                                | 4                                                          | Queries that run at once against the same connection, across all instances. Each connection can lower it (on the connection's screen), never raise it                                                                                                                                                                                                                                         |
+| `QUERY_QUEUE_MAX`, `QUERY_QUEUE_WAIT_SECONDS`                                         | 16, 30                                                     | Queries that do not fit wait their turn: at most this many waiting per connection, and this many seconds each. Past that they answer "too many requests" (429)                                                                                                                                                                                                                                |
+| `QUERY_MAX_PER_PERSON`                                                                | 6                                                          | Foreground queries one person can have running, across all their connections and all instances. On a connection with a limit of 3 or more, one person takes up at most the limit minus 1: there is always a slot left for someone else. A value higher than the connection's limit is not an error: the lower one wins                                                                        |
+| `QUERY_QUEUE_PER_PERSON`                                                              | 8                                                          | How many of one person's queries can wait in a connection's queue. One person never takes the whole queue; past this, only that person is told "you have too many queries" (429)                                                                                                                                                                                                              |
+| `QUERY_JOBS_PER_PERSON`                                                               | 20                                                         | Foreground long queries one person can have pending or running. Refreshes of expired results and prewarming do not count. Past this, asking for another answers 429                                                                                                                                                                                                                           |
+| `MATERIALIZATION_POOL_MAX`                                                            | `DATABASE_POOL_MAX`                                        | Connections to read the materialization store per instance, across all workspaces. Without a value, the database pool's                                                                                                                                                                                                                                                                       |
+| `MATERIALIZATION_POOL_MAX_PER_SPACE`                                                  | half of the previous one, rounded up (minimum 1)           | How many of those connections a single workspace can have: no workspace takes all of an instance's. Higher than the total is not an error: the total wins                                                                                                                                                                                                                                     |
+| `QUERY_JOB_TIMEOUT_SECONDS`                                                           | 900                                                        | Maximum time of a long query, the kind requested through `queries/jobs` and run by the queue. Separate from the limit for queries that wait for an answer                                                                                                                                                                                                                                     |
+| `QUERY_JOB_RESULT_HOURS`                                                              | 24                                                         | How many hours the result of a long query is kept before it is deleted                                                                                                                                                                                                                                                                                                                        |
+| `INSTALLATION_SIZE`                                                                   | `small`                                                    | The installation's size: `small`, `medium` or `large` ([size targets](metas-de-tamano.md), in Spanish for now). It determines the default values of the three below                                                                                                                                                                                                                           |
+| `SHAPE_WORKERS`, `SHAPE_WORKER_MEMORY_MB`                                             | the size's: 1 and 256 for small, 2 and 1024 for the others | Threads that compute the pages' shapes at the same time, in each instance, and the memory cap of each one in MiB (minimum 128). More threads, or more memory per thread, need more memory on the machine: with the size's values, the heaviest shape fits in what the size leaves for the app ([ADR 0175](adr/0175-las-formas-corren-en-hilos.md))                                            |
+| `SHAPE_ROWS_MB`                                                                       | the size's: 96 for small, 768 for the others               | What the rows of the shape requests that are waiting or running can take up, added together, in MiB. A request that does not fit gets `rate_limited` immediately; one that would not fit even on its own returns its shapes as `shape_too_heavy`. If you raise `QUERY_MAX_ROWS` or `QUERY_MAX_RESULT_MB`, raise this one too and measure ([ADR 0175](adr/0175-las-formas-corren-en-hilos.md)) |
 
-**En la talla chica no todo resultado de fábrica admite formas.** Los topes de las consultas
-(`QUERY_MAX_ROWS` 100.000, `QUERY_MAX_RESULT_MB` 50) dejan pasar resultados cuyas filas ocupan en
-la memoria del proceso más que los 96 MiB de `SHAPE_ROWS_MB` de la chica. Lo que cuenta no son los
-bytes del resultado sino lo que ocupan sus valores en la memoria (`resultMemoryBytes`): cada número
-pesa su caja aunque en el resultado sea corto. Por ejemplo, 100.000 filas de 50 números ocupan 37
-MiB de JSON y pesan 151 MiB: sus formas salen con `shape_too_heavy` (`limit: "rows"`) sin
-calcularse, y la página muestra ese error en esos widgets. En la chica entran unas 63.000 filas de
-ese ancho; 100.000 filas de unas 8 columnas mezcladas, aunque lleguen a los 50 MiB, sí entran (pesan
-90). Para que entren todas, usa la talla mediana o sube `SHAPE_ROWS_MB` midiendo antes (ADR 0175 y
-[ADR 0189](adr/0189-el-motor-de-forma-trabaja-por-columnas.md)).
+**In the small size, not every result within the default limits can have shapes.** The query limits
+(`QUERY_MAX_ROWS` 100,000, `QUERY_MAX_RESULT_MB` 50) let through results whose rows take up more of
+the process's memory than the small size's 96 MiB of `SHAPE_ROWS_MB`. What counts is not the bytes
+of the result but what its values take up in memory (`resultMemoryBytes`): each number weighs as
+much as its box even if it is short in the result. For example, 100,000 rows of 50 numbers take up
+37 MiB of JSON and weigh 151 MiB: their shapes come back as `shape_too_heavy` (`limit: "rows"`)
+without being computed, and the page shows that error in those widgets. In the small size, about
+63,000 rows of that width fit; 100,000 rows of about 8 mixed columns, even if they reach 50 MiB, do
+fit (they weigh 90). For all of them to fit, use the medium size or raise `SHAPE_ROWS_MB`, measuring
+first (ADR 0175 and [ADR 0189](adr/0189-el-motor-de-forma-trabaja-por-columnas.md)).
 
-**Todas las instancias, con la misma configuración de concurrencia.** Los topes de arriba
-(`QUERY_MAX_CONCURRENT`, `QUERY_MAX_PER_PERSON` y la cola) los aplica cada instancia con lo que tiene
-escrito. Si dos instancias los tienen distintos, vale el más estricto de los lugares que están en
-uso (cada lugar guarda el tope con que se tomó), y la instancia que lo ve lo anota en el registro
-(`query.slots.policy_mismatch`, a lo más una vez por minuto por conexión). Pero si la instancia más
-estricta no tiene ningún lugar tomado en ese momento, la más floja no se entera de que existe: la
-fuente puede ver hasta el tope más flojo. No se pierde ni se corrompe nada; solo deja de valer
-«nunca más de N». Ponles a todas el mismo valor.
+**All instances with the same concurrency configuration.** Each instance applies the limits above
+(`QUERY_MAX_CONCURRENT`, `QUERY_MAX_PER_PERSON` and the queue) with the values it has. If two
+instances have different ones, the strictest among the slots in use applies (each slot stores the
+limit it was taken under), and the instance that sees it notes it in the log
+(`query.slots.policy_mismatch`, at most once per minute per connection). But if the strictest
+instance has no slot taken at that moment, the looser one does not know it exists: the source may
+see up to the looser limit. Nothing is lost or corrupted; "never more than N" simply stops holding.
+Give them all the same value.
 
-**Las consultas largas con una conexión llena (ADR 0118).** En toda la instalación, a lo más una
-consulta larga entera (y una de una fuente con trabajos) le retiene un lugar a la cola directa de su
-conexión: la que va a correr en la próxima oportunidad. En modo servidor esa oportunidad es una
-corredora del propio proceso, que parte al soltarse un lugar (milisegundos; con las 8 ocupadas, cuando
-termine la primera). En serverless es la próxima llamada de tareas: un minuto con el programador de la
-plataforma, 20 segundos con el de `deploy/`. Si no corre ninguna llamada en 2 minutos, nada retiene y la
-cola directa no espera a nadie. En una conexión de un solo lugar, ese lugar puede quedar vacío,
-esperando a la consulta larga, hasta una llamada. Con el programador de la plataforma (60 s, más que
-los 30 de `QUERY_QUEUE_WAIT_SECONDS`), quien espera en la cola directa puede recibir «demasiadas
-peticiones» con la conexión vacía. Con el de 20 segundos el rato es menor, pero se suma a lo que ya
-esperaba.
+**Long queries when a connection is full (ADR 0118).** Across the whole installation, at most one
+whole long query (and one from a source with jobs) holds a slot back from its connection's direct
+queue: the one that will run at the next opportunity. In server mode that opportunity is a runner
+inside the process itself, which starts when a slot is released (milliseconds; if all 8 are busy,
+when the first one finishes). In serverless it is the next tasks call: one minute with the
+platform's scheduler, 20 seconds with the one in `deploy/`. If no call runs for 2 minutes, nothing
+is held back and the direct queue waits for nobody. On a connection with a single slot, that slot
+can stay empty, waiting for the long query, until a call comes. With the platform's scheduler (60 s,
+more than the 30 of `QUERY_QUEUE_WAIT_SECONDS`), someone waiting in the direct queue can get "too
+many requests" with the connection empty. With the 20-second one the wait is shorter, but it adds to
+what they had already waited.
 
-**La llave maestra se guarda aparte de la base.** Quien tenga la base y no la llave no puede leer
-los secretos; quien pierda la llave pierde los secretos guardados y no hay forma de recuperarlos.
-Guárdala en un gestor de secretos o en un lugar distinto de donde vive el respaldo de la base.
+**Keep the master key apart from the database.** Whoever has the database and not the key cannot
+read the secrets; whoever loses the key loses the saved secrets, and there is no way to recover
+them. Keep it in a secrets manager or somewhere other than where the database backup lives.
 
-**A qué redes llegan los conectores.** Una conexión a una fuente de datos sale desde el servidor
-de Mixto Lab, así que podría apuntar a lugares que solo ese servidor alcanza. Por eso:
+**Which networks connectors can reach.** A connection to a data source goes out from the Mixto Lab
+server, so it could point at places only that server can reach. For that reason:
 
-- Las direcciones de metadatos de nube (donde una máquina en la nube entrega sus credenciales), las
-  de enlace local y las que no se enrutan se bloquean siempre. No hay ajuste que las abra, y la
-  revisión se hace con la dirección ya resuelta, también después de cada redirección.
-- Las redes privadas, esta misma máquina y el espacio compartido de los proveedores de acceso se
-  permiten por defecto (`CONNECTOR_PRIVATE_NETWORKS=allow`), porque quien instala para sí mismo
-  suele tener sus bases en su red. Si la instalación la usan personas que no deberían ver la red
-  interna, pon `deny`, o una lista con solo los rangos donde están las bases
+- Cloud metadata addresses (where a cloud machine hands out its credentials), link-local ones and
+  non-routable ones are always blocked. No setting opens them, and the check is made on the already
+  resolved address, also after every redirect.
+- Private networks, this machine and the carrier-grade shared address space are allowed by default
+  (`CONNECTOR_PRIVATE_NETWORKS=allow`), because people who install for themselves usually have their
+  databases on their own network. If the installation is used by people who should not see the
+  internal network, set `deny`, or a list with only the ranges where the databases are
   (`CONNECTOR_PRIVATE_NETWORKS=10.20.0.0/16, fd12::/16`).
-- **Los servicios de la propia instalación no se alcanzan nunca**, diga lo que diga
-  `CONNECTOR_PRIVATE_NETWORKS` ([ADR 0121](adr/0121-los-servicios-de-la-instalacion.md)). Salen
-  solos de la configuración: la base de `DATABASE_URL` (el servidor y el puerto a los que conecta
-  el conductor), el almacén de `S3_ENDPOINT`, el Redis de `REDIS_URL`, la dirección de `APP_URL` y
-  el `PORT` en que escucha la app. Los que ninguna variable nombra se declaran en
-  `CONNECTOR_INSTALLATION_SERVICES`: nombre o IP, con o sin puerto (`proxy`, `proxy:8080`,
-  `10.0.0.5:5432`, `[fd00::5]:8080`); sin puerto, el servidor entero. El compose del modo servidor
-  ya declara `app,proxy`.
-  - Si el servicio está en una red privada o en esta máquina, se compara por la dirección ya
-    resuelta y el puerto, también tras una redirección o con otro nombre que lleva ahí. Lo que sale
-    de la configuración se bloquea solo en su puerto: en esta máquina, o en el servidor de una base,
-    puede haber otras bases tuyas.
-  - Si está en una dirección pública, se compara por nombre (sin importar mayúsculas ni el punto
-    final) y por la IP que la configuración trae escrita: en una dirección pública caben muchos
-    sitios, y bloquearla entera dejaría afuera a los que no son tuyos.
-  - Para comparar, Mixto Lab pregunta por esos nombres en cada intento de conexión a una red privada.
-    **Si un nombre no se resuelve, la conexión no pasa** y el mensaje dice de qué variable sale;
-    cuál es, lo dice el registro (`connector.installation_unresolved`), no el mensaje, que lo lee
-    quien usa la conexión. Pasa, por ejemplo, si
-    `APP_URL` usa un nombre que solo conocen los equipos de la gente y no el servidor: haz que el
-    servidor también lo resuelva, o abre `app` en `CONNECTOR_INSTALLATION_ALLOW` (el puerto en que
-    escucha la app sigue cerrado).
-- **Si tus datos están en el mismo servidor de Postgres que la app**, sus conexiones dan "That
-  destination is not allowed", con "leads to this installation's database" en el mensaje de la
-  fuente. Lo mejor es tenerlos en otro servidor o en otro puerto. Si no, pon
-  `CONNECTOR_INSTALLATION_ALLOW=database`: abre solo la base de la app, y entonces quien administra
-  conexiones puede intentar entrar con el usuario de la app (necesita su clave). Lo mismo vale para
-  `files`, `cache` y `app`. El puerto en que escucha la app y lo declarado no se abren nunca: quien no
-  quiere bloquear algo, no lo declara.
-- Mixto Lab conoce las direcciones de metadatos de uso común. Si tu proveedor entrega los metadatos
-  de la máquina en otra dirección de su red privada, súmala a `CONNECTOR_BLOCKED_NETWORKS`.
-- Los conectores salen directo desde el servidor de Mixto Lab a la dirección que se revisó. No usan
-  un intermediario de salida aunque el entorno tenga uno configurado: si la red solo deja salir
-  por un intermediario, las fuentes de afuera no se alcanzan.
+- **The installation's own services are never reachable**, whatever `CONNECTOR_PRIVATE_NETWORKS`
+  says ([ADR 0121](adr/0121-los-servicios-de-la-instalacion.md)). They are taken automatically from
+  the configuration: the database in `DATABASE_URL` (the server and port the driver connects to),
+  the store in `S3_ENDPOINT`, the Redis in `REDIS_URL`, the address in `APP_URL` and the `PORT` the
+  app listens on. The ones no variable names are declared in `CONNECTOR_INSTALLATION_SERVICES`: name
+  or IP, with or without a port (`proxy`, `proxy:8080`, `10.0.0.5:5432`, `[fd00::5]:8080`); without
+  a port, the whole server. The server-mode compose file already declares `app,proxy`.
+  - If the service is on a private network or on this machine, it is compared by its already
+    resolved address and its port, also behind a redirect or another name that leads there. What
+    comes from the configuration is blocked only on its own port: this machine, or a database's
+    server, may hold other databases of yours.
+  - If it is at a public address, it is compared by name (ignoring case and the trailing dot) and by
+    the IP written in the configuration: many sites can share a public address, and blocking it
+    entirely would shut out the ones that are not yours.
+  - To compare, Mixto Lab looks up those names on every attempt to connect to a private network.
+    **If a name does not resolve, the connection does not go through**, and the message says which
+    variable it comes from; which name it is appears in the log
+    (`connector.installation_unresolved`), not in the message, because the person using the
+    connection reads it. This happens, for example, if `APP_URL` uses a name that only people's
+    computers know and the server does not: make the server resolve it too, or open `app` in
+    `CONNECTOR_INSTALLATION_ALLOW` (the port the app listens on stays closed).
+- **If your data is on the same Postgres server as the app**, its connections give "That destination
+  is not allowed", with "leads to this installation's database" in the source's message. The best
+  option is to keep the data on another server or another port. Otherwise, set
+  `CONNECTOR_INSTALLATION_ALLOW=database`: it opens only the app's database, and then whoever
+  manages connections can try to sign in with the app's user (they need its password). The same goes
+  for `files`, `cache` and `app`. The port the app listens on and anything declared are never
+  opened: if you do not want something blocked, do not declare it.
+- Mixto Lab knows the commonly used metadata addresses. If your provider serves the machine's
+  metadata at another address on its private network, add it to `CONNECTOR_BLOCKED_NETWORKS`.
+- Connectors go out directly from the Mixto Lab server to the address that was checked. They do not
+  use an outbound proxy even if the environment has one configured: if the network only lets traffic
+  out through a proxy, external sources cannot be reached.
 
-### Cómo viaja cada conexión
+### How each connection travels
 
-Lo que sale de la app hacia un servicio va cifrado, salvo hacia esta misma máquina o hacia lo que tú
-declaras ([ADR 0120](adr/0120-tls-en-las-conexiones-de-la-instalacion.md)). La app no arranca
-si no se cumple, y el aviso nombra la variable.
+What the app sends to a service is encrypted, except to this same machine or to what you declare
+([ADR 0120](adr/0120-tls-en-las-conexiones-de-la-instalacion.md)). The app does not start if this is
+not met, and the message names the variable.
 
-- **El almacén S3.** `S3_ENDPOINT` con `https://` va a cualquier servidor. Con `http://` solo se
-  acepta hacia `localhost`, `127.0.0.1` o `::1`, o hacia un servidor que pongas en
-  `PLAINTEXT_NETWORKS`. La decisión se toma con el texto de la dirección: Mixto Lab nunca resuelve un
-  nombre para ver a qué red cae.
-- **`PLAINTEXT_NETWORKS`.** Nombres de servidor, IP o rangos, separados por comas. Un nombre cubre ese
-  servidor y sus subdominios (`minio.interno` cubre `bucket.minio.interno`, no `malminio.interno`);
-  una IP o un rango cubre solo las direcciones escritas como IP, y un nombre no cubre una IP. Declarar
-  un nombre es afirmar que tu red lo lleva a un lugar de confianza: si su DNS apuntara afuera, lo
-  que viaje saldría en claro. `0.0.0.0/0` lo abre todo y es lo que dice.
-- **La base, en los dos modos.** La clave del usuario de la base viaja en cada conexión. Si la base
-  está en otra máquina, `DATABASE_URL` tiene que pedir TLS y verificar el certificado del
-  servidor: **escribe `?sslmode=verify-full`**. La regla mira lo que el conductor de la base va a
-  hacer, así que también valen la variable PGSSLMODE del conductor y `ssl=true`; no valen `no-verify` ni
-  `uselibpqcompat=true` con `require`, que cifran sin comprobar con quién hablan. Una base en la
-  propia máquina (también por un socket de Unix) o en un servidor de `PLAINTEXT_NETWORKS` no lo
-  necesita; la base del compose (`db`) ya viene declarada. Se prefiere `verify-full` a `require`
-  porque en la próxima versión mayor del conductor `require` pasa a cifrar sin verificar, y la regla
-  lo rechazaría. `db:migrate` y `reset-link` revisan lo mismo antes de conectarse.
-- **Los certificados se comprueban siempre.** Con `NODE_TLS_REJECT_UNAUTHORIZED=0` la app no
-  arranca: esa variable hace que se acepte cualquier certificado en todas las conexiones. Si un
-  servidor usa tu propia autoridad de certificados, pon el archivo de su certificado en
-  `NODE_EXTRA_CA_CERTS`.
-- **Redis.** `REDIS_URL` con `redis://` solo se acepta hacia esta máquina o un servidor de
-  `PLAINTEXT_NETWORKS`; hacia otra máquina la app no arranca (ADR 0131): usa `rediss://` o declara
-  el servidor. Con el Redis del compose, declara `redis` (`PLAINTEXT_NETWORKS=redis`).
-- **Si actualizas** y tu `.env` tiene un `S3_ENDPOINT` con `http://` hacia otra máquina, la versión
-  nueva no arranca y dice por qué. Antes de actualizar, pásalo a `https://` o declara el servidor
-  en `PLAINTEXT_NETWORKS`. Si tu base está en otra máquina, agrega `?sslmode=verify-full` a
-  `DATABASE_URL` (en serverless, antes de publicar), y quita `NODE_TLS_REJECT_UNAUTHORIZED` si la
-  tenías. En modo servidor, `./install.sh` le pregunta a la versión nueva si arrancaría antes de
-  detener la que corre. Si usas el perfil `redis` del compose, suma `PLAINTEXT_NETWORKS=redis` a
-  `.env` antes de actualizar.
-- **El tramo interno del modo servidor** (programador, proxy y app, dentro de la red de Docker) va en
-  HTTP. Basta mientras todo corra en una sola máquina; ver el ADR 0120 para saber cuándo deja de valer.
+- **The S3 store.** `S3_ENDPOINT` with `https://` goes to any server. With `http://` it is only
+  accepted towards `localhost`, `127.0.0.1` or `::1`, or towards a server you put in
+  `PLAINTEXT_NETWORKS`. The decision is made on the text of the address: Mixto Lab never resolves a
+  name to see which network it falls in.
+- **`PLAINTEXT_NETWORKS`.** Server names, IPs or ranges, separated by commas. A name covers that
+  server and its subdomains (`minio.internal` covers `bucket.minio.internal`, not
+  `badminio.internal`); an IP or a range covers only addresses written as an IP, and a name does not
+  cover an IP. Declaring a name asserts that your network takes it to a trusted place: if its DNS
+  pointed outside, what travels would go out unencrypted. `0.0.0.0/0` opens everything, exactly as
+  it says.
+- **The database, in both modes.** The database user's password travels in every connection. If the
+  database is on another machine, `DATABASE_URL` has to ask for TLS and verify the server's
+  certificate: **write `?sslmode=verify-full`**. The rule looks at what the database driver will
+  actually do, so the driver's PGSSLMODE variable and `ssl=true` also work; `no-verify` and
+  `uselibpqcompat=true` with `require` do not, because they encrypt without checking who they are
+  talking to. A database on the same machine (also through a Unix socket) or on a server in
+  `PLAINTEXT_NETWORKS` does not need it; the compose file's database (`db`) is already declared.
+  `verify-full` is preferred over `require` because in the driver's next major version `require`
+  starts encrypting without verifying, and the rule would reject it. `db:migrate` and `reset-link`
+  check the same thing before connecting.
+- **Certificates are always checked.** With `NODE_TLS_REJECT_UNAUTHORIZED=0` the app does not start:
+  that variable makes every connection accept any certificate. If a server uses your own certificate
+  authority, put its certificate file in `NODE_EXTRA_CA_CERTS`.
+- **Redis.** `REDIS_URL` with `redis://` is only accepted towards this machine or a server in
+  `PLAINTEXT_NETWORKS`; towards another machine the app does not start (ADR 0131): use `rediss://`
+  or declare the server. With the compose file's Redis, declare `redis`
+  (`PLAINTEXT_NETWORKS=redis`).
+- **If you are upgrading** and your `.env` has an `S3_ENDPOINT` with `http://` towards another
+  machine, the new version does not start and says why. Before upgrading, change it to `https://` or
+  declare the server in `PLAINTEXT_NETWORKS`. If your database is on another machine, add
+  `?sslmode=verify-full` to `DATABASE_URL` (in serverless, before publishing), and remove
+  `NODE_TLS_REJECT_UNAUTHORIZED` if you had it. In server mode, `./install.sh` asks the new version
+  whether it would start before stopping the running one. If you use the compose file's `redis`
+  profile, add `PLAINTEXT_NETWORKS=redis` to `.env` before upgrading.
+- **The internal leg of server mode** (scheduler, proxy and app, inside Docker's network) uses HTTP.
+  That is enough while everything runs on a single machine; see ADR 0120 for when it stops being so.
 
-### La caché en Redis (opcional)
+### Caching in Redis (optional)
 
-Con más de una instancia la caché va compartida. Por defecto vive en la base de la app
-(`CACHE_DRIVER=postgres`); si prefieres que no la cargue, pon `CACHE_DRIVER=redis` y `REDIS_URL`
-(ADR 0097). Sirve igual en modo servidor y en modo serverless. Sin `REDIS_URL`, o con una
-dirección mal escrita, la app se niega a arrancar y nombra la variable; nunca repite la dirección,
-porque lleva la clave.
+With more than one instance, the cache is shared. By default it lives in the app's database
+(`CACHE_DRIVER=postgres`); if you would rather not load the database with it, set
+`CACHE_DRIVER=redis` and `REDIS_URL` (ADR 0097). It works the same in server mode and in serverless
+mode. Without `REDIS_URL`, or with a malformed address, the app refuses to start and names the
+variable; it never repeats the address, because it contains the password.
 
-- **Qué guarda.** Resultados de consultas, los reclamos que evitan calcular lo mismo dos veces y las
-  generaciones con que se invalida (`qepoch/…`). No hace falta que persista nada (`--save ""` y sin
-  `appendonly`) ni respaldarlo, ni elegir una política de memoria en particular: si Redis se
-  reinicia, pierde claves o las expulsa por falta de memoria, lo que pasa es una consulta de más.
-  Una generación perdida se crea nueva, así que un resultado que alguien invalidó no vuelve a
-  entregarse (ADR 0097).
-- **Una base de Redis por instalación.** Cada instalación usa su propio Redis, o su propia base de
-  Redis (el `/<número>` de `REDIS_URL`). Las claves de la caché llevan siempre el mismo prefijo, y
-  las de dos instalaciones sin relación no chocan porque sus identificadores son distintos. Pero
-  **una copia restaurada desde el respaldo de otra instalación** (una de pruebas hecha con el
-  respaldo de la real, por ejemplo) **tiene los mismos identificadores**: si las dos apuntan al
-  mismo Redis comparten resultados guardados, generaciones de invalidación y reclamos, y una puede
-  entregar lo que calculó la otra. Esa copia no comparte el Redis de la original: dale otro, u otra
-  base (`/1`, `/2`…), antes de arrancarla.
-- **Qué Redis.** Un solo servidor (no Redis Cluster), probado con Redis 7. La hora que manda para
-  saber qué venció es la de Redis, no la de las instancias de la app.
-- **Siempre con clave.** Por defecto los conectores pueden llegar a las redes internas (ver "A qué
-  redes llegan los conectores"), y un Redis sin clave en esa red es lo que más conviene proteger.
-  Pon clave, y deja fuera su rango con `CONNECTOR_BLOCKED_NETWORKS` si no necesitas lo contrario.
-  Si la clave trae caracteres especiales (`@`, `/`, `:`), escríbela codificada en la dirección
-  (`%40`, `%2F`, `%3A`).
-- **En modo servidor con Docker**, el compose trae un Redis opcional, apagado de fábrica: ver
-  [Instalar en modo servidor](despliegue/servidor.md#caché-en-redis-opcional).
-- **Un Redis aparte** (el tuyo, o uno administrado, también en modo serverless): solo `REDIS_URL`,
-  con `rediss://` si está en otra máquina (se comprueba su certificado); con `redis://`, el servidor
-  tiene que estar en `PLAINTEXT_NETWORKS`.
-- **Si Redis no responde.** Cada operación espera como mucho `REDIS_COMMAND_TIMEOUT_SECONDS` y
-  falla con un error a la vista; esa conexión se cierra y la app abre otra sola cuando Redis
-  vuelve. Quien calcula una consulta no se queda esperando a la caché. Un comando que ya salió
-  hacia un Redis que no contestaba puede ejecutarse cuando despierte: en un reclamo eso es un
-  reclamo que nadie calcula, y vence solo en segundos.
-- **Cambiar de una caché a otra.** Lo guardado en la anterior no pasa a la nueva: se vuelve a
-  calcular. No se pierde ningún dato.
+- **What it stores.** Query results, the claims that avoid computing the same thing twice, and the
+  generations used for invalidation (`qepoch/…`). Nothing needs to persist (`--save ""` and no
+  `appendonly`) or be backed up, and no particular memory policy is needed: if Redis restarts, loses
+  keys or evicts them for lack of memory, all that happens is one extra query. A lost generation is
+  created anew, so a result someone invalidated is never served again (ADR 0097).
+- **One Redis database per installation.** Each installation uses its own Redis, or its own Redis
+  database (the `/<number>` in `REDIS_URL`). Cache keys always carry the same prefix, and those of
+  two unrelated installations do not collide because their identifiers are different. But **a copy
+  restored from another installation's backup** (a test one made from the real one's backup, for
+  example) **has the same identifiers**: if both point to the same Redis they share saved results,
+  invalidation generations and claims, and one can serve what the other computed. That copy must not
+  share the original's Redis: give it another one, or another database (`/1`, `/2`…), before
+  starting it.
+- **Which Redis.** A single server (not Redis Cluster), tested with Redis 7. The clock that decides
+  what has expired is Redis's, not that of the app's instances.
+- **Always with a password.** By default connectors can reach internal networks (see "Which networks
+  connectors can reach"), and a Redis without a password on that network is the thing most worth
+  protecting. Set a password, and leave its range out with `CONNECTOR_BLOCKED_NETWORKS` if you do
+  not need otherwise. If the password has special characters (`@`, `/`, `:`), write it encoded in
+  the address (`%40`, `%2F`, `%3A`).
+- **In server mode with Docker**, the compose file includes an optional Redis, off by default: see
+  [Installing in server mode](despliegue/servidor.md#caching-in-redis-optional).
+- **A separate Redis** (yours, or a managed one, also in serverless mode): only `REDIS_URL`, with
+  `rediss://` if it is on another machine (its certificate is checked); with `redis://`, the server
+  has to be in `PLAINTEXT_NETWORKS`.
+- **If Redis does not answer.** Each operation waits at most `REDIS_COMMAND_TIMEOUT_SECONDS` and
+  fails with a visible error; that connection is closed and the app opens another one by itself when
+  Redis comes back. Whoever is computing a query is not left waiting for the cache. A command
+  already sent to a Redis that was not answering may run when it wakes up: for a claim, that means a
+  claim nobody is computing, and it expires by itself in seconds.
+- **Switching from one cache to another.** What was stored in the previous one does not move to the
+  new one: it is computed again. No data is lost.
 
-### El límite de peticiones
+### Rate limits
 
-Cuatro cosas que abren la red hacia afuera tienen tope por ventana, y no se pueden apagar (ADR 0125
-y 0133): el inicio de la entrada con proveedor de identidad, la vuelta desde ese proveedor, las
-pruebas de una conexión guardada y las pruebas de datos que todavía no se guardan (borradores). Se
-cuenta en la base de la app, así que vale igual con varias instancias y en serverless. Dos
-instancias con topes distintos comparten la cuenta: cada una compara con el suyo, así que de hecho
-manda el menor.
+Four things that open the network to the outside have a limit per time window, and they cannot be
+turned off (ADR 0125 and 0133): starting a sign-in with an identity provider, the callback from that
+provider, tests of a saved connection and tests of details not saved yet (drafts). The count is kept
+in the app's database, so it holds across several instances and in serverless. Two instances with
+different limits share the count: each one compares it with its own limit, so in practice the lower
+one wins.
 
-- **Pruebas de conexión (una hora).** Cada persona tiene un tope para todas sus pruebas
-  (`CONNECTION_TEST_MAX_PER_PERSON`), uno por conexión guardada
-  (`CONNECTION_TEST_MAX_PER_PERSON_AND_CONNECTION`) y uno para sus borradores
-  (`CONNECTION_DRAFT_MAX_PER_PERSON`, sin importar el espacio). Además, cada conexión
-  (`CONNECTION_TEST_MAX_PER_CONNECTION`) y cada espacio (`CONNECTION_DRAFT_MAX_PER_WORKSPACE`) tienen
-  el suyo, que suman todas las personas. Cada tope compartido es mayor que lo que una sola persona
-  puede gastar de él; si lo escribes menor o igual, la app no arranca. Con los valores de fábrica, una
-  persona puede hacer a lo más 60 pruebas por hora (1 440 al día) y 30 borradores por hora (720 al
-  día). Cada prueba que corre sigue dejando su fila `connection.tested` en la auditoría; la que se
-  rechaza no deja ninguna. Guardar o editar una conexión no pide probarla: quien llega al tope
-  puede seguir guardando.
-- **Inicio de la entrada con proveedor (15 minutos).** Cada dirección de origen puede empezar
-  `OIDC_START_MAX_PER_ADDRESS` entradas con proveedor. Un inicio que termina en entrada se
-  descuenta una sola vez, así que una oficina entera detrás de una misma dirección puede entrar a
-  la vez; lo que se gasta son los inicios que no terminan. Pasado el tope, la persona vuelve a la
-  pantalla de entrada con un aviso, sin cookie de flujo y sin que la app llame al proveedor.
-- **Vuelta del proveedor (15 minutos).** Una misma cookie de flujo sirve `OIDC_CALLBACK_MAX_PER_FLOW`
-  veces. Además se cuentan las vueltas que **no** terminaron en entrada, por dirección de origen
-  (`OIDC_CALLBACK_MAX_FAILURES_PER_ADDRESS`) y entre todas (`OIDC_CALLBACK_MAX_FAILURES`). La de
-  todas cuenta solo las vueltas que llegaron a hablar con el proveedor: una vuelta que la app
-  descarta antes (una cookie que no sirve, un estado que no calza, un proveedor que no contesta su
-  configuración) no la gasta. Una entrada que sale bien no gasta cupo. Pasado el tope, la persona
-  vuelve a la pantalla de entrada con un aviso y la app no llama al proveedor; la entrada con correo
-  y contraseña sigue funcionando.
-- **El proveedor que no contesta.** Si el proveedor no entrega su configuración, la app guarda ese
-  fallo `OIDC_DISCOVERY_RETRY_SECONDS` segundos: en ese rato las entradas con proveedor fallan sin
-  volver a preguntarle, y no gastan cupo del inicio. Pasado ese rato vuelve a preguntar.
-- **La fila de contraseñas.** Comparar una contraseña cuesta, y cada proceso compara a lo más dos a
-  la vez. Las que llegan mientras tanto esperan en una fila de 32. Si la fila está llena, la entrada
-  responde "hay muchas entradas a la vez, prueba en unos segundos" al instante, sin comparar nada y
-  sin contarlo como intento fallido. Con `CLIENT_IP_HEADER`, una sola dirección no alcanza a
-  llenarla: su tope de intentos (30) es menor que lo que cabe. El registro lo dice:
-  `auth.sign_in_blocked` con `by: "queue"`.
-- **Sin `CLIENT_IP_HEADER`, el límite por dirección no existe.** En serverless es obligatoria (la
-  app no arranca sin ella). El compose del modo servidor la fija. En modo servidor sin ella (la app
-  recibe las peticiones directo, sin intermediario, o hay un proxy propio y no se le dijo a la app de
-  qué cabecera sale la dirección), la app no sabe de dónde viene cada petición: no corre el tope del
-  inicio ni el de la vuelta por dirección, y quedan el de la cookie de flujo y el de todas juntas.
-  El costo: una sola fuente puede agotar el de todas (`OIDC_CALLBACK_MAX_FAILURES`) con vueltas que
-  sí llegan al proveedor y frenar la entrada con proveedor para todos quince minutos, una y otra
-  vez; y puede llenar la fila de contraseñas, que entonces rechaza también a quien entra bien. El
-  registro lo dice: `request.rate_limited_shared` con `by: "global"`, o `auth.sign_in_blocked` con
-  `by: "queue"`. Poner `CLIENT_IP_HEADER` (y `TRUSTED_PROXIES` si el intermediario encadena
-  direcciones) deja que cada dirección gaste solo lo suyo.
-- **Con `CLIENT_IP_HEADER` y una petición que no la trae.** Todas las peticiones sin dirección
-  comparten una sola llave para el inicio y la vuelta, como si vinieran de la misma dirección, y
-  cada una deja `auth.address_unresolved` en el registro. Si aparece, el intermediario no está
-  poniendo la cabecera.
-- **Dónde se ve.** Cada petición rechazada deja una línea `request.rate_limited` (llave de una
-  persona, una dirección o un flujo) o `request.rate_limited_shared` (llave de todos: la global,
-  la de una conexión o la de un espacio), con `scope` y `by`, y con tope de líneas por ventana
-  (ADR 0122). El inicio rechazado va con `scope: "oidc_start"`. Nunca lleva el correo, la cookie ni
-  la clave de nadie.
-- **Crear y cambiar conexiones.** Crear una conexión, o cambiar a dónde o con qué clave se conecta,
-  cuenta en los mismos cupos `CONNECTION_TEST_MAX_*` que probarla: abrir después su catálogo o
-  consultarla probaría esa clave igual. Sin cupo no se guarda nada y la pantalla dice cuánto
-  esperar. Cambiar el nombre o guardar sin escribir una clave no cuenta.
-- **La puerta de los agentes (`/api/mcp`).** Se entra con una llave de agente en la cabecera
-  `Authorization`, que el intermediario tiene que dejar pasar. Con `CLIENT_IP_HEADER`, los intentos
-  con llaves que no valen se frenan por dirección (`scope: "agent_key"`; una llave que vale entra
-  igual); las llamadas a cada
-  herramienta se cuentan por llave y por minuto (`scope: "agent_call"`). Hoy la app todavía no deja
-  crear llaves, así que nadie puede entrar.
+- **Connection tests (one hour).** Each person has a limit for all their tests
+  (`CONNECTION_TEST_MAX_PER_PERSON`), one per saved connection
+  (`CONNECTION_TEST_MAX_PER_PERSON_AND_CONNECTION`) and one for their drafts
+  (`CONNECTION_DRAFT_MAX_PER_PERSON`, whatever the workspace). In addition, each connection
+  (`CONNECTION_TEST_MAX_PER_CONNECTION`) and each workspace (`CONNECTION_DRAFT_MAX_PER_WORKSPACE`)
+  has its own, which everyone's tests add up to. Each shared limit is higher than what a single
+  person can use up of it; if you write one that is lower or equal, the app does not start. With the
+  default values, one person can run at most 60 tests per hour (1,440 a day) and 30 drafts per hour
+  (720 a day). Each test that runs still leaves its `connection.tested` row in the audit log; a
+  rejected one leaves none. Saving or editing a connection does not require testing it: someone who
+  reaches the limit can keep saving.
+- **Starting a provider sign-in (15 minutes).** Each source address can start
+  `OIDC_START_MAX_PER_ADDRESS` provider sign-ins. A start that ends in a sign-in is discounted, only
+  once, so an entire office behind one address can sign in at the same time; what gets used up are
+  the starts that do not finish. Past the limit, the person goes back to the sign-in screen with a
+  notice, without a flow cookie and without the app calling the provider.
+- **The provider's callback (15 minutes).** The same flow cookie works `OIDC_CALLBACK_MAX_PER_FLOW`
+  times. Callbacks that did **not** end in a sign-in are also counted, per source address
+  (`OIDC_CALLBACK_MAX_FAILURES_PER_ADDRESS`) and in total (`OIDC_CALLBACK_MAX_FAILURES`). The total
+  only counts callbacks that got as far as talking to the provider: a callback the app discards
+  earlier (a cookie that is no good, a state that does not match, a provider that does not deliver
+  its configuration) does not use it up. A successful sign-in does not use up quota. Past the limit,
+  the person goes back to the sign-in screen with a notice and the app does not call the provider;
+  signing in with email and password keeps working.
+- **A provider that does not answer.** If the provider does not deliver its configuration, the app
+  remembers that failure for `OIDC_DISCOVERY_RETRY_SECONDS` seconds: during that time provider
+  sign-ins fail without asking it again, and do not use up the start quota. After that it asks
+  again.
+- **The password queue.** Comparing a password is expensive, and each process compares at most two
+  at a time. Those that arrive meanwhile wait in a queue of 32. If the queue is full, sign-in
+  immediately answers "there are many sign-ins at once, try again in a few seconds", without
+  comparing anything and without counting it as a failed attempt. With `CLIENT_IP_HEADER`, a single
+  address cannot fill it: its attempt limit (30) is lower than what fits. The log says so:
+  `auth.sign_in_blocked` with `by: "queue"`.
+- **Without `CLIENT_IP_HEADER`, there is no per-address limit.** In serverless it is required (the
+  app does not start without it). The server-mode compose file sets it. In server mode without it
+  (the app receives requests directly, without a proxy, or there is a proxy of your own and the app
+  was not told which header carries the address), the app does not know where each request comes
+  from: neither the start limit nor the callback's per-address limit applies, and what remains is
+  the flow cookie's and the overall one. The cost: a single source can use up the overall one
+  (`OIDC_CALLBACK_MAX_FAILURES`) with callbacks that do reach the provider and block provider
+  sign-in for everyone for fifteen minutes, again and again; and it can fill the password queue,
+  which then also rejects people signing in legitimately. The log says so:
+  `request.rate_limited_shared` with `by: "global"`, or `auth.sign_in_blocked` with `by: "queue"`.
+  Setting `CLIENT_IP_HEADER` (and `TRUSTED_PROXIES` if the proxy chains addresses) makes each
+  address use up only its own quota.
+- **With `CLIENT_IP_HEADER` and a request that does not carry it.** All requests without an address
+  share a single key for the start and the callback, as if they came from the same address, and each
+  one leaves `auth.address_unresolved` in the log. If it shows up, the proxy is not setting the
+  header.
+- **Where to see it.** Each rejected request leaves a `request.rate_limited` line (the key of one
+  person, address or flow) or a `request.rate_limited_shared` one (a key shared by everyone: the
+  overall one, a connection's or a workspace's), with `scope` and `by`, and with a cap on lines per
+  window (ADR 0122). A rejected start has `scope: "oidc_start"`. It never contains anyone's email,
+  cookie or password.
+- **Creating and changing connections.** Creating a connection, or changing where or with which
+  password it connects, counts against the same `CONNECTION_TEST_MAX_*` quotas as testing it:
+  opening its catalog or querying it afterwards would try that password just the same. Without quota
+  nothing is saved, and the screen says how long to wait. Changing the name, or saving without
+  typing a password, does not count.
+- **The agents' door (`/api/mcp`).** Agents get in with an agent key in the `Authorization` header,
+  which the proxy has to let through. With `CLIENT_IP_HEADER`, attempts with invalid keys are
+  limited per address (`scope: "agent_key"`; a valid key still gets in); calls to each tool are
+  counted per key and per minute (`scope: "agent_call"`). Today the app does not let anyone create
+  keys yet, so nobody can get in.
 
-### Widgets de prueba
+### Test widgets
 
-El repo trae dos widgets de prueba (`x-mixto-prueba-valor`, que dibuja las filas que le llegan, y
-`x-mixto-prueba-rota`, que falla a propósito). Los usan los recorridos de punta a punta y la
-verificación a mano de la app (ADR 0166). Hacen falta dos variables:
+The repo includes two test widgets (`x-mixto-prueba-valor`, which draws the rows it receives, and
+`x-mixto-prueba-rota`, which fails on purpose). They are used by the end-to-end tests and when
+checking the app by hand (ADR 0166). They need two variables:
 
-- `MIXTO_BUILD_TEST_WIDGETS=1` **al armar** (`MIXTO_BUILD_TEST_WIDGETS=1 pnpm build`). Sin ella su
-  código no entra en el armado. La imagen del modo servidor se arma sin ellos y lo comprueba, y un
-  despliegue serverless no tiene que ponerla.
-- `ENABLE_TEST_WIDGETS=1` **al correr**. Sin ella no existen aunque el armado los traiga: ninguna
-  página con ellos se publica ni se dibuja. Con un armado sin ellos, ponerla no hace aparecer nada.
+- `MIXTO_BUILD_TEST_WIDGETS=1` **at build time** (`MIXTO_BUILD_TEST_WIDGETS=1 pnpm build`). Without
+  it their code does not go into the build. The server-mode image is built without them and checks
+  that it is so, and a serverless deployment has no need to set it.
+- `ENABLE_TEST_WIDGETS=1` **at run time**. Without it they do not exist even if the build includes
+  them: no page with them can be published or drawn. With a build that does not include them,
+  setting it makes nothing appear.
 
-Una instalación real no pone ninguna de las dos.
+A real installation sets neither.
 
-## 3. Crear las tablas
+## 3. Create the tables
 
 ```
 DATABASE_URL=postgres://… pnpm --filter @mixto/db db:migrate
 ```
 
-Con la base en otra máquina, la dirección lleva `?sslmode=verify-full`
-(["Cómo viaja cada conexión"](#cómo-viaja-cada-conexión)).
+If the database is on another machine, the address carries `?sslmode=verify-full` (["How each
+connection travels"](#how-each-connection-travels)).
 
-Es seguro correrlo más de una vez, y también a la vez desde varias instancias. Las migraciones son
-solo hacia adelante: para actualizar, se corre otra vez con el código nuevo, **con todas las
-instancias anteriores detenidas** (ver [Actualizar](#actualizar)).
+It is safe to run it more than once, and also from several instances at the same time. Migrations
+only go forward: to upgrade, run it again with the new code, **with every previous instance
+stopped** (see [Upgrading](#upgrading)).
 
-## 4. Arrancar
+## 4. Start the app
 
-La construcción deja una salida `standalone` que corre sola con Node. Le faltan los archivos
-estáticos: se copian una vez después de cada construcción, y se arranca.
+The build leaves a `standalone` output that runs on its own with Node. It lacks the static files:
+copy them once after each build, then start it.
 
 ```
 cp -r apps/web/.next/static apps/web/.next/standalone/apps/web/.next/static
 node apps/web/.next/standalone/apps/web/server.js
 ```
 
-Con las variables de arriba puestas en el entorno. Escucha en el puerto 3000 (`PORT` lo cambia;
-`HOSTNAME` elige la interfaz, por defecto todas). `pnpm --filter @mixto/web start` (`next start`)
-arranca, pero Next avisa que con esta salida no es el camino previsto: no lo uses para instalar.
-Pon delante un servidor que ponga HTTPS; sin HTTPS, `APP_URL` tiene que ser `http://` y las
-cookies de sesión no llevan la marca de seguridad del navegador.
+With the variables above set in the environment. It listens on port 3000 (`PORT` changes it;
+`HOSTNAME` chooses the interface, all of them by default). `pnpm --filter @mixto/web start`
+(`next start`) works, but Next warns that this is not the intended way with this output: do not use
+it for an installation. Put a server that provides HTTPS in front; without HTTPS, `APP_URL` has to
+be `http://` and the session cookies do not carry the browser's security flag.
 
-## 5. Primer arranque
+## 5. First run
 
-Abre `APP_URL`: sin usuarios te lleva a `/setup`. Ahí creas a la persona propietaria y el primer
-espacio de trabajo (nombre, dirección, zona horaria, idioma, moneda y primer día de la semana).
-Cuando termina, `/setup` responde 404 y el registro queda cerrado: de ahí en adelante se entra
-solo por invitación, desde Ajustes, Miembros.
+Open `APP_URL`: with no users, it takes you to `/setup`. There you create the owner and the first
+workspace (name, address, time zone, language, currency and first day of the week). Once that is
+done, `/setup` answers 404 and sign-up is closed: from then on people join only by invitation, from
+Settings, Members.
 
-## 6. Dejar andando las tareas programadas
+## 6. Keep scheduled tasks running
 
-La app no tiene un proceso aparte para las tareas: alguien las despierta llamando a una dirección.
-Programa una llamada **cada minuto** con el secreto de la instalación:
+The app has no separate process for tasks: something wakes them up by calling an address. Schedule a
+call **every minute** with the installation's secret:
 
 ```
 curl -fsS -X POST -H "Authorization: Bearer $TICK_SECRET" "$APP_URL/api/internal/tick"
 ```
 
-Con `cron`, con el programador de la plataforma donde corra, o con
-[`deploy/scheduler.mjs`](../deploy/scheduler.mjs), un programador mínimo que solo pide Node 24
-(`TICK_URL=… TICK_SECRET=… node deploy/scheduler.mjs`). Si lo copias fuera del repo, lleva
-junto a él [`llamado-directo.mjs`](../deploy/llamado-directo.mjs): sin ese archivo no parte. Con dos o más
-instancias da igual cuál reciba la llamada: solo una toma cada tarea. Cada llamada responde cuando
-terminan las tareas que tomó; la limpieza de la hora puede tardar unos minutos.
+Use `cron`, the scheduler of the platform where it runs, or
+[`deploy/scheduler.mjs`](../deploy/scheduler.mjs), a minimal scheduler that only needs Node 24
+(`TICK_URL=… TICK_SECRET=… node deploy/scheduler.mjs`). If you copy it out of the repo, take
+[`llamado-directo.mjs`](../deploy/llamado-directo.mjs) along with it: without that file it does not
+start. With two or more instances it does not matter which one receives the call: only one takes
+each task. Each call answers when the tasks it took finish; the hourly cleanup can take a few
+minutes.
 
-La tarea `heartbeat` deja una corrida por minuto: si el programador se detiene, se nota en la
-falta de corridas recientes.
+The `heartbeat` task leaves one run per minute: if the scheduler stops, the lack of recent runs
+shows it.
 
-## 7. Entrar con un proveedor de identidad (opcional)
+## 7. Sign in with an identity provider (optional)
 
-Con `OIDC_ISSUER`, `OIDC_CLIENT_ID` y `OIDC_CLIENT_SECRET` puestos, la pantalla de entrada suma un
-botón. En el proveedor se registra la dirección de vuelta `APP_URL/api/auth/oidc/callback`. Entrar
-con el proveedor no crea cuentas: la persona tiene que tener ya una cuenta con ese correo, y el
-proveedor tiene que declarar el correo como verificado.
+With `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` set, the sign-in screen adds a button.
+Register the callback address `APP_URL/api/auth/oidc/callback` with the provider. Signing in with
+the provider does not create accounts: the person must already have an account with that email, and
+the provider has to declare the email as verified.
 
-## 8. Correo y recuperación de contraseña (opcional)
+## 8. Email and password recovery (optional)
 
-Mixto Lab funciona sin mandar correos. Lo único que cambia es cómo se recupera una contraseña
-olvidada:
+Mixto Lab works without sending email. The only thing that changes is how a forgotten password is
+recovered:
 
-- **Sin correo** (por defecto). Quien administra el espacio abre Ajustes, Miembros, y genera un
-  enlace para esa persona. Lo copia y se lo entrega por el medio que prefiera. Nadie puede
-  generarse un enlace a sí mismo, ni a alguien con un rol más alto que el suyo, ni a quien puede
-  entrar con el proveedor de identidad (esa persona entra por ahí), ni a alguien que
-  además pertenece a un espacio que quien lo genera no administra.
-- **Con correo**. Con `SMTP_HOST` y `MAIL_FROM` puestos, la pantalla de entrada ofrece "¿Olvidaste
-  tu contraseña?" y la persona recibe el enlace en su correo. En este modo los administradores ya
-  no generan enlaces a mano.
+- **Without email** (the default). Whoever administers the workspace opens Settings, Members, and
+  creates a link for that person. They copy it and hand it over however they prefer. Nobody can
+  create a link for themselves, or for someone with a higher role than their own, or for someone who
+  can sign in with the identity provider (that person signs in there), or for someone who also
+  belongs to a workspace that the person creating the link does not administer.
+- **With email**. With `SMTP_HOST` and `MAIL_FROM` set, the sign-in screen offers "Forgot your
+  password?" and the person receives the link by email. In this mode administrators no longer create
+  links by hand.
 
-En los dos casos el enlace sirve una sola vez y vence a los 30 minutos, y al cambiar la contraseña
-se cierran todas las sesiones abiertas de esa cuenta.
+In both cases the link works only once and expires after 30 minutes, and changing the password
+closes every open session of that account.
 
-`SMTP_SECURITY` dice cómo viaja el correo hasta el servidor: `starttls` (por defecto, puerto 587)
-y `tls` (puerto 465) exigen cifrado y un certificado válido; `none` manda en claro, no admite
-usuario ni contraseña y solo sirve para un servidor en la propia máquina o red. `MAIL_FROM` es la
-dirección que firma los correos, sola (`avisos@ejemplo.test`); el servidor de correo tiene que
-aceptar envíos con ella.
+`SMTP_SECURITY` says how email travels to the server: `starttls` (the default, port 587) and `tls`
+(port 465) require encryption and a valid certificate; `none` sends unencrypted, does not accept a
+user or password, and is only for a server on the same machine or network. `MAIL_FROM` is the
+address that signs the emails, on its own (`notices@example.test`); the mail server has to accept
+mail sent with it.
 
-`APP_URL` tiene que ser la dirección real de la instalación: los enlaces de los correos salen de
-ahí, no de la petición. Y para que el tope de pedidos por dirección de red funcione detrás de un
-intermediario, hay que decirle a la app en qué cabecera viene la dirección (`CLIENT_IP_HEADER`).
+`APP_URL` has to be the installation's real address: the links in the emails come from there, not
+from the request. And for the limit on requests per network address to work behind a proxy, the app
+has to be told which header carries the address (`CLIENT_IP_HEADER`).
 
-### Cuando nadie puede generar el enlace: el comando de consola
+### When nobody can create the link: the console command
 
-A veces nadie puede generar el enlace desde la pantalla: la única persona propietaria de una
-instalación sin correo olvidó su contraseña, la persona está en espacios sin un administrador en
-común, o perdió su casilla en una instalación con correo. Para eso, quien opera la instalación
-tiene un comando que genera el enlace de una persona por su correo:
+Sometimes nobody can create the link from the screen: the only owner of an installation without
+email forgot their password, the person belongs to workspaces with no administrator in common, or
+they lost their mailbox in an installation with email. For that, whoever operates the installation
+has a command that creates a person's link from their email:
 
 ```
-reset-link <correo>
+reset-link <email>
 ```
 
-- Escribe **solo el enlace**, en una línea, en la salida estándar. Entrégalo a la persona por un
-  medio seguro: quien lo tenga puede elegir la contraseña de esa cuenta.
-- El enlace es el mismo de siempre: sirve una sola vez, vence a los 30 minutos y reemplaza al
-  enlace anterior de la persona, si tenía uno. Al usarlo se cierran todas sus sesiones. Los 30
-  minutos se cuentan con el reloj de la base, no con el de la máquina donde corres el comando.
-- El enlace queda a la vista en tu consola. No corras el comando donde lo que sale quede
-  guardado (un trabajo automático, una consola compartida) ni lo mandes a un archivo.
-- **No pide, no muestra ni guarda contraseñas.** La persona elige la suya al abrir el enlace. En
-  la base queda solo la huella del enlace, nunca el enlace.
-- Deja una fila de auditoría en cada espacio de la persona ("Enlace de contraseña generado desde
-  la consola de la instalación"), sin autor: quien opera no es una cuenta de Mixto Lab. Cuando la
-  persona cambia la contraseña queda otra fila, que dice que el enlace salió de la consola.
-- A la salida de errores va un registro en JSON con de quién es el enlace y hasta cuándo vale,
-  sin el enlace. Si no hay cuenta con ese correo, termina con código 1 y no genera nada.
-- Funciona con o sin correo configurado, y también para quien entra con el proveedor de
-  identidad. En ese caso genera el enlace igual y deja un aviso en la salida de errores
-  (`ops.reset_link.signs_in_with_provider`): esa persona entra sin contraseña y no notaría que
-  alguien le puso una. Confirma quién te pide el enlace antes de entregarlo.
-- Solo usa `DATABASE_URL` y `APP_URL`: el enlace sale de `APP_URL`.
+- It writes **only the link**, on one line, to standard output. Hand it to the person through a safe
+  channel: whoever has it can choose that account's password.
+- The link is the same as always: it works once, expires after 30 minutes and replaces the person's
+  previous link, if they had one. Using it closes all their sessions. The 30 minutes are counted
+  with the database's clock, not that of the machine where you run the command.
+- The link stays visible in your console. Do not run the command where its output is stored (an
+  automated job, a shared console), and do not send it to a file.
+- **It does not ask for, show or store passwords.** The person chooses theirs when they open the
+  link. Only the link's hash is kept in the database, never the link.
+- It leaves an audit row in each of the person's workspaces ("Password link created from the
+  installation console"), with no author: whoever operates the installation is not a Mixto Lab
+  account. When the person changes the password another row is left, saying that the link came from
+  the console.
+- A JSON log line goes to standard error saying whose link it is and until when it is valid, without
+  the link. If there is no account with that email, it exits with code 1 and creates nothing.
+- It works with or without email configured, and also for someone who signs in with the identity
+  provider. In that case it creates the link anyway and leaves a warning on standard error
+  (`ops.reset_link.signs_in_with_provider`): that person signs in without a password and would not
+  notice that someone gave them one. Confirm who is asking for the link before you hand it over.
+- It only uses `DATABASE_URL` and `APP_URL`: the link is built from `APP_URL`.
 
-Cómo se corre según la forma de instalar:
+How to run it, depending on how you installed:
 
-| Forma           | Orden                                                                                                                          |
+| Way             | Command                                                                                                                        |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Modo servidor   | Desde `deploy/server`: `docker compose exec app node ops/reset-link.mjs ana@ejemplo.test`. Usa las variables de la instalación |
-| Modo serverless | Desde una máquina con el código: `DATABASE_URL=… APP_URL=… pnpm -s --filter @mixto/web reset-link ana@ejemplo.test`            |
-| A mano          | Con las variables de la instalación en el entorno: `pnpm -s --filter @mixto/web reset-link ana@ejemplo.test`                   |
+| Server mode     | From `deploy/server`: `docker compose exec app node ops/reset-link.mjs ana@example.test`. It uses the installation's variables |
+| Serverless mode | From a machine with the code: `DATABASE_URL=… APP_URL=… pnpm -s --filter @mixto/web reset-link ana@example.test`               |
+| By hand         | With the installation's variables in the environment: `pnpm -s --filter @mixto/web reset-link ana@example.test`                |
 
-En serverless sirve cualquiera de las dos direcciones de la base, la del intermediario o la
-directa. Quien puede correr este comando ya tiene la base de la instalación: por eso no pasa por
-las reglas de los administradores. Cuida quién tiene acceso a la máquina y a esas variables.
+In serverless either of the two database addresses works, the pooler's or the direct one. Whoever
+can run this command already has the installation's database: that is why it does not go through the
+administrators' rules. Be careful about who has access to the machine and to those variables.
 
-Si la persona perdió su casilla y la casilla quedó en manos de alguien más, el comando no
-alcanza: mientras la cuenta tenga ese correo, quien tenga la casilla puede pedir otro enlace
-desde la pantalla de entrada. Cambiar el correo de una cuenta todavía no existe en Mixto Lab.
+If the person lost their mailbox and it ended up in someone else's hands, the command is not enough:
+as long as the account has that email, whoever has the mailbox can ask for another link from the
+sign-in screen. Changing an account's email does not exist in Mixto Lab yet.
 
-## 9. Comprobar que quedó bien
+## 9. Check the installation
 
-- `/login` carga y `/setup` responde 404 una vez creado el propietario.
-- Ajustes, Auditoría, muestra la fila de espacio creado.
-- Ajustes, Miembros: invitas a alguien, abres el enlace en otro navegador y entra.
-- Las corridas del latido de la base crecen una por minuto
-  (`select count(*) from job_run` con el filtro que prefieras).
+- `/login` loads, and `/setup` answers 404 once the owner has been created.
+- Settings, Audit log, shows the row for the workspace being created.
+- Settings, Members: you invite someone, open the link in another browser, and they get in.
+- The heartbeat's runs in the database grow by one per minute (`select count(*) from job_run` with
+  whatever filter you prefer).
 
-Si tienes el código a mano, los recorridos de punta a punta hacen todo esto solos contra una
-base de prueba: `pnpm --filter @mixto/web exec playwright install chromium` y después
-`pnpm --filter @mixto/web test:e2e`, con la app construida y Postgres en
-`FLOWS_ADMIN_DATABASE_URL` (por defecto `postgres://postgres:postgres@localhost:5432/postgres`).
-Los recorridos crean sus propias bases (`mixto_flows` y las que empiezan con ese nombre) y las
-hacen de nuevo en cada corrida: no tocan la tuya. En la base a la que apunta
-`FLOWS_ADMIN_DATABASE_URL` crean además los esquemas de sus fuentes de prueba, y en el servidor,
-cuentas de solo lectura.
+If you have the code at hand, the end-to-end tests do all this by themselves against a test
+database: `pnpm --filter @mixto/web exec playwright install chromium` and then
+`pnpm --filter @mixto/web test:e2e`, with the app built and Postgres in `FLOWS_ADMIN_DATABASE_URL`
+(by default `postgres://postgres:postgres@localhost:5432/postgres`). They create their own databases
+(`mixto_flows` and the ones starting with that name) and recreate them on every run: they do not
+touch yours. In the database `FLOWS_ADMIN_DATABASE_URL` points to they also create the schemas of
+their test sources and, on the server, read-only accounts.
 
-Los recorridos no usan puertos fijos: cada corrida toma puertos libres al arrancar (ADR 0235).
-Dos copias del código pueden correrlos a la vez, cada una con su Postgres (y con su Redis y su
-bucket, si se le dan). Si comparten Postgres, la segunda no parte y lo dice: las bases de los
-recorridos se llaman igual.
+The end-to-end tests use no fixed ports: each run takes free ports when it starts (ADR 0235). Two
+copies of the code can run them at the same time, each with its own Postgres (and its own Redis and
+bucket, if they are given any). If they share a Postgres, the second one does not start and says so:
+the tests' databases have the same names.
 
-El usuario de `FLOWS_ADMIN_DATABASE_URL` no tiene que ser superusuario, pero necesita cinco
-cosas (ADR 0071):
+The `FLOWS_ADMIN_DATABASE_URL` user does not have to be a superuser, but it needs five things (ADR
+0071):
 
-- **crear bases** (`CREATEDB`): cada instalación de los recorridos crea la suya;
-- **crear roles** (`CREATEROLE`): las fuentes de prueba y el almacén de la app crean cuentas de
-  solo lectura;
-- **ser dueño de la base a la que apunta**: ahí van los esquemas de las fuentes, y un recorrido
-  la usa como la cuenta que puede escribir;
-- **ver las consultas de otras cuentas** (ser miembro de `pg_read_all_stats`): los recorridos de
-  cancelar miran en la fuente que la consulta se cortó;
-- **dar `pg_read_server_files` a otra cuenta** (tenerlo `with admin option`): un recorrido
-  comprueba que con una cuenta así no se consulta.
+- **to create databases** (`CREATEDB`): each installation in the tests creates its own;
+- **to create roles** (`CREATEROLE`): the test sources and the app's store create read-only
+  accounts;
+- **to own the database it points to**: the sources' schemas go there, and one test uses it as the
+  account that can write;
+- **to see other accounts' queries** (be a member of `pg_read_all_stats`): the cancellation tests
+  look at the source to see that the query was cut off;
+- **to grant `pg_read_server_files` to another account** (hold it `with admin option`): one test
+  checks that nothing is queried with an account like that.
 
-Lo más simple es darle una base propia. Un superusuario lo deja listo una vez, con el nombre y
-la clave que quieras:
+The simplest approach is to give it a database of its own. A superuser sets it up once, with
+whatever name and password you want:
 
 ```
-create role recorridos login createdb createrole password 'una-clave-inventada';
+create role recorridos login createdb createrole password 'a-made-up-password';
 grant pg_read_all_stats to recorridos;
 grant pg_read_server_files to recorridos with admin option;
 create database recorridos owner recorridos;
 ```
 
-Y `FLOWS_ADMIN_DATABASE_URL=postgres://recorridos:una-clave-inventada@localhost:5432/recorridos`.
-Si al usuario le falta algo de la lista, los recorridos no parten y dicen qué le falta.
+And `FLOWS_ADMIN_DATABASE_URL=postgres://recorridos:a-made-up-password@localhost:5432/recorridos`.
+If the user is missing anything on the list, the tests do not start and say what is missing.
 
-## Actualizar
+## Upgrading
 
-1. **Detén todas las instancias que corren la versión anterior**, en todas las máquinas, y la
-   llamada de las tareas programadas. No se actualiza de a una instancia: mientras se actualiza,
-   la app no atiende.
-2. Comprueba que no queda ninguna (abajo).
-3. Toma un respaldo de la base: es lo que permite volver atrás
+1. **Stop every instance running the previous version**, on every machine, and the scheduled tasks
+   call. Do not upgrade one instance at a time: while you upgrade, the app does not serve requests.
+2. Check that none is left (below).
+3. Back up the database: it is what lets you go back
    ([despliegue/restaurar.md](despliegue/restaurar.md)).
-4. Trae el código nuevo, constrúyelo (paso 1), migra (paso 3) y arranca (paso 4).
+4. Get the new code and build it (step 1), migrate (step 3) and start (step 4).
 
-**Por qué todas antes.** Una instancia vieja no entiende lo que la versión nueva migró y puede
-guardar algo que la nueva no espera. En la versión en que cada conexión de archivos pasó a tener sus
-propias tablas ([ADR 0064](adr/0064-archivos-cada-conexion-con-sus-tablas.md)) es obligatorio: una
-instancia vieja sigue cargando en el lugar anterior del espacio, que la versión nueva ya dejó
-atrás, y puede dejar dos copias de una tabla sin forma de saber cuál vale, o borrar la fila de una
-tabla que la conexión sigue leyendo.
+**Why all of them first.** An old instance does not understand what the new version migrated and can
+save something the new one does not expect. In the version in which each file connection got its own
+tables ([ADR 0064](adr/0064-archivos-cada-conexion-con-sus-tablas.md)) this is mandatory: an old
+instance keeps loading into the workspace's previous location, which the new version has already
+left behind, and can leave two copies of a table with no way to know which one counts, or delete the
+row of a table the connection is still reading.
 
-**La versión que bloquea los servicios de la instalación (ADR 0121)** deja de alcanzar, desde una
-conexión, la base de la app, su almacén, su Redis y la propia app. Si tenías una conexión a una
-base en el mismo servidor de Postgres que la app, su prueba y sus consultas fallan con "leads to
-this installation's database": la conexión y sus datasets no se pierden, y vuelven a andar con
-`CONNECTOR_INSTALLATION_ALLOW=database` (ver "A qué redes llegan los conectores"). La app tampoco
-arranca si el conductor de la base no puede leer `DATABASE_URL`, o si `CONNECTOR_INSTALLATION_SERVICES`,
-`CONNECTOR_INSTALLATION_ALLOW` o `PORT` están mal escritas: el error nombra la variable.
+**The version that blocks the installation's services (ADR 0121)** stops connections from reaching
+the app's database, its store, its Redis and the app itself. If you had a connection to a database
+on the same Postgres server as the app, its test and its queries fail with "leads to this
+installation's database": the connection and its datasets are not lost, and they work again with
+`CONNECTOR_INSTALLATION_ALLOW=database` (see "Which networks connectors can reach"). The app also
+does not start if the database driver cannot read `DATABASE_URL`, or if
+`CONNECTOR_INSTALLATION_SERVICES`, `CONNECTOR_INSTALLATION_ALLOW` or `PORT` are malformed: the error
+names the variable.
 
-**La versión con los topes por persona (ADR 0114)** vacía los lugares de la conexión (son préstamos con
-vencimiento) y les quita el apunte a las consultas largas que corrían. Con las instancias viejas
-detenidas, nada se pierde: las consultas largas abiertas vuelven a pedir su lugar al reclamarse. La
-migración toma la tabla de lugares entera mientras corre, así que una instancia vieja que insertara
-en ese momento espera y no la hace fallar. Una instancia vieja que **siguiera viva después** de
-actualizar no sabe de la persona y no puede tomar lugares: sus consultas directas fallan con un error
-interno (500), no con uno claro, y las consultas largas que tome quedan interrumpidas. No se pierde ni
-se corrompe nada, pero tampoco hay forma de que esa instancia funcione: detén todas antes.
+**The version with per-person limits (ADR 0114)** empties the connection's slots (they are leases
+that expire) and removes the note kept by the long queries that were running. With the old instances
+stopped, nothing is lost: open long queries ask for their slot again when they are claimed. The
+migration locks the whole slots table while it runs, so an old instance that inserted at that moment
+waits and does not make it fail. An old instance that was **still alive after** the upgrade knows
+nothing about people and cannot take slots: its direct queries fail with an internal error (500),
+not a clear one, and the long queries it takes are left interrupted. Nothing is lost or corrupted,
+but there is no way for that instance to work either: stop them all first.
 
-**Cómo comprobar que no queda ninguna.** Con las instancias detenidas, en la base, con la
-credencial de la app:
+**How to check that none is left.** With the instances stopped, in the database, with the app's
+credential:
 
 ```sql
 select pid, usename, application_name, backend_start, state, query_start
@@ -608,60 +611,61 @@ select pid, usename, application_name, backend_start, state, query_start
    and backend_type = 'client backend';
 ```
 
-Si no devuelve nada, no queda ninguna. Las instancias entran con el usuario de `DATABASE_URL`, y el
-almacén de archivos con usuarios `mixto_reader_…` (aplicación `mixto-materialization-reader`). Una
-sesión que está corriendo una consulta (`state` = `active`) puede ser de una instancia ya detenida:
-la base no nota que el cliente se fue hasta que la consulta termina, y entonces la cierra. Una
-sesión de la app que no está corriendo nada (`idle` o `idle in transaction`) y cuya instancia
-desapareció sin cerrarla, la base la cierra sola en alrededor de un minuto (ADR 0134). Eso vale con
-conexión directa a la base o con un intermediario de conexiones en modo sesión. Con uno en modo
-transacción, los ajustes de sesión que pone la app no llegan a cada conexión del intermediario a la
-base: ahí el plazo va en el intermediario (su plazo para una transacción quieta) o en el rol de la
-base, con `alter role <usuario de la app> set idle_in_transaction_session_timeout = '60s'`. Lo que
-se ve es lo que está conectado en ese momento: una instancia sin ninguna conexión abierta no
-aparece, por eso lo primero es detener todas las que conoces. Si la base está detrás de un
-intermediario de conexiones, la base ve al intermediario y no a cada instancia: comprueba en cada
-máquina que la app no corre.
+If it returns nothing, none is left. The instances sign in with the user in `DATABASE_URL`, and the
+file store with `mixto_reader_…` users (application `mixto-materialization-reader`). A session that
+is running a query (`state` = `active`) may belong to an instance that has already stopped: the
+database does not notice that the client is gone until the query finishes, and then it closes the
+session. A session of the app that is not running anything (`idle` or `idle in transaction`) and
+whose instance disappeared without closing it is closed by the database itself in about a minute
+(ADR 0134). That holds with a direct connection to the database or with a connection pooler in
+session mode. With one in transaction mode, the session settings the app sets do not reach every
+connection from the pooler to the database: there, the time limit goes in the pooler (its limit for
+an idle transaction) or in the database role, with `alter role <the app's user> set
+idle_in_transaction_session_timeout = '60s'`. What you see is what is connected at that moment: an
+instance with no open connection does not appear, which is why the first step is to stop all the
+ones you know of. If the database is behind a connection pooler, the database sees the pooler and
+not each instance: check on each machine that the app is not running.
 
-### Si la cola dice que quedó una instancia anterior
+### If the queue reports a leftover old instance
 
-Si una instancia con el código anterior siguió corriendo después de actualizar y vuelve a escribir
-en un espacio cuyo lugar anterior ya se retiró, la tarea `materialization.convert_shared` termina
-con error en cada vuelta (cada hora) y en el registro queda `materialization.legacy_reappeared`
-con el espacio (`workspaceId`) y lo que se vio: `role`, si el rol de lectura del espacio volvió a
-existir, y `tables`, cuántas tablas nuevas hay en su esquema anterior. La app no toca ninguna de
-las dos copias: cada conexión sigue leyendo la suya.
+If an instance with the previous code kept running after the upgrade and writes again in a workspace
+whose previous location has already been retired, the `materialization.convert_shared` task ends
+with an error on every pass (every hour), and the log has `materialization.legacy_reappeared` with
+the workspace (`workspaceId`) and what was seen: `role`, if the workspace's read role exists again,
+and `tables`, how many new tables there are in its previous schema. The app touches neither of the
+two copies: each connection keeps reading its own.
 
-1. **Detén esa instancia**, y comprueba que no queda ninguna (arriba).
-2. **Mira las dos copias.** La que lee la conexión está en el esquema
-   `mixto_data_c_<conexión sin guiones>`; la que dejó la instancia anterior, en
-   `mixto_data_<espacio sin guiones>`. Ahí, lo que quedó al retirar lleva en su comentario la nota
-   `mixto/materialization-retired/v1`; lo que no la lleva es de la instancia anterior. El esquema
-   `mixto_data_d_<espacio sin guiones>` no entra en esto: tiene las copias de los datasets
-   guardados.
-3. **Decide y borra la marca de la retirada:**
+1. **Stop that instance**, and check that none is left (above).
+2. **Look at both copies.** The one the connection reads is in the schema
+   `mixto_data_c_<connection without hyphens>`; the one the previous instance left, in
+   `mixto_data_<workspace without hyphens>`. There, whatever remained at retirement has the note
+   `mixto/materialization-retired/v1` in its comment; whatever does not have it belongs to the
+   previous instance. The schema `mixto_data_d_<workspace without hyphens>` is not part of this: it
+   holds the copies of the saved datasets.
+3. **Decide, and delete the retirement mark:**
 
    ```sql
-   delete from mixto_data_load.mixto_retired where workspace_id = '<espacio>';
+   delete from mixto_data_load.mixto_retired where workspace_id = '<workspace>';
    ```
 
-   En la vuelta siguiente la cola vuelve a las reglas de antes de la retirada. Si la fila de esa
-   tabla dice que la última carga que terminó es la de la instancia anterior, **esa copia pasa a
-   la conexión y reemplaza a la que leía**. Si dice que es la de la conexión, la del espacio queda
-   sin dueña. Si no se puede saber (otra carga empezó después), quedan las dos y la cola avisa
-   `materialization.legacy_unsettled` hasta que esa tabla se vuelva a cargar o se quite desde la
-   app. Para que no pase la de la instancia anterior, vuelve a cargar esa tabla desde la app antes
-   de borrar la marca: la fila pasa a describir la copia de la conexión.
+   On the next pass the queue goes back to the rules from before the retirement. If that table's row
+   says that the last load to finish was the previous instance's, **that copy goes to the connection
+   and replaces the one it was reading**. If it says it was the connection's, the workspace's copy
+   is left without an owner. If there is no way to know (another load started afterwards), both stay
+   and the queue reports `materialization.legacy_unsettled` until that table is loaded again or
+   removed from the app. To keep the previous instance's copy from taking over, load that table
+   again from the app before deleting the mark: the row then describes the connection's copy.
 
-Después la cola retira de nuevo el lugar del espacio, y vuelve a avisar de los datasets que
-nombran tablas de otra conexión (`materialization.dataset_split`).
+After that the queue retires the workspace's location again, and once more reports the datasets that
+name tables of another connection (`materialization.dataset_split`).
 
-Lo que la cola no puede ver es lo que una instancia anterior **quitó**: borra la fila y deja la
-tabla en el lugar de la conexión, que la sigue leyendo aunque la pantalla no la muestre, hasta que
-se carga otra con ese nombre o se quita la conexión. Por eso lo primero es detenerlas todas.
+What the queue cannot see is what a previous instance **removed**: it deletes the row and leaves the
+table in the connection's location, and the connection keeps reading it even though the screen does
+not show it, until another one with that name is loaded or the connection is removed. That is why
+the first step is to stop them all.
 
-## Qué máquina elegir
+## Which machine to choose
 
-Las tallas y sus máquinas mínimas están en [metas-de-tamano.md](metas-de-tamano.md): una instancia
-de 2 GB con Postgres en la misma máquina para la talla chica, dos instancias de 4 GB con un
-Postgres aparte para la mediana. Son hipótesis, todavía sin medir.
+The sizes and their minimum machines are in [metas-de-tamano.md](metas-de-tamano.md) (in Spanish for
+now): one 2 GB instance with Postgres on the same machine for the small size, two 4 GB instances
+with a separate Postgres for the medium one. They are estimates, not yet confirmed by measurement.

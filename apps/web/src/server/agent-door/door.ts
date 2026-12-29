@@ -13,7 +13,7 @@
  */
 
 import { AppError, isAppError, type Logger, toPublicError } from "@mixto/core";
-import { type Database, member, user, workspace } from "@mixto/db";
+import { type Database, getAgentSettings, member, user, workspace } from "@mixto/db";
 import { runTool, type ToolCaller, type ToolDescription, type ToolRegistry } from "@mixto/tools";
 import {
   createMcpHandler,
@@ -28,7 +28,7 @@ import { readAgentCaller } from "../auth/agent-grants";
 import { addressForLimit, admit, agentKeyRule } from "../auth/rate-limit";
 import { requestInfoFrom, type SecurityLog } from "../auth/security-log";
 import { isCrossSiteWrite } from "../request-guard";
-import { createAgentToolHost } from "./host";
+import { agentsOff, countRefusedWhileOff, createAgentToolHost } from "./host";
 import type { AgentToolServices } from "./services";
 
 /**
@@ -219,13 +219,34 @@ function serverFor(request: Request, entry: Entry, deps: AgentDoorDeps): Server 
   return server;
 }
 
-/** Atiende una petición `POST` de la puerta. */
+/**
+ * Atiende una petición `POST` de la puerta. Una falla propia de antes del protocolo (buscar la
+ * llave, mirar el interruptor, leer el cuerpo) se anota como `agent.door_failed` y sale como un
+ * 500 con la forma de las demás respuestas, sin el mensaje del error.
+ */
 export async function handleAgentDoor(request: Request, deps: AgentDoorDeps): Promise<Response> {
+  try {
+    return await receive(request, deps);
+  } catch (error) {
+    deps.logger.error("agent.door_failed", { error });
+    return refuse(new AppError("internal", "Internal error"));
+  }
+}
+
+async function receive(request: Request, deps: AgentDoorDeps): Promise<Response> {
   if (isCrossSiteWrite(request, deps.appOrigin)) {
     return refuse(new AppError("forbidden", "Request from another site rejected"));
   }
   const entry = await authenticate(request, deps);
   if (entry instanceof Response) return entry;
+  // El interruptor del espacio se mira en cada petición, sin guardar la respuesta: apagarlo corta
+  // la siguiente (ADR 0281). Va después de la llave, así que quien no trae una que valga no se
+  // entera de si la puerta está encendida.
+  const settings = await getAgentSettings(deps.db, entry.caller.actor.workspaceId);
+  if (!settings.enabled) {
+    await countRefusedWhileOff(deps.db, deps.logger, entry.caller);
+    return refuse(agentsOff(), { "cache-control": "no-store" });
+  }
 
   let bytes: Uint8Array;
   try {

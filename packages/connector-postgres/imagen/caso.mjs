@@ -1,7 +1,7 @@
 // El caso de este conector para la prueba de la imagen del modo servidor
 // (`deploy/server/image-connectors.test.mjs`). Corre dentro de la imagen real: comprueba que
 // el conector carga, abre una conexión y lee de su fuente con lo que la imagen instaló (`pg` y
-// `pg-cursor` incluidos). Qué tiene que probar un caso: `docs/conectores/guia.md`, "El caso de la imagen".
+// `pg-cursor` incluidos). Qué tiene que probar un caso: `docs/conectores/guia.md`, "The image case".
 import assert from "node:assert/strict";
 
 /** El `id` del manifiesto del conector. */

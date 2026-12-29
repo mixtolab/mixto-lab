@@ -27,6 +27,7 @@ import { shapeError } from "../shape";
 import { type ComparedPeriod, comparedPeriod } from "./compared";
 import { modelError } from "./errors";
 import { checkPolicy, type Prepared, type PreparedTable } from "./prepare";
+import type { SummaryPick } from "./summary";
 import { bucketExpression, dateLiteral, dayStartLiteral, daysBetween, localDayOf } from "./time";
 import type { ModelPlace } from "./types";
 
@@ -208,19 +209,40 @@ export class Engine {
     return `(\n${inner}\n)`;
   }
 
-  /** Corre una sentencia, que lee esas tablas. Un resultado cortado no sirve para calcular nada. */
+  /**
+   * La consulta de un resumen entre paréntesis, en lugar de la de su detalle (ADR 0286). Se lee en el
+   * mismo lugar que el detalle: `chooseSummary` ya lo miró.
+   */
+  embedSummary(pick: SummaryPick, detail: string, params: QueryParam[]): string {
+    const { place } = pick.summary;
+    if (this.source === null || place.location !== this.source.location) {
+      throw modelError("needs_saved_copy", { table: detail });
+    }
+    const compiled = place.compile(params.length + 1, detail);
+    params.push(...compiled.params);
+    const inner = withoutOrder(withoutSeparator(compiled.sql, place.dialect), place.dialect);
+    return `(\n${inner}\n)`;
+  }
+
+  /**
+   * Corre una sentencia, que lee esas tablas y, en lugar de alguna, ese resumen. Un resultado cortado no
+   * sirve para calcular nada.
+   */
   async run(
     query: CompiledQuery,
     access: AccessDecision | null,
     tables: Iterable<string>,
+    summary: SummaryPick | null = null,
   ): Promise<readonly Row[]> {
     if (this.source === null) throw modelError("needs_saved_copy");
+    const datasets = [...tables].map((name) => this.table(name).definition.datasetId);
+    if (summary !== null) datasets.push(summary.summary.datasetId);
     const { rows, truncated } = await this.prepared.input.run({
       location: this.source.location,
-      datasets: [...new Set([...tables].map((name) => this.table(name).definition.datasetId))],
+      datasets: [...new Set(datasets)],
       query,
       access,
-      governed: this.prepared.governed,
+      governed: this.prepared.governed || summary?.governed === true,
     });
     if (truncated) throw shapeError("truncated_input", { cause: "too_many_groups" });
     return rows;
@@ -270,6 +292,19 @@ export class Engine {
   ): Promise<readonly [string, string] | null> {
     const { place } = this.use(table);
     const type = this.columnType(table, column);
+    return this.rangeIn(place, place.compile(1, table), column, type, (query) =>
+      this.run(query, null, [table]),
+    );
+  }
+
+  /** El primer y el último valor de una columna de esa consulta, leída con `run`. */
+  private async rangeIn(
+    place: ModelPlace,
+    source: CompiledQuery,
+    column: string,
+    type: CommonType,
+    run: (query: CompiledQuery) => Promise<readonly Row[]>,
+  ): Promise<readonly [string, string] | null> {
     // Con los límites puestos como filtro, la columna va tal cual: el primero y el último los da su
     // índice, si lo tiene, sin recorrer la tabla.
     const ref: SourceColumnRef = { name: column, type, clean: true };
@@ -296,14 +331,48 @@ export class Engine {
         },
         keepOrder: false,
       },
-      place.compile(1, table),
+      source,
       place.dialect,
       null,
     );
-    const [row] = await this.run(query, null, [table]);
+    const [row] = await run(query);
     const min = (row?.[0] ?? null) as CommonValue;
     const max = (row?.[1] ?? null) as CommonValue;
     return typeof min === "string" && typeof max === "string" ? [min, max] : null;
+  }
+
+  /**
+   * El primer y el último valor de una columna de un resumen, o `null` sin ninguno. Si agrupa tal cual
+   * por una fecha del detalle, tiene sus mismos valores: se revisa igual que en el detalle que traiga
+   * zona solo si se declaró `instant`, y se dan sus días en la zona del modelo. Si agrupa por período,
+   * son los primeros días de sus períodos.
+   */
+  async summaryRange(
+    pick: SummaryPick,
+    detail: string,
+    column: string,
+    kind: DataModelDateKind | null,
+  ): Promise<readonly [string, string] | null> {
+    const own = pick.columns.get(column);
+    if (own === undefined) throw modelError("unknown_name", { name: column });
+    const type = own.kind === "same" ? own.type : "date";
+    const key = JSON.stringify(["summary", pick.summary.datasetId, own.column]);
+    let known = this.ranges.get(key);
+    if (known === undefined) {
+      const { place } = pick.summary;
+      const source = place.compile(1, detail);
+      known = this.rangeIn(place, source, own.column, type, (query) =>
+        this.run(query, null, [], pick),
+      );
+      this.ranges.set(key, known);
+    }
+    const range = await known;
+    if (range === null || type !== "datetime") return range;
+    if (range[0].endsWith("Z") !== (kind === "instant")) {
+      throw modelError("date_type_mismatch", { table: detail, column });
+    }
+    if (kind === null) return range;
+    return [localDayOf(range[0], kind, this.zone), localDayOf(range[1], kind, this.zone)];
   }
 
   /** Cómo se escribe el día en que cae un valor de esa columna. */

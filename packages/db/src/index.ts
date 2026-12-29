@@ -1,4 +1,5 @@
 export * from "./actor";
+export * from "./agent-activity";
 export * from "./audit";
 export * from "./auth-throttle";
 export * from "./client";

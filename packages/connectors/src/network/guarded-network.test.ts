@@ -15,6 +15,7 @@ import { type AddressInfo, createServer as createTcpServer } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sourceErrorClass, toSourceErrorData } from "../errors";
 import { textsIn } from "../testing/leaks";
+import { pastedAddresses } from "../testing/pasted-addresses";
 import { createGuardedNetwork, type Resolver } from "./guarded-network";
 import { DEFAULT_NETWORK_POLICY, networkPolicyFrom } from "./policy";
 
@@ -320,6 +321,24 @@ describe("destinos", () => {
       const error = await failure(() => network.endpoint({ host, port: portNumber }));
       expect(sourceErrorClass(error), `${host}:${portNumber}`).toBe("configuration");
     }
+  });
+
+  it("what cannot be a server never reaches the DNS, and the error does not repeat it", async () => {
+    const asked: string[] = [];
+    const guarded = createGuardedNetwork({
+      policy: DEFAULT_NETWORK_POLICY,
+      resolve: async (host) => {
+        asked.push(host);
+        return ["127.0.0.1"];
+      },
+    });
+    const secret = "invented-secret-77";
+    for (const host of [...pastedAddresses(secret), `DSN=sales;PWD=${secret}`, `a:${secret}`]) {
+      const error = await failure(() => guarded.endpoint({ host, port: 80 }));
+      expect(sourceErrorClass(error), host).toBe("configuration");
+      expect(textsIn(error).join(" ")).not.toContain(secret);
+    }
+    expect(asked).toEqual([]);
   });
 });
 

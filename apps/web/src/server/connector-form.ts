@@ -54,6 +54,7 @@ function toFormField(field: ConnectorField, locale: string): FormField {
       base.options = field.options.map((o) => ({
         value: o.value,
         label: localize(o.label, locale),
+        ...(o.unencrypted ? { unencrypted: true as const } : {}),
       }));
       if (field.default !== undefined) base.default = field.default;
       break;

@@ -77,7 +77,8 @@ con claridad qué garantiza el solo lectura.
    catálogo solo leen, se repiten hasta que contestan o se cumple el plazo.
 10. **El idioma, el primer día de la semana y el orden de la fecha son los de la cuenta.** El
     controlador fijaba inglés, domingo y mes-día-año.
-11. **El plazo y cancelar cortan al momento**, aunque quien lee no pida más filas.
+11. **El plazo y cancelar cortan al momento**, aunque quien lee no pida más filas. El plazo también lo cuenta el
+    servidor cuando la consulta espera un candado; dé la hora quien la dé primero, sale como plazo vencido.
 
 ## El parche del controlador
 

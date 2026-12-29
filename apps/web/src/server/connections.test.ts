@@ -13,6 +13,7 @@ import {
   type SettingsUpgrades,
   sourceErrorClass,
   testReport,
+  type WriteAccess,
 } from "@mixto/connectors";
 import {
   createLeakyConnector,
@@ -24,6 +25,7 @@ import {
   LEAKY_MANIFEST,
   LEAKY_REJECTED_USER,
   leaksIn,
+  pastedAddresses,
   SAMPLE_ADDRESS,
   SAMPLE_HOST,
   SAMPLE_PASSWORD,
@@ -117,7 +119,11 @@ const memoryConfig = (change: Record<string, unknown> = {}) => ({
 function oddConnector(
   id: string,
   test: AnyConnector["test"],
-  extra: { settingsVersion?: number; upgrades?: SettingsUpgrades } = {},
+  extra: {
+    settingsVersion?: number;
+    upgrades?: SettingsUpgrades;
+    requiresReadOnlyCredential?: true;
+  } = {},
 ): AnyConnector {
   return defineConnector({
     manifest: {
@@ -125,6 +131,7 @@ function oddConnector(
       id,
       capabilities: [],
       settingsVersion: extra.settingsVersion ?? 1,
+      ...(extra.requiresReadOnlyCredential ? { requiresReadOnlyCredential: true } : {}),
       config: {
         fields: [
           ...LEAKY_FIELDS,
@@ -228,6 +235,76 @@ describe("guardar una conexión", () => {
     expect(
       await db.select().from(connection).where(eq(connection.workspaceId, workspaceId)),
     ).toEqual([]);
+  });
+
+  describe("the address of the server", () => {
+    const SECRET = "invented-secret-77";
+    const ADDRESS = `postgres://reader:${SECRET}@${SAMPLE_HOST}/sales`;
+    const refused = (problem: string) => (e: unknown) =>
+      failsWith("validation_failed", "invalid_fields")(e) &&
+      isAppError(e) &&
+      JSON.stringify(e.details.problems) === JSON.stringify([{ field: "host", problem }]) &&
+      !JSON.stringify([toPublicError(e), e.message, e.details]).includes(SECRET);
+    /** Everything that is written down: connections, audit log and app log. */
+    const written = async () =>
+      JSON.stringify([
+        await db.select().from(connection).where(eq(connection.workspaceId, workspaceId)),
+        await db.select().from(auditLog).where(eq(auditLog.workspaceId, workspaceId)),
+        lines,
+      ]);
+    const storedWith = async (host: string) => {
+      const { id } = await newMemoryConnection();
+      await db
+        .update(connection)
+        .set({ config: { host, port: 7000, user: "lectora" } })
+        .where(eq(connection.id, id));
+      return { workspaceId, connectionId: id };
+    };
+
+    it("only a server is accepted when creating, changing and testing, and the rest is kept nowhere", async () => {
+      const { id } = await newMemoryConnection();
+      for (const host of pastedAddresses(SECRET)) {
+        const config = memoryConfig({ host });
+        const target = { workspaceId, connectorId: "memory-sql", config };
+        for (const attempt of [
+          () => createConnection(deps, owner, { ...target, name: "Pasted" }),
+          () => testConnectionDraft(deps, owner, target),
+          () => updateConnection(deps, owner, { workspaceId, connectionId: id, config }),
+          () => testConnectionDraft(deps, owner, { ...target, connectionId: id }),
+        ]) {
+          // One of them brings a line break, which no field of one line takes.
+          const problem = /[\t\n]/.test(host) ? "invalid_characters" : "not_a_server";
+          await expect(attempt(), host).rejects.toSatisfy(refused(problem));
+        }
+      }
+      expect(await written()).not.toContain(SECRET);
+    });
+
+    it.each([ADDRESS, `DSN=sales;PWD=${SECRET}`, `reader:${SECRET}@${SAMPLE_HOST}.`])(
+      "a stored value without the form of its field is not shown nor repeated, and asks to be written again (%#)",
+      async (host) => {
+        const target = await storedWith(host);
+        const seen = await getConnection(deps, owner, target);
+        expect(seen).toMatchObject({ problem: null, config: { user: "lectora", port: 7000 } });
+        expect(seen.config).not.toHaveProperty("host");
+        const used = await testConnection(deps, owner, target).then(
+          (report) => report,
+          (error: unknown) => toPublicError(error),
+        );
+        expect(JSON.stringify([seen, used, lines])).not.toContain(SECRET);
+
+        // The name changes as always; saving the settings asks for the address.
+        await updateConnection(deps, owner, { ...target, name: "Renamed" });
+        const config = { ...seen.config, password: SAMPLE_PASSWORD };
+        await expect(updateConnection(deps, owner, { ...target, config })).rejects.toSatisfy(
+          refused("address_required"),
+        );
+        const fixed = await updateConnection(deps, owner, { ...target, config: memoryConfig() });
+        expect(fixed).toMatchObject({ problem: null, config: { host: SAMPLE_HOST } });
+        expect(await auditOf("connection.updated")).toHaveLength(2);
+        expect(await written()).not.toContain(SECRET);
+      },
+    );
   });
 
   it("el nombre no se repite en el espacio, sin importar mayúsculas", async () => {
@@ -611,6 +688,59 @@ describe("ver, cambiar y borrar", () => {
     expect(await secretRows(created.id)).toEqual([]);
     const [audit] = await auditOf("connection.deleted");
     expect(audit?.before).toEqual({ name: "Bodega de pruebas", connectorId: "memory-sql" });
+  });
+});
+
+describe("un conector que solo consulta con una credencial que no escribe (ADR 0286)", () => {
+  const config = { host: "fuente.ejemplo.test", user: "editora", password: "clave-de-mentira-uno" };
+  const passed = [{ step: "read", status: "passed" }] as const;
+
+  async function tested(writeAccess: WriteAccess, requiresReadOnlyCredential: boolean) {
+    const id = `exigente-${uuidv7().slice(-8)}`;
+    deps.registry.register(
+      oddConnector(
+        id,
+        async () => testReport(passed, { writeAccess }),
+        requiresReadOnlyCredential ? { requiresReadOnlyCredential } : {},
+      ),
+    );
+    const draft = await testConnectionDraft(deps, owner, { workspaceId, connectorId: id, config });
+    const created = await createConnection(deps, owner, {
+      workspaceId,
+      name: id,
+      connectorId: id,
+      config,
+    });
+    const target = { workspaceId, connectionId: created.id };
+    const saved = await testConnection(deps, owner, target);
+    expect(saved).toEqual(draft);
+    const { lastTest } = await getConnection(deps, owner, target);
+    const audited = (await auditOf("connection.tested")).slice(-1)[0]?.after;
+    return { report: saved, noted: lastTest?.ok, audited };
+  }
+
+  it("si la credencial escribe o no se pudo comprobar, la prueba dice que no se consulta y no queda como buena", async () => {
+    for (const writeAccess of ["detected", "unknown"] as const) {
+      expect(await tested(writeAccess, true)).toEqual({
+        report: { ok: true, steps: passed, writeAccess, queriesRefused: true },
+        noted: false,
+        audited: { ok: false },
+      });
+    }
+  });
+
+  it("con una que no escribe, o si el conector no lo pide, todo sigue igual", async () => {
+    for (const [writeAccess, required] of [
+      ["not_detected", true],
+      ["detected", false],
+      ["unknown", false],
+    ] as const) {
+      expect(await tested(writeAccess, required)).toEqual({
+        report: { ok: true, steps: passed, writeAccess },
+        noted: true,
+        audited: { ok: true },
+      });
+    }
   });
 });
 

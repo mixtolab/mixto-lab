@@ -7,7 +7,11 @@
  */
 import {
   ACCESS_COLUMN_NAME_MAX_LENGTH,
+  AGENT_CALL_OUTCOMES,
+  AGENT_CALL_RETENTION_DAYS_MAX,
+  AGENT_CALLS_PER_DAY_MAX,
   AGENT_EXTREMES,
+  AGENT_LIMIT_REASONS,
   AGENT_OUTPUT_LEVELS,
   AGENT_SUMMARY_INITIAL,
   DATASET_DESCRIPTION_MAX_LENGTH,
@@ -380,6 +384,125 @@ export const agentGrant = pgTable(
     check("agent_grant_expires_check", sql`${t.expiresAt} > ${t.createdAt}`),
     check("agent_grant_revoked_check", sql`${t.revokedBy} is null or ${t.revokedAt} is not null`),
   ],
+);
+
+/**
+ * Lo que un espacio decide sobre los agentes que entran por la puerta (F2b tarea 12, ADR 0281).
+ * Sin fila, la puerta está apagada: el interruptor no se enciende solo.
+ */
+export const agentSettings = pgTable(
+  "agent_settings",
+  {
+    workspaceId: uuid("workspace_id")
+      .primaryKey()
+      .references(() => workspace.id, { onDelete: "cascade" }),
+    enabled: boolean("enabled").notNull().default(false),
+    /** Llamadas por autorización en 24 horas. Nulo: el valor de fábrica (`@mixto/core`). */
+    callsPerDay: integer("calls_per_day"),
+    /** Días que se guarda la actividad. Nulo: el valor de fábrica (`@mixto/core`). */
+    retentionDays: integer("retention_days"),
+    updatedAt: updatedAt(),
+    updatedBy: uuid("updated_by").references(() => user.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    check(
+      "agent_settings_calls_per_day_check",
+      sql`${t.callsPerDay} is null or ${t.callsPerDay} between 1 and ${sql.raw(String(AGENT_CALLS_PER_DAY_MAX))}`,
+    ),
+    check(
+      "agent_settings_retention_days_check",
+      sql`${t.retentionDays} is null or ${t.retentionDays} between 1 and ${sql.raw(String(AGENT_CALL_RETENTION_DAYS_MAX))}`,
+    ),
+  ],
+);
+
+/**
+ * Una llamada de un agente a una herramienta. Se escribe al empezar (sin `outcome`) y se completa
+ * al terminar: una que quedó sin resultado es una que se cortó. Nunca guarda la entrada ni un
+ * valor de los datos: solo una huella con llave de lo que se mandó y los identificadores de lo
+ * que se leyó. Sobrevive a la autorización y a la persona, que pueden borrarse (por eso no hay
+ * llave foránea hacia ellas y el nombre de la autorización se copia).
+ */
+export const agentCall = pgTable(
+  "agent_call",
+  {
+    id: uuid("id").primaryKey(),
+    workspaceId: workspaceId(),
+    userId: uuid("user_id"),
+    grantId: uuid("grant_id"),
+    grantName: text("grant_name"),
+    /** Nulo si el agente nombró una herramienta que no existe. */
+    tool: text("tool"),
+    effect: text("effect"),
+    inputFingerprint: text("input_fingerprint").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    outcome: text("outcome", { enum: AGENT_CALL_OUTCOMES }),
+    reason: text("reason"),
+    durationMs: integer("duration_ms"),
+    replyBytes: integer("reply_bytes"),
+    rows: integer("rows"),
+    cut: boolean("cut"),
+    uncertain: boolean("uncertain"),
+    sources: jsonb("sources"),
+  },
+  (t) => [
+    index("agent_call_workspace_time_idx").on(t.workspaceId, t.startedAt.desc(), t.id.desc()),
+    index("agent_call_started_idx").on(t.startedAt),
+    check(
+      "agent_call_outcome_check",
+      sql`${t.outcome} is null or ${t.outcome} in ('ok', 'denied', 'limited', 'rejected', 'interrupted', 'withheld', 'failed')`,
+    ),
+    check("agent_call_finished_check", sql`(${t.outcome} is null) = (${t.finishedAt} is null)`),
+    check("agent_call_fingerprint_check", sql`${t.inputFingerprint} ~ '^[0-9a-f]{64}$'`),
+    check(
+      "agent_call_sources_check",
+      sql`${t.sources} is null or jsonb_typeof(${t.sources}) = 'array'`,
+    ),
+  ],
+);
+
+/**
+ * Las llamadas que no tuvieron turno, sumadas por autorización, herramienta, motivo y minuto.
+ * Una fila por cada combinación, nunca una por llamada: un agente en bucle no hace crecer la
+ * tabla justo cuando el límite lo frena (ADR 0258).
+ */
+export const agentCallLimited = pgTable(
+  "agent_call_limited",
+  {
+    workspaceId: workspaceId(),
+    /** La autorización o, si la llamada no trae una, la persona. */
+    subjectId: uuid("subject_id").notNull(),
+    /** Vacío: una herramienta que no existe. */
+    tool: text("tool").notNull(),
+    reason: text("reason", { enum: AGENT_LIMIT_REASONS }).notNull(),
+    minute: timestamp("minute", { withTimezone: true }).notNull(),
+    calls: integer("calls").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.subjectId, t.tool, t.reason, t.minute] }),
+    index("agent_call_limited_workspace_idx").on(t.workspaceId, t.minute),
+    check(
+      "agent_call_limited_reason_check",
+      sql`${t.reason} in ('per_minute', 'per_day', 'agents_off')`,
+    ),
+    check("agent_call_limited_calls_check", sql`${t.calls} >= 1`),
+  ],
+);
+
+/**
+ * El tope de 24 horas de cada autorización: una ventana fija que abre la primera llamada y se
+ * cuenta con una sola sentencia sobre esta fila, así que dos llamadas a la vez no pasan del tope.
+ */
+export const agentCallWindow = pgTable(
+  "agent_call_window",
+  {
+    subjectId: uuid("subject_id").primaryKey(),
+    workspaceId: workspaceId(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    calls: integer("calls").notNull(),
+  },
+  (t) => [check("agent_call_window_calls_check", sql`${t.calls} >= 1`)],
 );
 
 /** Tema validado. `tokens` es un documento con versión de esquema (ver @mixto/core). */
@@ -2167,7 +2290,13 @@ export const F1_TABLES = [
 export const F2_TABLES = ["page", "page_version", "comparison_rule", "user_page_state"] as const;
 
 /** Tablas que suma F2b. */
-export const F2B_TABLES = ["agent_grant"] as const;
+export const F2B_TABLES = [
+  "agent_grant",
+  "agent_settings",
+  "agent_call",
+  "agent_call_limited",
+  "agent_call_window",
+] as const;
 
 /** Tablas que suma F4. */
 export const F4_TABLES = ["dataset_saved", "dataset_copy"] as const;

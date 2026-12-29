@@ -18,7 +18,7 @@ import {
 } from "./access";
 import { commonTypeOfColumn, sourceTypeOf } from "./catalog";
 import { retryPassing, settingsOf } from "./connection";
-import { answeredByServer, toSourceError } from "./errors";
+import { answeredByServer, serverNumberOf, toSourceError } from "./errors";
 import { reachesOutside } from "./guard";
 import { readerAccountCommands, unverifiedHelp, writerHelp } from "./refusal";
 import { beginStatement } from "./session";
@@ -184,6 +184,15 @@ describe("los permisos de la cuenta", () => {
     ).resolves.toEqual({ database: "datos", unseen: [unseen] });
   });
 
+  it("never looks for the login's missing records in a single statement", () => {
+    const both = SERVER_PERMISSIONS_SQL.split(";").filter(
+      (one) => one.includes("sys.login_token") && one.includes("sys.server_principals"),
+    );
+    // The one that asks which server roles the account owns: it only looks for matches.
+    expect(both).toHaveLength(1);
+    expect(both.join()).not.toMatch(/\b(NOT|EXCEPT|LEFT|RIGHT|FULL|OUTER)\b/);
+  });
+
   it("aunque se le esconda algo, sigue buscando si escribe en otra base", async () => {
     const answers = {
       [SERVER_PERMISSIONS_SQL]: [[HIDDEN]],
@@ -251,7 +260,7 @@ describe("la conexión y los errores", () => {
     [failure("ELOGIN"), [18456, 4060], "configuration", true],
     [failure("EREQUEST", "x", 229), [], "permission", true],
     [failure("EREQUEST", "x", 102), [], "syntax", true],
-    [failure("EREQUEST", "x", 1222), [], "unavailable", true],
+    [failure("EREQUEST", "x", 1222), [], "timeout", true],
     [failure("ESOCKET"), [], "unavailable", false],
     [failure("ESOCKET", "self-signed certificate"), [], "configuration", false],
     [failure("EENCRYPT"), [], "configuration", false],
@@ -261,6 +270,19 @@ describe("la conexión y los errores", () => {
     expect(isSourceError(converted)).toBe(true);
     expect(converted.errorClass).toBe(errorClass);
     expect(answeredByServer(converted)).toBe(answered);
+  });
+
+  it("si el servidor contesta varios errores, los dice todos", () => {
+    const both = new AggregateError([
+      failure("EREQUEST", "Invalid column name 'a'.", 207),
+      failure("EREQUEST", "Invalid column name 'b'.", 207),
+    ]);
+    const converted = toSourceError(both);
+    expect(converted.errorClass).toBe("syntax");
+    expect(converted.sourceMessage).toBe("Invalid column name 'a'.\nInvalid column name 'b'.");
+    expect(answeredByServer(converted)).toBe(true);
+    // Con número, la sesión sabe que contestó el servidor y no da la conexión por perdida.
+    expect(serverNumberOf(both)).toBe(207);
   });
 });
 

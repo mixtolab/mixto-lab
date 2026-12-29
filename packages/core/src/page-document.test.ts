@@ -193,6 +193,28 @@ describe("una fórmula en un widget", () => {
     expect(problems(doc)[0]?.path).toBe("/widgets/1/data/shape/calculated/0/op");
   });
 
+  it("compara con otro período solo si el widget se compara con uno (ADR 0283)", () => {
+    const change = withFormula(call("change", call("sum", column("venta"))));
+    const comparedTo = (against: Json) =>
+      page((d) => {
+        change(d);
+        data(d, 1).compare = { against };
+      });
+    expect(validatePage(comparedTo({ kind: "previous_year" })).ok).toBe(true);
+    expect(validatePage(comparedTo({ kind: "shift", amount: 2, unit: "month" })).ok).toBe(true);
+    const switched = page((d) => {
+      change(d);
+      obj(d.variables).contra = { type: "comparison", default: null };
+      data(d, 1).compare = { against: { kind: "variable", name: "contra" } };
+    });
+    expect(validatePage(switched).ok).toBe(true);
+    // Contra otra medida no hay otro período.
+    expect(pathAndReason(comparedTo({ kind: "measure", field: "unidades" }))).toContainEqual([
+      FORMULA_AT,
+      "formula_not_in_widget",
+    ]);
+  });
+
   it("mostrarla o no se guarda tal cual", () => {
     const doc = page((d) => withFormula(call("sum", column("venta")), { showFormula: false })(d));
     expect(validatePage(doc).ok).toBe(true);

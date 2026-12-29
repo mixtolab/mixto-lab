@@ -34,11 +34,13 @@ import {
   type ConnectorField,
   type FieldValue,
   type FieldValues,
+  misshapenAddresses,
   parseFieldValues,
   secretKeysOf,
 } from "../fields";
 import { EXECUTION_LIMIT_KEYS } from "../limits";
 import { readStoredConfig, readStoredResourceOptions, settingsErrorReason } from "../settings";
+import { pastedAddresses } from "../testing/pasted-addresses";
 import { HeadCollector, looksLikeText, uploadExtensionOf, uploadKindOf } from "../uploads";
 import { type CommonValue, isCommonValue, type Row } from "../values";
 import { idOf, sameCommonValue, shown } from "./compare";
@@ -352,6 +354,35 @@ async function assertUploadsFit(scope: CheckScope): Promise<void> {
   }
 }
 
+/**
+ * The address fields declare their form, the data that works has it, and none of them takes a
+ * complete address with the password inside.
+ */
+function assertAddressesFit(
+  fields: readonly ConnectorField[],
+  values: FieldValues,
+  what: string,
+): void {
+  const misshapen = misshapenAddresses(fields, values).map(({ field }) => `"${field}"`);
+  if (misshapen.length > 0) {
+    fail(`${what} has an address without the form its field declares: ${misshapen.join(", ")}`);
+  }
+  for (const field of fields) {
+    if (field.kind !== "text") continue;
+    const value = values[field.key];
+    if (field.format === undefined) {
+      if ([value, field.example].some((one) => /^\s*https?:\/\//i.test(String(one)))) {
+        fail(`"${field.key}" receives a web address and does not declare its format`);
+      }
+      continue;
+    }
+    for (const [index, address] of pastedAddresses("invented-secret-77").entries()) {
+      if (misshapenAddresses([field], { [field.key]: address }).length > 0) continue;
+      fail(`"${field.key}" accepts the pasted address number ${index + 1}, with its password`);
+    }
+  }
+}
+
 const manifest: ConformanceCheck = {
   id: "manifest",
   title: "The manifest is valid and the test data fits it: its fields and what it uploads",
@@ -364,6 +395,7 @@ const manifest: ConformanceCheck = {
         const problems = parsed.problems.map((p) => `${p.field}: ${p.problem}`).join(", ");
         fail(`the test source's ${name} does not fit the connection fields (${problems})`);
       }
+      assertAddressesFit(fields, parsed.values, `the test source's ${name}`);
     }
     if (scope.manifest.family === "sql") return;
     const resourceFields = scope.manifest.resource.fields;
@@ -453,6 +485,25 @@ const connectionTest: ConformanceCheck = {
       assertReportShape(writing, `test with ${who}`);
       if (!writing.ok) fail(`test with ${who} did not pass`);
       if (writing.writeAccess === "not_detected") fail(`${who} is reported as "not_detected"`);
+      // Lo que la pantalla dice de esa credencial sale del manifiesto: tiene que ser lo que pasa.
+      const reading = thrownBy(async () => {
+        const session = await scope.open(config);
+        await scope.readTable(session, "types");
+      });
+      if (scope.manifest.requiresReadOnlyCredential === true) {
+        expectSourceClass(
+          await reading,
+          ["permission"],
+          `reading with ${who}, when the connector declares requiresReadOnlyCredential`,
+        );
+        continue;
+      }
+      const error = await reading;
+      if (error !== null) {
+        fail(
+          `reading with ${who} failed, and the connector does not declare requiresReadOnlyCredential: ${describeError(error)}`,
+        );
+      }
     }
   },
 };

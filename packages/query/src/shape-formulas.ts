@@ -108,6 +108,11 @@ export interface FormulaFieldsInput {
   readonly values: Readonly<Record<string, unknown>>;
   readonly context: ShapeFormulaContext | undefined;
   readonly problem: FormulaFieldProblem;
+  /**
+   * Si hay un período con que comparar (`COMPARED`, `CHANGE`, ADR 0283). Sin él, una fórmula que lo mira
+   * no se calcula: llega vacía y con el aviso `comparison_required`.
+   */
+  readonly compared?: boolean | undefined;
 }
 
 /** Un campo calculado por una fórmula, listo para llenar su columna. */
@@ -124,7 +129,14 @@ export interface FormulaField {
   /** La fórmula desplegada, y cuándo avisar de un vacío. */
   readonly formula: FormulaNode;
   readonly flag: FormulaNode | null;
+  /** Mira el período con que se compara y no hay ninguno: no se calcula (ADR 0283). */
+  readonly unavailable?: "comparison_required";
 }
+
+/** Si una fórmula mira el período con que se compara. */
+export const looksAtComparison = (node: FormulaNode): boolean =>
+  node.kind === "call" &&
+  (node.fn === "compared" || node.fn === "change" || node.args.some(looksAtComparison));
 
 /** Un resumen que solo sirve para avisar: cuántas filas quedaron a medias, y por qué columna. */
 export interface EmptyCount {
@@ -140,7 +152,10 @@ export interface FormulaFields {
   readonly plan: FormulaPlan;
   /** Las agrupaciones del plan que no son la de la forma, por su posición. */
   readonly others: readonly number[];
-  /** La posición de la agrupación de la forma, o -1 si ningún resumen la pide. */
+  /**
+   * La posición de la agrupación de la forma, o -1 si ningún resumen la pide. Es del período de la
+   * pregunta: la misma en el que se compara es otra (`compared`).
+   */
   readonly own: number;
   readonly cuts: readonly FormulaColumnNode[];
   readonly counts: readonly EmptyCount[];
@@ -257,7 +272,8 @@ export function prepareFormulas(input: FormulaFieldsInput): FormulaFields | null
   const made = (
     owner: string,
     kind: FormulaKind,
-    rest: Pick<FormulaField, "masked" | "inputs" | "emptyVariables" | "formula" | "flag">,
+    rest: Pick<FormulaField, "masked" | "inputs" | "emptyVariables" | "formula" | "flag"> &
+      Pick<Partial<FormulaField>, "unavailable">,
   ) => {
     fields.set(owner, {
       name: owner,
@@ -464,9 +480,13 @@ export function prepareFormulas(input: FormulaFieldsInput): FormulaFields | null
     const masked =
       used.columns.some((one) => input.column(one.name)?.masked === true) ||
       used.measures.some((one) => input.output(one.name)?.masked === true);
+    // Sin un período con que comparar, lo que lo mira no se calcula: ni sus resúmenes se piden.
+    const unavailable = !input.compared && looksAtComparison(expanded.formula);
     // De un resumen suelto, `emptyOperands` habla de sus filas: eso lo cuentan los avisos de más abajo.
     const flag =
-      masked || isSummary(expanded.formula) ? null : emptyOperands(expanded.formula, fixed);
+      masked || unavailable || isSummary(expanded.formula)
+        ? null
+        : emptyOperands(expanded.formula, fixed);
     if (flag !== null) keep(accept(name, checkFormula(flag, scope)));
     made(name, kind, {
       masked,
@@ -474,8 +494,9 @@ export function prepareFormulas(input: FormulaFieldsInput): FormulaFields | null
       emptyVariables: emptyVariablesOf(used.variables),
       formula: expanded.formula,
       flag,
+      ...(unavailable && !masked ? { unavailable: "comparison_required" as const } : {}),
     });
-    if (!masked) live.push({ name, formula: expanded.formula });
+    if (!masked && !unavailable) live.push({ name, formula: expanded.formula });
   }
 
   const planned = planFormulas(
@@ -488,7 +509,7 @@ export function prepareFormulas(input: FormulaFieldsInput): FormulaFields | null
     throw problem(owner, { kind: "formula", reason: planned.reason, path: "" });
   }
   const { plan } = planned;
-  const own = plan.groupings.findIndex((one) => one.cuts.length === cuts.length);
+  const own = plan.groupings.findIndex((one) => !one.compared && one.cuts.length === cuts.length);
 
   /** Por cada resumen, en qué filas quedó a medias. El mismo en dos fórmulas avisa en las dos. */
   const counts: EmptyCount[] = [];
@@ -534,13 +555,16 @@ function asColumns(node: FormulaNode, check: (name: string) => void): FormulaNod
 const isSummary = (node: FormulaNode): boolean =>
   node.kind === "call" && FORMULA_FUNCTIONS.get(node.fn)?.use === "summary";
 
-/** Los resúmenes escritos en una fórmula, cada uno una vez. */
+/**
+ * Los resúmenes escritos en una fórmula, cada uno una vez. Los de adentro de `COMPARED` son del otro
+ * período: sus filas no son las de la respuesta (el de `CHANGE` es también de este).
+ */
 function summariesIn(formula: FormulaNode): readonly FormulaCallNode[] {
   const found = new Map<string, FormulaCallNode>();
   const visit = (node: FormulaNode): void => {
     if (node.kind !== "call") return;
     if (isSummary(node)) found.set(printFormula(node), node);
-    else node.args.forEach(visit);
+    else if (node.fn !== "compared") node.args.forEach(visit);
   };
   visit(formula);
   return [...found.values()];
@@ -731,6 +755,12 @@ export interface FormulaTotalsInput {
   readonly measure: (name: string, rows: readonly number[]) => FormulaValue;
   /** Una medida de la forma en un grupo de la respuesta, o en el resto. */
   readonly ownMeasure: (name: string, group: number | "rest") => FormulaValue;
+  /**
+   * Si estas filas son las del período con que se compara (ADR 0283): se cuentan solo las agrupaciones
+   * de `COMPARED` y `CHANGE`, y `own` es la de todos los cortes. Sin él, solo las del período de la
+   * pregunta.
+   */
+  readonly compared?: boolean | undefined;
 }
 
 /**
@@ -740,9 +770,21 @@ export interface FormulaTotalsInput {
 export function totalsOf(input: FormulaTotalsInput): FormulaTotals & {
   /** Junta las filas de los grupos que quedaron fuera del límite. */
   readonly addRest: (excluded: readonly number[]) => void;
+  /** Los totales del grupo `group` de la agrupación `grouping` del plan, sin pasar por los de la forma. */
+  readonly inGrouping: (grouping: number, group: number) => FormulaSummaryReader;
+  /** Lo que dan sobre ninguna fila: un conteo es cero, una suma va vacía. */
+  readonly none: FormulaSummaryReader;
 } {
   const { prepared, rows, own } = input;
-  const { plan, counts } = prepared;
+  const { plan } = prepared;
+  const compared = input.compared === true;
+  // Los avisos hablan de las filas de la respuesta, no de las del otro período.
+  const counts = compared ? [] : prepared.counts;
+  /** La agrupación de todos los cortes, en este período. */
+  const ownAt = compared
+    ? plan.groupings.findIndex((one) => one.compared && one.cuts.length === prepared.cuts.length)
+    : prepared.own;
+  const inScope = (at: number) => plan.groupings[at]?.compared === compared;
   const readers = new Map<string, (row: number) => { readonly value: FormulaValue } | null>();
   const readerOf = (summary: FormulaCallNode) => {
     const key = printFormula(summary);
@@ -752,7 +794,7 @@ export function totalsOf(input: FormulaTotalsInput): FormulaTotals & {
   };
   const places = plan.groupings.map((grouping, at) => ({
     grouping,
-    index: at === prepared.own ? own : input.groupBy(grouping.cuts),
+    index: !inScope(at) ? null : at === ownAt ? own : input.groupBy(grouping.cuts),
   }));
 
   interface Task {
@@ -782,7 +824,7 @@ export function totalsOf(input: FormulaTotalsInput): FormulaTotals & {
     return { task, into };
   };
   const summaries = places.map(({ grouping, index }) =>
-    grouping.summaries.map((summary) => target(summary, index)),
+    index === null ? [] : grouping.summaries.map((summary) => target(summary, index)),
   );
   const alerts = counts.map(({ summary }) => target(summary, own));
 
@@ -803,7 +845,7 @@ export function totalsOf(input: FormulaTotalsInput): FormulaTotals & {
   }
   const groupIn = (at: number, group: number): number => {
     const position = first[group] ?? -1;
-    return position < 0 ? 0 : (places[at]?.index.groupOf[position] ?? 0);
+    return position < 0 ? 0 : (places[at]?.index?.groupOf[position] ?? 0);
   };
 
   // Las medidas de la forma en las otras agrupaciones: con las filas de cada grupo, y solo si se piden.
@@ -811,7 +853,7 @@ export function totalsOf(input: FormulaTotalsInput): FormulaTotals & {
   const membersOf = (at: number, group: number): readonly number[] => {
     let lists = members.get(at);
     if (lists === undefined) {
-      const index = places[at]?.index;
+      const index = places[at]?.index ?? undefined;
       lists = Array.from({ length: index?.count ?? 0 }, () => []);
       for (const [position, row] of rows.entries()) {
         lists[index?.groupOf[position] ?? 0]?.push(row);
@@ -836,27 +878,44 @@ export function totalsOf(input: FormulaTotalsInput): FormulaTotals & {
     const measure = grouping?.measures[summary - (grouping?.summaries.length ?? 0)];
     return { node, measure };
   };
-  const all: FormulaSummaryReader = (at, summary) => {
+  /** Leer una agrupación que estas filas no cuentan es un error de quien llama, nunca un vacío. */
+  const scoped =
+    (read: FormulaSummaryReader): FormulaSummaryReader =>
+    (at, summary) => {
+      if (!inScope(at)) throw new AppError("internal", "These rows do not count that grouping");
+      return read(at, summary);
+    };
+  const all: FormulaSummaryReader = scoped((at, summary) => {
     const { node, measure } = partOf(at, summary);
     if (node !== undefined) return taskOf(node).whole.total();
     return measure === undefined ? null : measureIn(measure.name, "all", () => rows);
+  });
+  /** Un total del grupo `place` de la agrupación `at`. */
+  const readIn = (at: number, place: number, summary: number): FormulaValue => {
+    if (!inScope(at)) throw new AppError("internal", "These rows do not count that grouping");
+    const { node, measure } = partOf(at, summary);
+    if (node !== undefined) return summaries[at]?.[summary]?.into[place]?.total() ?? null;
+    if (measure === undefined) return null;
+    if (at === ownAt) return input.ownMeasure(measure.name, place);
+    return measureIn(measure.name, `${at}/${place}`, () => membersOf(at, place));
   };
   return {
     all,
-    group: (group) => (at, summary) => {
-      const { node, measure } = partOf(at, summary);
-      if (node !== undefined) {
-        const place = at === prepared.own ? group : groupIn(at, group);
-        return summaries[at]?.[summary]?.into[place]?.total() ?? null;
-      }
-      if (measure === undefined) return null;
-      if (at === prepared.own) return input.ownMeasure(measure.name, group);
-      const place = groupIn(at, group);
-      return measureIn(measure.name, `${at}/${place}`, () => membersOf(at, place));
+    inGrouping: (grouping, place) => (at, summary) => {
+      if (at !== grouping) throw new AppError("internal", "That total is of another grouping");
+      return readIn(at, place, summary);
     },
+    none: scoped((at, summary) => {
+      const { node, measure } = partOf(at, summary);
+      if (node !== undefined) return accumulator(node.fn).total();
+      return measure === undefined ? null : input.measure(measure.name, []);
+    }),
+    group: (group) => (at, summary) =>
+      readIn(at, at === ownAt ? group : groupIn(at, group), summary),
     // Un `TOTAL` no deja fuera lo ya contado: en la fila del resto, sin ningún corte que conservar, es el de todo.
     rest: (at, summary) => {
-      if (at !== prepared.own) return all(at, summary);
+      if (!inScope(at)) throw new AppError("internal", "These rows do not count that grouping");
+      if (at !== ownAt) return all(at, summary);
       const { node, measure } = partOf(at, summary);
       if (node !== undefined) return taskOf(node).rest.total();
       return measure === undefined ? null : input.ownMeasure(measure.name, "rest");
@@ -1015,4 +1074,6 @@ export type ShapeNotice =
       readonly count: number;
     }
   /** La fórmula usa una variable de la página que no tiene nada elegido. */
-  | { readonly code: "empty_variable"; readonly field: string; readonly variable: string };
+  | { readonly code: "empty_variable"; readonly field: string; readonly variable: string }
+  /** Mira el período con que se compara y el widget no se compara con ninguno: llega vacía (ADR 0283). */
+  | { readonly code: "comparison_required"; readonly field: string };

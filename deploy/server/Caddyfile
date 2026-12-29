@@ -4,6 +4,13 @@
 # - TLS_MODE: auto (certificado público) o internal (autoridad propia de Caddy, para redes
 #   internas o pruebas; los navegadores piden confiar en ella).
 
+{
+	# Caddy's own redirect to https does not know which port this machine publishes, so with
+	# HTTPS_PORT other than 443 it sends people to an address that does not open. The redirect below
+	# uses the address of the installation instead. Certificates are still issued and renewed.
+	auto_https disable_redirects
+}
+
 (tls-auto) {
 }
 
@@ -39,6 +46,11 @@
 		# La dirección de quien pide, pisando cualquier valor que traiga la petición.
 		header_up X-Real-IP {remote_host}
 	}
+}
+
+# Plain http only leads to the address of the installation, whichever ports it uses.
+:80 {
+	redir {$APP_URL}{uri} 308
 }
 
 # Solo para la red interna del compose: este puerto no se publica.

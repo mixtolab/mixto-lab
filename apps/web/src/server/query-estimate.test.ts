@@ -38,7 +38,7 @@ import {
 import { type Database, queryRun, querySlot } from "@mixto/db";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createConnection, updateConnection } from "./connections";
 import { createUserAttribute, setAttributeGrant, setDatasetAccess } from "./data-access";
 import { createDataset, saveVersion } from "./datasets";
@@ -460,15 +460,42 @@ describe("cuando la fuente falla", () => {
     expect(lines.some((line) => line.includes("query.estimate.failed"))).toBe(true);
   });
 
-  it("una fuente que no contesta se corta en el plazo, y el lugar de la conexión se suelta", async () => {
-    let released = false;
+  /**
+   * Makes the source never answer. `reached` waits until the source has been asked, however long it
+   * takes to get there; if the estimate ends before that, it fails with what it ended with.
+   */
+  function silence() {
+    const source = { aborted: false };
+    let asked: () => void = () => {};
+    const called = new Promise<void>((resolve) => {
+      asked = resolve;
+    });
     hang = (call) =>
       new Promise((_resolve, reject) => {
         call.signal.addEventListener("abort", () => {
-          released = true;
+          source.aborted = true;
           reject(call.signal.reason);
         });
+        asked();
       });
+    const reached = (pending: Promise<unknown>) =>
+      Promise.race([
+        called,
+        pending.then((ended) => {
+          throw new Error("The estimate ended before reaching the source", { cause: ended });
+        }),
+      ]);
+    return { source, reached };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("una fuente que no contesta se corta en el plazo, y el lugar de la conexión se suelta", async () => {
+    const { source, reached } = silence();
+    // The test moves the clock: the deadline cannot pass while the database is slow, only when told.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     const pending = failure(
       estimateQuery(
         deps,
@@ -477,22 +504,24 @@ describe("cuando la fuente falla", () => {
         estimate(CUSTOMERS, { connectionId: hanging, limits: { timeoutMs: 200 } }),
       ),
     );
+    await reached(pending);
+    vi.advanceTimersByTime(199);
+    expect(source.aborted).toBe(false);
     // Mientras espera tiene su lugar en la conexión: cuenta para el tope de consultas a la vez.
-    await new Promise((resolve) => setTimeout(resolve, 80));
     expect(await db.select().from(querySlot)).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(source.aborted).toBe(true);
     const error = await pending;
     expect(error.code).toBe("source_error");
     expect(error.details).toMatchObject({ errorClass: "timeout" });
-    expect(released).toBe(true);
     expect(await db.select().from(querySlot)).toHaveLength(0);
   });
 
   it("quien deja de esperar corta la estimación en la fuente", async () => {
+    const { source, reached } = silence();
+    // With the clock stopped the deadline never comes: only the person who asked can cut it.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     const controller = new AbortController();
-    hang = (call) =>
-      new Promise((_resolve, reject) => {
-        call.signal.addEventListener("abort", () => reject(call.signal.reason));
-      });
     const pending = failure(
       estimateQuery(
         deps,
@@ -501,9 +530,13 @@ describe("cuando la fuente falla", () => {
         estimate(CUSTOMERS, { connectionId: hanging, signal: controller.signal }),
       ),
     );
-    await new Promise((resolve) => setTimeout(resolve, 80));
+    await reached(pending);
+    expect(source.aborted).toBe(false);
+    expect(await db.select().from(querySlot)).toHaveLength(1);
     controller.abort();
-    await pending;
+    expect(source.aborted).toBe(true);
+    const error = await pending;
+    expect(error.details).toMatchObject({ reason: "cancelled" });
     expect(await db.select().from(querySlot)).toHaveLength(0);
   });
 });

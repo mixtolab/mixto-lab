@@ -930,7 +930,10 @@ export function restrictionsFor(
   const paths: { path: Path; filters: readonly RowFilter[] }[] = [];
   const calendarAt: { date: DateRef; filters: readonly RowFilter[] }[] = [];
   let none = false;
-  if (prepared.attributes.length === 0) return { none, paths, calendar: calendarAt };
+  // Una tabla cerrada (un dataset que lee de otros que quien pide no ve enteros) limita como una
+  // política que no deja pasar nada, aunque el dataset no tenga política propia.
+  const closed = [...prepared.tables.values()].some((table) => table.dataset?.closed === true);
+  if (prepared.attributes.length === 0 && !closed) return { none, paths, calendar: calendarAt };
 
   const reachable = new Set([root]);
   const steps = modelSteps(model);
@@ -963,6 +966,10 @@ export function restrictionsFor(
     const table = prepared.tables.get(name);
     // Sin su dataset no se sabe qué protege.
     if (table === undefined || table.dataset === null) return null;
+    if (table.dataset.closed === true) {
+      none = true;
+      continue;
+    }
     const rules = table.dataset.policy.rows;
     if (rules.length === 0) continue;
     for (const rule of rules) covered.add(rule.attribute);

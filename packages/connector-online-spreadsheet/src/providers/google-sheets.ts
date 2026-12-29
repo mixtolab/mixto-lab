@@ -113,6 +113,7 @@ export const GOOGLE_SHEETS_FIELDS = [
   {
     key: "apiUrl",
     kind: "text",
+    format: "web_address",
     label: { en: "API address", es: "Dirección de la API" },
     help: {
       en: "Leave empty to use the public address of the service.",
@@ -126,6 +127,7 @@ export const GOOGLE_SHEETS_FIELDS = [
   {
     key: "tokenUrl",
     kind: "text",
+    format: "web_address",
     label: { en: "Access token address", es: "Dirección de la ficha de acceso" },
     help: {
       en: "Where the key is exchanged for a short-lived access token. Leave empty to use the public address.",
@@ -139,6 +141,7 @@ export const GOOGLE_SHEETS_FIELDS = [
   {
     key: "driveUrl",
     kind: "text",
+    format: "web_address",
     label: { en: "Files API address", es: "Dirección de la API de archivos" },
     help: {
       en: "Where the connection test asks whether the account can edit a spreadsheet. Leave empty to use the public address of the service.",

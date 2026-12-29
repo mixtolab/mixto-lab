@@ -7,6 +7,7 @@ import {
   groupFields,
   initialValues,
   isTestReport,
+  leavesUnencrypted,
   minutesToWait,
   parseApiProblem,
   secretsToRewrite,
@@ -319,7 +320,37 @@ describe("respuestas de error de la API", () => {
     expect(fieldErrorKey("required")).toBe("required");
     expect(fieldErrorKey("too_long")).toBe("tooLong");
     expect(fieldErrorKey("not_an_option")).toBe("notAnOption");
+    expect(fieldErrorKey("not_a_server")).toBe("notAServer");
+    expect(fieldErrorKey("not_a_server_list")).toBe("notAServerList");
+    expect(fieldErrorKey("not_a_web_address")).toBe("notAWebAddress");
+    expect(fieldErrorKey("address_required")).toBe("addressRequired");
     expect(fieldErrorKey("algo_nuevo")).toBe("invalid");
+  });
+});
+
+describe("lo que deja la conexión sin cifrar", () => {
+  const encryption = (over: Partial<FormField> = {}) =>
+    field({
+      key: "encryption",
+      kind: "select",
+      default: "on",
+      options: [
+        { value: "on", label: "On" },
+        { value: "off", label: "Off", unencrypted: true },
+      ],
+      ...over,
+    });
+
+  it("se advierte solo con la opción que lo hace", () => {
+    expect(leavesUnencrypted(encryption(), { encryption: "off" })).toBe(true);
+    expect(leavesUnencrypted(encryption(), { encryption: "on" })).toBe(false);
+    const host = field({ key: "host", kind: "text" });
+    expect(leavesUnencrypted(host, { host: "off" })).toBe(false);
+  });
+
+  it("sin elegir, cuenta el valor por defecto", () => {
+    expect(leavesUnencrypted(encryption(), {})).toBe(false);
+    expect(leavesUnencrypted(encryption({ default: "off" }), { encryption: "" })).toBe(true);
   });
 });
 
@@ -382,6 +413,12 @@ describe("el diagnóstico por pasos", () => {
     expect(
       isTestReport({ ok: true, steps: [{ ...step, error: "x" }], writeAccess: "unknown" }),
     ).toBe(false);
+    expect(
+      isTestReport({ ok: true, steps: [step], writeAccess: "detected", queriesRefused: "yes" }),
+    ).toBe(false);
+    expect(
+      isTestReport({ ok: true, steps: [step], writeAccess: "detected", queriesRefused: true }),
+    ).toBe(true);
     expect(
       isTestReport({ ok: true, steps: [step], writeAccess: "unknown", sourceVersion: 5 }),
     ).toBe(false);

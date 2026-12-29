@@ -1,7 +1,7 @@
 # 0285. La cuenta de SQL Server tiene que ver sus permisos para usarse
 
-Fecha: 2026-12-28. Estado: propuesta, sin revisar. F1b tarea 3, pendientes. Completa el punto 2 del
-[ADR 0253](0253-sql-server-solo-lectura-y-decimales.md).
+Fecha: 2026-12-28. Estado: aceptada por el equipo el 28-dic-2026. F1b tarea 3, pendientes. Completa el
+punto 2 del [ADR 0253](0253-sql-server-solo-lectura-y-decimales.md).
 
 ## Contexto
 

@@ -7,4 +7,5 @@ export type {
   ModelPlace,
   ModelStatement,
   ModelStatementResult,
+  ModelSummary,
 } from "./types";

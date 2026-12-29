@@ -28,7 +28,8 @@ export interface FormField {
   min?: number;
   max?: number;
   default?: FormValue;
-  options: { value: string; label: string }[];
+  /** `unencrypted`: con esa opción, los datos y la credencial viajan sin cifrar. */
+  options: { value: string; label: string; unencrypted?: true }[];
 }
 
 export interface FormDefinition {
@@ -316,6 +317,14 @@ export function fieldErrorKey(problem: string): string {
       return "notANumber";
     case "invalid_characters":
       return "invalidCharacters";
+    case "not_a_server":
+      return "notAServer";
+    case "not_a_server_list":
+      return "notAServerList";
+    case "not_a_web_address":
+      return "notAWebAddress";
+    case "address_required":
+      return "addressRequired";
     default:
       return "invalid";
   }
@@ -331,6 +340,19 @@ export function errorsByField(problems: readonly FieldProblem[]): Record<string,
 }
 
 // ── El diagnóstico por pasos ───────────────────────────────────────────────────────────
+
+/** ¿Lo elegido en este campo deja la conexión sin cifrar? */
+export function leavesUnencrypted(field: FormField, values: FormValues): boolean {
+  const raw = Object.hasOwn(values, field.key) ? values[field.key] : undefined;
+  const chosen = effectiveValue(field, raw);
+  return field.options.some((option) => option.unencrypted === true && option.value === chosen);
+}
+
+/**
+ * El diagnóstico como lo entrega la aplicación. `queriesRefused`: la prueba pasó, pero el conector no
+ * va a consultar con esa credencial. Lo decide el servidor, que conoce el manifiesto.
+ */
+export type ConnectionTestReport = TestReport & { readonly queriesRefused?: true };
 
 /** Una línea del diagnóstico, lista para mostrar. */
 export interface StepView {
@@ -374,11 +396,12 @@ function isStep(value: unknown): boolean {
  * ¿Es un diagnóstico entero? Lo que llega por la red no se da por bueno sin mirarlo: la pantalla
  * elige textos y estilos con el estado de cada paso y con si la credencial puede escribir.
  */
-export function isTestReport(value: unknown): value is TestReport {
+export function isTestReport(value: unknown): value is ConnectionTestReport {
   if (!isRecord(value) || typeof value.ok !== "boolean" || !Array.isArray(value.steps))
     return false;
   if (typeof value.writeAccess !== "string" || !WRITE_ACCESS.includes(value.writeAccess))
     return false;
   if (value.sourceVersion !== undefined && typeof value.sourceVersion !== "string") return false;
+  if (value.queriesRefused !== undefined && value.queriesRefused !== true) return false;
   return value.steps.every(isStep);
 }

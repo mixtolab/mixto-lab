@@ -10,7 +10,9 @@ todos calculan igual. Se arma sin escribir código; la fórmula es opcional.
   fila.
 - `uniones`: las sugeridas (no se agregan solas) y las escritas a mano.
 - `cortes`: por qué columnas se separa una métrica.
-- `metricas`: resumir una columna o escribir una fórmula, y cómo se muestra.
+- `metricas`: resumir una columna o escribir una fórmula, y cómo se muestra. La fórmula se escribe en
+  el editor de fórmulas: sugiere métricas, columnas y funciones, explica la función en que va el
+  cursor y marca el problema donde está.
 - `calendario`: zona horaria, primer día de la semana y mes en que parte el año.
 - `publicar`: guardar borrador, publicar, y volver a una versión desde «Versiones».
 
@@ -32,3 +34,7 @@ Antes: un dataset publicado, como el «Pedidos del mes» de [datasets](datasets.
 - El botón «Publicar» queda apagado mientras el modelo no tenga ninguna métrica.
 - Las listas de columnas muestran el título de la columna, o su nombre si no tiene.
 - Para sumar o promediar solo se ofrecen columnas de número.
+- El editor de fórmulas no es un campo de formulario: `llenar` no lo alcanza por su etiqueta. Se
+  escribe con el teclado sobre `.cm-content` (lo hace `e2e/editor-de-formulas.spec.ts`).
+- «Guardar métrica» se apaga mientras la fórmula no se entiende; un nombre que no existe se marca,
+  pero el botón sigue encendido.

@@ -56,8 +56,8 @@ medias.
 
 - **Una instalación que hoy arranca con `http://` hacia otra máquina deja de arrancar**
   (`config_invalid`). El mensaje nombra `S3_ENDPOINT`, el servidor y las dos salidas: usar
-  `https://` o declararlo. Quien actualiza lo sabe por ese mensaje, por la nota "Si actualizas" de
-  `docs/instalacion.md` ("Cómo viaja cada conexión") y por este ADR. No hay ninguna instalación real
+  `https://` o declararlo. Quien actualiza lo sabe por ese mensaje, por la nota sobre actualizar de
+  `docs/instalacion.md` ([How each connection travels](../instalacion.md#how-each-connection-travels)) y por este ADR. No hay ninguna instalación real
   en un cliente (el registro interno), y el compose del modo servidor fija `FILES_DRIVER=disk`: no pasa
   ninguna `S3_*`.
 - **El mensaje nombra el servidor, no la dirección.** Una dirección puede traer usuario y clave.
@@ -250,7 +250,7 @@ que tarda armarla, con la app andando) y la imagen `mixto:check` queda en el dis
   (`REDIS_URL`, un servicio de correo, otro almacén) pregunta `allowsPlaintext` con el servidor, no
   escribe su propia lista de "hosts locales".
 - Una variable que declara redes o servidores se nombra en `docs/seguridad/inventario-de-llaves.md`
-  (sección "Variables de la configuración que no son secretas"), o `config-secrets.test.ts` da rojo.
+  (sección [Configuration variables that are not secret](../seguridad/inventario-de-llaves.md#configuration-variables-that-are-not-secret)), o `config-secrets.test.ts` da rojo.
 - Un comando nuevo que se conecte a la base lee `readDatabaseCommandConfig` (punto 7).
 - Si un servicio del compose necesita `NET_RAW`, se le quita el `cap_drop` a ese
   servicio solo y la prueba de `deploy/network.test.mjs` lo nombra como excepción, con su porqué.

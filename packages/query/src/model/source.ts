@@ -35,6 +35,7 @@ import {
 } from "../pushdown";
 import type { DayOf, Engine } from "./engine-context";
 import { modelError } from "./errors";
+import { SummaryMiss, type SummaryPick } from "./summary";
 import { dateLiteral, datetimeLiteral, dayStartLiteral, daysBetween } from "./time";
 
 export type Path = readonly DataModelStep[];
@@ -76,7 +77,11 @@ export interface Flag {
 }
 
 export type Root =
-  | { readonly kind: "table"; readonly table: string }
+  /**
+   * Las filas de una tabla o, con `summary`, las de un resumen suyo (ADR 0286): cada columna del
+   * detalle que el resumen trae va con su nombre, y lo que no trae no se puede leer.
+   */
+  | { readonly kind: "table"; readonly table: string; readonly summary?: SummaryPick | null }
   /**
    * Una tabla de fotos. `photo` es la columna de su fecha: cada foto es un día, o un momento si
    * su detalle es por hora. `carry`: los días en que se pide el saldo que valía.
@@ -138,6 +143,8 @@ export interface BuiltSource {
   readonly query: CompiledQuery;
   /** Las tablas del modelo que `query` lee. */
   readonly tables: ReadonlySet<string>;
+  /** El resumen que lee en lugar de la tabla de hechos, si lee uno. */
+  readonly summary: SummaryPick | null;
   /** Lo que falta aplicar sobre `query`. */
   readonly access: AccessDecision | null;
   readonly filters: readonly SourceCondition[];
@@ -206,6 +213,8 @@ export class SourceBuilder {
   private readonly tables = new Set<string>();
   /** El prefijo de las columnas propias: ninguna columna de la tabla de hechos empieza así. */
   private readonly own: string;
+  /** Las cuentas del resumen que se leen, por su columna, con el nombre con que salen de él. */
+  private readonly counts = new Map<string, string>();
 
   constructor(
     private readonly engine: Engine,
@@ -236,11 +245,50 @@ export class SourceBuilder {
     return this.engine.columnValue(type, ref);
   }
 
+  /** El resumen que se lee en lugar de la tabla de hechos, o `null`. */
+  get summary(): SummaryPick | null {
+    return this.root.kind === "table" ? (this.root.summary ?? null) : null;
+  }
+
+  /** El tipo de una columna de la tabla de hechos, como llega: de un período, una fecha. */
+  private ownType(column: string): CommonType {
+    const own = this.summary?.columns.get(column);
+    if (own === undefined) return this.engine.columnType(this.root.table, column);
+    return own.kind === "same" ? own.type : "date";
+  }
+
   /** Una columna de la tabla de hechos. */
   private readOwn(column: string, alias: string): string {
     const quoted = `${alias}.${this.quoted(column)}`;
     if (this.bounded.has(column)) return quoted;
-    return this.read(this.engine.columnType(this.root.table, column), quoted);
+    return this.read(this.ownType(column), quoted);
+  }
+
+  /**
+   * Lo que se lee de una columna de la tabla de hechos, si sale de un resumen. Tiene que agrupar por
+   * ella tal cual; por su período, solo si quien la pide ya miró que sirve (`periods`).
+   */
+  private fromSummary(column: string, periods: boolean): void {
+    const { summary } = this;
+    if (summary === null) return;
+    const own = summary.columns.get(column);
+    if (own === undefined || (own.kind === "periods" && !periods)) throw new SummaryMiss();
+  }
+
+  /** Una cuenta que trae el resumen, por el nombre de su columna en él. */
+  summaryCount(column: string): Cell {
+    const { summary } = this;
+    const type = summary?.summary.columns.find((one) => one.name === column)?.type;
+    if (summary === null || type === undefined) throw new SummaryMiss();
+    let name = this.counts.get(column);
+    if (name === undefined) {
+      name = `${this.own}_s${this.counts.size}`;
+      this.counts.set(column, name);
+    }
+    const inside = name;
+    return this.cell(JSON.stringify(["summary", column]), type, () =>
+      this.read(type, `t0.${inside}`),
+    );
   }
 
   /** La tabla al final de un camino. */
@@ -293,6 +341,7 @@ export class SourceBuilder {
       if (root.kind === "snapshot" && root.carry !== null && column === root.date) {
         return () => `t0.${this.own}_asof`;
       }
+      this.fromSummary(column, false);
       return () => this.readOwn(column, "t0");
     }
     this.join(path);
@@ -315,8 +364,11 @@ export class SourceBuilder {
     return known.cell;
   }
 
-  /** Una columna de la tabla al final del camino, leída como la entregaría el conector. */
-  column(path: Path, column: string): Cell {
+  /**
+   * Una columna de la tabla al final del camino, leída como la entregaría el conector. `periods`: si
+   * sale de un resumen, puede ser el período en que cae (quien la pide ya miró que sirve).
+   */
+  column(path: Path, column: string, periods = false): Cell {
     const table = this.tableAt(path);
     const { root } = this;
     if (
@@ -327,10 +379,18 @@ export class SourceBuilder {
     ) {
       return this.photo();
     }
-    const sql = this.reference(path, column);
+    let sql: () => string;
+    if (path.length === 0 && this.summary !== null) {
+      this.fromSummary(column, periods);
+      sql = () => this.readOwn(column, "t0");
+    } else sql = this.reference(path, column);
     // Con `days`, la única columna es el día: una fecha, sea cual sea la de la tabla.
     const type =
-      path.length === 0 && root.kind === "days" ? "date" : this.engine.columnType(table, column);
+      path.length === 0 && root.kind === "days"
+        ? "date"
+        : path.length === 0
+          ? this.ownType(column)
+          : this.engine.columnType(table, column);
     const cell = this.cell(JSON.stringify([pathKey(path), column]), type, sql);
     // De una foto, solo su fecha: por cualquier otra, buscar llaves repetidas miraría menos filas.
     const own = root.kind === "table" || (this.photoIsColumn() && column === root.date);
@@ -625,7 +685,10 @@ export class SourceBuilder {
     if (root.kind === "days") {
       return `(VALUES ${list(root.days)}) AS t0(${own}_day)`;
     }
-    const source = this.embed(root.table, params);
+    const source =
+      root.kind === "table" && root.summary
+        ? this.summarySql(root.table, root.summary, params)
+        : this.embed(root.table, params);
     const where = compared.length === 0 ? [] : [conditionsSql(compared, "x", params, dialect)];
     if (root.kind === "table") {
       if (where.length === 0) return `${source} AS t0`;
@@ -672,6 +735,20 @@ export class SourceBuilder {
       `JOIN (VALUES ${list(root.carry)}) AS s(d) ON z.${own}_day <= s.d AND ` +
       `(z.${own}_next IS NULL OR z.${own}_next > s.d)\n) AS t0`
     );
+  }
+
+  /**
+   * Las filas del resumen con los nombres del detalle: cada columna por la que agrupa con el de la
+   * columna del detalle que trae, y cada cuenta que se lee con uno propio. Lo demás no sale.
+   */
+  private summarySql(table: string, pick: SummaryPick, params: QueryParam[]): string {
+    const read = (column: string) => `s.${this.quoted(column)}`;
+    const columns = [...pick.columns].map(
+      ([detail, own]) => `${read(own.column)} AS ${this.quoted(detail)}`,
+    );
+    const counts = [...this.counts].map(([column, name]) => `${read(column)} AS ${name}`);
+    const source = this.engine.embedSummary(pick, table, params);
+    return `(\nSELECT ${[...columns, ...counts].join(", ")}\nFROM ${source} AS s\n)`;
   }
 
   private amongPhotos(photo: string, photos: readonly string[]): string {
@@ -953,6 +1030,7 @@ export class SourceBuilder {
     return {
       query: { sql, params },
       tables: this.tables,
+      summary: this.summary,
       access: formulas && access !== null ? { ...access, rows: { kind: "all" } } : access,
       filters: formulas ? [] : filters,
       applied: access,

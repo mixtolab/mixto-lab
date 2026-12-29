@@ -1,114 +1,118 @@
-# Restaurar un respaldo y volver a la versión anterior
+# Restoring a backup and going back to the previous version
 
-F0, tarea 19. Sirve para la instalación en modo servidor ([servidor.md](servidor.md)). Lo que hay
-detrás está en el [ADR 0019](../adr/0019-restauracion.md).
+This applies to installations in server mode ([servidor.md](servidor.md)). The reasoning behind it
+is in [ADR 0019](../adr/0019-restauracion.md).
 
-Para restaurar hacen falta **dos cosas que se guardan por separado**:
+To restore you need **two things that are kept separately**:
 
-1. La carpeta del respaldo (`backups/mixto-<fecha>`), copiada fuera de la máquina.
-2. La `MASTER_KEY` de la instalación que hizo el respaldo, guardada aparte. El respaldo no la
-   trae: sin ella, la base se recupera pero los secretos guardados no abren.
+1. The backup folder (`backups/mixto-<date>`), copied off the machine.
+2. The `MASTER_KEY` of the installation that made the backup, kept apart. The backup does not
+   include it: without it the database is recovered, but the saved secrets do not open.
 
-## En una máquina nueva
+## On a new machine
 
-Por ejemplo, porque la máquina anterior se perdió.
+For example, because the previous machine was lost.
 
-1. Deja el repositorio en la máquina nueva, en la **misma versión** que hizo el respaldo o una
-   más nueva (la versión está en `manifest.json`, campo `mixtoVersion`).
-2. Instala con la llave guardada:
+1. Put the repository on the new machine, at the **same version** that made the backup or a newer
+   one (the version is in `manifest.json`, field `mixtoVersion`).
+2. Install with the key you kept:
 
    ```
    cd deploy/server
-   MASTER_KEY='k1:…la llave guardada…' ./install.sh bi.ejemplo.test
+   MASTER_KEY='k1:…the key you kept…' ./install.sh bi.example.test
    ```
 
-   Los demás secretos (`AUTH_SECRET`, `TICK_SECRET`, la clave de la base) salen nuevos: no hace
-   falta recuperarlos. Quien tenía la sesión abierta tendrá que volver a entrar. La llave
-   escrita así queda en el historial de la terminal: bórralo después, o guarda antes la llave
-   en una variable sin escribirla en la línea (`read -r MASTER_KEY; export MASTER_KEY`).
-3. Copia la carpeta del respaldo a la máquina y restaura:
+   The other secrets (`AUTH_SECRET`, `TICK_SECRET`, the database password) are created anew: there
+   is no need to recover them. Anyone who was signed in will have to sign in again. A key typed like
+   this stays in the terminal history: delete it afterwards, or put the key in a variable first
+   without typing it on the command line (`read -r MASTER_KEY; export MASTER_KEY`).
+3. Copy the backup folder to the machine and restore:
 
    ```
-   ./restore.sh /ruta/a/mixto-20261118T030000Z
+   ./restore.sh /path/to/mixto-20261118T030000Z
    ```
 
-4. Entra con tu correo y contraseña de siempre. **No** pases por `/setup`: si ya creaste un
-   propietario en la instalación nueva, restaura con `--replace` (ver abajo).
+4. Sign in with your usual email and password. Do **not** go through `/setup`: if you already
+   created an owner in the new installation, restore with `--replace` (see below).
 
-`restore.sh`:
+What `restore.sh` does:
 
-- Comprueba las huellas del respaldo (`SHA256SUMS`): uno dañado o cambiado no se restaura.
-- Se niega si el respaldo viene de una versión más nueva que el código de la máquina: esa
-  versión guardó cosas que esta no entiende. Pon el código en esa versión y vuelve a instalar.
-- Sin `--replace`, se niega si la base ya tiene personas: no pisa una instalación en uso.
-- Detiene la app, el programador, el respaldo diario y el proxy: mientras restaura, nadie
-  escribe ni entra.
-- Carga el respaldo en una base aparte y deja sus archivos en una carpeta aparte. **Si algo
-  falla hasta ahí, no cambió nada**: lo dice, y `docker compose up -d` deja la instalación como
-  estaba. Por eso hace falta espacio libre para una segunda copia de la base y de los archivos.
-- Recién entonces cambia la base y los archivos por los del respaldo.
-- Arranca solo la app, sin proxy ni programador, y comprueba que la `MASTER_KEY` abre lo
-  guardado. Si el respaldo es de una versión anterior, la migración lo lleva a la actual.
-- Si la llave abre, levanta todo. Si no abre, deja todo detenido y lo dice: nadie alcanzó a
-  usar la app con la llave equivocada. Corrige la llave en `.env` y corre
+- It checks the backup's checksums (`SHA256SUMS`): a damaged or altered backup is not restored.
+- It refuses if the backup comes from a newer version than the code on the machine: that version
+  saved things this one does not understand. Put the code at that version and install again.
+- Without `--replace`, it refuses if the database already has people in it: it does not overwrite an
+  installation in use.
+- It stops the app, the scheduler, the daily backup and the proxy: while it restores, nobody writes
+  or signs in.
+- It loads the backup into a separate database and leaves its files in a separate folder. **If
+  anything fails up to this point, nothing has changed**: it says so, and `docker compose up -d`
+  leaves the installation as it was. That is why you need free space for a second copy of the
+  database and the files.
+- Only then does it swap the database and the files for the ones in the backup.
+- It starts the app alone, without proxy or scheduler, and checks that the `MASTER_KEY` opens what
+  was saved. If the backup is from an earlier version, the migration brings it up to the current
+  one.
+- If the key opens it, it starts everything. If it does not, it leaves everything stopped and says
+  so: nobody got to use the app with the wrong key. Fix the key in `.env` and run
   `docker compose up -d`.
 
-## Volver a la versión anterior
+## Going back to the previous version
 
-Las migraciones solo van hacia adelante, y lo que la versión nueva guardó queda en su formato
-(ver el [ADR 0005](../adr/0005-version-de-esquema.md)): la versión anterior no lo abre. Por eso
-volver atrás es **restaurar el respaldo de antes de actualizar**, no solo cambiar el código.
-Si solo cambias el código, `migrate` se niega: ve que la base trae migraciones que esa versión no
-tiene, no aplica nada y la app no arranca. Así la versión anterior no escribe sobre una base que
-no entiende ([ADR 0061](../adr/0061-comparar-las-huellas-de-las-migraciones-aplicadas.md)). No
-hay opción para saltarse esa comprobación: se restaura el respaldo.
+Migrations only go forward, and what the new version saved stays in its format (see [ADR
+0005](../adr/0005-version-de-esquema.md)): the previous version cannot open it. So going back means
+**restoring the backup from before the upgrade**, not just changing the code. If you only change the
+code, `migrate` refuses: it sees that the database has migrations that version does not have,
+applies nothing, and the app does not start. That way the previous version never writes to a
+database it does not understand ([ADR
+0061](../adr/0061-comparar-las-huellas-de-las-migraciones-aplicadas.md)). There is no option to skip
+that check: you restore the backup.
 
-Cada actualización con `./install.sh` deja ese respaldo antes de tocar nada:
-`backups/mixto-<fecha>-antes-de-actualizar`, con la versión que corría en su `manifest.json`.
-Si la versión nueva falla:
+Every upgrade with `./install.sh` leaves that backup before touching anything:
+`backups/mixto-<date>-antes-de-actualizar`, with the version that was running in its
+`manifest.json`. If the new version fails:
 
-1. Pon el código en la versión anterior, la que dice ese `manifest.json`:
+1. Put the code at the previous version, the one that `manifest.json` names:
 
    ```
-   git checkout <mixtoVersion del respaldo>
+   git checkout <mixtoVersion of the backup>
    ```
 
-2. Vuelve a construir y arrancar esa versión, y restaura encima el respaldo de antes de
-   actualizar:
+2. Build and start that version again, and restore the pre-upgrade backup on top:
 
    ```
    cd deploy/server
    ./install.sh
-   ./restore.sh --replace backups/mixto-<fecha>-antes-de-actualizar
+   ./restore.sh --replace backups/mixto-<date>-antes-de-actualizar
    ```
 
-   `./install.sh` deja otro respaldo antes de cambiar (con lo que alcanzó a guardar la versión
-   nueva, por si hace falta mirarlo) y construye la versión anterior. Después **avisa que Mixto Lab
-   no arrancó: es lo esperado**. Si la versión nueva trajo migraciones, la migración de la
-   anterior se niega a correr sobre esa base, y la app no arranca. El mismo aviso dice que es lo
-   esperado y nombra el respaldo que hay que restaurar: el de antes de actualizar que hizo esta
-   versión, no el que acaba de tomar. Sigue con esa orden, `restore.sh --replace`, que deja la
-   base como estaba antes de actualizar y levanta todo.
+   `./install.sh` leaves another backup before changing anything (with whatever the new version
+   managed to save, in case you need to look at it) and builds the previous version. Then **it warns
+   that Mixto Lab did not start: that is expected**. If the new version brought migrations, the
+   previous version's migration refuses to run on that database, and the app does not start. The
+   same message says that this is expected and names the backup to restore: the pre-upgrade one made
+   by this version, not the one it has just taken. Carry on with that command,
+   `restore.sh --replace`, which leaves the database as it was before the upgrade and starts
+   everything.
 
-   Si el aviso no nombra ningún respaldo, es que ninguno de los de antes de actualizar lo hizo
-   la versión que pusiste: mira `mixtoVersion` en el `manifest.json` de cada uno, pon el código
-   en esa versión y corre `./install.sh` otra vez.
+   If the message names no backup, none of the pre-upgrade ones was made by the version you put in
+   place: look at `mixtoVersion` in the `manifest.json` of each one, put the code at that version
+   and run `./install.sh` again.
 
-   Si la versión nueva no trajo migraciones, `./install.sh` arranca la versión anterior sin
-   avisar nada. Restaura igual: lo que guardó la versión nueva sigue en su formato.
+   If the new version brought no migrations, `./install.sh` starts the previous version without any
+   warning. Restore anyway: what the new version saved is still in its format.
 
-   Si la actualización falló antes de arrancar, `./install.sh` ya dice qué respaldo usar.
+   If the upgrade failed before starting, `./install.sh` already says which backup to use.
 
-Se pierde lo que se guardó entre la actualización y la vuelta atrás. Si eso importa, el respaldo
-que dejó el paso 2 lo tiene, pero en el formato de la versión nueva.
+Whatever was saved between the upgrade and going back is lost. If that matters, the backup left by
+step 2 has it, but in the new version's format.
 
-## Comprobar un respaldo sin tocar la instalación
+## Checking a backup without touching the installation
 
-Las huellas se comprueban en cualquier máquina:
+The checksums can be verified on any machine:
 
 ```
 cd backups/mixto-20261118T030000Z && sha256sum -c SHA256SUMS
 ```
 
-Para probar que restaura, haz el recorrido de "En una máquina nueva" en una máquina de prueba.
-Es lo que hace la prueba de la tarea 19 (ver la bitácora de F0).
+To prove that it restores, follow "On a new machine" on a test machine. The project's own restore
+test did exactly that.

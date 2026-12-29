@@ -73,6 +73,7 @@ export const testReportDto = z.object({
     .readonly(),
   writeAccess: z.string(),
   sourceVersion: z.string().optional(),
+  queriesRefused: z.literal(true).optional(),
 });
 
 export const createConnectionBody = z.strictObject({

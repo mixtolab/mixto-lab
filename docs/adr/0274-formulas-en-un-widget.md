@@ -111,7 +111,7 @@ apague. También dice si algo quedó vacío por faltarle una parte (`empty_opera
 
 1. El documento, la revisión y el motor (`core` y `query`).
 2. Las rutas de la app y el texto de la fórmula en el widget.
-3. `COMPARED` y `CHANGE`, en el PR que sigue.
+3. `COMPARED` y `CHANGE`, en el PR que sigue ([ADR 0283](0283-comparar-periodos-dentro-de-una-formula.md)).
 4. El editor con ayuda es la tarea 27.
 
 ## Alternativas descartadas

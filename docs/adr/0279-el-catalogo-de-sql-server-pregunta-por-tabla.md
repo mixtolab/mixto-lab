@@ -31,6 +31,9 @@ SQL Server 2022 en un contenedor, 12.000 tablas de 50 columnas, dos lecturas seg
 | Lee todo (12.000 tablas, 600.000 columnas)  | 28,2 s y 26,3 s | 8,1 s y 7,3 s |
 | Ve las 12.000 tablas y solo puede leer tres | 10,7 s          | 0,4 s         |
 
+La última fila vale si en la base hay pocos permisos de columna. El costo crece con los que haya, **aunque sean de
+otras cuentas**: con 1.500, de 1,3 a 2,2 s; con 13.500, de 6 a 8 s. Antes, en ese mismo caso, eran de 11 a 13 s.
+
 «Antes», en la segunda fila, es solo la consulta que elige las tablas. De los 8 s que quedan, 5 los toma el
 servidor en entregar su propia lista de columnas, sin preguntar nada: revisa por su cuenta cada fila de
 `sys.columns`. Eso no se puede evitar leyendo todas las columnas.

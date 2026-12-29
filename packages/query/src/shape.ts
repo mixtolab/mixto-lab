@@ -44,7 +44,7 @@ import {
   type PageShape,
 } from "@mixto/core";
 import type { Magnitude } from "@mixto/core/format";
-import { type FormulaValue, readValue } from "@mixto/core/formula";
+import { type FormulaSummaryReader, type FormulaValue, readValue } from "@mixto/core/formula";
 import type { ResultColumn } from "./access";
 import { calendarDayIn, isCalendarDate } from "./dates";
 import type { QueryResult } from "./execute";
@@ -130,6 +130,24 @@ export interface ShapeMinimum {
   readonly valueRows: Readonly<Record<string, string>>;
   /** Con una medida que no se puede dar, no sale el grupo entero. */
   readonly whole: boolean;
+}
+
+/**
+ * El período con que se compara, para `COMPARED` y `CHANGE` de las fórmulas (ADR 0283). Lo arma
+ * `comparePeriod`, que es quien sabe con qué fecha va cada fecha; nunca sale de la página ni de la petición.
+ */
+export interface ShapeComparedPeriod {
+  /** Sus filas, ya solo las de la comparación. La forma les aplica sus mismos filtros. */
+  readonly input: Pick<QueryResult, "columns" | "rows">;
+  /**
+   * La llave de un grupo por los valores de sus cortes `cuts` (posiciones de `groupBy`, en orden). Con
+   * `pair`, la del grupo del otro período con que se compara un grupo de este; `null`: no tiene pareja.
+   */
+  readonly key: (
+    values: readonly CommonValue[],
+    cuts: readonly number[],
+    pair: boolean,
+  ) => string | null;
 }
 
 export interface ShapeGiven {
@@ -1050,6 +1068,7 @@ export function formulasOf(
   columns: readonly ResultColumn[],
   measures: ReadonlyMap<string, { readonly type: CommonType; readonly masked: boolean }>,
   context: ShapeContext,
+  compared = false,
 ): FormulaFields | null {
   if (!shape?.calculated?.some((one) => one.op === "formula")) return null;
   const names = indexByName(columns);
@@ -1069,7 +1088,129 @@ export function formulasOf(
     values: context.variables,
     context: context.formulas,
     problem: formulaFieldError,
+    compared,
   });
+}
+
+/** Los totales de las fórmulas en el otro período, y con qué grupo de él va cada grupo de este. */
+interface ComparedTotals {
+  /** Los de la pareja de un grupo de este período, por los valores de sus cortes. */
+  readonly group: (values: readonly CommonValue[]) => FormulaSummaryReader;
+  /** Los de todas sus filas. */
+  readonly all: FormulaSummaryReader;
+  /** Los de las filas que no son de la pareja de ninguno de esos grupos: la fila del resto. */
+  readonly rest: (kept: readonly (readonly CommonValue[])[]) => FormulaSummaryReader;
+}
+
+/**
+ * Cuenta las agrupaciones de `COMPARED` y `CHANGE` sobre las filas del otro período, con los mismos
+ * filtros, cortes y medidas de la forma (ADR 0283). Cada agrupación se busca por su llave: un `TOTAL`
+ * que deja fuera un corte tiene su valor aunque el grupo entero no esté en el otro período.
+ */
+function comparedTotals(
+  period: ShapeComparedPeriod,
+  prepared: FormulaFields,
+  shape: PageShape | undefined,
+  context: ShapeContext,
+  collator: Intl.Collator,
+): ComparedTotals {
+  const source = sourceOf(period.input.columns, rowCells(period.input.rows));
+  const numbers = numberReader(source);
+  const kept = filterRows(source, shape, context, collator);
+  const keys = (shape?.groupBy ?? []).map((name) => ({ name, ...source.column(name) }));
+  const aggregates = new Map(
+    (shape?.measures ?? []).map((m) => [m.name, aggregateOf(m, source, numbers, collator)]),
+  );
+  const byCuts = new Map<string, Groups>();
+  const groupsOf = (cuts: readonly number[]): Groups => {
+    const id = cuts.join(",");
+    let found = byCuts.get(id);
+    if (found === undefined) {
+      found =
+        cuts.length === 0
+          ? oneGroup(kept)
+          : groupRows(
+              source,
+              cuts.flatMap((at) => keys[at] ?? []),
+              kept,
+            );
+      byCuts.set(id, found);
+    }
+    return found;
+  };
+  const allCuts = keys.map((_, at) => at);
+  const own = groupsOf(allCuts);
+  let outside: readonly number[] = [];
+  const measure = (name: string, rows: RowSet): FormulaValue => {
+    const aggregate = aggregates.get(name);
+    if (aggregate === undefined) throw new AppError("internal", "The measure is not in the shape");
+    return readValue(aggregate.of(rows), aggregate.column.type);
+  };
+  const totals = totalsOf({
+    prepared,
+    rows: kept,
+    own,
+    groupBy: groupsOf,
+    column: (name) => {
+      const { index, type } = source.column(name);
+      return (row) => readValue(source.cell(row, index), type);
+    },
+    measure,
+    ownMeasure: (name, group) => measure(name, group === "rest" ? outside : own.of(group)),
+    compared: true,
+  });
+  const valuesOf = (row: number, cuts: readonly number[]) =>
+    cuts.map((at) => {
+      const key = keys[at];
+      return key === undefined || row < 0 ? null : source.cell(row, key.index);
+    });
+  /** Por cada agrupación del otro período, el grupo de cada llave. */
+  const places = prepared.plan.groupings.map(({ compared, cuts }) => {
+    if (!compared) return null;
+    const groups = groupsOf(cuts);
+    const byKey = new Map<string, number>();
+    for (let group = 0; group < groups.count; group += 1) {
+      const key = period.key(valuesOf(groups.first[group] ?? -1, cuts), cuts, false);
+      if (key === null) continue;
+      if (byKey.has(key)) throw new AppError("internal", "Two groups of the period share a key");
+      byKey.set(key, group);
+    }
+    return { cuts, byKey };
+  });
+  const pick = (values: readonly CommonValue[], cuts: readonly number[]) =>
+    cuts.map((at) => values[at] ?? null);
+  return {
+    all: totals.all,
+    group: (values) => (at, summary) => {
+      const place = places[at];
+      if (place === null || place === undefined) {
+        throw new AppError("internal", "That total is not of the compared period");
+      }
+      const key = period.key(pick(values, place.cuts), place.cuts, true);
+      // Sin pareja (el 29 de febrero contra un año sin él) no hay con qué comparar: vacío.
+      if (key === null) return null;
+      const group = place.byKey.get(key);
+      // Con pareja y sin filas, cada total es el de ninguna fila: contar da cero.
+      return group === undefined
+        ? totals.none(at, summary)
+        : totals.inGrouping(at, group)(at, summary);
+    },
+    rest: (staying) => {
+      const taken = new Set(staying.flatMap((values) => period.key(values, allCuts, true) ?? []));
+      const excluded: number[] = [];
+      const members: number[] = [];
+      for (let group = 0; group < own.count; group += 1) {
+        const key = period.key(valuesOf(own.first[group] ?? -1, allCuts), allCuts, false);
+        if (key !== null && taken.has(key)) continue;
+        excluded.push(group);
+        for (const row of own.of(group)) members.push(row);
+      }
+      members.sort((a, b) => a - b);
+      outside = members;
+      totals.addRest(excluded);
+      return totals.rest;
+    },
+  };
 }
 
 /**
@@ -1079,8 +1220,9 @@ export function shapeResult(
   input: Pick<QueryResult, "columns" | "rows" | "truncated">,
   request: ShapeRequest,
   context: ShapeContext,
+  compared?: ShapeComparedPeriod,
 ): ShapedResult {
-  return shapeOf(input, rowCells(input.rows), request, context);
+  return shapeOf(input, rowCells(input.rows), request, context, compared);
 }
 
 /**
@@ -1100,6 +1242,7 @@ function shapeOf(
   read: PackedCells,
   request: ShapeRequest,
   context: ShapeContext,
+  compared?: ShapeComparedPeriod,
 ): ShapedResult {
   const { shape } = request;
   const calculated = shape?.calculated ?? [];
@@ -1255,7 +1398,13 @@ function shapeOf(
     given?.formulas?.columns ?? source.columns,
     new Map(aggregates.map((a) => [a.column.name, a.column])),
     context,
+    compared !== undefined,
   );
+  // Lo del otro período se cuenta sobre sus filas, que solo llegan con todas las de este.
+  const looksBack = prepared?.plan.groupings.some((one) => one.compared) === true;
+  if (looksBack && (compared === undefined || given !== undefined || groups === null)) {
+    throw new AppError("internal", "The shape compares a period that did not come");
+  }
   // Una fórmula puede resumir un grupo elegido por una condición: ningún conteo dice de cuántas filas sale.
   if (minimum !== undefined && prepared !== null) {
     throw new AppError("internal", "A shape with formulas has no minimum to apply");
@@ -1312,22 +1461,61 @@ function shapeOf(
   const all = Array.from({ length: count }, (_, row) => row);
   const rows = withheld.size === 0 ? all : all.filter((row) => !withheld.has(row));
   // Los totales que piden las fórmulas. Se cuentan recién aquí, y una sola vez.
-  let leaves: (FormulaTotals & { addRest?: (groups: readonly number[]) => void }) | undefined;
+  let leaves:
+    | (FormulaTotals & {
+        addRest?: (groups: readonly number[], staying: readonly number[]) => void;
+      })
+    | undefined;
+  /** Los valores de los cortes de un grupo de la respuesta. */
+  const cutsOf = (group: number): CommonValue[] =>
+    keys.map((k) => source.cell(groups?.first[group] ?? -1, k.index));
   const formulaTotals = (fields: FormulaFields) => {
     if (leaves !== undefined) return leaves;
+    leaves = ownTotals(fields);
+    if (!looksBack || compared === undefined) return leaves;
+    // `COMPARED` y `CHANGE` leen sus agrupaciones del otro período; las demás, de este.
+    const here = leaves;
+    const there = comparedTotals(compared, fields, shape, context, collator);
+    const isThere = fields.plan.groupings.map((one) => one.compared);
+    const both =
+      (mine: FormulaSummaryReader, theirs: () => FormulaSummaryReader): FormulaSummaryReader =>
+      (at, summary) =>
+        isThere[at] === true ? theirs()(at, summary) : mine(at, summary);
+    let rest: FormulaSummaryReader | null = null;
+    leaves = {
+      group: (group) => {
+        let pair: FormulaSummaryReader | undefined;
+        return both(here.group(group), () => {
+          pair ??= there.group(cutsOf(group));
+          return pair;
+        });
+      },
+      all: both(here.all, () => there.all),
+      rest: both(here.rest, () => {
+        if (rest === null) throw new Error("The shape engine read the rest before making it");
+        return rest;
+      }),
+      counted: here.counted,
+      addRest: (excluded, staying) => {
+        here.addRest?.(excluded, staying);
+        rest = there.rest(staying.map(cutsOf));
+      },
+    };
+    return leaves;
+  };
+  const ownTotals = (fields: FormulaFields): NonNullable<typeof leaves> => {
     const own = groups ?? oneGroup(kept);
     const typeOf = (name: string) => find(name).column.type;
     if (given?.formulas !== undefined) {
-      leaves = givenTotals(
+      return givenTotals(
         fields,
         given.formulas,
         (group, at) => source.cell(own.first[group] ?? -1, at),
         typeOf,
       );
-      return leaves;
     }
     const aggregate = (name: string) => aggregates[find(name).at - keys.length];
-    leaves = totalsOf({
+    return totalsOf({
       prepared: fields,
       rows: kept,
       own,
@@ -1347,7 +1535,6 @@ function shapeOf(
       ownMeasure: (name, group) =>
         readValue(cellOf(group === "rest" ? restAt : group, find(name).at), typeOf(name)),
     });
-    return leaves;
   };
   /** Las filas donde a una fórmula le faltó una parte. */
   const halfRead = new Map<string, Set<number>>();
@@ -1356,7 +1543,7 @@ function shapeOf(
     field: FormulaField,
     target: readonly number[],
   ) => {
-    if (prepared === null || field.masked) return;
+    if (prepared === null || field.masked || field.unavailable !== undefined) return;
     const { at, values, column } = calculation;
     const missing = halfRead.get(field.name) ?? new Set<number>();
     halfRead.set(field.name, missing);
@@ -1414,14 +1601,15 @@ function shapeOf(
       const { at, column } = calculation;
       total = {
         type: column.type,
-        value: formula.masked
-          ? null
-          : groups === null
-            ? sumCells(column.type, rows, (row) => cellOf(row, at))
-            : cellOfFormula(
-                startField(prepared, formula)(formulaTotals(prepared).all).value,
-                column.type,
-              ),
+        value:
+          formula.masked || formula.unavailable !== undefined
+            ? null
+            : groups === null
+              ? sumCells(column.type, rows, (row) => cellOf(row, at))
+              : cellOfFormula(
+                  startField(prepared, formula)(formulaTotals(prepared).all).value,
+                  column.type,
+                ),
       };
     } else {
       const { spec, column } = calculation;
@@ -1595,7 +1783,7 @@ function shapeOf(
       for (const i of excluded) for (const at of groups.of(i)) members.push(at);
       members.sort((a, b) => a - b);
       measureInto(restAt, members);
-      if (prepared !== null) formulaTotals(prepared).addRest?.(excluded);
+      if (prepared !== null) formulaTotals(prepared).addRest?.(excluded, output);
     } else {
       aggregates.forEach((a, j) => {
         restCells[keys.length + j] = a.column.masked ? null : (restGiven[a.column.name] ?? null);
@@ -1621,6 +1809,7 @@ function shapeOf(
     const formula = formulaOf(column.name);
     if (formula === undefined || prepared === null || formula.masked) return [];
     const { name: field, emptyVariables } = formula;
+    if (formula.unavailable !== undefined) return [{ code: formula.unavailable, field }];
     const missing = output.filter((row) => halfRead.get(field)?.has(row));
     const found = emptyVariables.map(
       (variable): ShapeNotice => ({ code: "empty_variable", field, variable }),

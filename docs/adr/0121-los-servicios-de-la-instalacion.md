@@ -129,7 +129,7 @@ nombre escrito y qué servicio es ("this installation's database"), nunca la dir
 - Un nombre de la lista que no resuelve deja sin conexiones privadas a la instalación hasta que
   resuelva. Es ruidoso a propósito: el mensaje y el registro dicen cuál.
 - Quien tiene sus datos en el mismo Postgres que la app ahora tiene que decirlo
-  (`CONNECTOR_INSTALLATION_ALLOW=database`). La guía, en "Actualizar", lo avisa.
+  (`CONNECTOR_INSTALLATION_ALLOW=database`). La guía, en [Upgrading](../instalacion.md#upgrading), lo avisa.
 
 ## Cómo se prueba
 

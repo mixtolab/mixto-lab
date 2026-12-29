@@ -40,7 +40,7 @@ ninguna constancia de ella.
    (`connection_secret.key_id`). Sin ese identificador la fila no diría de qué llave a cuál se rotó.
    _(Es una suposición: que el identificador no es secreto. Si alguien lo eligiera derivado de la
    llave, estaría rompiendo la regla de `docs/seguridad/inventario-de-llaves.md`, que lo pide
-   arbitrario (pasos de "Rotar la llave maestra"). La prueba busca todo trozo de 12 caracteres de las llaves, en base64, base64url y hex.)_
+   arbitrario (pasos de [Rotating the master key](../seguridad/inventario-de-llaves.md#rotating-the-master-key)). La prueba busca todo trozo de 12 caracteres de las llaves, en base64, base64url y hex.)_
 4. **Una pasada que no cambió nada no deja fila.** Quien no pudo abrir un secreto lo reintenta en
    cada llamada; una fila por intento llenaría la auditoría de lo mismo. El fallo se ve en la fila
    del lote que sí avanzó (`failed`, `remaining`, `complete: false`) y sigue en el registro técnico
@@ -84,12 +84,12 @@ ninguna constancia de ella.
 
 9. **`docs/seguridad/inventario-de-llaves.md`**, con dos secciones sobre la configuración y una de
    lo derivado:
-   - "Secretos de la configuración": cada variable secreta con su algoritmo, dónde vive y cómo se
+   - [Configuration secrets](../seguridad/inventario-de-llaves.md#configuration-secrets): cada variable secreta con su algoritmo, dónde vive y cómo se
      rota (`MASTER_KEY`, `MASTER_KEY_READ_ONLY`, `AUTH_SECRET`, `TICK_SECRET`, `OIDC_CLIENT_SECRET`,
      `SMTP_PASSWORD`, `S3_SECRET_ACCESS_KEY`, y `DATABASE_URL` y `REDIS_URL`, que llevan la contraseña
      de la base y de Redis dentro).
-   - "Variables de la configuración que no son secretas": todas las demás, por nombre.
-   - "Llaves derivadas y secretos guardados": lo que no es una variable pero es una llave o un secreto
+   - [Configuration variables that are not secret](../seguridad/inventario-de-llaves.md#configuration-variables-that-are-not-secret): todas las demás, por nombre.
+   - [Derived keys and stored secrets](../seguridad/inventario-de-llaves.md#derived-keys-and-stored-secrets): lo que no es una variable pero es una llave o un secreto
      (la llave de uso de `MASTER_KEY`, los secretos de las conexiones, la comprobación de la llave, la
      del flujo de entrada, las claves de los roles del almacén, las contraseñas de las personas).
    - El paso a paso de la rotación de `MASTER_KEY`, con cuándo retirar la llave vieja leyendo la
@@ -188,8 +188,8 @@ escribió, en la misma transacción, y solo habla de un espacio. Lo que hoy se p
   `markSecret` y va en la sección de secretos con su algoritmo, dónde vive y cómo se rota: la prueba
   da rojo si no.
 - **Agregar otro lugar donde se guarde algo sellado con `MASTER_KEY`** exige decidir si entra a la
-  pasada de recifrado y a la fila de auditoría, y sumarlo a la sección "Llaves derivadas y secretos
-  guardados" del inventario y al paso 5 de la rotación. Hoy son tres (corregido en la revisión: decía
+  pasada de recifrado y a la fila de auditoría, y sumarlo a la sección [Derived keys and stored secrets](../seguridad/inventario-de-llaves.md#derived-keys-and-stored-secrets)
+  del inventario y al paso 5 de la rotación. Hoy son tres (corregido en la revisión: decía
   que solo `connection_secret`): `connection_secret`, que la pasada vuelve a sellar; la comprobación
   de la llave en `app_setting`, que se vuelve a sellar sola; y la petición de una consulta en cola
   (`query_job.request`, `apps/web/src/server/query-jobs.ts`), que no se vuelve a sellar y se borra al

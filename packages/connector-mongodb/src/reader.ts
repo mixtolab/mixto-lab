@@ -152,10 +152,13 @@ class Reading {
     });
   }
 
-  /** Los documentos, de a grupos como los manda el servidor. */
-  private async *groups(find: Pick<FindOptions, "sort" | "limit">): AsyncGenerator<Uint8Array[]> {
-    const { client, database, readFrom, settings, limits } = this.options;
-    const batchSize = asInt(Math.min(find.limit ?? MAX_INT32, limits.maxBatchRows, MAX_FETCH));
+  /** Los documentos, de a grupos como los manda el servidor: a lo más `fetch` en cada pedido. */
+  private async *groups(
+    find: Pick<FindOptions, "sort" | "limit">,
+    fetch: number = MAX_FETCH,
+  ): AsyncGenerator<Uint8Array[]> {
+    const { client, database, readFrom, settings } = this.options;
+    const batchSize = asInt(Math.min(find.limit ?? MAX_INT32, fetch, MAX_FETCH));
     const cursor = client
       .db(database)
       .collection(settings.collection)
@@ -185,7 +188,8 @@ class Reading {
 
   /**
    * Las columnas, mirando documentos. No se pasa del tope de bytes de la lectura: con documentos
-   * enormes decide con los que cupieron.
+   * enormes decide con los que cupieron. Los pide de a muchos aunque quien lee quiera lotes chicos:
+   * estos documentos no se entregan, y una vista previa haría un viaje al servidor cada pocos.
    */
   async plan(kind: string): Promise<ColumnPlan> {
     const { settings, limits, typeOverrides } = this.options;
@@ -230,7 +234,8 @@ class Reading {
     let read = 0;
     let rows: Row[] = [];
     let weight = 0;
-    for await (const group of this.groups(maxRows <= MAX_INT32 ? { limit: maxRows } : {})) {
+    const all = maxRows <= MAX_INT32 ? { limit: maxRows } : {};
+    for await (const group of this.groups(all, maxBatch)) {
       for (const bytes of group) {
         read += bytes.byteLength;
         this.bytes += bytes.byteLength;

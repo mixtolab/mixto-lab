@@ -214,7 +214,7 @@ cerrado después: manda el código.
 | 0218 | Un texto nunca es la clave de un objeto común en gráficos | Arreglo             |
 | 0219 | Venta en el exterior y más destinos de datos de prueba    | Parte F2 27         |
 | 0221 | Archivos JSON como fuente                                 | F1b · 1             |
-| 0222 | El sistema de diseño parte de GR8: valores de fábrica     | Diseño              |
+| 0222 | El sistema de diseño: valores de fábrica                  | Diseño              |
 | 0223 | Cada columna dice su moneda o su unidad                   | El equipo, 26-dic   |
 | 0224 | Marca decimal y orden de fechas de un archivo             | F1b                 |
 | 0225 | Contrato del modelo de datos                              | F5a · 1             |
@@ -232,7 +232,7 @@ cerrado después: manda el código.
 | 0237 | El motor que calcula con el modelo de datos               | F5a · 2             |
 | 0238 | Una carga antigua se sigue leyendo como se leyó           | Revisión            |
 | 0239 | Guardar, publicar y verificar el modelo de datos          | F5a · 3             |
-| 0240 | El armazón de las pantallas sigue la estructura de GR8    | El equipo, 26-dic   |
+| 0240 | El armazón de las pantallas                               | El equipo, 26-dic   |
 | 0241 | Buscar, filtrar y elegir en la tabla es de quien mira     | El equipo, 27-dic   |
 | 0243 | La tabla resume lo que se ve y la página elige la celda   | El equipo, 27-dic   |
 | 0244 | Crear o cambiar una conexión cuenta como probarla         | Arreglo             |
@@ -269,5 +269,13 @@ cerrado después: manda el código.
 | 0278 | MongoDB se carga, y se llega por la puerta a la red       | F1b · 5             |
 | 0279 | El catálogo de SQL Server pregunta por tabla              | F1b · 3             |
 | 0280 | Un agente crea y cambia borradores de página              | F2b t7              |
+| 0281 | El interruptor, los límites y la actividad de los agentes | F2b · 12            |
 | 0282 | Sin orden pedido, un agente ve los grupos por clave       | -                   |
+| 0283 | Comparar períodos dentro de una fórmula                   | F3 · 23             |
+| 0284 | El editor de fórmulas                                     | F3 · 27             |
 | 0285 | La cuenta de SQL Server tiene que ver sus permisos        | F1b · 3             |
+| 0286 | Avisos de conexión sin cifrar y de que no se consulta     | F1b · 3             |
+| 0289 | El modelo elige solo la tabla resumen                     | F5a · 7             |
+| 0290 | Public text is written in English                         | Publicar            |
+| 0294 | An icon with `currentColor` is painted by the theme       | F1 · 6              |
+| 0295 | An address field says what it accepts                     | Conectores          |

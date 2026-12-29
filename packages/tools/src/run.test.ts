@@ -494,6 +494,63 @@ describe("una falla no cuenta nada de adentro", () => {
   });
 });
 
+describe("una respuesta que quien atiende retiene", () => {
+  const hold = {
+    reason: "agents_off",
+    message: "Agent access was turned off while this call was running",
+    hint: "Ask an administrator to turn it back on.",
+  };
+
+  it("no sale: el agente recibe el motivo, y la nota dice retenida con lo que se leyó", async () => {
+    const limits = { ...manifest.limits, maxItems: null };
+    const source = { kind: "dataset" as const, id: "ds-1" };
+    const read = sample(
+      async () => ({ output: { items: ["secreto"] }, rows: 3, sources: [source] }),
+      {
+        effect: "read_data",
+        list: null,
+        limits,
+      },
+    );
+    const { call, ends, lines } = bench(read, { holdReply: async () => hold });
+    const outcome = await call();
+    expect(outcome.text).not.toContain("secreto");
+    expect(outcome.screen).toBeNull();
+    expect(await errorOf(Promise.resolve(outcome))).toMatchObject({
+      code: "forbidden",
+      reason: "agents_off",
+      hint: hold.hint,
+    });
+    expect(ends).toEqual([
+      expect.objectContaining({
+        outcome: "withheld",
+        reason: "agents_off",
+        rows: 3,
+        sources: [source],
+        uncertain: false,
+      }),
+    ]);
+    // Anotar salió bien: no es una falla de la nota.
+    expect(lines.join("\n")).not.toContain("tool.not_recorded");
+  });
+
+  it("una escritura retenida avisa que el borrador pudo quedar guardado", async () => {
+    const { call, ends } = bench(writer(numbers), { holdReply: async () => hold });
+    const error = await errorOf(call());
+    expect(error?.hint).toContain(hold.hint);
+    expect(error?.hint).toContain("draft may have been saved");
+    expect(ends[0]).toMatchObject({ outcome: "withheld", uncertain: true });
+  });
+
+  it("sin retención, o si contesta que no, la respuesta sale como siempre", async () => {
+    for (const holdReply of [undefined, async () => null]) {
+      const { call, ends } = bench(sample(), holdReply ? { holdReply } : {});
+      expect((await call({ count: 1 })).reply.ok).toBe(true);
+      expect(ends[0]?.outcome).toBe("ok");
+    }
+  });
+});
+
 describe("una llamada que no termina", () => {
   /** Un `run` que avisa cuando empieza y no hace caso de la señal. */
   const stuck = () => {

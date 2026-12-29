@@ -22,7 +22,7 @@ import {
 } from "../connector";
 import { cursorFromBatches } from "../cursor";
 import { SourceError, type SourceErrorClass, sourceErrorClass } from "../errors";
-import type { FieldValues } from "../fields";
+import type { FieldValues, TextField } from "../fields";
 import { type ConnectorManifest, quoteIdentifier } from "../manifest";
 import {
   CONFORMANCE_NAMESPACE,
@@ -177,6 +177,27 @@ function harnessWith(
 const sqlHarnessWith = (change: (base: AnyConnector) => AnyConnector) =>
   harnessWith((sources) => change(createMemorySqlConnector(sources)), {
     storedExamples: { 1: MEMORY_SQL_STORED_V1 },
+  });
+
+/** El conector de memoria, que no abre con las cuentas que se le digan porque pueden escribir. */
+const refusing = (base: AnyConnector, users: readonly string[]): AnyConnector =>
+  changed(base, {
+    open: async (config, context) => {
+      if (users.includes(String(config.user))) {
+        throw new SourceError("permission", "The credential can write");
+      }
+      return base.open(config, context);
+    },
+  });
+
+/** El mismo conector, que declara que pide una credencial que no escriba (ADR 0286). */
+const requiringReadOnly = (base: AnyConnector): AnyConnector =>
+  changed(base, {
+    manifest: {
+      ...base.manifest,
+      capabilities: base.manifest.capabilities.filter((name) => name !== "read_only_session"),
+      requiresReadOnlyCredential: true,
+    },
   });
 
 // ── Un conector sin catálogo: qué se lee lo dice una opción ────────────────────────────
@@ -444,6 +465,15 @@ describe("los conectores de mentira pasan la suite", () => {
     ]);
     expect(statusOf(report, "connection_test")).toBe("passed");
     expect(statusOf(report, "requirements")).toBe("passed");
+  });
+
+  it("uno que declara que no lee con una cuenta que escribe pasa si la rechaza", async () => {
+    const report = await runConformance(
+      sqlHarnessWith((base) => requiringReadOnly(refusing(base, ["editora", "editora-parcial"]))),
+      { only: ["manifest", "connection_test"] },
+    );
+    expect(failedChecks(report), formatReport(report)).toEqual([]);
+    expect(statusOf(report, "connection_test")).toBe("passed");
   });
 
   it("una fuente local que sale a la red sin declararlo no pasa", { timeout: SLOW }, async () => {
@@ -992,6 +1022,16 @@ const BROKEN: readonly BrokenCase[] = [
           },
         }),
       ),
+  },
+  {
+    what: "no lee con una cuenta que escribe y no lo declara",
+    expected: "connection_test",
+    harness: () => sqlHarnessWith((base) => refusing(base, ["editora-parcial"])),
+  },
+  {
+    what: "declara que no lee con una cuenta que escribe, y lee con la que escribe en una parte",
+    expected: "connection_test",
+    harness: () => sqlHarnessWith((base) => requiringReadOnly(refusing(base, ["editora"]))),
   },
   {
     what: "informa una credencial equivocada como fuente caída",
@@ -1644,5 +1684,49 @@ describe("las consultas que arma la suite", () => {
   it("citan cada nombre con el escape del dialecto", () => {
     const { dialect } = MEMORY_INLINE_MANIFEST;
     expect(quoteIdentifier(dialect, "a`b\\c")).toBe("`a\\`b\\\\c`");
+  });
+});
+
+describe("the addresses of the connection (manifest)", () => {
+  const extra = (field: Partial<TextField>, value: string): ConformanceHarness => {
+    const base = memorySqlHarness();
+    const { manifest } = base.connector;
+    const url = {
+      key: "url",
+      kind: "text",
+      label: { en: "Address", es: "Dirección" },
+      required: false,
+      ...field,
+    } as const;
+    return {
+      ...base,
+      connector: changed(base.connector, {
+        manifest: { ...manifest, config: { fields: [...manifest.config.fields, url] } },
+      }),
+      start: async (fixture) => {
+        const source = await base.start(fixture);
+        return { ...source, config: { ...source.config, url: value } };
+      },
+    };
+  };
+
+  it("pass when each one declares its form and the test data has it", async () => {
+    const result = await manifestCheck(
+      extra({ format: "web_address" }, "https://api.example.test"),
+    );
+    expect(result).toEqual({ status: "passed", detail: "" });
+  });
+
+  it("fail when the test data does not have the declared form", async () => {
+    const result = await manifestCheck(extra({ format: "server" }, "https://api.example.test"));
+    expect(result.status).toBe("failed");
+    expect(result.detail).toContain('without the form its field declares: "url"');
+    expect(result.detail).not.toContain("api.example.test");
+  });
+
+  it("fail when a field that receives a web address does not say so", async () => {
+    const result = await manifestCheck(extra({}, "https://api.example.test"));
+    expect(result.status).toBe("failed");
+    expect(result.detail).toContain('"url" receives a web address and does not declare its format');
   });
 });

@@ -8,7 +8,9 @@ import type {
   AccessDecision,
   AccessSubject,
   DataAccessPolicy,
+  DatasetColumn,
   DatasetDefinition,
+  DatasetSummaryOf,
 } from "@mixto/core";
 import type { DataModel } from "@mixto/core/data-model";
 import type { CompiledQuery } from "../compile";
@@ -36,11 +38,37 @@ export interface ModelPlace {
   readonly compile: (firstParameter: number, table: string) => CompiledQuery;
 }
 
+/**
+ * Un dataset que resume a una tabla del modelo y que puede responder en su lugar (ADR 0286). Quien
+ * llama solo lo ofrece si está al día con el detalle en `place`: si salió de la misma copia del
+ * detalle que la pregunta lee ahí. El motor decide si responde la sentencia.
+ */
+export interface ModelSummary {
+  readonly datasetId: string;
+  /** Lo que el resumen declara: qué agrupa y qué cuenta trae cada columna (ADR 0275, punto 7). */
+  readonly summaryOf: DatasetSummaryOf;
+  /** Sus columnas publicadas, con su tipo. */
+  readonly columns: readonly DatasetColumn[];
+  /** Su propia política: se usa solo si a quien pide no le quita nada. */
+  readonly policy: DataAccessPolicy;
+  /** Cuántas filas tiene su copia: entre dos que responden, se lee la más chica. */
+  readonly rows: number;
+  /** Dónde se lee. Es el mismo lugar que la copia del detalle de la que salió. */
+  readonly place: ModelPlace;
+}
+
 /** Un dataset del modelo, en su versión publicada. */
 export interface ModelDataset {
   readonly definition: Pick<DatasetDefinition, "columns" | "parameters">;
   /** La política del dataset, entera: el motor decide con ella y con quien pide. */
   readonly policy: DataAccessPolicy;
+  /**
+   * Quien pide no recibe ninguna fila, diga lo que diga la política: un dataset que lee de otros
+   * se ve solo si se ven enteros todos sus orígenes (ADR 0275).
+   */
+  readonly closed?: boolean;
+  /** Los resúmenes que pueden responder por él, al día con su copia (ADR 0286). */
+  readonly summaries?: readonly ModelSummary[];
   /**
    * Dónde se puede leer hoy, primero lo que se prefiere: su copia guardada y su conexión. Una
    * pregunta se responde entera en un lugar que tengan todas sus tablas; si no hay ninguno, pide
@@ -51,7 +79,7 @@ export interface ModelDataset {
 
 export interface ModelStatement {
   readonly location: string;
-  /** Los datasets que la sentencia lee, sin repetir. */
+  /** Los datasets que la sentencia lee, sin repetir: también el resumen que lee en lugar de un detalle. */
   readonly datasets: readonly string[];
   readonly query: CompiledQuery;
   /**

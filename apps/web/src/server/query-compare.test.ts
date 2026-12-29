@@ -475,6 +475,89 @@ describe("contra otro período", () => {
     expect(outcome.comparison.comparison.values.map((row) => Number(row[0]))).toEqual([500]);
   });
 
+  it("COMPARED y CHANGE en una fórmula dan lo del SQL escrito a mano (ADR 0283)", async () => {
+    const formula = (name: string, text: string) => {
+      const parsed = parseFormula(text, { kind: "dataset", isMeasure: () => false });
+      if (!parsed.ok) throw new Error(parsed.problem.reason);
+      return { name, op: "formula" as const, formula: parsed.formula };
+    };
+    const calculated = [
+      formula("antes", "COMPARED(SUM([monto]))"),
+      formula("cambio", "CHANGE(SUM([monto]))"),
+    ];
+    const shapes = (against: PageCompare["against"]): Record<string, ComparedShapeRequest> => ({
+      total: {
+        shape: { shape: { groupBy: [], calculated }, slots: { value: ["antes", "cambio"] } },
+        compare: { spec: { against }, path: PATH },
+      },
+      tiendas: {
+        shape: {
+          shape: {
+            groupBy: ["tienda"],
+            measures: [SUM],
+            calculated,
+            sort: [{ field: "cambio", direction: "desc" }],
+          },
+          slots: { x: ["tienda"], y: ["total", "antes", "cambio"] },
+        },
+        compare: { spec: { against }, path: PATH },
+      },
+    });
+    const response = await ask(shapes(monthBefore));
+    const byHand = await db.$client.query<{ tienda: string | null; ahora: string; antes: string }>(
+      `select tienda,
+              sum(monto) filter (where dia between '2031-03-01' and '2031-03-31') as ahora,
+              sum(monto) filter (where dia between '2031-02-01' and '2031-02-28') as antes
+       from ${SCHEMAS.main}.ventas group by grouping sets ((tienda), ())`,
+    );
+    /** Las cifras como número; la tienda, como viene. */
+    const numbers = (row: readonly unknown[] | undefined, from = 0) =>
+      (row ?? []).map((value, at) =>
+        at < from || value === null || typeof value !== "string" ? value : Number(value),
+      );
+    const change = (now: number, before: number | null) =>
+      before === null || before === 0 ? null : (now - before) / Math.abs(before);
+    const whole = byHand.rows.find((row) => row.tienda === null);
+    const total = response.results.get("total");
+    if (!total?.ok || whole === undefined) throw new Error("El total no salió");
+    const [antes, cambio] = numbers(total.result.rows[0]);
+    expect(antes).toBe(Number(whole.antes));
+    expect(cambio).toBeCloseTo(change(Number(whole.ahora), Number(whole.antes)) ?? Number.NaN, 12);
+    const stores = response.results.get("tiendas");
+    if (!stores?.ok) throw new Error("Las tiendas no salieron");
+    const expected = byHand.rows
+      .filter((row) => row.tienda !== null && row.ahora !== null)
+      .map((row) => {
+        const before = row.antes === null ? null : Number(row.antes);
+        return [row.tienda, Number(row.ahora), before, change(Number(row.ahora), before)];
+      });
+    const got = stores.result.rows.map((row) => numbers(row, 1));
+    expect(got).toHaveLength(expected.length);
+    for (const row of got) {
+      const want = expected.find((one) => one[0] === row[0]);
+      expect(want, String(row[0])).toBeDefined();
+      expect(row.slice(0, 3)).toEqual(want?.slice(0, 3));
+      if (want?.[3] === null) expect(row[3]).toBeNull();
+      else expect(row[3]).toBeCloseTo(Number(want?.[3]), 12);
+    }
+    // Ordenado por la variación, de mayor a menor; lo que no tiene con qué compararse, al final.
+    const changes = got.map((row) => row[3]);
+    const present = changes.filter((one): one is number => typeof one === "number");
+    expect(present).toEqual([...present].sort((a, b) => b - a));
+    expect(changes.slice(present.length).every((one) => one === null)).toBe(true);
+
+    // Sin elegir con qué comparar, la cifra llega vacía y se dice por qué.
+    const toggle = { kind: "variable", name: "alternador" } as const;
+    const off = await ask(shapes(toggle), { variables: { alternador: null } });
+    const plain = off.results.get("total");
+    if (!plain?.ok) throw new Error("El total sin comparar no salió");
+    expect(plain.result.rows).toEqual([[null, null]]);
+    expect(plain.result.notices).toEqual([
+      { code: "comparison_required", field: "antes" },
+      { code: "comparison_required", field: "cambio" },
+    ]);
+  });
+
   it("un dataset guardado en la versión 2 sigue abriendo: compara el total y niega la serie", async () => {
     const old = await sales(ana, workspaceId, "main");
     // Lo que dejó guardado la versión 2: el rango sin columna.

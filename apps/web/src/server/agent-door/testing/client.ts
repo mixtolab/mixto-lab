@@ -3,7 +3,7 @@
  * llegan de afuera. Lo que se mira es el texto de la respuesta: es todo lo que el agente recibe.
  */
 import type { Actor } from "@mixto/core";
-import { type Database, session } from "@mixto/db";
+import { type Database, saveAgentSettings, session } from "@mixto/db";
 import type { ToolScope } from "@mixto/tools";
 import { eq, sql } from "drizzle-orm";
 import { createAgentKey } from "../../auth/agent-grants";
@@ -39,6 +39,12 @@ export async function connectAgent<Data>(
   actor: Actor,
   scope: ToolScope,
 ): Promise<TestAgent<Data>> {
+  // La puerta nace apagada en cada espacio (ADR 0281): un agente de prueba la enciende antes.
+  await saveAgentSettings(db, {
+    workspaceId: actor.workspaceId,
+    userId: actor.userId,
+    settings: { enabled: true, callsPerDay: null, retentionDays: null },
+  });
   const sessionToken = await openSession(db, actor.userId);
   const [row] = await db
     .update(session)

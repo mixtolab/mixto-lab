@@ -1,11 +1,11 @@
-# 0240. El armazón de las pantallas sigue la estructura de GR8
+# 0240. El armazón de las pantallas
 
 Fecha: 26-dic-2026. Estado: vigente.
 
 ## Contexto
 
 El ADR 0222 cambió colores, letra y medidas, pero las pantallas seguían armadas igual. El equipo pidió
-la estructura de GR8 (MIT, ya citada en la imagen): marco, tarjetas, tablas y espacios.
+una estructura nueva: marco, tarjetas, tablas y espacios.
 
 ## Decisión
 

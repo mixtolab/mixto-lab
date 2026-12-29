@@ -41,7 +41,7 @@ import { ensureDefaultTheme } from "./seed";
 import { createTestDatabase, type TestDatabase } from "./test-database";
 
 /** Migraciones versionadas en `packages/db/drizzle`. */
-const MIGRATION_COUNT = 44;
+const MIGRATION_COUNT = 45;
 
 let t: TestDatabase;
 let db: Database;
@@ -144,7 +144,11 @@ describe("migraciones", () => {
     const tables = r.rows.map((x) => x.table.replaceAll('"', "")).sort();
     expect(tables).toEqual(
       [
+        "agent_call",
+        "agent_call_limited",
+        "agent_call_window",
         "agent_grant",
+        "agent_settings",
         "audit_log",
         "catalog_snapshot",
         "comparison_rule",

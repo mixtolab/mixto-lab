@@ -1,7 +1,7 @@
 // El caso de este conector para la prueba de la imagen del modo servidor
 // (`deploy/server/image-connectors.test.mjs`): prueba y guarda una conexión contra un
 // servicio HTTP de mentira (`fuente-simulada.mjs`) dentro de la imagen real. Qué tiene que probar
-// un caso: `docs/conectores/guia.md`, "El caso de la imagen".
+// un caso: `docs/conectores/guia.md`, "The image case".
 import assert from "node:assert/strict";
 import { API_BEARER_TOKEN } from "./fuente-simulada.mjs";
 

@@ -19,6 +19,7 @@ import {
   type FieldValue,
   type FieldValues,
   guardConnector,
+  misshapenAddresses,
   readStoredConfig,
   type SecretRedactor,
   type SettingsErrorReason,
@@ -62,6 +63,9 @@ export interface OpenedConfig {
   /**
    * Los valores de los secretos guardados que abrieron, estén donde estén hoy. Son para
    * `guardConnector`: una conversión pudo dejar uno en un campo que hoy es legible.
+   *
+   * An address without the form its field declares is here too: nobody knows what it carries, so it is
+   * treated as a secret in everything that comes out (ADR 0295).
    */
   secrets: readonly string[];
   /** Oculta los secretos abiertos. Para todo lo que salga de aquí. */
@@ -182,9 +186,13 @@ export async function openStoredConfig(
   stored: StoredConnection,
 ): Promise<OpenedConfig> {
   const { values: secrets, stored: fields, unreadable } = await openSecrets(db, box, stored);
-  const redactor = secretRedactor(Object.values(secrets));
   const raw = { ...storedPlain(stored.config), ...secrets };
-  const opened = { stored: fields, secrets: Object.values(secrets), redactor };
+  const hidden = [
+    ...Object.values(secrets),
+    ...misshapenAddresses(connector.manifest.config.fields, raw).map(({ value }) => value),
+  ];
+  const redactor = secretRedactor(hidden);
+  const opened = { stored: fields, secrets: hidden, redactor };
   if (unreadable.length > 0) return { ...opened, values: raw, problem: "unreadable_secrets" };
   try {
     const values = readStoredConfig(connector, {

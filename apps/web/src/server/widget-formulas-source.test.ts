@@ -5,7 +5,12 @@
  *
  * Los datos son inventados: nulos, mayúsculas, una columna vacía por su clase, una oculta y una política
  * de fila. Necesita TEST_DATABASE_URL, TEST_MYSQL_URL y TEST_MARIADB_URL.
+ *
+ * La copia que guarda la app (ADR 0226) se escribe con su propio dialecto sobre el mismo Postgres: es lo que
+ * cambia entre leer la fuente y leer la copia.
  */
+
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   createMariadbConnector,
   createMysqlConnector,
@@ -36,6 +41,7 @@ import {
 } from "@mixto/core/formula";
 import { randomRowFormula, seededRandom } from "@mixto/core/formula/random";
 import { createTestDatabase } from "@mixto/db/testing";
+import { createPostgresMaterializationStore, POSTGRES_STORE_DIALECT } from "@mixto/platform";
 import {
   type CompiledQuery,
   compileShapeQuery,
@@ -92,7 +98,7 @@ const text = (value: string | number | null, at: number): string => {
 };
 const INSERT = `insert into ventas values ${VALUES.map((row) => `(${row.map(text).join(",")})`).join(",")}`;
 
-async function startPostgres(): Promise<Source> {
+const startPostgres = (dialect: SqlDialect) => async (): Promise<Source> => {
   const t = await createTestDatabase();
   const reader = await createReaderAccount(t.url);
   await t.db.$client.query(
@@ -104,7 +110,7 @@ async function startPostgres(): Promise<Source> {
   const url = new URL(t.url);
   return {
     connector: createPostgresConnector(),
-    dialect: POSTGRES_MANIFEST.dialect,
+    dialect,
     config: {
       host: url.hostname,
       port: Number(url.port || 5432),
@@ -119,7 +125,73 @@ async function startPostgres(): Promise<Source> {
       await reader.drop();
     },
   };
-}
+};
+
+/** Las columnas de `ventas` como las guarda la copia de la app, en el orden de `cells`. */
+const COPY_COLUMNS: readonly { readonly name: string; readonly type: CommonType }[] = [
+  { name: "id", type: "integer" },
+  { name: "zona", type: "text" },
+  { name: "canal", type: "text" },
+  { name: "monto", type: "decimal" },
+  { name: "unidades", type: "integer" },
+  { name: "tasa", type: "float" },
+  { name: "activo", type: "boolean" },
+  { name: "dia", type: "date" },
+  { name: "momento", type: "datetime" },
+  { name: "costo", type: "decimal" },
+  { name: "secreto", type: "decimal" },
+  { name: "oculta", type: "text" },
+];
+
+/**
+ * La copia que guarda la app (ADR 0226), escrita por su almacén de verdad (`replaceTable`, con los tipos
+ * que él elige) y leída con su dialecto, sobre el mismo Postgres. Es por donde se leen los archivos y las
+ * API. Los valores van como los entrega un conector: el booleano como tal, el decimal como texto.
+ */
+const startCopy = async (): Promise<Source> => {
+  const t = await createTestDatabase();
+  const store = createPostgresMaterializationStore({
+    pool: t.db.$client,
+    databaseUrl: t.url,
+    roleSecret: new Uint8Array(randomBytes(32)),
+    readerPoolMax: 2,
+  });
+  const owner = { workspaceId: randomUUID(), connectionId: randomUUID() };
+  const rows = VALUES.map((row) =>
+    row.map((value, at) => {
+      const type = COPY_COLUMNS[at]?.type;
+      if (value === null) return null;
+      if (type === "boolean") return value === 1;
+      if (type === "decimal") return String(value);
+      if (type === "datetime") return String(value).replace(" ", "T");
+      return value;
+    }),
+  );
+  await store.replaceTable({ ...owner, table: "ventas", columns: COPY_COLUMNS, rows: [rows] });
+  const { schema } = await store.placeOf(owner);
+  const reader = await createReaderAccount(t.url);
+  await t.db.$client.query(`grant usage on schema "${schema}" to "${reader.user}"`);
+  await t.db.$client.query(`grant select on "${schema}"."ventas" to "${reader.user}"`);
+  const url = new URL(t.url);
+  return {
+    connector: createPostgresConnector(),
+    dialect: POSTGRES_STORE_DIALECT,
+    config: {
+      host: url.hostname,
+      port: Number(url.port || 5432),
+      database: url.pathname.slice(1),
+      user: reader.user,
+      password: reader.password,
+      sslMode: "disable",
+    },
+    sql: `select * from "${schema}"."ventas" order by id`,
+    stop: async () => {
+      await store.close();
+      await t.drop();
+      await reader.drop();
+    },
+  };
+};
 
 const startMysql = (service: "mysql" | "mariadb") => async (): Promise<Source> => {
   const mariadb = service === "mariadb";
@@ -162,13 +234,14 @@ const ACCESS: readonly (AccessDecision | null)[] = [
   },
 ];
 
-const SERVICES: readonly [TestService, string, () => Promise<Source>][] = [
-  ["postgres", "TEST_DATABASE_URL", startPostgres],
-  ["mysql", "TEST_MYSQL_URL", startMysql("mysql")],
-  ["mariadb", "TEST_MARIADB_URL", startMysql("mariadb")],
+const SERVICES: readonly [string, TestService, string, () => Promise<Source>][] = [
+  ["postgres", "postgres", "TEST_DATABASE_URL", startPostgres(POSTGRES_MANIFEST.dialect)],
+  ["la copia de la app", "postgres", "TEST_DATABASE_URL", startCopy],
+  ["mysql", "mysql", "TEST_MYSQL_URL", startMysql("mysql")],
+  ["mariadb", "mariadb", "TEST_MARIADB_URL", startMysql("mariadb")],
 ];
 
-describe.each(SERVICES)("%s", (service, variable, start) => {
+describe.each(SERVICES)("%s", (_where, service, variable, start) => {
   serviceSuite(service, [variable], "las fórmulas de un widget en la fuente", () => {
     let source: Source;
     let session: ConnectorSession;

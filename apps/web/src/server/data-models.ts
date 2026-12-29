@@ -67,8 +67,11 @@ import { stable } from "./query-cache";
 
 export interface DataModelDeps {
   db: Database;
-  /** El dialecto en que se escribe la consulta de un dataset de este conector; `null` si no se sabe. */
-  dialectOf: (connectorId: string) => SqlDialect | null;
+  /**
+   * El dialecto en que se escribe la consulta de un dataset de este conector, o del almacén con
+   * `null` (un dataset que lee de otros, ADR 0275); `null` si no se sabe.
+   */
+  dialectOf: (connectorId: string | null) => SqlDialect | null;
 }
 
 export interface DataModelTarget {
@@ -184,8 +187,9 @@ function assertOverDatasets(actor: Actor, workspaceId: string, model: DataModel)
 
 export interface ModelDatasetRow {
   id: string;
-  connectionId: string;
-  connectorId: string;
+  /** `null`: lee de otros datasets (ADR 0275); sus datos salen de las conexiones de ellos. */
+  connectionId: string | null;
+  connectorId: string | null;
   /** `null`: sin versión publicada. */
   published: { versionId: string; query: string; definition: DatasetDefinition } | null;
 }
@@ -201,15 +205,14 @@ export async function datasetsOf(
   const rows = await db
     .select({
       id: dataset.id,
-      // Un dataset que lee de otros no tiene conexión y no entra a un modelo (ADR 0275).
-      connectionId: connection.id,
+      connectionId: dataset.connectionId,
       connectorId: connection.connectorId,
       versionId: datasetVersion.id,
       query: datasetVersion.queryText,
       definition: datasetVersion.definition,
     })
     .from(dataset)
-    .innerJoin(connection, eq(connection.id, dataset.connectionId))
+    .leftJoin(connection, eq(connection.id, dataset.connectionId))
     .leftJoin(datasetVersion, eq(datasetVersion.id, dataset.publishedVersionId))
     .where(and(eq(dataset.workspaceId, workspaceId), inArray(dataset.id, wanted)));
   return new Map(
@@ -232,7 +235,55 @@ export async function datasetsOf(
   );
 }
 
-/** Exige ver todo lo que hay en las conexiones de los datasets de estos modelos. */
+/**
+ * Las conexiones de donde salen los datos de lo que nombran esas referencias, directas e
+ * indirectas, sin repetir. `null` si alguno de los orígenes ya no está o no tiene versión publicada:
+ * entonces no se sabe de dónde salen.
+ */
+export async function originConnections(
+  db: DatabaseExecutor,
+  workspaceId: string,
+  references: readonly { datasetId: string }[],
+): Promise<string[] | null> {
+  const found = new Set<string>();
+  const seen = new Set<string>();
+  const pending = references.map((reference) => reference.datasetId);
+  for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const [row] = isUuid(id)
+      ? await db
+          .select({ connectionId: dataset.connectionId, definition: datasetVersion.definition })
+          .from(dataset)
+          .leftJoin(datasetVersion, eq(datasetVersion.id, dataset.publishedVersionId))
+          .where(and(eq(dataset.id, id), eq(dataset.workspaceId, workspaceId)))
+      : [];
+    if (!row || row.definition === null) return null;
+    if (row.connectionId !== null) found.add(row.connectionId);
+    else {
+      const deeper = datasetDefinitionDocument.parse(row.definition).value.references;
+      if (deeper.length === 0) return null;
+      pending.push(...deeper.map((reference) => reference.datasetId));
+    }
+  }
+  return [...found].sort();
+}
+
+/** Las conexiones de donde salen los datos de un dataset: la suya, o las de sus orígenes. */
+export async function connectionsOf(
+  db: DatabaseExecutor,
+  workspaceId: string,
+  row: ModelDatasetRow,
+): Promise<string[] | null> {
+  if (row.connectionId !== null) return [row.connectionId];
+  if (row.published === null) return null;
+  return originConnections(db, workspaceId, row.published.definition.references);
+}
+
+/**
+ * Exige ver todo lo que hay en las conexiones de los datasets de estos modelos. De uno que lee de
+ * otros, en las de sus orígenes.
+ */
 async function assertFullAccessTo(
   db: DatabaseExecutor,
   actor: Actor,
@@ -240,7 +291,17 @@ async function assertFullAccessTo(
   models: readonly DataModel[],
 ): Promise<void> {
   const found = await datasetsOf(db, workspaceId, models.flatMap(dataModelDatasetIds));
-  for (const connectionId of new Set([...found.values()].map((one) => one.connectionId))) {
+  const connections = new Set<string>();
+  for (const row of found.values()) {
+    const own = await connectionsOf(db, workspaceId, row);
+    if (own === null) {
+      throw new AppError("conflict", "A dataset this one reads from is not available", {
+        details: { reason: "source_missing" },
+      });
+    }
+    for (const connectionId of own) connections.add(connectionId);
+  }
+  for (const connectionId of connections) {
     await assertFullConnectionAccess(db, actor, { workspaceId, connectionId });
   }
 }

@@ -12,6 +12,7 @@ import {
   type Row,
   SourceError,
   sourceErrorClass,
+  toSourceErrorData,
 } from "@mixto/connectors";
 import { serviceSuite } from "@mixto/connectors/testing/services";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -1155,6 +1156,18 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
       } finally {
         await db.sql("ROLLBACK TRANSACTION");
       }
+      await usable(on);
+    });
+
+    it("una consulta con dos errores está mal escrita, y la sesión sigue usable", async () => {
+      const on = await session();
+      const failure = await rowsOf(on, "SELECT nada, tampoco FROM numeros").catch(
+        toSourceErrorData,
+      );
+      expect(failure).toMatchObject({
+        errorClass: "syntax",
+        sourceMessage: expect.stringMatching(/'nada'.*\n.*'tampoco'/),
+      });
       await usable(on);
     });
 

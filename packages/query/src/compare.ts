@@ -8,7 +8,7 @@
  * No lee nada: los dos resultados llegan de quien llama, que los pidió con el acceso de la persona.
  */
 import type { CommonValue, Row } from "@mixto/connectors";
-import { calculatedInputs, type PageShape } from "@mixto/core";
+import { AppError, calculatedInputs, type PageShape } from "@mixto/core";
 import { FORMULA_FUNCTIONS, type FormulaNode } from "@mixto/core/formula";
 import { CALENDAR_MAX_DAYS, type CalendarAlignment, shiftDate, shiftRange } from "./compare-dates";
 import { comparisonProblem, type PeriodAlignment, shiftOf } from "./compare-rules";
@@ -17,12 +17,16 @@ import { type ComparedValue, compareValues, uncompared } from "./compare-variati
 import { addDays, type DateRange, rangeLength } from "./dates";
 import type { QueryResult } from "./execute";
 import {
+  resolveField,
+  type ShapeComparedPeriod,
   type ShapeContext,
   type ShapedColumn,
   type ShapedResult,
+  type ShapeFieldRef,
   type ShapeRequest,
   shapeResult,
 } from "./shape";
+import { looksAtComparison } from "./shape-formulas";
 import { badValue, valueKey } from "./shape-values";
 
 type Raw = Pick<QueryResult, "columns" | "rows" | "truncated">;
@@ -120,9 +124,26 @@ const isNumeric = (column: ShapedColumn): boolean =>
 const isTime = (type: string): boolean => type === "date" || type === "datetime";
 
 /** El resultado actual, con las columnas por las que se empareja aunque ninguna ranura las use. */
-function shapeCurrent(input: CompareInput, current: Raw): ShapedResult {
+function shapeCurrent(
+  input: CompareInput,
+  current: Raw,
+  period?: ShapeComparedPeriod,
+): ShapedResult {
   const keep = [...(input.request.keep ?? []), ...(input.request.shape?.groupBy ?? [])];
-  return shapeResult(current, { ...input.request, keep }, input.context);
+  return shapeResult(current, { ...input.request, keep }, input.context, period);
+}
+
+/**
+ * Los calculados que ya miran el período con que se compara (`COMPARED`, `CHANGE`, ADR 0283), también a
+ * través de otro: traen solo su columna y no se comparan otra vez.
+ */
+export function comparingFields(shape: PageShape | undefined): ReadonlySet<string> {
+  const names = new Set<string>();
+  for (const c of shape?.calculated ?? []) {
+    const own = c.op === "formula" && looksAtComparison(c.formula);
+    if (own || calculatedInputs(c).some((ref) => names.has(ref))) names.add(c.name);
+  }
+  return names;
 }
 
 interface Layout {
@@ -133,14 +154,18 @@ interface Layout {
 function layoutOf(input: CompareInput, shaped: ShapedResult): Layout {
   const measures: Layout["measures"][number][] = [];
   const dimensions: Layout["dimensions"][number][] = [];
+  const comparing = comparingFields(input.request.shape);
   shaped.columns.forEach((column, at) => {
     const entry = { name: column.name, at, column };
     const isMeasure =
       column.role === "measure" || (column.role === null && input.datasetMeasures.has(column.name));
     if (!isMeasure) dimensions.push(entry);
-    else if (isNumeric(column)) measures.push(entry);
+    else if (isNumeric(column) && !comparing.has(column.name)) measures.push(entry);
   });
-  if (measures.length === 0) throw comparisonProblem(input.path, "nothing_to_compare");
+  // Un widget cuya única cifra ya mira el otro período no tiene nada más que comparar, y no es un error.
+  if (measures.length === 0 && comparing.size === 0) {
+    throw comparisonProblem(input.path, "nothing_to_compare");
+  }
   return { measures, dimensions };
 }
 
@@ -317,6 +342,93 @@ function inverseOf(plan: PeriodPlan): (date: string) => string | null {
   };
 }
 
+/** Lo que se decide antes de dar forma al período actual, si una fórmula lee el otro (ADR 0283). */
+interface BeforeShaping {
+  readonly period: ShapeComparedPeriod;
+  /** La dimensión de fecha que pasa por la regla, si la forma corta por una. */
+  readonly date: string | undefined;
+  /** Si la serie es por días: todo punto de los dos períodos, antes de cortar, es el principio de su día. */
+  readonly byDay: boolean;
+  readonly source: Raw | null;
+}
+
+/**
+ * La fecha por la que se empareja y la llave de cada grupo, para que `COMPARED` y `CHANGE` lean su pareja
+ * antes de ordenar y de cortar. Es la misma regla que empareja las filas después (`keyOf`). Que la serie sea
+ * por días se mira sobre todos los grupos, no solo los que quedan bajo el límite: lo que da una fórmula no
+ * cambia con el límite.
+ */
+function beforeShaping(
+  input: CompareInput,
+  current: Raw,
+  onlyCompared: (date: string | undefined) => Raw | null,
+  read: (value: CommonValue) => TimePoint | null,
+  pairOf: (day: string) => string | null,
+): BeforeShaping {
+  const { path, context } = input;
+  const groupBy = input.request.shape?.groupBy ?? [];
+  const typeOf = (name: string) => current.columns.find((c) => c.name === name)?.type;
+  const times = groupBy.filter((name) => {
+    const type = typeOf(name);
+    return type !== undefined && isTime(type);
+  });
+  const [date, otherDate] = times;
+  if (otherDate !== undefined) {
+    throw comparisonProblem(path, "date_dimension_ambiguous", { names: times });
+  }
+  assertRangeColumn(input, date);
+  const source = onlyCompared(date);
+
+  /** Las fechas de los grupos de un período, antes de cortar. */
+  const datesOf = (raw: Raw): readonly CommonValue[] => {
+    if (date === undefined) return [];
+    const { filters } = input.request.shape ?? {};
+    const shape = { ...(filters === undefined ? {} : { filters }), groupBy: [date] };
+    return shapeResult(raw, { shape, slots: { date: [date] } }, context).rows.map(
+      (row) => row[0] ?? null,
+    );
+  };
+  const dayStarts = (raw: Raw | null) =>
+    raw === null || datesOf(raw).every((value) => read(value)?.dayStart !== false);
+  const byDay =
+    date !== undefined && (typeOf(date) === "date" || (dayStarts(current) && dayStarts(source)));
+
+  const key = (
+    values: readonly CommonValue[],
+    cuts: readonly number[],
+    pair: boolean,
+  ): string | null => {
+    // Sin otro período, ninguna fecha tiene pareja.
+    if (pair && source === null) return null;
+    const parts: (string | null)[] = [];
+    for (const [i, at] of cuts.entries()) {
+      const name = groupBy[at] ?? "";
+      const value = values[i] ?? null;
+      const type = typeOf(name);
+      if (type === undefined) throw new AppError("internal", "The cut is not in the result");
+      if (name !== date) {
+        parts.push(valueKey(type, value));
+        continue;
+      }
+      const point = read(value);
+      if (point === null) {
+        parts.push(null);
+        continue;
+      }
+      const target = pair ? pairOf(point.date) : point.date;
+      if (target === null) return null;
+      parts.push(timeKey(point, target, byDay));
+    }
+    return JSON.stringify(parts);
+  };
+  return {
+    period: { input: source ?? { columns: current.columns, rows: [] }, key },
+    date,
+    byDay,
+    source,
+  };
+}
+
 /**
  * Alinea el resultado actual con el del otro período. `comparison` es `null` solo si el plan no
  * pide nada (`fetch` nulo).
@@ -333,7 +445,46 @@ export function comparePeriod(
     // Sobre una parte de las filas, un hueco no se distingue de lo que no llegó.
     throw comparisonProblem(path, "comparison_truncated");
   }
-  const shaped = shapeCurrent(input, current);
+  const read = cachedReader(context.timezone);
+  /** La pareja de cada fecha se calcula una vez: una serie repite las suyas. */
+  const known = new Map<string, string | null>();
+  const pairOf = (day: string): string | null => {
+    let pair = known.get(day);
+    if (pair === undefined) {
+      pair = plan.pairOf(day);
+      known.set(day, pair);
+    }
+    return pair;
+  };
+  // Con parejas salteadas, solo esas fechas son la comparación: se filtran las filas de origen
+  // antes de la forma, así los totales y las participaciones salen de ellas y de nada más.
+  const onlyCompared = (dateName: string | undefined): Raw | null => {
+    if (comparison === null || plan.only === null) return comparison;
+    const only = plan.only;
+    const found =
+      dateName === undefined
+        ? []
+        : comparison.columns.flatMap((c, at) => (c.name === dateName ? [at] : []));
+    const [at, again] = found;
+    if (at === undefined || again !== undefined) {
+      throw comparisonProblem(path, "calendar_not_contiguous");
+    }
+    return {
+      ...comparison,
+      rows: comparison.rows.filter((row) => {
+        const point = read(cell(row, at));
+        return point !== null && only.has(point.date);
+      }),
+    };
+  };
+
+  // Una fórmula con `COMPARED` o `CHANGE` lee el otro período antes de ordenar y de cortar este (ADR 0283):
+  // la fecha por la que se empareja y la regla se deciden antes de la forma.
+  const early =
+    comparingFields(input.request.shape).size > 0
+      ? beforeShaping(input, current, onlyCompared, read, pairOf)
+      : null;
+  const shaped = shapeCurrent(input, current, early?.period);
   const layout = layoutOf(input, shaped);
   const dates = layout.dimensions.filter((d) => isTime(d.column.type));
   const [date, otherDate] = dates;
@@ -341,37 +492,30 @@ export function comparePeriod(
     throw comparisonProblem(path, "date_dimension_ambiguous", { names: dates.map((d) => d.name) });
   }
   assertRangeColumn(input, date?.name);
-
-  // Con parejas salteadas, solo esas fechas son la comparación: se filtran las filas de origen
-  // antes de la forma, así los totales y las participaciones salen de ellas y de nada más.
-  let source = comparison;
-  const read = cachedReader(context.timezone);
-  if (source !== null && plan.only !== null) {
-    const only = plan.only;
-    const found =
-      date === undefined
-        ? []
-        : source.columns.flatMap((c, at) => (c.name === date.name ? [at] : []));
-    const [at, again] = found;
-    if (at === undefined || again !== undefined) {
-      throw comparisonProblem(path, "calendar_not_contiguous");
-    }
-    source = {
-      ...source,
-      rows: source.rows.filter((row) => {
-        const point = read(cell(row, at));
-        return point !== null && only.has(point.date);
-      }),
-    };
+  if (early !== null && early.date !== date?.name) {
+    throw new AppError("internal", "The comparison paired by another date");
   }
+  const source = early?.source ?? onlyCompared(date?.name);
 
   const cut = shaped.restRow !== null || shaped.rows.length < shaped.rowsBeforeLimit;
   const { limit: _limit, ...unlimited } = input.request.shape ?? {};
+  // Lo que ya mira el otro período no se calcula en él: no tendría con qué compararse.
+  const comparing = comparingFields(input.request.shape);
+  const stays = (ref: ShapeFieldRef) => !comparing.has(resolveField(ref, context));
+  const { calculated, sort, ...plain } = unlimited;
+  const kept = {
+    ...plain,
+    ...(calculated === undefined ? {} : { calculated: calculated.filter((c) => stays(c.name)) }),
+    ...(sort === undefined ? {} : { sort: sort.filter((one) => stays(one.field)) }),
+  };
   const wide: ShapeRequest = {
     ...input.request,
-    ...(input.request.shape === undefined ? {} : { shape: unlimited }),
+    ...(input.request.shape === undefined ? {} : { shape: kept }),
+    slots: Object.fromEntries(
+      Object.entries(input.request.slots).map(([slot, refs]) => [slot, refs.filter(stays)]),
+    ),
     // Las mismas columnas que salieron en el actual, y en el mismo orden.
-    keep: shaped.columns.map((column) => column.name),
+    keep: shaped.columns.flatMap((column) => (stays(column.name) ? [column.name] : [])),
   };
   const other = source === null ? null : shapeResult(source, wide, context);
   const position = new Map(other?.columns.map((column, at) => [column.name, at]));
@@ -390,13 +534,15 @@ export function comparePeriod(
     }
   }
 
-  // ¿La serie es por días? Solo si todo punto, de los dos lados, es el principio de su día.
+  // ¿La serie es por días? Solo si todo punto, de los dos lados, es el principio de su día. Con una
+  // fórmula que ya leyó el otro período, lo que se decidió para ella.
   const dayStarts = (rows: readonly Row[], column: number): boolean =>
     rows.every((row) => read(cell(row, column))?.dayStart !== false);
   const byDay =
-    date !== undefined &&
-    dayStarts(shaped.rows, date.at) &&
-    (other === null || dayStarts(other.rows, at(date.name)));
+    early?.byDay ??
+    (date !== undefined &&
+      dayStarts(shaped.rows, date.at) &&
+      (other === null || dayStarts(other.rows, at(date.name))));
 
   /** La llave de una fila; con `pair`, la que tiene que tener su pareja. `null`: no tiene. */
   const keyOf = (
@@ -422,17 +568,6 @@ export function comparePeriod(
       parts.push(timeKey(point, target, byDay));
     }
     return { key: JSON.stringify(parts), comparedWith };
-  };
-
-  /** La pareja de cada fecha se calcula una vez: una serie repite las suyas. */
-  const known = new Map<string, string | null>();
-  const pairOf = (day: string): string | null => {
-    let pair = known.get(day);
-    if (pair === undefined) {
-      pair = plan.pairOf(day);
-      known.set(day, pair);
-    }
-    return pair;
   };
 
   const comparisonRows = new Map<string, number>();

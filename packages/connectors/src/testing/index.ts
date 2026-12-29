@@ -10,4 +10,5 @@ export * from "./memory-inline-connector";
 export * from "./memory-rows-connector";
 export * from "./memory-source";
 export * from "./memory-sql-connector";
+export * from "./pasted-addresses";
 export * from "./reused-chunks";

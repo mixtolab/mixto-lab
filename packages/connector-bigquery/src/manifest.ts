@@ -59,6 +59,7 @@ export const BIGQUERY_CONNECTION_FIELDS = [
   {
     key: "apiUrl",
     kind: "text",
+    format: "web_address",
     label: { en: "API address", es: "Dirección de la API" },
     help: {
       en: "Leave empty to use the public address of the service.",
@@ -71,6 +72,7 @@ export const BIGQUERY_CONNECTION_FIELDS = [
   {
     key: "tokenUrl",
     kind: "text",
+    format: "web_address",
     label: { en: "Access token address", es: "Dirección de la ficha de acceso" },
     help: {
       en: "Where the key is exchanged for a short-lived access token. Leave empty to use the public address.",

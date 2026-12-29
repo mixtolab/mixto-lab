@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { createLogger, uuidv7 } from "@mixto/core";
 import {
+  agentCall,
   agentGrant,
   authThrottle,
   closeDatabase,
@@ -385,6 +386,7 @@ describe("tarea de limpieza", () => {
       tempFiles: 0,
       resultFiles: 0,
       queryRuns: 0,
+      agentCalls: 0,
     });
     expect(RETENTION.queryRunsMs).toBe(90 * day);
     expect(await db.select().from(session)).toHaveLength(1);
@@ -405,6 +407,33 @@ describe("tarea de limpieza", () => {
     expect(RETENTION.throttleMs).toBe(2 * hour);
     expect(await db.select().from(jobRun)).toHaveLength(2);
     expect(await cache.get("vigente")).toBe(2);
+  });
+
+  it("borra la actividad de los agentes pasado el plazo de cada espacio", async () => {
+    const now = at(200 * 24 * 60 * MINUTE);
+    const day = 24 * 60 * MINUTE;
+    const workspaceId = uuidv7();
+    await db.insert(workspace).values({
+      id: workspaceId,
+      slug: "actividad",
+      name: "Actividad",
+      timezone: "Etc/UTC",
+      locale: "es",
+      currency: "XTS",
+      weekStart: 1,
+    });
+    const call = (startedAt: Date) => ({
+      id: uuidv7(),
+      workspaceId,
+      inputFingerprint: "c".repeat(64),
+      startedAt,
+    });
+    const old = call(new Date(now.getTime() - 100 * day));
+    const recent = call(new Date(now.getTime() - 10 * day));
+    await db.insert(agentCall).values([old, recent]);
+    const removed = await housekeeping(db, undefined, now);
+    expect(removed.agentCalls).toBe(1);
+    expect((await db.select().from(agentCall)).map((row) => row.id)).toEqual([recent.id]);
   });
 
   it("pide al almacén de archivos borrar los temporales de más de un día", async () => {

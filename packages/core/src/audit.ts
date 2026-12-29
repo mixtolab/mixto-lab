@@ -77,6 +77,8 @@ export const AUDIT_ACTIONS = [
   "dataset.saved_refreshed",
   // Un tema con cambios pasa al tema de fábrica de hoy (ADR 0276).
   "theme.factory_accepted",
+  // El interruptor y los límites de los agentes (F2b, tarea 12, ADR 0281).
+  "agent_settings.changed",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

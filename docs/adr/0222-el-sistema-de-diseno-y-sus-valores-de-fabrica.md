@@ -1,4 +1,4 @@
-# 0222. El sistema de diseño parte de GR8: valores de fábrica
+# 0222. El sistema de diseño: valores de fábrica
 
 Fecha: 2026-12-26. Estado: aceptada. Cambia los valores del
 [ADR 0198](0198-rediseno-de-la-pagina-y-sus-widgets.md) y la letra del
@@ -7,21 +7,20 @@ sube a la versión 4.
 
 ## Qué pasaba
 
-El equipo pidió rehacer a fondo el sistema de diseño usando GR8 Studio
-(github.com/gr8rstudio/gr8r-studio) como guía de diagramación, tarjetas y tablas, con gráficos
-propios, porque GR8 no los tiene. Aprobó la muestra el 26-dic-2026. Este ADR es la primera entrega:
+El equipo pidió rehacer a fondo el sistema de diseño usando como guía de diagramación, tarjetas y tablas
+un proyecto de licencia MIT, citado en `NOTICE`, con gráficos propios. Aprobó la muestra el 26-dic-2026. Este ADR es la primera entrega:
 colores, letra, esquinas y escala de texto. Los controles y las tarjetas, las tablas y los gráficos
 entran en entregas siguientes.
 
 ## Decisión
 
-### 1. GR8 es la guía, con su licencia
+### 1. La guía, con su licencia
 
-GR8 se publica con licencia MIT. La regla del repo es escribir Mixto Lab de cero y no copiar el diseño
-de otro producto; el equipo decidió esta excepción para GR8. Se toman valores de diseño (la familia de
+La guía se publica con licencia MIT. La regla del repo es escribir Mixto Lab de cero y no copiar el diseño
+de otro producto; el equipo decidió esta excepción. Se toman valores de diseño (la familia de
 neutros cálidos, las esquinas, la escala de letra y la forma de ordenar una pantalla). No se copia
 código, ni su marca, sus textos o su logo. El logo de Mixto Lab no cambia. El aviso de la licencia está
-en `apps/web/src/licenses/gr8/LICENSE.txt` y viaja en la imagen, en `licenses/gr8/`.
+en `apps/web/src/licenses` y viaja en la imagen, en `licenses`.
 
 ### 2. Los valores nuevos
 

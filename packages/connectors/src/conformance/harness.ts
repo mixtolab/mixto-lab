@@ -59,8 +59,9 @@ export interface ConformanceSource {
   /** Una cuenta que entra pero no puede leer. Falta solo si la fuente no tiene permisos. */
   readonly noReadPermission?: FieldValues;
   /**
-   * Una cuenta que puede escribir. Con ella se comprueba que la prueba de conexión lo advierte
-   * y, si el conector declara `read_only_session`, que la sesión igual no escribe.
+   * Una cuenta que puede escribir. Con ella se comprueba que la prueba de conexión lo advierte;
+   * que lee, o que se rechaza si el conector declara `requiresReadOnlyCredential`; y, si declara
+   * `read_only_session`, que la sesión igual no escribe.
    */
   readonly writer?: FieldValues;
   /**

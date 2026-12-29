@@ -1,12 +1,11 @@
 "use client";
 
-import type { TestReport } from "@mixto/connectors";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { buttonSecondary } from "@/components/state-panel";
 import { callApi } from "@/lib/api-client";
-import { isTestReport, minutesToWait } from "@/lib/connector-form";
+import { type ConnectionTestReport, isTestReport, minutesToWait } from "@/lib/connector-form";
 import { TestResult, useSourceErrorText } from "./test-result";
 
 /** Prueba la conexión guardada, paso por paso, y deja anotado cuándo y cómo salió. */
@@ -14,7 +13,7 @@ export function TestSaved({ slug, connectionId }: { slug: string; connectionId: 
   const t = useTranslations("connections");
   const router = useRouter();
   const sourceError = useSourceErrorText();
-  const [report, setReport] = useState<TestReport | null>(null);
+  const [report, setReport] = useState<ConnectionTestReport | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const abort = useRef<AbortController | null>(null);

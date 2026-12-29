@@ -1,10 +1,11 @@
-# Seguridad
+# Security
 
-Si encuentras una falla de seguridad, no abras un issue público. Usa **Security > Report a
-vulnerability** en GitHub: el reporte le llega en privado a quienes mantienen el proyecto.
+If you find a security flaw, do not open a public issue. Use **Security > Report a vulnerability**
+on GitHub: your report reaches the maintainers privately.
 
-Cuenta qué versión o commit probaste, cómo se reproduce y qué se puede hacer con la falla. No
-incluyas datos ni claves reales.
+Tell us which version or commit you tested, how to reproduce the flaw and what someone could do with
+it. Do not include real data or real keys.
 
-La [lista de control de seguridad](docs/seguridad/lista-de-control.md) dice qué se revisa, y el
-[inventario de llaves](docs/seguridad/inventario-de-llaves.md), qué secretos usa una instalación.
+The [security checklist](docs/seguridad/lista-de-control.md) (in Spanish for now) says what gets
+reviewed, and the [key inventory](docs/seguridad/inventario-de-llaves.md), which secrets an
+installation uses.

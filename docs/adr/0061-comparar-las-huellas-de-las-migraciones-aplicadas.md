@@ -300,7 +300,7 @@ por un `install.sh` que falla.
   Es una regla para todo y no una lista, para que un guion nuevo quede cubierto sin anotarlo. No
   cambia nada en el índice (ningún archivo estaba guardado con CRLF) y lo binario no se toca.
 - **La vuelta atrás en serverless.** El error de una fila sin archivo manda también a
-  `docs/despliegue/serverless.md`, que ahora tiene "Volver a la versión anterior" con lo que se
+  `docs/despliegue/serverless.md`, que ahora tiene [Going back to the previous version](../despliegue/serverless.md#going-back-to-the-previous-version) con lo que se
   corrió: respaldo antes de migrar, restaurar en una base vacía, `db:migrate` de la versión
   anterior en verde y recién entonces publicar. Restaurar encima de la base nueva no sirve:
   `pg_restore` se niega, y forzado con `--clean` deja las tablas de la versión nueva con un diario

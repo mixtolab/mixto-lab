@@ -417,7 +417,7 @@ actualización. La regla sirve para toda actualización (una instancia vieja tam
 la nueva migró), pero en esta es obligatoria: es lo que cierra lo que la conversión no puede
 decidir sola.
 
-**Dónde se dice.** `docs/instalacion.md` (sección "Actualizar"), `docs/despliegue/servidor.md` y
+**Dónde se dice.** `docs/instalacion.md` (sección [Upgrading](../instalacion.md#upgrading)), `docs/despliegue/servidor.md` y
 `docs/despliegue/serverless.md` dicen, en el paso de actualizar, que primero se detienen todas,
 por qué, y cómo comprobar que no queda ninguna:
 
@@ -468,8 +468,8 @@ por qué, y cómo comprobar que no queda ninguna:
 - **Una base que nunca usó el almacén** no se toca: la cola lee la marca solo si su tabla existe,
   y no crea nada.
 
-**Qué hace quien opera si la cola da error.** Lo dice `docs/instalacion.md`, "Si la cola dice que
-quedó una instancia anterior":
+**Qué hace quien opera si la cola da error.** Lo dice `docs/instalacion.md`, "If the queue
+reports a leftover old instance":
 
 1. detener esa instancia y comprobar que no queda ninguna;
 2. mirar las dos copias: la de la conexión en `mixto_data_c_<conexión>`, la de la instancia

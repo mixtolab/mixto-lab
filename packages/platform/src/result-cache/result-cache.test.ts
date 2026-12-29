@@ -104,6 +104,17 @@ function request<T extends JsonValue>(
   };
 }
 
+/**
+ * Anota lo que pasa con el reclamo, sin el aviso de renovaciones sin respuesta. Ese aviso sale cuando
+ * Postgres tarda más que unos latidos: depende de la máquina, no de lo que se prueba, y tiene su propia
+ * prueba. Cualquier otro aviso de más se anota y se ve.
+ */
+function noteWithoutStalls(events: string[]): (event: string) => void {
+  return (event) => {
+    if (event !== "result_cache.renew_stalled") events.push(event);
+  };
+}
+
 /** Espera una condición que cambia por el trabajo de otros, mirando cada 10 ms. */
 async function until(condition: () => boolean | Promise<boolean>, what: string): Promise<void> {
   for (let attempt = 0; attempt < 500; attempt += 1) {
@@ -493,16 +504,74 @@ describe("una sola cuenta", () => {
   });
 
   it("quien calcula renueva su reclamo: uno lento no es tomado por otro", async () => {
-    const results = build({ leaseMs: 300 });
+    // El vencimiento lo marca un reloj que mueve la prueba: el reclamo vence si nadie lo renueva,
+    // tarde lo que tarde Postgres.
+    const clock = createManualClock();
+    const timed = createPostgresCache(test.db, { now: clock.now });
     const key = keyOf("lento");
+    const flight = resultNames(key).flight;
+    const expiry = async () => {
+      const rows = await test.db.execute<{ expires_at: string }>(
+        sql`select expires_at::text as expires_at from cache_entry where key = ${flight}`,
+      );
+      return rows.rows[0]?.expires_at;
+    };
     const counter = { calls: 0 };
-    // El cálculo dura tres veces el reclamo; sin renovar, otro habría entrado.
-    const served = await Promise.all([
-      results.serve(request(key, slow(counter, "mismo", 900))),
-      results.serve(request(key, slow(counter, "mismo", 900))),
-    ]);
+    let finish: (value: JsonValue) => void = () => {};
+    const finished = new Promise<JsonValue>((resolve) => {
+      finish = resolve;
+    });
+    const compute = async () => {
+      counter.calls += 1;
+      return finished;
+    };
+    // De a una: una renovación demorada no puede llegar después de otra más nueva y acortarla.
+    let last: Promise<unknown> = Promise.resolve();
+    const a = build({
+      leaseMs: 300,
+      cache: {
+        ...timed,
+        renewIfOwner(k, owner, options) {
+          const next = last.then(() => timed.renewIfOwner(k, owner, options));
+          last = next.catch(() => {});
+          return next;
+        },
+      },
+    });
+    let attempts = 0;
+    const b = build({
+      leaseMs: 300,
+      cache: {
+        ...timed,
+        async setIfAbsent(k, value, options) {
+          const won = await timed.setIfAbsent(k, value, options);
+          if (k === flight) attempts += 1;
+          return won;
+        },
+      },
+    });
+    const servedA = a.serve(request(key, compute));
+    await until(() => counter.calls === 1, "A está calculando");
+    const owner = await timed.get(flight);
+    expect(typeof owner).toBe("string");
+    const servedB = b.serve(request(key, compute, { waitMs: 60_000 }));
+
+    // El cálculo dura más que el reclamo (dos veces 250 contra 300); sin renovar, B habría entrado.
+    for (const round of [1, 2]) {
+      const before = await expiry();
+      clock.advance(250);
+      await until(async () => (await expiry()) !== before, `llegó la renovación ${round}`);
+      const seen = attempts;
+      await until(() => attempts >= seen + 2, `B intentó reclamar en la vuelta ${round}`);
+      expect(await timed.get(flight)).toBe(owner);
+    }
     expect(counter.calls).toBe(1);
-    expect(served.map((s) => s.origin).sort()).toEqual(["cache", "computed"]);
+
+    finish("mismo");
+    const served = await Promise.all([servedA, servedB]);
+    expect(served.map((s) => s.value)).toEqual(["mismo", "mismo"]);
+    expect(served.map((s) => s.origin)).toEqual(["computed", "cache"]);
+    expect(counter.calls).toBe(1);
   });
 
   it("quien vuelve tarde no renueva ni suelta el reclamo de otro: un tercero no calcula de más", async () => {
@@ -658,7 +727,7 @@ describe("una sola cuenta", () => {
     });
     const a = build({
       leaseMs: 300,
-      onError: (event) => events.push(event),
+      onError: noteWithoutStalls(events),
       cache: {
         ...timed,
         async renewIfOwner(k, owner, options) {
@@ -760,7 +829,7 @@ describe("una sola cuenta", () => {
     let calls = 0;
     const a = build({
       leaseMs: 300,
-      onError: (event) => events.push(event),
+      onError: noteWithoutStalls(events),
       cache: {
         ...timed,
         async renewIfOwner(k, owner, options) {
@@ -825,7 +894,7 @@ describe("una sola cuenta", () => {
     });
     const results = build({
       leaseMs: 300,
-      onError: (event) => events.push(event),
+      onError: noteWithoutStalls(events),
       cache: {
         ...timed,
         async renewIfOwner(k, owner, options) {
@@ -1164,7 +1233,7 @@ describe("una sola cuenta", () => {
     let failures = 0;
     const results = build({
       leaseMs: 300,
-      onError: (event) => events.push(event),
+      onError: noteWithoutStalls(events),
       cache: {
         ...timed,
         async renewIfOwner(k, owner, options) {

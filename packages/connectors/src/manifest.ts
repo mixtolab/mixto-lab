@@ -483,12 +483,23 @@ interface ManifestBase {
   /**
    * Un dibujo SVG, como texto. La interfaz lo muestra solo como imagen, nunca lo inserta como
    * parte de la página, así lo que traiga dentro no se ejecuta.
+   *
+   * With `currentColor` it is only a shape, and the theme paints it. With its own colors, they are
+   * kept, and they have to be visible on a light and on a dark background (ADR 0294).
    */
   readonly icon?: string;
   readonly settingsVersion: number;
   readonly config: { readonly fields: readonly ConnectorField[] };
   readonly capabilities: readonly Capability[];
   readonly requirements: readonly Requirement[];
+  /**
+   * El conector no lee ni consulta con una credencial que puede escribir, ni con una que no pudo
+   * comprobar (ADR 0286). Opcional. Lo declara quien no tiene otra forma de garantizar que no se
+   * escribe. Con él, una prueba de conexión que no termina en `not_detected` dice que con esa
+   * credencial no se va a consultar. No va junto con `read_only_session`, que promete lo contrario:
+   * consultar sin escribir aunque la credencial pueda.
+   */
+  readonly requiresReadOnlyCredential?: true;
 }
 
 export interface SqlManifest extends ManifestBase {
@@ -534,6 +545,7 @@ const manifestBase = {
   config: z.strictObject({ fields: fieldListSchema }),
   capabilities: z.array(z.enum(CAPABILITIES)).max(CAPABILITIES.length),
   requirements: z.array(z.enum(REQUIREMENTS)).max(REQUIREMENTS.length),
+  requiresReadOnlyCredential: z.literal(true).optional(),
 };
 
 /**
@@ -692,6 +704,12 @@ function coherenceProblems(manifest: ConnectorManifest): ManifestProblem[] {
   if (hasRepeats(manifest.capabilities)) add("capabilities", "repeats a capability");
   if (hasRepeats(manifest.requirements)) add("requirements", "repeats a requirement");
   for (const problem of fieldListProblems(manifest.config.fields)) add("config.fields", problem);
+  if (manifest.requiresReadOnlyCredential && manifest.capabilities.includes("read_only_session")) {
+    add(
+      "requiresReadOnlyCredential",
+      "read_only_session already refuses to write with any credential: declare only one",
+    );
+  }
   if (manifest.family === "sql") {
     const { parameters, parameterTypes, grouping, formulas, exactNumbers, valueTypes } =
       manifest.dialect;
@@ -734,6 +752,12 @@ function coherenceProblems(manifest: ConnectorManifest): ManifestProblem[] {
   for (const field of resourceFields) {
     if (field.kind === "secret") {
       add("resource.fields", `"${field.key}" is a secret: secrets go in the connection`);
+    }
+    if (field.kind === "select" && field.options.some((option) => option.unencrypted)) {
+      add("resource.fields", `"${field.key}" says how to encrypt: that goes in the connection`);
+    }
+    if (field.kind === "text" && field.format !== undefined) {
+      add("resource.fields", `"${field.key}" is an address: addresses go in the connection`);
     }
   }
   const { upload } = manifest.resource;

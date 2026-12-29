@@ -23,7 +23,13 @@ import type { ConnectorField, FieldValues } from "../fields";
 import type { ConnectorManifest } from "../manifest";
 
 export const LEAKY_FIELDS = [
-  { key: "host", kind: "text", label: { en: "Server", es: "Servidor" }, required: true },
+  {
+    key: "host",
+    kind: "text",
+    format: "server",
+    label: { en: "Server", es: "Servidor" },
+    required: true,
+  },
   { key: "user", kind: "text", label: { en: "User", es: "Usuario" }, required: true },
   { key: "password", kind: "secret", label: { en: "Password", es: "Contraseña" }, required: true },
   { key: "apiKey", kind: "secret", label: { en: "API key", es: "Llave de API" }, required: false },

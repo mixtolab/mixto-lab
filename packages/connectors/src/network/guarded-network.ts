@@ -34,6 +34,7 @@ import { Agent as HttpsAgent, request as httpsRequest } from "node:https";
 import type { LookupFunction } from "node:net";
 import { networkInterfaces } from "node:os";
 import { Readable } from "node:stream";
+import { fitsAddressFormat } from "../address-format";
 import type { ConnectorNetwork, NetworkEndpoint, NetworkTarget } from "../connector";
 import { SourceError } from "../errors";
 import { ALWAYS_BLOCKED_KINDS, classifyIp, formatIp, type IpAddress, parseIp } from "./addresses";
@@ -430,7 +431,8 @@ export function createGuardedNetwork(options: GuardedNetworkOptions): ConnectorN
 
   async function checked(target: NetworkTarget, signal?: AbortSignal): Promise<NetworkEndpoint> {
     const host = hostOf(target.host).toLowerCase();
-    if (host === "" || /[\s/?#@]/.test(host)) {
+    // What cannot be a server never reaches the DNS: the question would carry the whole text.
+    if (!fitsAddressFormat("server", host)) {
       throw new SourceError("configuration", "The server name is not valid");
     }
     if (!Number.isInteger(target.port) || target.port < 1 || target.port > 65535) {

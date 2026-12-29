@@ -325,6 +325,22 @@ export interface TestReport {
   readonly sourceVersion?: string;
 }
 
+/**
+ * ¿Queda sin consultar una conexión que pasó su prueba? Pasa si el conector pide una credencial que
+ * no escriba (`requiresReadOnlyCredential`) y la prueba no terminó confirmándolo. Una prueba que
+ * falló ya dice por qué no sirve.
+ */
+export function refusesQueries(
+  manifest: Pick<ConnectorManifest, "requiresReadOnlyCredential">,
+  report: Pick<TestReport, "ok" | "writeAccess">,
+): boolean {
+  return (
+    manifest.requiresReadOnlyCredential === true &&
+    report.ok &&
+    report.writeAccess !== "not_detected"
+  );
+}
+
 /** Arma el diagnóstico a partir de sus pasos. */
 export function testReport(
   steps: readonly TestStepResult[],

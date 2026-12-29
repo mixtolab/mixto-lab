@@ -14,7 +14,9 @@ widgets se dibuja o dice en qué estado está.
   agregar un widget guarda y lo lleva a la vista. En la pestaña `@pages.editor.viewDocument`, el
   documento con revisión en vivo y sugerencias. Guardar y publicar. Si hay modelos publicados,
   `@pages.gallery.source` los ofrece junto a los datasets: en cada ranura se eligen métricas y
-  cortes.
+  cortes. En `@pages.side.formulas`, los campos calculados de cada widget que lee un dataset se
+  escriben con el editor de fórmulas; «Aplicar» los deja en el documento y «Guardar» los guarda. El
+  campo nuevo no entra solo a las ranuras del widget.
 - `ver`: abrir una página publicada.
 - `estados`: cada widget dice si está cargando, sin datos, con error, sin permiso o atrasado.
 - `acceso`: quien no puede verla no recibe nada de ella.

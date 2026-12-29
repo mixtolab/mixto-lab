@@ -1,19 +1,19 @@
-# Cómo aportar
+# How to contribute
 
-Gracias por querer aportar a Mixto Lab. El proyecto está en construcción y todo se trabaja por pull
-request.
+Thank you for wanting to contribute to Mixto Lab. The project is under construction and all work
+goes through pull requests.
 
-## Preparar el entorno
+## Set up your environment
 
-- Node.js 24 (ver `.nvmrc`), pnpm 10 (`corepack enable`) y Postgres 16 o superior.
+- Node.js 24 (see `.nvmrc`), pnpm 10 (`corepack enable`) and Postgres 16 or later.
 - `pnpm install`
-- Las pruebas que usan una base leen `TEST_DATABASE_URL`, por ejemplo
+- Tests that use a database read `TEST_DATABASE_URL`, for example
   `postgres://postgres:postgres@localhost:5432/postgres`.
-- Docker en marcha: sin él fallan las pruebas de la compuerta (`scripts/compuerta.test.mjs`).
+- Docker running: without it, the tests of the test gate (`scripts/compuerta.test.mjs`) fail.
 
-## Antes de abrir un pull request
+## Before you open a pull request
 
-Estos comandos tienen que pasar:
+These commands have to pass:
 
 ```sh
 pnpm lint
@@ -23,62 +23,68 @@ pnpm build
 pnpm check:agnostic
 ```
 
-Si el PR cambia o borra una prueba de `main`, la compuerta del CI pide decirlo
-([ADR 0119](docs/adr/0119-la-compuerta-de-pruebas-desde-main.md)). El aviso trae la línea lista
-para pegar en la descripción del PR, dentro de un bloque `compuerta`; solo se escribe la razón.
+If the PR changes or deletes a test that exists on `main`, the CI test gate asks you to declare it
+([ADR 0119](docs/adr/0119-la-compuerta-de-pruebas-desde-main.md)). Its message includes the exact
+line to paste into the PR description, inside a `compuerta` block; you only write the reason.
 
-## Capturas de referencia
+## Reference screenshots
 
-Los componentes se comparan contra capturas, y hay un juego por sistema: `*-darwin.png` (macOS) y
-`*-linux.png`, el que compara CI. Si cambias cómo se ve un componente, o agregas uno, retoma las de
-Linux desde cualquier equipo con Docker y el Postgres de los recorridos
+Components are compared against screenshots, with one set per system: `*-darwin.png` (macOS) and
+`*-linux.png`, the one CI compares. If you change how a component looks, or add one, retake the
+Linux set from any machine with Docker and the end-to-end tests' Postgres
 (`FLOWS_ADMIN_DATABASE_URL`):
 
 ```sh
 pnpm capturas:linux
 ```
 
-Arma la app, dibuja en una imagen fija de Playwright, la misma que usa CI, y reescribe solo las de
-Linux que cambiaron o faltan. Mira cada diferencia antes de guardarla. Correr los recorridos en un
-Mac sin ese comando no toca las de Linux.
+It builds the app, renders in a pinned Playwright image, the same one CI uses, and rewrites only the
+Linux screenshots that changed or are missing. Look at every difference before you commit it.
+Running the end-to-end tests on a Mac without that command leaves the Linux ones untouched.
 
-## Reglas del código
+## Code rules
 
-- TypeScript estricto. Nada de `any` ni `!` para callar al compilador.
-- `core` no importa a nadie y nadie importa `apps/web`. Cada paquete declara en su `package.json`
-  los paquetes del repo que usa.
-- Ningún archivo del producto nombra una plataforma ni un cliente, ni fija zona horaria, moneda o
-  país para escribir números y fechas: todo eso es configuración.
-- Ningún texto visible va escrito en un componente: pasa por las claves de idioma (es, en).
-- Los colores salen del tema guardado.
-- Todo documento guardado lleva su versión de esquema. Cambiar un esquema exige su conversión, con
-  su prueba.
-- Una migración que ya está en `main` no se edita, no se borra y no se renombra: el cambio va en
-  una migración nueva.
-- Los datos de prueba son siempre inventados.
-- No se copia código, diseño, textos ni nombres de otros productos.
+- Strict TypeScript. No `any`, and no `!` to silence the compiler.
+- `core` imports nothing from the repo, and nothing imports `apps/web`. Each package declares in its
+  `package.json` the repo packages it uses.
+- No product file names a platform or a customer, or hard-codes a time zone, currency or country for
+  writing numbers and dates: all of that is configuration.
+- No visible text is written inside a component: it goes through the language keys (es, en).
+- Colors come from the saved theme.
+- Every saved document carries its schema version. Changing a schema requires its conversion, with a
+  test.
+- A migration that is already on `main` is never edited, deleted or renamed: the change goes in a
+  new migration.
+- Test data is always made up.
+- Do not copy code, design, text or names from other products.
 
-## Con qué correo salen tus commits
+## Language
 
-El nombre y el correo de cada commit quedan a la vista de cualquiera. Si en tu equipo git usa un correo
-que no quieres publicar, elige otro solo para este clon:
+Write in English: code, comments, test names, decisions, documentation, commit messages and pull
+requests. Much of the existing code and most of the decisions are still in Spanish. When you edit a
+file whose comments are in Spanish, you can write yours in English; please do not translate the rest
+of the file in the same pull request, so that the review shows only your change ([ADR
+0290](docs/adr/0290-public-text-is-written-in-english.md)).
+
+## Which email your commits carry
+
+Anyone can see the name and email of every commit. If git on your machine uses an email you do not
+want to publish, choose another one just for this clone:
 
 ```sh
-node scripts/instalar-freno-de-autoria.mjs --nombre "<tu nombre>" --correo <tu correo>
+node scripts/instalar-freno-de-autoria.mjs --nombre "<your name>" --correo <your email>
 ```
 
-Sirve el correo oculto que da GitHub en Settings > Emails. Además deja un freno: `git push` se corta si
-algún commit que el destino no tiene lleva otro correo
-([ADR 0277](docs/adr/0277-ningun-commit-sale-con-un-correo-que-no-va.md)). No cambia la configuración
-general de git.
+The hidden email that GitHub gives you in Settings > Emails works. The script also installs a
+safeguard: `git push` stops if any commit the destination does not have yet carries another email
+([ADR 0277](docs/adr/0277-ningun-commit-sale-con-un-correo-que-no-va.md)). It does not change git's
+global configuration.
 
-## Decisiones
+## Decisions
 
-Cada decisión técnica va como un documento corto en `docs/adr`, con su fila en
-[el índice](docs/adr/README.md). Un conector nuevo parte de [la guía](docs/conectores/guia.md).
+Each technical decision goes in a short document in `docs/adr`, with its row in [the
+index](docs/adr/README.md). A new connector starts from [the guide](docs/conectores/guia.md).
 
-Los mensajes de commit y la documentación van en español llano.
+## License
 
-## Licencia
-
-Lo que aportes queda bajo la licencia [Apache 2.0](LICENSE), como dice su sección 5.
+Your contributions are licensed under [Apache 2.0](LICENSE), as its section 5 states.

@@ -2,15 +2,17 @@
  * Los datasets que quien edita un modelo puede poner como tabla, con las columnas de su versión
  * publicada (F5a tarea 5). Solo ofrece lo que después se podrá guardar: con versión publicada,
  * sobre conexiones que la persona ve enteras y sin filtro por quien pregunta (ADR 0225, punto 1).
+ * Uno que lee de otros datasets (ADR 0275) entra si la persona ve enteras las conexiones de todos sus
+ * orígenes (ADR 0286).
  */
 import type { Actor } from "@mixto/core";
 import { AppError, assertCan, can, datasetDefinitionDocument } from "@mixto/core";
 import { connection, dataset, datasetVersion, findActor } from "@mixto/db";
 import { parseTemplate } from "@mixto/query";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 import type { ModelDataset } from "@/lib/model-editor/types";
 import { hasFullConnectionAccess } from "./data-access";
-import type { DataModelDeps } from "./data-models";
+import { connectionsOf, type DataModelDeps } from "./data-models";
 
 export async function listModelDatasets(
   deps: Pick<DataModelDeps, "db" | "dialectOf">,
@@ -28,35 +30,48 @@ export async function listModelDatasets(
     .select({
       id: dataset.id,
       name: dataset.name,
-      connectionId: connection.id,
+      connectionId: dataset.connectionId,
       connectorId: connection.connectorId,
+      versionId: datasetVersion.id,
       query: datasetVersion.queryText,
       definition: datasetVersion.definition,
     })
     .from(dataset)
-    .innerJoin(connection, eq(connection.id, dataset.connectionId))
+    .leftJoin(connection, eq(connection.id, dataset.connectionId))
     .innerJoin(datasetVersion, eq(datasetVersion.id, dataset.publishedVersionId))
-    .where(and(eq(dataset.workspaceId, workspaceId), isNull(connection.deletingAt)))
+    .where(
+      and(
+        eq(dataset.workspaceId, workspaceId),
+        or(isNull(dataset.connectionId), isNull(connection.deletingAt)),
+      ),
+    )
     .orderBy(asc(sql`lower(${dataset.name})`), asc(dataset.id));
 
-  const fullAccess = new Map<string, boolean>();
+  const fullAccess = new Map<string, Promise<boolean>>();
+  const sees = (connectionId: string) => {
+    const known =
+      fullAccess.get(connectionId) ??
+      hasFullConnectionAccess(deps.db, current, { workspaceId, connectionId });
+    fullAccess.set(connectionId, known);
+    return known;
+  };
   const found: ModelDataset[] = [];
   for (const row of rows) {
     if (!can(current, "query.edit", { type: "query", workspaceId, id: row.id })) continue;
-    let full = fullAccess.get(row.connectionId);
-    if (full === undefined) {
-      full = await hasFullConnectionAccess(deps.db, current, {
-        workspaceId,
-        connectionId: row.connectionId,
-      });
-      fullAccess.set(row.connectionId, full);
-    }
+    const definition = datasetDefinitionDocument.parse(row.definition).value;
+    const connections = await connectionsOf(deps.db, workspaceId, {
+      ...row,
+      published: { versionId: row.versionId, query: row.query, definition },
+    });
+    if (connections === null || connections.length === 0) continue;
+    let full = true;
+    for (const connectionId of connections) full &&= await sees(connectionId);
     if (!full) continue;
     const dialect = deps.dialectOf(row.connectorId);
     if (dialect === null) continue;
     const template = parseTemplate(row.query, dialect);
     if (template.contextVariables.some((name) => name.startsWith("user."))) continue;
-    const { columns, parameters } = datasetDefinitionDocument.parse(row.definition).value;
+    const { columns, parameters } = definition;
     found.push({ id: row.id, name: row.name, columns, parameters });
   }
   return found;

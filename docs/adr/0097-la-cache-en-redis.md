@@ -148,7 +148,7 @@ cual; **no** se envuelve en `createDeadlineCache` (ADR 0083).
 
 ### 6. La instalación
 
-- `docs/instalacion.md` (sección 2, "La caché en Redis") y `docs/despliegue/servidor.md` dicen cómo
+- `docs/instalacion.md` (sección 2, [Caching in Redis](../instalacion.md#caching-in-redis-optional)) y `docs/despliegue/servidor.md` dicen cómo
   usarlo, con qué Redis (uno solo, probado con la 7), por qué con clave (los conectores llegan por
   defecto a las redes internas) y qué pasa si no responde. `docs/despliegue/serverless.md` y
   `deploy/serverless/serverless.env.example` lo mencionan.

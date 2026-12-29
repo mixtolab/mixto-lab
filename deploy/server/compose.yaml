@@ -186,6 +186,8 @@ services:
       - "${HTTPS_PORT:-443}:443/udp"
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:?run ./install.sh first}
+      # Where plain http is sent, with the port people actually use.
+      APP_URL: ${APP_URL:?run ./install.sh first}
       # auto: certificado público (la dirección debe llegar a esta máquina desde internet).
       # internal: certificado de una autoridad propia de Caddy, para redes internas o pruebas.
       TLS_MODE: ${TLS_MODE:-auto}

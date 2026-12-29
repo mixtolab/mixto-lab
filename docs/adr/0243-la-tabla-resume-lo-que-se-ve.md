@@ -4,7 +4,7 @@ Fecha: 27-dic-2026. Estado: vigente.
 
 ## Contexto
 
-El equipo pidió tablas como las de GR8: filas en bloques con su subtotal, estados y avance dentro de la
+El equipo pidió tablas más completas: filas en bloques con su subtotal, estados y avance dentro de la
 celda y filtros livianos. Con el ADR 0241, al filtrar desaparecían los subtotales y el total seguía
 siendo el de todo.
 

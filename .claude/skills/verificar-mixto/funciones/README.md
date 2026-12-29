@@ -20,6 +20,7 @@ solo el archivo de lo que vas a verificar. Cómo se levanta y se maneja la app e
 - [Modelos de datos](modelos.md): reunir datasets, unirlos, definir métricas y publicar.
 - [Miembros y permisos](miembros.md): invitar, aceptar, cambiar roles y ver qué no se puede.
 - [Apariencia y tema](apariencia.md): el tema del espacio y el modo claro u oscuro.
+- [Agentes](agentes.md): el interruptor, el tope de llamadas y la actividad de los agentes.
 - [Auditoría](auditoria.md): quién cambió qué.
 - [El espacio y sus ajustes](espacio.md): la portada del espacio y los ajustes generales.
 - [La cuenta propia](cuenta.md): datos, contraseña y sesiones de quien entró.

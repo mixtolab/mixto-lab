@@ -47,7 +47,7 @@ export function mensajeDePermisos(faltan: readonly Permiso[]): string {
   return [
     "Al usuario de FLOWS_ADMIN_DATABASE_URL le falta, para los recorridos:",
     ...faltan.map((permiso) => `  - ${PERMISOS[permiso]}`),
-    "Cómo crearlo: docs/instalacion.md, «Comprobar que quedó bien».",
+    "Cómo crearlo: docs/instalacion.md, «Check the installation».",
   ].join("\n");
 }
 

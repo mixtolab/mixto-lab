@@ -706,8 +706,11 @@ function remarksOf(
   const emptyVariables = said.flatMap((one) =>
     one.code === "empty_variable" ? [one.variable] : [],
   );
+  const notices = (["empty_operands", "comparison_required"] as const).filter((code) =>
+    said.some((one) => one.code === code),
+  );
   return {
-    ...(said.some((one) => one.code === "empty_operands") ? { notices: ["empty_operands"] } : {}),
+    ...(notices.length === 0 ? {} : { notices }),
     ...(formulas.length === 0 ? {} : { formulas }),
     ...(emptyVariables.length === 0 ? {} : { emptyVariables: [...new Set(emptyVariables)] }),
   };

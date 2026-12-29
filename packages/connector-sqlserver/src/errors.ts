@@ -74,19 +74,32 @@ const BY_NUMBER: readonly (readonly [number, Classified])[] = [
   [10929, NO_RESOURCE],
   [17809, NO_RESOURCE],
   [9002, NO_RESOURCE],
-  // Un bloqueo que no dejó terminar, el servidor apagándose o moviéndose.
+  // Se acabó lo que se podía esperar un candado: es el plazo de la consulta (`beginStatement`), que el
+  // servidor cuenta aparte. Dé la hora quien la dé primero, es la misma falla.
+  [1222, { errorClass: "timeout", message: "The source took too long" }],
+  // Un interbloqueo, el servidor apagándose o moviéndose.
   [1205, BUSY],
-  [1222, BUSY],
   [6005, BUSY],
   [40197, BUSY],
   [40501, BUSY],
   [40613, BUSY],
 ];
 
+/** Los errores que contestó el servidor: si son varios (dos columnas que no existen), el controlador los junta. */
+function answersOf(error: unknown): readonly unknown[] {
+  return error instanceof AggregateError ? error.errors : [error];
+}
+
+function numbersOf(error: unknown): number[] {
+  return answersOf(error).flatMap((answer) => {
+    const number = read(answer, "number");
+    return typeof number === "number" && number > 0 ? [number] : [];
+  });
+}
+
 /** El número de error del servidor, si el error trae uno (una consulta que falló). */
 export function serverNumberOf(error: unknown): number | undefined {
-  const number = read(error, "number");
-  return typeof number === "number" && number > 0 ? number : undefined;
+  return numbersOf(error)[0];
 }
 
 function byNumber(numbers: readonly number[]): Classified | undefined {
@@ -127,9 +140,11 @@ const FROM_SERVER = new WeakSet<object>();
  */
 export function toSourceError(error: unknown, numbers: readonly number[] = []): SourceError {
   if (isSourceError(error) && error instanceof SourceError) return error;
-  const text = error instanceof Error ? error.message : "The source failed";
-  const own = serverNumberOf(error);
-  const all = own === undefined ? numbers : [own, ...numbers];
+  const texts = answersOf(error).flatMap((answer) =>
+    answer instanceof Error && answer.message !== "" ? [answer.message] : [],
+  );
+  const text = texts.length > 0 ? texts.join("\n") : "The source failed";
+  const all = [...numbersOf(error), ...numbers];
   const found = byNumber(all) ?? byCode(error, text);
   const { errorClass, message } = found ?? {
     errorClass: "unavailable" as const,

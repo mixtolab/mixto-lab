@@ -40,6 +40,7 @@ import { pageHref } from "@/lib/page-href";
 import { type EditorJump, JsonEditor } from "./json-editor";
 import { Segmented } from "./segmented";
 import { type VersionItem, VersionList } from "./version-list";
+import { WidgetFormulasPanel } from "./widget-formulas-panel";
 import { WidgetGallery } from "./widget-gallery";
 
 /** La página dibujada va primero: quien la arma no tiene por qué ver su documento. */
@@ -110,7 +111,7 @@ export function PageEditor({
   const [saved, setSaved] = useState(initial);
   const [review, setReview] = useState<Review>({ kind: "checking" });
   const [view, setView] = useState<View>("preview");
-  const [panel, setPanel] = useState<"gallery" | "versions">("gallery");
+  const [panel, setPanel] = useState<"gallery" | "formulas" | "versions">("gallery");
   const [busy, setBusy] = useState<"save" | "publish" | "open" | null>(null);
   const [notice, setNotice] = useState<Message | null>(null);
   const [jump, setJump] = useState<EditorJump | null>(null);
@@ -551,7 +552,7 @@ export function PageEditor({
             actions={
               <Segmented
                 label={side("label")}
-                options={(["gallery", "versions"] as const).map((each) => ({
+                options={(["gallery", "formulas", "versions"] as const).map((each) => ({
                   value: each,
                   label: side(each),
                 }))}
@@ -571,6 +572,18 @@ export function PageEditor({
                   disabled={document === null}
                   busy={busy !== null}
                   onAdd={add}
+                />
+              ) : panel === "formulas" ? (
+                <WidgetFormulasPanel
+                  document={document}
+                  datasets={sources.datasets}
+                  review={
+                    review.kind === "checked"
+                      ? [...review.check.problems, ...review.check.warnings]
+                      : null
+                  }
+                  disabled={busy !== null}
+                  onApply={(next) => edit(writeDocument(next))}
                 />
               ) : (
                 <VersionList

@@ -49,9 +49,9 @@ export const EXCEPCIONES = new Map([
   [
     "docs/conectores/guia.md",
     new Map([
-      ["packages/connector-hojas-de-calculo", EJEMPLO],
-      ["packages/connector-hojas-de-calculo/src/testing/harness.ts", EJEMPLO],
-      ["@mixto/connector-hojas-de-calculo", EJEMPLO],
+      ["packages/connector-spreadsheets", EJEMPLO],
+      ["packages/connector-spreadsheets/src/testing/harness.ts", EJEMPLO],
+      ["@mixto/connector-spreadsheets", EJEMPLO],
     ]),
   ],
   [

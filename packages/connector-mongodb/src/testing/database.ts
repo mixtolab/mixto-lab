@@ -26,6 +26,8 @@ export interface TestDatabase {
   activeWork(): Promise<number>;
   /** Cuántos cursores quedan abiertos en el servidor sobre esta base. */
   openCursors(): Promise<number>;
+  /** Cuántos pedidos de documentos de esta colección recibe el servidor mientras dura el trabajo. */
+  requestsDuring(collection: string, work: () => Promise<void>): Promise<number>;
   drop(): Promise<void>;
 }
 
@@ -99,6 +101,19 @@ export async function createMongodbTestDatabase(): Promise<TestDatabase> {
     },
     activeWork: async () => (await running({ active: true })).length,
     openCursors: async () => (await running({ type: "idleCursor" })).length,
+    async requestsDuring(collection, work) {
+      // El registro de órdenes es de cada base: no ve lo que hagan otras pruebas a la vez.
+      const match = { ns: `${name}.${collection}`, op: { $in: ["query", "getmore"] } };
+      const seen = () => admin.collection("system.profile").countDocuments(match);
+      await admin.command({ profile: 2 });
+      try {
+        const before = await seen();
+        await work();
+        return (await seen()) - before;
+      } finally {
+        await admin.command({ profile: 0 });
+      }
+    },
     async drop() {
       await admin.command({ dropAllUsersFromDatabase: 1 });
       await admin.command({ dropAllRolesFromDatabase: 1 });

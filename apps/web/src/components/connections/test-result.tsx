@@ -1,8 +1,7 @@
 "use client";
 
-import type { TestReport } from "@mixto/connectors";
 import { useMessages, useTranslations } from "next-intl";
-import { type StepView, stepViews } from "@/lib/connector-form";
+import { type ConnectionTestReport, type StepView, stepViews } from "@/lib/connector-form";
 import { SourceHelpBlock } from "./source-help";
 
 const statusClass: Record<StepView["status"], string> = {
@@ -23,16 +22,17 @@ export function useSourceErrorText() {
  * El diagnóstico de una prueba, paso por paso. El mensaje original de la fuente se muestra a
  * quien administra la conexión: la pantalla solo la ve quien puede hacerlo.
  */
-export function TestResult({ report }: { report: TestReport }) {
+export function TestResult({ report }: { report: ConnectionTestReport }) {
   const t = useTranslations("connections.test");
   const stepNames = useMessages().connections.test.steps;
   const errorText = useSourceErrorText();
   const steps = stepViews(report);
+  const refused = report.queriesRefused === true;
   return (
     <section
       aria-labelledby="test-result-title"
       data-testid="test-result"
-      data-ok={report.ok ? "true" : "false"}
+      data-ok={report.ok && !refused ? "true" : "false"}
       className="flex flex-col gap-3 rounded-theme border bg-surface p-4 text-surface-foreground"
     >
       <h3 id="test-result-title" className="font-emphasis">
@@ -40,9 +40,9 @@ export function TestResult({ report }: { report: TestReport }) {
       </h3>
       <p
         role="status"
-        className={`text-body font-emphasis ${report.ok ? "text-success" : "text-danger"}`}
+        className={`text-body font-emphasis ${report.ok && !refused ? "text-success" : "text-danger"}`}
       >
-        {report.ok ? t("ok") : t("failed")}
+        {refused ? t("refused") : report.ok ? t("ok") : t("failed")}
       </p>
       <ol className="flex flex-col gap-2">
         {steps.map((step) => (
@@ -85,9 +85,11 @@ export function TestResult({ report }: { report: TestReport }) {
       <p
         data-testid="write-access"
         data-write={report.writeAccess}
-        className={`text-body ${report.writeAccess === "detected" ? "font-emphasis text-warning" : "text-muted-foreground"}`}
+        className={`text-body ${report.writeAccess === "detected" || refused ? "font-emphasis text-warning" : "text-muted-foreground"}`}
       >
-        {t(`write.${report.writeAccess}`)}
+        {refused && report.writeAccess !== "not_detected"
+          ? t(`writeRefused.${report.writeAccess}`)
+          : t(`write.${report.writeAccess}`)}
       </p>
     </section>
   );

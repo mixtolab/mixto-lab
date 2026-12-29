@@ -13,9 +13,11 @@ import {
   PARAM_TYPES,
   type ReadRequest,
   type ResultCursor,
+  refusesQueries,
   sessionMethodsOf,
   TEST_STEPS,
   testReport,
+  type WriteAccess,
 } from "./connector";
 import { cursorFromBatches } from "./cursor";
 import { SourceError } from "./errors";
@@ -1037,6 +1039,18 @@ describe("diagnóstico de una prueba de conexión", () => {
       ],
       writeAccess: "unknown",
     });
+  });
+
+  it("una prueba que pasó no basta si el conector pide una credencial que no escriba (ADR 0286)", () => {
+    const strict = { requiresReadOnlyCredential: true } as const;
+    const passed = (writeAccess: WriteAccess) => testReport([], { writeAccess });
+    expect(refusesQueries(strict, passed("detected"))).toBe(true);
+    // Sin poder comprobarlo tampoco se consulta.
+    expect(refusesQueries(strict, passed("unknown"))).toBe(true);
+    expect(refusesQueries(strict, passed("not_detected"))).toBe(false);
+    expect(refusesQueries({}, passed("detected"))).toBe(false);
+    // La que falló ya dice por qué.
+    expect(refusesQueries(strict, { ok: false, writeAccess: "unknown" })).toBe(false);
   });
 
   it("lleva lo que la prueba averiguó de la fuente", () => {

@@ -181,6 +181,10 @@
       "notAnOption": "Elige una opción de la lista.",
       "notANumber": "Escribe un número entero.",
       "invalidCharacters": "Tiene caracteres que no se aceptan.",
+      "notAServer": "Escribe solo el nombre del servidor o su IP. Lo demás (puerto, usuario, contraseña) va en su propio campo.",
+      "notAServerList": "Escribe solo los servidores, separados por comas, con su puerto si hace falta. El usuario y la contraseña van en sus propios campos.",
+      "notAWebAddress": "Escribe una dirección que empiece con https:// o http://, sin usuario, contraseña, parámetros (?) ni #.",
+      "addressRequired": "Lo que estaba guardado no tiene la forma que pide este campo. Escríbelo de nuevo.",
       "wrongPassword": "La contraseña actual no es correcta.",
       "passwordChangedMeanwhile": "Tu contraseña acaba de cambiar en otro lugar. Escribe la actual de nuevo.",
       "noLocalPassword": "Tu cuenta no tiene contraseña aquí: entras con el proveedor de identidad.",
@@ -289,7 +293,8 @@
       "newerVersion": "Esta conexión la guardó una versión más nueva del conector. Aquí solo se puede cambiar el nombre.",
       "unreadable": "Los datos guardados de esta conexión no se pueden leer. Escríbelos de nuevo.",
       "secretsRequired": "Para cambiar estos datos hay que escribir de nuevo los secretos marcados.",
-      "nameTaken": "Ya hay una conexión con ese nombre."
+      "nameTaken": "Ya hay una conexión con ese nombre.",
+      "unencrypted": "Con esta opción nada va cifrado. Si el servidor está en otra máquina, los datos viajan a la vista: alguien en la red puede leerlos y llegar a obtener la contraseña."
     },
     "test": {
       "title": "Prueba de la conexión",
@@ -297,6 +302,7 @@
       "running": "Probando…",
       "ok": "La conexión funciona.",
       "failed": "La conexión no funcionó.",
+      "refused": "La fuente responde, pero con esta credencial no se va a consultar.",
       "version": "Versión de la fuente",
       "sourceMessage": "Mensaje de la fuente",
       "steps": {
@@ -315,6 +321,10 @@
         "detected": "Esta credencial puede escribir en la fuente. Mixto Lab solo lee, pero la credencial es la única garantía: usa una de solo lectura (crea otra o, si la fuente se comparte con la cuenta, compártela solo como lectora).",
         "not_detected": "No se encontró ningún permiso de escritura para esta credencial.",
         "unknown": "No se pudo comprobar si la credencial puede escribir."
+      },
+      "writeRefused": {
+        "detected": "Esta credencial puede escribir en la fuente. Este conector solo consulta con una que no pueda hacerlo, así que ninguna consulta va a correr. Usa una credencial de solo lectura.",
+        "unknown": "No se pudo comprobar si la credencial puede escribir. Este conector solo consulta después de comprobar que no puede, así que por ahora ninguna consulta va a correr."
       }
     },
     "errorClass": {
@@ -714,8 +724,67 @@
         "agent_grant_all_revoked": "Todas las llaves de agentes revocadas",
         "dataset_saved_changed": "Modo guardado de un dataset cambiado",
         "dataset_saved_refreshed": "Copia guardada de un dataset refrescada",
-        "theme_factory_accepted": "Tema de fábrica nuevo aceptado"
+        "theme_factory_accepted": "Tema de fábrica nuevo aceptado",
+        "agent_settings_changed": "Interruptor o tope de los agentes cambiado"
       }
+    },
+    "agents": {
+      "title": "Agentes",
+      "intro": "Aquí decides si los agentes de afuera pueden entrar a este espacio, cuánto pueden pedir y qué hizo cada uno. Un agente siempre actúa con los permisos de la persona que lo autorizó.",
+      "stateOn": "Los agentes pueden entrar a este espacio.",
+      "stateOff": "Los agentes no pueden entrar a este espacio. Ninguna autorización funciona mientras esto siga apagado.",
+      "enabled": "Dejar entrar a los agentes",
+      "enabledHint": "Al apagarlo, la siguiente llamada de cualquier agente se rechaza, aunque su autorización siga vigente. Una respuesta que ya estaba en camino no se entrega.",
+      "callsPerDay": "Llamadas por día de cada autorización",
+      "retentionDays": "Días que se guarda la actividad",
+      "retentionDaysHint": "Pasado ese plazo se borra cada llamada anotada. Vacío: {count}.",
+      "callsPerDayHint": "Cuenta las últimas 24 horas desde la primera llamada. Vacío: {count}.",
+      "unknownGrant": "Autorización borrada",
+      "unknownPerson": "Persona eliminada",
+      "unknownTool": "Herramienta que no existe",
+      "outcomes": {
+        "ok": "Salió bien",
+        "denied": "Sin permiso",
+        "limited": "Frenada",
+        "rejected": "Rechazada",
+        "interrupted": "Interrumpida",
+        "withheld": "Respuesta retenida",
+        "failed": "Falló",
+        "unfinished": "Sin terminar"
+      },
+      "limited": {
+        "empty": "Ninguna llamada se frenó.",
+        "line": "{reason}: {calls, plural, one {# llamada} other {# llamadas}}, la última el {when}",
+        "reasons": {
+          "per_minute": "Demasiadas por minuto",
+          "per_day": "Tope del día",
+          "agents_off": "Puerta apagada"
+        },
+        "window": "Últimas 24 horas"
+      },
+      "activity": {
+        "title": "Actividad",
+        "intro": "Cada llamada que llega a una herramienta. No se guarda lo que mandó el agente ni los valores que leyó.",
+        "filterGrant": "Autorización",
+        "filterOutcome": "Resultado",
+        "all": "Todas",
+        "apply": "Filtrar",
+        "empty": "No hay llamadas con esos filtros.",
+        "staleCursor": "Ese enlace a una página anterior ya no sirve. Se muestra la lista desde el principio.",
+        "by": "{grant}, de {person}",
+        "detail": "{ms} ms · {rows} filas · {bytes}",
+        "cut": "La respuesta se acortó para que cupiera.",
+        "uncertain": "Pudo quedar un borrador guardado aunque la llamada falló.",
+        "older": "Ver más antiguas",
+        "resultAll": "Todos los resultados",
+        "grantAll": "Todas las autorizaciones"
+      },
+      "settingsTitle": "Interruptor y límites",
+      "settingsIntro": "Quién puede entrar y cuánto puede pedir cada autorización.",
+      "limitedPanel": "Llamadas frenadas",
+      "activityPanel": "Actividad de las llamadas",
+      "chipOn": "Puerta abierta",
+      "chipOff": "Puerta cerrada"
     }
   },
   "invite": {
@@ -1475,7 +1544,7 @@
         "liveHint": "Consulta la fuente cada vez, con la caché que tenga.",
         "saved": "Guardado",
         "savedHint": "Lee la última copia, que se pone al día al refrescar. Un modelo de datos que junta este dataset con otro sin copia puede leer los dos de la fuente: eso se decide abajo.",
-        "savedHintDerived": "Lee la última copia, que se pone al día al refrescar. Los modelos de datos todavía no leen de un dataset armado sobre otros.",
+        "savedHintDerived": "Lee la última copia, que se pone al día al refrescar. Un modelo de datos también lee esta copia: sin ella, no responde con este dataset.",
         "liveHintDerived": "Calcula cada vez sobre las copias que tengan sus orígenes en ese momento."
       },
       "blockers": {
@@ -1676,7 +1745,7 @@
       },
       "summary": {
         "title": "Resumen de",
-        "intro": "Declara que este dataset resume a otro, por qué columnas agrupa y qué cuenta trae cada una. No cambia la consulta: sirve para usar el resumen en lugar del detalle cuando dé lo mismo.",
+        "intro": "Declara que este dataset resume a otro, por qué columnas agrupa y qué cuenta trae cada una. No cambia la consulta. Un modelo de datos lo usa en lugar del detalle cuando da lo mismo: si su copia salió de la copia vigente del detalle y quien pregunta ve el detalle entero.",
         "detail": "Resume a",
         "none": "No es un resumen",
         "unavailable": "Un dataset que no puedes ver",
@@ -2170,7 +2239,8 @@
       "photo_date": "Las cifras de existencias son de la última foto disponible.",
       "photo_missing": "Faltan datos en la foto de ese día.",
       "source_freshness": "Los datos pueden no estar al día.",
-      "empty_operands": "Algunas cuentas quedaron vacías porque les faltaba un dato."
+      "empty_operands": "Algunas cuentas quedaron vacías porque les faltaba un dato.",
+      "comparison_required": "Una cuenta mira el período con que se compara, y ahora no se compara con ninguno: va vacía."
     },
     "emptyVariables": "Falta elegir: {names}. Las cuentas que lo usan van vacías.",
     "formulas": "Cómo se calcula",
@@ -2563,7 +2633,8 @@
     "side": {
       "label": "Herramientas",
       "gallery": "Widgets",
-      "versions": "Versiones"
+      "versions": "Versiones",
+      "formulas": "Fórmulas"
     },
     "gallery": {
       "intro": "Elige un widget para agregarlo a la página.",
@@ -2733,7 +2804,7 @@
       "invalid_value": "El valor del filtro no es del tipo de la columna.",
       "duplicate_field": "Los datos quedarían con dos campos del mismo nombre.",
       "formula_too_large": "La fórmula es demasiado larga.",
-      "formula_not_in_widget": "La fórmula usa algo que solo tiene un modelo de datos.",
+      "formula_not_in_widget": "La fórmula usa algo que este widget no tiene: una tabla de un modelo de datos, o un período con que comparar.",
       "formula_syntax": "La fórmula no se entiende.",
       "formula_unknown_function": "La fórmula usa una función que no existe.",
       "formula_wrong_arguments": "Una función de la fórmula recibe más o menos datos de los que pide.",
@@ -2793,6 +2864,33 @@
       "deleted": "Se borró «{name}».",
       "undo": "Deshacer",
       "restoreNeedsData": "No puedes restaurarla: su versión publicada usa datos que no puedes consultar."
+    },
+    "formulas": {
+      "intro": "Los campos calculados de cada widget que lee un dataset. Lo que apliques queda en el documento y se guarda con el resto.",
+      "needsJson": "Arregla el código de la página para escribir fórmulas.",
+      "none": "Ningún widget de esta página lee un dataset.",
+      "widget": "Widget",
+      "empty": "Este widget todavía no tiene campos calculados.",
+      "edit": "Editar",
+      "editOf": "Editar {name}",
+      "add": "Nueva fórmula",
+      "name": "Nombre del campo",
+      "nameHint": "En minúsculas, sin espacios: así lo nombran las ranuras y otras fórmulas.",
+      "nameBad": "Usa minúsculas, números y guion bajo, empezando por una letra.",
+      "nameTaken": "Ya hay un campo con ese nombre en este widget.",
+      "lost": "Este campo cambió en el código de la página, así que lo escrito aquí ya no se aplica. Ciérralo y vuelve a abrirlo.",
+      "formula": "Fórmula",
+      "hintAggregated": "El widget agrupa: la fórmula lleva resúmenes, como SUM([monto]) o una medida del widget.",
+      "hintRows": "El widget no agrupa: la fórmula va fila por fila, como [precio] * [cantidad].",
+      "checking": "Revisando la fórmula con los datos…",
+      "apply": "Aplicar",
+      "close": "Cerrar",
+      "problem": "La fórmula tiene un problema.",
+      "kept": {
+        "ratio": "Se guarda como razón y da lo mismo que esta fórmula.",
+        "share": "Se guarda como participación y da lo mismo que esta fórmula.",
+        "cumulative": "Se guarda como acumulado y da lo mismo que esta fórmula."
+      }
     }
   },
   "models": {
@@ -2964,9 +3062,6 @@
       "column": "Columna",
       "formulaLabel": "Fórmula",
       "formulaHint": "Usa [métrica], [tabla].[columna], las cuentas + - * / y funciones como SUM, AVERAGE o COUNTROWS.",
-      "formulaBad": "La fórmula no se entiende cerca del carácter {at}.",
-      "insert": "Insertar",
-      "insertChoose": "Elige una columna o métrica…",
       "overTime": "Entre fechas",
       "last": "Tomar la última fecha",
       "first": "Tomar la primera fecha",
@@ -3108,5 +3203,257 @@
       "cycle": "La métrica termina usándose a sí misma."
     },
     "actions": "Acciones"
+  },
+  "formulaEditor": {
+    "insertLabel": "Agregar a la fórmula",
+    "insertChoose": "Elige qué agregar",
+    "functionsLabel": "Funciones",
+    "functionsHint": "Elige una para ver qué hace y agregarla donde está el cursor.",
+    "insert": "Agregar",
+    "example": "Ejemplo: <code>{example}</code>",
+    "useExample": "Usar el ejemplo",
+    "now": "Ahora escribes: {part}",
+    "noArguments": "No lleva nada entre los paréntesis.",
+    "keyboard": "Escribe y aparecen sugerencias: flechas para moverse, Enter para elegir y Ctrl+Espacio para verlas todas.",
+    "problemAt": "Cerca de «{text}»: {problem}",
+    "problemAll": "{problem}",
+    "fine": "La fórmula se entiende.",
+    "kind": {
+      "measure": "métrica",
+      "column": "columna",
+      "variable": "variable",
+      "table": "tabla",
+      "function": "función"
+    },
+    "families": {
+      "condition": "Condiciones",
+      "number": "Números",
+      "text": "Textos",
+      "date": "Fechas",
+      "summary": "Resúmenes",
+      "context": "Entre grupos y períodos"
+    },
+    "fn": {
+      "if": {
+        "signature": "IF(condición, si se cumple, si no)",
+        "use": "Elige entre dos valores según una condición.",
+        "example": "IF([unidades] > 10, \"Grande\", \"Chico\")"
+      },
+      "case": {
+        "signature": "CASE(condición, valor, …, si ninguna)",
+        "use": "Revisa las condiciones en orden y entrega el valor de la primera que se cumple. El último valor, sin condición, va si ninguna se cumple.",
+        "example": "CASE([nota] >= 6, \"Alta\", [nota] >= 4, \"Media\", \"Baja\")"
+      },
+      "ifempty": {
+        "signature": "IFEMPTY(valor, si está vacío)",
+        "use": "Entrega el valor, o el segundo si el primero está vacío.",
+        "example": "IFEMPTY([descuento], 0)"
+      },
+      "isempty": {
+        "signature": "ISEMPTY(valor)",
+        "use": "Dice si el valor está vacío.",
+        "example": "ISEMPTY([comuna])"
+      },
+      "in": {
+        "signature": "IN(valor, opción, …)",
+        "use": "Dice si el valor es igual a alguna de las opciones.",
+        "example": "IN([canal], \"Tienda\", \"Web\")"
+      },
+      "and": {
+        "signature": "AND(condición, condición, …)",
+        "use": "Se cumple si se cumplen todas.",
+        "example": "AND([activo], [unidades] > 0)"
+      },
+      "or": {
+        "signature": "OR(condición, condición, …)",
+        "use": "Se cumple si se cumple alguna.",
+        "example": "OR([zona] = \"Norte\", [zona] = \"Sur\")"
+      },
+      "not": {
+        "signature": "NOT(condición)",
+        "use": "Da vuelta una condición.",
+        "example": "NOT([activo])"
+      },
+      "abs": {
+        "signature": "ABS(número)",
+        "use": "El número sin signo.",
+        "example": "ABS([diferencia])"
+      },
+      "round": {
+        "signature": "ROUND(número, decimales)",
+        "use": "Redondea a esos decimales. La mitad se aleja del cero. Con decimales negativos, a decenas, centenas o miles.",
+        "example": "ROUND([precio] * 1.19, 0)"
+      },
+      "floor": {
+        "signature": "FLOOR(número)",
+        "use": "El entero de abajo.",
+        "example": "FLOOR([kilos])"
+      },
+      "ceiling": {
+        "signature": "CEILING(número)",
+        "use": "El entero de arriba.",
+        "example": "CEILING([cajas] / 12)"
+      },
+      "len": {
+        "signature": "LEN(texto)",
+        "use": "Cuántas letras tiene el texto.",
+        "example": "LEN([codigo])"
+      },
+      "left": {
+        "signature": "LEFT(texto, cuántas)",
+        "use": "Las primeras letras del texto.",
+        "example": "LEFT([codigo], 3)"
+      },
+      "right": {
+        "signature": "RIGHT(texto, cuántas)",
+        "use": "Las últimas letras del texto.",
+        "example": "RIGHT([codigo], 2)"
+      },
+      "mid": {
+        "signature": "MID(texto, desde, cuántas)",
+        "use": "Un trozo del texto. La primera letra es la 1.",
+        "example": "MID([codigo], 2, 3)"
+      },
+      "trim": {
+        "signature": "TRIM(texto)",
+        "use": "Quita los espacios del principio y del final.",
+        "example": "TRIM([nombre])"
+      },
+      "upper": {
+        "signature": "UPPER(texto)",
+        "use": "El texto en mayúsculas.",
+        "example": "UPPER([zona])"
+      },
+      "lower": {
+        "signature": "LOWER(texto)",
+        "use": "El texto en minúsculas.",
+        "example": "LOWER([correo])"
+      },
+      "contains": {
+        "signature": "CONTAINS(texto, lo que se busca)",
+        "use": "Dice si el texto tiene adentro lo que se busca.",
+        "example": "CONTAINS([producto], \"té\")"
+      },
+      "startswith": {
+        "signature": "STARTSWITH(texto, comienzo)",
+        "use": "Dice si el texto empieza así.",
+        "example": "STARTSWITH([codigo], \"A\")"
+      },
+      "replace": {
+        "signature": "REPLACE(texto, lo que se busca, por qué)",
+        "use": "Cambia cada vez que aparece lo que se busca.",
+        "example": "REPLACE([telefono], \" \", \"\")"
+      },
+      "year": {
+        "signature": "YEAR(fecha)",
+        "use": "El año de la fecha.",
+        "example": "YEAR([fecha])"
+      },
+      "quarter": {
+        "signature": "QUARTER(fecha)",
+        "use": "El trimestre de la fecha, de 1 a 4.",
+        "example": "QUARTER([fecha])"
+      },
+      "month": {
+        "signature": "MONTH(fecha)",
+        "use": "El mes de la fecha, de 1 a 12.",
+        "example": "MONTH([fecha])"
+      },
+      "day": {
+        "signature": "DAY(fecha)",
+        "use": "El día del mes.",
+        "example": "DAY([fecha])"
+      },
+      "weekday": {
+        "signature": "WEEKDAY(fecha)",
+        "use": "El día de la semana, de 1 a 7. El 1 es el primer día de la semana configurada.",
+        "example": "WEEKDAY([fecha])"
+      },
+      "hour": {
+        "signature": "HOUR(fecha y hora)",
+        "use": "La hora, de 0 a 23.",
+        "example": "HOUR([momento])"
+      },
+      "date": {
+        "signature": "DATE(año, mes, día)",
+        "use": "Arma una fecha.",
+        "example": "DATE(2026, 12, 1)"
+      },
+      "periodstart": {
+        "signature": "PERIODSTART(fecha, período)",
+        "use": "El primer día del período de la fecha: \"day\", \"week\", \"month\", \"quarter\" o \"year\".",
+        "example": "PERIODSTART([fecha], \"month\")"
+      },
+      "dateadd": {
+        "signature": "DATEADD(fecha, cuántos, período)",
+        "use": "Mueve la fecha esa cantidad de períodos. Con un número negativo, hacia atrás.",
+        "example": "DATEADD([fecha], -1, \"month\")"
+      },
+      "datediff": {
+        "signature": "DATEDIFF(desde, hasta, período)",
+        "use": "Cuántos períodos van de una fecha a la otra.",
+        "example": "DATEDIFF([pedido], [entrega], \"day\")"
+      },
+      "today": {
+        "signature": "TODAY()",
+        "use": "La fecha de hoy, en la zona horaria configurada.",
+        "example": "DATEDIFF([fecha], TODAY(), \"day\")"
+      },
+      "sum": {
+        "signature": "SUM(número, solo si)",
+        "use": "Suma los valores de las filas. La condición, si va, elige qué filas se suman.",
+        "example": "SUM([monto], [canal] = \"Web\")"
+      },
+      "average": {
+        "signature": "AVERAGE(número, solo si)",
+        "use": "El promedio de las filas, sin contar las vacías.",
+        "example": "AVERAGE([nota])"
+      },
+      "count": {
+        "signature": "COUNT(valor, solo si)",
+        "use": "Cuántas filas tienen el valor lleno.",
+        "example": "COUNT([correo])"
+      },
+      "countunique": {
+        "signature": "COUNTUNIQUE(valor, solo si)",
+        "use": "Cuántos valores distintos hay.",
+        "example": "COUNTUNIQUE([cliente])"
+      },
+      "countrows": {
+        "signature": "COUNTROWS(tabla, solo si)",
+        "use": "Cuántas filas hay. En un modelo de datos, se dice de qué tabla.",
+        "example": "COUNTROWS()"
+      },
+      "min": {
+        "signature": "MIN(valor, solo si)",
+        "use": "El menor valor, o la fecha más antigua.",
+        "example": "MIN([fecha])"
+      },
+      "max": {
+        "signature": "MAX(valor, solo si)",
+        "use": "El mayor valor, o la fecha más reciente.",
+        "example": "MAX([fecha])"
+      },
+      "total": {
+        "signature": "TOTAL(resumen, se queda por…)",
+        "use": "El resumen sobre todas las filas, sin cortar por grupo. Las columnas que se nombran después se quedan como corte.",
+        "example": "SUM([monto]) / TOTAL(SUM([monto]))"
+      },
+      "running": {
+        "signature": "RUNNING(número)",
+        "use": "El acumulado, en el orden en que se muestran las filas.",
+        "example": "RUNNING(SUM([monto]))"
+      },
+      "compared": {
+        "signature": "COMPARED(resumen)",
+        "use": "El mismo resumen en el período con que se compara.",
+        "example": "SUM([monto]) - COMPARED(SUM([monto]))"
+      },
+      "change": {
+        "signature": "CHANGE(número)",
+        "use": "Cuánto cambió respecto del período con que se compara, como fracción: 0,1 es un 10 % más.",
+        "example": "CHANGE(SUM([monto]))"
+      }
+    }
   }
 }

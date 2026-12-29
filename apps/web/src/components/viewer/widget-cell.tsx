@@ -49,7 +49,9 @@ const DATA_NOTICES = [
   "photo_missing",
   "source_freshness",
   "empty_operands",
-] as const satisfies readonly DataModelNoticeCode[];
+  // Una fórmula con `COMPARED` o `CHANGE` en un widget que no se compara con nada (ADR 0283).
+  "comparison_required",
+] as const satisfies readonly (DataModelNoticeCode | "comparison_required")[];
 
 export type ViewComponent = ComponentType<WidgetViewProps<ReactNode>>;
 

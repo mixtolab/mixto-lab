@@ -19,6 +19,7 @@ export const SQLSERVER_CONNECTION_FIELDS = [
   {
     key: "host",
     kind: "text",
+    format: "server",
     label: { en: "Server", es: "Servidor" },
     help: {
       en: "Name or address of the server that runs the database. Named instances are reached by their port.",
@@ -96,7 +97,11 @@ export const SQLSERVER_CONNECTION_FIELDS = [
         value: "require",
         label: { en: "Encrypt without verifying", es: "Cifrar sin verificar" },
       },
-      { value: "disable", label: { en: "Do not encrypt", es: "No cifrar" } },
+      {
+        value: "disable",
+        label: { en: "Do not encrypt", es: "No cifrar" },
+        unencrypted: true,
+      },
     ],
   },
 ] as const satisfies readonly ConnectorField[];
@@ -142,4 +147,6 @@ export const SQLSERVER_MANIFEST = {
   },
   capabilities: ["catalog", "cancel", "streaming"],
   requirements: ["outbound_network"],
+  // No hay sesión de solo lectura que ofrecer: la garantía es que la cuenta no pueda escribir.
+  requiresReadOnlyCredential: true,
 } as const satisfies ConnectorManifest;

@@ -114,8 +114,7 @@ En modo servidor sin `CLIENT_IP_HEADER` queda abierto (ver "Lo que no cubre").
 `config_invalid`, la nombra y dice qué poner (la cabecera en la que la plataforma pone la dirección de
 quien pide, ver `docs/despliegue/serverless.md`). La guía serverless lleva la nota para quien ya tiene
 una instalación y actualiza. El modo servidor no cambia: el compose ya fija la cabecera, y una
-instalación propia sin ella sigue arrancando (queda dicho en `docs/instalacion.md`, "El límite de
-peticiones").
+instalación propia sin ella sigue arrancando (queda dicho en `docs/instalacion.md`, "Rate limits").
 
 ## Lo que se supone, y qué pasa si falla
 

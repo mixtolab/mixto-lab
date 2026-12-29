@@ -97,13 +97,29 @@ export const HIDDEN_PERMISSIONS = `EXISTS (
  * - Si se le negó sobre una sola cosa (un esquema, una tabla, un rol), la negación se ve pero la cosa
  *   no, así que tampoco se ve si es suya. Negar `CONTROL` niega también eso.
  */
-const hiddenRows = (token: string, principals: string, permissions: string) => `
-SELECT TOP (1) N'${HIDDEN}' ${unseenIn(token, principals)};
+const hiddenRows = (unseen: string, token: string, permissions: string) => `
+SELECT TOP (1) N'${HIDDEN}' ${unseen};
 SELECT TOP (${NAMED}) N'${HIDDEN}', p.permission_name, p.class_desc, t.name
   FROM ${permissions} p JOIN ${token} t ON t.principal_id = p.grantee_principal_id
   WHERE p.state = 'D' AND p.permission_name IN (
     'VIEW DEFINITION', 'VIEW SECURITY DEFINITION', 'CONTROL',
     'VIEW ANY DEFINITION', 'VIEW ANY SECURITY DEFINITION', 'CONTROL SERVER')`;
+
+/**
+ * The session's identities whose record the server does not show, asked in separate steps on purpose.
+ *
+ * Looking for the missing ones in a single statement (`sys.login_token` without its match in
+ * `sys.server_principals`) is not safe while someone creates or drops server roles. Inside a database
+ * the same question is fine, and so are the statements that only look for matches.
+ *
+ * Between steps the account may lose a role. That is why the last one keeps only the identities the
+ * session still has: a role that is gone hides nothing.
+ */
+const UNSEEN_LOGIN_IDENTITIES = `
+DECLARE @unseen TABLE (principal_id int NOT NULL);
+INSERT @unseen SELECT principal_id FROM sys.login_token WHERE principal_id > 0;
+DELETE @unseen WHERE principal_id IN (SELECT principal_id FROM sys.server_principals)`;
+const STILL_UNSEEN = "FROM @unseen u JOIN sys.login_token t ON t.principal_id = u.principal_id";
 
 /** Sobre la base o el servidor enteros: lo que se esconde son los permisos, no una cosa. */
 const EVERYTHING = new Set(["DATABASE", "SERVER"]);
@@ -170,7 +186,8 @@ ${ownedRows(
   "n.name",
   "FROM sys.server_event_notifications n JOIN sys.login_token t ON t.principal_id = n.principal_id",
 )};
-${hiddenRows("sys.login_token", "sys.server_principals", "sys.server_permissions")};
+${UNSEEN_LOGIN_IDENTITIES};
+${hiddenRows(STILL_UNSEEN, "sys.login_token", "sys.server_permissions")};
 ${HIDDEN_DATABASES_SQL};`;
 
 /** Con esto en vez de la vista contesta un esquema que viene con la base y tiene algo dentro. */
@@ -248,7 +265,7 @@ SELECT N'${CHECK_OBJECTS}' WHERE EXISTS (
   SELECT 1 FROM sys.database_principals r
   JOIN sys.user_token t ON t.principal_id = r.principal_id
   WHERE r.is_fixed_role = 1 AND r.name NOT IN (N'db_datareader', N'db_denydatareader', N'db_denydatawriter'));
-${hiddenRows("sys.user_token", "sys.database_principals", "sys.database_permissions")};
+${hiddenRows(unseenIn("sys.user_token", "sys.database_principals"), "sys.user_token", "sys.database_permissions")};
 ${OWNERSHIP_SQL}`;
 
 const can = (permission: string) => `HAS_PERMS_BY_NAME(n.name, 'OBJECT', '${permission}') = 1`;

@@ -54,7 +54,7 @@ registro). Hay dos llaves, y hacen falta las dos:
   `flows` de la CI y el paso de armado del control local. La imagen
   (`deploy/server/Dockerfile`) arma con ella en `0`, y un despliegue serverless arma sin ella.
 - **Al correr, `ENABLE_TEST_WIDGETS=1`.** El servidor solo registra los que el armado trae con
-  esta variable (documentada en `docs/instalacion.md`, «Widgets de prueba»). Sin ella, publicar
+  esta variable (documentada en `docs/instalacion.md`, «Test widgets»). Sin ella, publicar
   uno responde `unknown_widget_type`, el visor no lo dibuja y la puerta de datos no le pide nada.
 
 Con la de armado apagada, la de ejecución no hace aparecer nada: no hay qué registrar.

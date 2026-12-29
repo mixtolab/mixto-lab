@@ -1160,23 +1160,22 @@ describe("los permisos van antes de agrupar", () => {
       60_000,
     );
 
-    it("sin orden pedido ni cifras del valor, los grupos van por sus claves", async () => {
-      // La consulta ordena por el valor que no se entrega. Como venían, «a» y «solo» cambiarían de
-      // lugar de un gemelo a otro; por las claves, no.
-      const counts = (groupBy: string[], limit: PageShape["limit"]) =>
-        grouped({ groupBy, measures: [{ name: "n", agg: "count_rows" }], limit });
-      const asks = new Map(
-        [["orden", "grupo"], ["grupo"], ["grupo", "orden"]].flatMap((groupBy) =>
-          LIMITS.map(([name, limit]) => [`${groupBy.join("+")} ${name}`, counts(groupBy, limit)]),
-        ),
-      );
-      const answersOf = async (twinId: string, maxRows: number) => {
+    describe("with no requested order and no value figures, groups go by their keys", () => {
+      // The dataset query sorts by the value that is withheld. In arrival order, "a" and "solo" would
+      // swap places from one twin to another; by their keys, they do not.
+      const GROUPINGS = [["orden", "grupo"], ["grupo"], ["grupo", "orden"]];
+      const answersOf = async (twinId: string, maxRows: number, groupBy: string[]) => {
         const deps = { ...makeDeps(), limits: { ...CEILING, maxRows } };
         const { results } = await runAgentShapes(deps, ana, workspaceId, {
           datasetId: twinId,
           params: {},
           answer: "aggregates",
-          results: asks,
+          results: new Map(
+            LIMITS.map(([name, limit]) => [
+              name,
+              grouped({ groupBy, measures: [{ name: "n", agg: "count_rows" }], limit }),
+            ]),
+          ),
           variables: {},
           runner,
         });
@@ -1187,46 +1186,59 @@ describe("los permisos van antes de agrupar", () => {
           ]),
         );
       };
-      const inEngine = await answersOf(twins[0] ?? "", CEILING.maxRows);
-      expect(inEngine.get("orden+grupo sin límite")).toMatchObject({
-        result: {
-          rows: [
-            [1, "a", 3],
-            [3, "b", 2],
-            [4, "c", 2],
-            [5, "d", 2],
-            [6, "e", 2],
-          ],
-        },
+
+      it("the engine sorts by the first key and leaves the single-row group out", async () => {
+        const [twinId = ""] = twins;
+        const byNumber = await answersOf(twinId, CEILING.maxRows, ["orden", "grupo"]);
+        expect(byNumber.get("sin límite")).toMatchObject({
+          result: {
+            rows: [
+              [1, "a", 3],
+              [3, "b", 2],
+              [4, "c", 2],
+              [5, "d", 2],
+              [6, "e", 2],
+            ],
+          },
+        });
+        const byText = await answersOf(twinId, CEILING.maxRows, ["grupo"]);
+        expect(byText.get("los dos primeros")).toMatchObject({
+          result: {
+            rows: [
+              ["a", 3],
+              ["b", 2],
+            ],
+          },
+        });
       });
-      expect(inEngine.get("grupo los dos primeros")).toMatchObject({
-        result: {
-          rows: [
-            ["a", 3],
-            ["b", 2],
-          ],
-        },
-      });
-      let inSource = 0;
-      for (const maxRows of CAPS) {
-        const [first, ...others] = await Promise.all(twins.map((id) => answersOf(id, maxRows)));
-        if (first === undefined) throw new Error("Sin respuesta");
+
+      // What the source cannot answer when not even the groups fit: all of them without a limit, and
+      // the first ones by a text key, because it does not know which come first.
+      const refusalOf = (maxRows: number, groupBy: string[], limit: PageShape["limit"]) => {
+        if (maxRows !== 4) return null;
+        if (limit === undefined) return "too_many_groups";
+        return groupBy[0] === "orden" ? null : "order_not_in_source";
+      };
+      it.each(
+        CAPS.flatMap((maxRows) =>
+          GROUPINGS.map((groupBy) => [maxRows, groupBy.join(" and "), groupBy] as const),
+        ),
+      )("with a cap of %i rows, by %s", async (maxRows, _, groupBy) => {
+        const [first, ...others] = await Promise.all(
+          twins.map((id) => answersOf(id, maxRows, groupBy)),
+        );
+        if (first === undefined) throw new Error("No answer");
+        expect(first.size).toBe(LIMITS.length);
         expect(others).toHaveLength(2);
         for (const other of others) expect(other).toEqual(first);
-        // Da lo mismo dónde se calcule, salvo lo que la fuente dice que no puede.
-        for (const [name, answer] of first) {
-          if (typeof answer !== "string") {
-            expect(answer, `${name}, ${maxRows}`).toEqual(inEngine.get(name));
-            if (maxRows !== CEILING.maxRows) inSource += 1;
-          } else {
-            expect(["order_not_in_source", "too_many_groups"], `${name}, ${maxRows}`).toContain(
-              answer,
-            );
-          }
+        // The result is the same wherever it is computed, except for what the source says it cannot do.
+        const inEngine = await answersOf(twins[0] ?? "", CEILING.maxRows, groupBy);
+        for (const [name, limit] of LIMITS) {
+          expect(first.get(name), name).toEqual(
+            refusalOf(maxRows, groupBy, limit) ?? inEngine.get(name),
+          );
         }
-      }
-      // Que de verdad haya resumido la fuente, con las claves que sabe ordenar primero.
-      expect(inSource).toBeGreaterThan(0);
+      });
     });
 
     it("salen los primeros de los que sí, y la cifra que falta va al final", async () => {

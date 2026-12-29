@@ -21,6 +21,7 @@ export const API_CONNECTION_FIELDS = [
   {
     key: "baseUrl",
     kind: "text",
+    format: "web_address",
     label: { en: "Service address", es: "Dirección del servicio" },
     help: {
       en: "The address every path is added to, for example https://api.example.test/v2. It cannot carry a user, a password or parameters.",

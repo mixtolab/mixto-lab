@@ -1,3 +1,3 @@
-# Instrucciones para trabajar en este repo
+# Instructions for working in this repo
 
-Las reglas para aportar están en [CONTRIBUTING.md](CONTRIBUTING.md).
+The rules for contributing are in [CONTRIBUTING.md](CONTRIBUTING.md).

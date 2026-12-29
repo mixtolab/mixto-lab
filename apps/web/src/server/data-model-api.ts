@@ -12,9 +12,12 @@ import { getMaterializationStore } from "./platform";
 
 /**
  * En qué dialecto se escribe la consulta de un dataset: el del conector si la corre él, y si no
- * (archivos, una API), el del almacén donde quedan sus filas (igual que el motor de consultas).
+ * (archivos, una API, otros datasets), el del almacén donde quedan sus filas (igual que el motor de
+ * consultas).
  */
-function dialectOf(connectorId: string): SqlDialect | null {
+function dialectOf(connectorId: string | null): SqlDialect | null {
+  // Un dataset que lee de otros se escribe en el SQL del almacén (ADR 0275).
+  if (connectorId === null) return getMaterializationStore().dialect;
   const manifest = getConnectorRegistry().get(connectorId)?.manifest;
   if (!manifest) return null;
   return manifest.family === "sql" ? manifest.dialect : getMaterializationStore().dialect;

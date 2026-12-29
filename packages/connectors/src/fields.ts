@@ -13,9 +13,13 @@
  * - Un campo de una línea no acepta saltos de línea ni otros caracteres de control. Así un
  *   valor nunca parte en dos una cabecera o una dirección.
  * - Un problema nombra el campo y el motivo, nunca el valor: el valor puede ser un secreto.
+ *
+ * An address field also declares its form (`format`), and `assertTypedValues` checks it on what a
+ * person types. What was already stored is read without that check (ADR 0295).
  */
 import { AppError } from "@mixto/core";
 import { z } from "zod";
+import { ADDRESS_FORMATS, type AddressFormat, fitsAddressFormat } from "./address-format";
 import { hasControlCharacters, type LocalizedText, localizedTextSchema } from "./text";
 
 export const FIELD_KINDS = ["text", "secret", "integer", "boolean", "select"] as const;
@@ -50,6 +54,11 @@ export interface TextField extends FieldBase {
   readonly multiline?: boolean;
   /** Un valor de ejemplo que el formulario muestra en gris. No es un texto que se traduzca. */
   readonly example?: string;
+  /**
+   * The field is an address, and this is the form it accepts (ADR 0295). Declare it in every address
+   * field of the connection: whatever does not have that form is rejected when a person types it.
+   */
+  readonly format?: AddressFormat;
 }
 
 export interface SecretField extends FieldBase {
@@ -74,6 +83,11 @@ export interface BooleanField extends FieldBase {
 export interface SelectOption {
   readonly value: string;
   readonly label: LocalizedText;
+  /**
+   * Con esta opción, los datos y la credencial viajan sin cifrar (ADR 0286). Opcional: la pantalla lo
+   * advierte al elegirla, y se puede elegir igual. Solo vale en los datos de la conexión.
+   */
+  readonly unencrypted?: true;
 }
 
 export interface SelectField extends FieldBase {
@@ -124,6 +138,7 @@ export const fieldSchema = z.discriminatedUnion("kind", [
     maxLength: maxLengthSchema,
     multiline: z.boolean().optional(),
     example: z.string().min(1).max(200).optional(),
+    format: z.enum(ADDRESS_FORMATS).optional(),
   }),
   z.strictObject({
     ...base,
@@ -147,7 +162,13 @@ export const fieldSchema = z.discriminatedUnion("kind", [
     ...base,
     kind: z.literal("select"),
     options: z
-      .array(z.strictObject({ value: z.string().min(1).max(100), label: localizedTextSchema }))
+      .array(
+        z.strictObject({
+          value: z.string().min(1).max(100),
+          label: localizedTextSchema,
+          unencrypted: z.literal(true).optional(),
+        }),
+      )
       .min(1)
       .max(100),
     default: z.string().optional(),
@@ -167,6 +188,10 @@ export const FIELD_PROBLEMS = [
   "too_large",
   "not_an_option",
   "unknown_field",
+  "not_a_server",
+  "not_a_server_list",
+  "not_a_web_address",
+  "address_required",
 ] as const;
 
 export type FieldProblemCode = (typeof FIELD_PROBLEMS)[number];
@@ -267,9 +292,64 @@ export function parseFieldValues(
 export function assertFieldValues(fields: readonly ConnectorField[], input: unknown): FieldValues {
   const result = parseFieldValues(fields, input);
   if (result.ok) return result.values;
-  throw new AppError("validation_failed", "Some fields are missing or invalid", {
-    details: { reason: "invalid_fields", problems: result.problems },
+  throw invalidFields(result.problems);
+}
+
+function invalidFields(problems: readonly FieldProblem[]): AppError {
+  return new AppError("validation_failed", "Some fields are missing or invalid", {
+    details: { reason: "invalid_fields", problems },
   });
+}
+
+// ── The form of an address ─────────────────────────────────────────────────────────────
+
+const FORMAT_PROBLEM: Readonly<Record<AddressFormat, FieldProblemCode>> = {
+  server: "not_a_server",
+  servers: "not_a_server_list",
+  web_address: "not_a_web_address",
+};
+
+/** The address fields whose value does not have the form they declare. */
+export function misshapenAddresses(
+  fields: readonly ConnectorField[],
+  values: FieldValues,
+): { readonly field: string; readonly value: string; readonly problem: FieldProblemCode }[] {
+  return fields.flatMap((field) => {
+    if (field.kind !== "text" || field.format === undefined) return [];
+    const value = Object.hasOwn(values, field.key) ? values[field.key] : undefined;
+    if (typeof value !== "string" || fitsAddressFormat(field.format, value)) return [];
+    return [{ field: field.key, value, problem: FORMAT_PROBLEM[field.format] }];
+  });
+}
+
+/**
+ * Like `assertFieldValues`, for what a person types: an address also has to have the form its field
+ * declares. `stored` is what the connection already had. A value equal to the stored one was not
+ * typed now, so it passes. A stored address without the form is not shown to anyone, so whoever
+ * leaves it out does not know it is there: instead of losing it, the field asks for it again.
+ */
+export function assertTypedValues(
+  fields: readonly ConnectorField[],
+  input: Readonly<Record<string, unknown>>,
+  stored: FieldValues = {},
+): FieldValues {
+  const isMissing = (key: string) => !Object.hasOwn(input, key) || (input[key] ?? "") === "";
+  const untold = misshapenAddresses(fields, stored).filter(({ field }) => isMissing(field));
+  const values = assertFieldValues(fields, {
+    ...input,
+    ...Object.fromEntries(untold.map(({ field, value }) => [field, value])),
+  });
+  const asked = new Set(untold.map(({ field }) => field));
+  const problems = misshapenAddresses(fields, values)
+    .filter(({ field, value }) => asked.has(field) || value !== stored[field])
+    .map(
+      ({ field, problem }): FieldProblem => ({
+        field,
+        problem: asked.has(field) ? "address_required" : problem,
+      }),
+    );
+  if (problems.length > 0) throw invalidFields(problems);
+  return values;
 }
 
 // ── Coherencia de una lista de campos ──────────────────────────────────────────────────
@@ -313,6 +393,16 @@ export function fieldListProblems(fields: readonly ConnectorField[]): string[] {
     const fallback = defaultOf(field);
     if (fallback !== undefined && problemOf(field, fallback) !== null) {
       problems.push(`"${field.key}" has a default that its own rules reject`);
+    }
+    if (field.kind === "text" && field.format !== undefined) {
+      if (field.multiline) problems.push(`"${field.key}" is an address and accepts several lines`);
+      for (const [what, value] of [
+        ["a default", field.default],
+        ["an example", field.example],
+      ]) {
+        if (value === undefined || fitsAddressFormat(field.format, value)) continue;
+        problems.push(`"${field.key}" has ${what} without the form it declares`);
+      }
     }
     earlier.set(field.key, field);
   }

@@ -1,6 +1,6 @@
 "use client";
 
-/** Las opciones de una vista, juntas en una sola pieza (como los selectores de GR8). */
+/** Las opciones de una vista, juntas en una sola pieza. */
 export function Segmented<Value extends string>({
   label,
   options,

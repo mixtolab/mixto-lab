@@ -463,6 +463,17 @@ describe("cargar un recurso de la API al almacén", () => {
     ).toEqual([]);
   });
 
+  it("the options of a resource accept any text that starts like an address, and it still refreshes", async () => {
+    for (const [index, query] of [
+      "postgres://reader:invented@db.example.test/sales",
+      "Server=db.example.test;Password=invented",
+    ].entries()) {
+      const loaded = await load(`with_text_${index}`, { query });
+      expect(loaded.status).toBe("ready");
+      expect((await refresh(loaded.id)).status).toBe("ready");
+    }
+  });
+
   it("revisa el nombre de la tabla, las opciones y los tipos antes de pedir nada", async () => {
     const before = service.stats.requests;
     const bad = (input: Partial<Parameters<typeof loadResource>[2]>) =>

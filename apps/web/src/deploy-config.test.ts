@@ -255,7 +255,7 @@ describe("modo serverless (deploy/serverless/serverless.env.example)", () => {
     // La guía lo dice, con la nota para quien ya tiene una instalación y actualiza.
     const guide = read("docs/despliegue/serverless.md");
     expect(guide).toContain("CLIENT_IP_HEADER");
-    expect(guide).toMatch(/Si ya tienes una instalación/);
+    expect(guide).toMatch(/If you already have an installation/);
   });
 
   it("sin disco ni memoria compartida: con cualquiera de los dos no arranca", () => {
@@ -266,8 +266,8 @@ describe("modo serverless (deploy/serverless/serverless.env.example)", () => {
 
 /** Nombres de variables de entorno citados en la sección de configuración de `docs/instalacion.md`. */
 function installationGuideVariables(markdown: string): string[] {
-  const start = markdown.indexOf("## 2. Escribir la configuración");
-  const end = markdown.indexOf("## 3. Crear las tablas");
+  const start = markdown.indexOf("## 2. Write the configuration");
+  const end = markdown.indexOf("## 3. Create the tables");
   expect(start, "sección 2 de docs/instalacion.md").toBeGreaterThan(-1);
   expect(end, "sección 3 de docs/instalacion.md").toBeGreaterThan(start);
   const section = markdown.slice(start, end);

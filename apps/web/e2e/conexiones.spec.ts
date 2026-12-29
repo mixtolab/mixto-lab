@@ -213,6 +213,53 @@ test("una cuenta que puede escribir se advierte: la credencial es la única gara
   await expect(page.getByText("Esta credencial puede escribir en la fuente.")).toBeVisible();
 });
 
+test("elegir que la conexión no vaya cifrada muestra un aviso, y se puede elegir igual", async ({
+  page,
+}) => {
+  await completarPrimerArranque(page);
+  await page.goto(NUEVA_POSTGRES);
+  await page.getByText("Opciones avanzadas").click();
+  const cifrado = page.getByLabel("Cifrado de la conexión");
+  const aviso = page.getByText("Con esta opción nada va cifrado.");
+  await expect(cifrado).toBeVisible();
+  await expect(aviso).toHaveCount(0);
+  await cifrado.selectOption({ label: "No cifrar" });
+  await expect(aviso).toBeVisible();
+  await expect(cifrado).toHaveAccessibleDescription(/Con esta opción nada va cifrado\./);
+  await cifrado.selectOption({ label: "Cifrar sin verificar" });
+  await expect(aviso).toHaveCount(0);
+});
+
+test("si con esa cuenta no se va a consultar, la prueba lo dice de frente aunque haya llegado a la fuente", async ({
+  page,
+}) => {
+  await completarPrimerArranque(page);
+  await page.goto(NUEVA_POSTGRES);
+  await llenarFormulario(page, EDITORA);
+  // El informe es el del servidor para un conector que pide una cuenta que no escriba
+  // (`connections.test.ts`): aquí se mira lo que hace la pantalla con él.
+  await page.route("**/connections/test", (route) =>
+    route.fulfill({
+      json: {
+        report: {
+          ok: true,
+          steps: [{ step: "read", status: "passed" }],
+          writeAccess: "detected",
+          queriesRefused: true,
+        },
+      },
+    }),
+  );
+  await page.getByRole("button", { name: "Probar con estos datos" }).click();
+  const prueba = page.getByTestId("test-result");
+  await expect(prueba).toHaveAttribute("data-ok", "false");
+  await expect(prueba.getByRole("status")).toHaveText(
+    "La fuente responde, pero con esta credencial no se va a consultar.",
+  );
+  await expect(page.getByTestId("write-access")).toContainText("ninguna consulta va a correr");
+  await expect(page.getByText("La conexión funciona.")).toHaveCount(0);
+});
+
 test("una cuenta que administra el servidor se rechaza, al probar y ya guardada, con las órdenes para crear otra", async ({
   page,
 }) => {

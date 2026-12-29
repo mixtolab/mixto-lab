@@ -23,6 +23,7 @@ import {
   job,
   jobRun,
   passwordReset,
+  pruneAgentActivity,
   pruneThrottle,
   session,
 } from "@mixto/db";
@@ -99,6 +100,8 @@ export interface HousekeepingResult {
   resultFiles: number;
   /** Filas del historial de ejecuciones que pasaron su retención (ADR 0043). */
   queryRuns: number;
+  /** Notas de llamadas de agentes que pasaron su retención (ADR 0281). */
+  agentCalls: number;
 }
 
 export async function housekeeping(
@@ -168,6 +171,7 @@ export async function housekeeping(
   // de borrar (ADR 0135).
   const pruneOptions = { ...(logger ? { logger } : {}), ...(signal ? { signal } : {}) };
   const queryRuns = await pruneQueryRuns(db, now, queryRunsMs, pruneOptions);
+  const agentCalls = await pruneAgentActivity(db, now);
   // Los días que ya terminaron dejan su fila de auditoría (una por día y por espacio, ADR 0116).
   await closePruneDays(db, now, pruneOptions);
   return {
@@ -181,6 +185,7 @@ export async function housekeeping(
     tempFiles,
     resultFiles,
     queryRuns,
+    agentCalls,
   };
 }
 

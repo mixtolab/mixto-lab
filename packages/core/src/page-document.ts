@@ -714,7 +714,7 @@ export const PAGE_PROBLEM_REASONS = [
   "formula_too_large",
   /**
    * La fórmula usa algo que un widget no tiene. `params.what`: `table` (la tabla de un modelo) o
-   * `comparison` (`COMPARED` y `CHANGE`, que un widget todavía no calcula).
+   * `comparison` (`COMPARED` y `CHANGE` en un widget que no se compara con otro período, ADR 0283).
    */
   "formula_not_in_widget",
   /** El rango empieza después de terminar. */
@@ -1327,7 +1327,7 @@ export const calculatedInputs = (c: z.output<typeof calculatedSchema>): readonly
   ...new Set(calculatedRefs(c).map(([, name]) => name)),
 ];
 
-/** Lo que mira otro período: un widget todavía no lo calcula dentro de una fórmula (ADR 0274). */
+/** Lo que mira otro período: va solo en un widget que se compara con uno (ADR 0274 y 0283). */
 const PERIOD_FUNCTIONS: readonly string[] = ["compared", "change"];
 
 /** Si el calculado mira las filas ya ordenadas por sí mismo, sin contar lo que usa. */
@@ -1591,6 +1591,7 @@ export function checkPage(page: Page): PageProblem[] {
       useVariable(against.name, [...at, "compare", "against", "name"], ["comparison"]);
     }
     const outputs = shapeOutputs(result.shape, [...at, "shape"], out);
+    const comparesPeriods = against !== undefined && against.kind !== "measure";
     result.shape?.calculated?.forEach((c, j) => {
       if (c.op !== "formula") return;
       for (const { node, path } of formulaPieces(c.formula)) {
@@ -1599,7 +1600,9 @@ export function checkPage(page: Page): PageProblem[] {
         if (node.kind === "table" || (node.kind === "column" && node.table !== undefined)) {
           out.push(problem(here, "formula_not_in_widget", { what: "table" }));
         }
-        if (node.kind === "call" && PERIOD_FUNCTIONS.includes(node.fn)) {
+        // Sin un período con que comparar, la cifra nunca saldría (ADR 0283). Con el alternador,
+        // quien mira puede elegir no comparar: ahí llega vacía y lo dice.
+        if (node.kind === "call" && PERIOD_FUNCTIONS.includes(node.fn) && !comparesPeriods) {
           out.push(problem(here, "formula_not_in_widget", { what: "comparison" }));
         }
       }

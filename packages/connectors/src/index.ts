@@ -2,6 +2,7 @@
  * Contrato del conector: lo que cumple cualquier fuente de datos para conectarse al producto.
  * El detalle de cada parte está en su archivo y la decisión, en el ADR 0022.
  */
+export * from "./address-format";
 export * from "./bytes";
 export * from "./column-sql";
 export * from "./connector";

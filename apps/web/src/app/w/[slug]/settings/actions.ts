@@ -18,6 +18,7 @@ import {
   workspaceSettingsSchema,
 } from "@/lib/workspace-settings";
 import { getWorkspaceContext, type WorkspaceContext } from "@/server/access";
+import { parseAgentSettings, updateAgentSettings } from "@/server/agent-settings";
 import { normalizeEmail, revokeUserSessions } from "@/server/auth";
 import { clientAddress } from "@/server/auth/address";
 import { registerActionDenied } from "@/server/auth/denied";
@@ -119,6 +120,47 @@ export async function updateGeneralAction(
   }
   if (newSlug !== ctx.workspace.slug) redirect(workspaceHref(newSlug, "/settings/general"));
   revalidatePath(workspaceHref(newSlug), "layout");
+  return { errors: {}, saved: true };
+}
+
+/**
+ * Enciende o apaga la puerta de los agentes y fija su tope diario (ADR 0281). Un tope vacío deja
+ * el valor de fábrica.
+ */
+export async function updateAgentSettingsAction(
+  slug: string,
+  _prev: FormState,
+  form: FormData,
+): Promise<FormState> {
+  const ctx = await getWorkspaceContext(slug);
+  // Un campo vacío deja el valor de fábrica; lo que no es un entero no se guarda.
+  const whole = (key: string): number | null => {
+    const raw = text(form, key).trim();
+    return raw === "" ? null : /^\d{1,9}$/.test(raw) ? Number(raw) : Number.NaN;
+  };
+  const errors: FieldErrors = {};
+  let settings: ReturnType<typeof parseAgentSettings> | undefined;
+  try {
+    settings = parseAgentSettings({
+      enabled: form.get("enabled") === "on",
+      callsPerDay: whole("callsPerDay"),
+      retentionDays: whole("retentionDays"),
+    });
+  } catch (error) {
+    const field = isAppError(error) ? error.details.field : undefined;
+    // Solo un valor que no vale se muestra junto a su campo; lo demás pasa por `errorKey`.
+    if (field !== "retentionDays" && field !== "callsPerDay") {
+      return { errors: { form: await errorKey(error, "agent_settings.update", ctx) } };
+    }
+    errors[field] = "invalid";
+  }
+  if (!settings) return { errors };
+  try {
+    await updateAgentSettings(getDb(), ctx.actor, ctx.workspace.id, settings);
+  } catch (error) {
+    return { errors: { form: await errorKey(error, "agent_settings.update", ctx) } };
+  }
+  revalidatePath(workspaceHref(ctx.workspace.slug, "/settings/agents"));
   return { errors: {}, saved: true };
 }
 

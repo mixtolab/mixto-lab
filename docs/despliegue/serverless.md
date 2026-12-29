@@ -1,295 +1,295 @@
-# Instalar en modo serverless
+# Installing in serverless mode
 
-F0, tarea 15. La misma versión del código que corre en modo servidor, en una plataforma de
-funciones que nacen y mueren con cada petición, sin disco ni proceso residente. Solo cambian las
-variables de entorno. Lo que hay detrás está en el
-[ADR 0017](../adr/0017-despliegue-en-modo-serverless.md).
+The same version of the code that runs in server mode, on a platform of functions that are born and
+die with each request, with no disk and no resident process. Only the environment variables change.
+The reasoning behind it is in [ADR 0017](../adr/0017-despliegue-en-modo-serverless.md).
 
-Esta guía no nombra plataformas: dice qué tiene que ofrecer la que elijas. Los ejemplos para una
-plataforma concreta, cuando los haya, van en `deploy/examples/`.
+This guide names no platforms: it says what the one you choose has to offer. Examples for a specific
+platform, when there are any, go in `deploy/examples/`.
 
-## Qué tiene que ofrecer la plataforma
+## What the platform has to offer
 
-| Pieza                    | Qué pide Mixto Lab                                                                               |
-| ------------------------ | ------------------------------------------------------------------------------------------------ |
-| La app                   | Construir y servir una app Next.js estándar con Node 24                                          |
-| Base de configuración    | Postgres 16 o superior administrado, con un intermediario de conexiones en modo transacción      |
-| Archivos                 | Un almacenamiento con protocolo S3                                                               |
-| Programador              | Algo que llame por HTTP a la app cada minuto, con una cabecera propia                            |
-| Duración de una petición | Al menos 60 segundos para el punto de entrada de tareas; más si hay consultas largas (ver abajo) |
-| Variables de entorno     | Variables del proyecto, cargadas en cada función                                                 |
-| Dirección de quien pide  | Que ponga en una cabecera la dirección de red de quien hace cada petición, y que nadie la pise   |
-| Trabajo tras responder   | Solo si se configura el correo: dejar terminar lo que la app agenda después de responder         |
+| Piece                  | What Mixto Lab needs                                                                                         |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------ |
+| The app                | Building and serving a standard Next.js app with Node 24                                                     |
+| Configuration database | Managed Postgres 16 or later, with a connection pooler in transaction mode                                   |
+| Files                  | Storage that speaks the S3 protocol                                                                          |
+| Scheduler              | Something that calls the app over HTTP every minute, with a header of its own                                |
+| Duration of a request  | At least 60 seconds for the tasks endpoint; more if there are long queries (see below)                       |
+| Environment variables  | Project variables, loaded into every function                                                                |
+| Requester's address    | That it puts the network address of whoever makes each request in a header, and that nobody can overwrite it |
+| Work after responding  | Only if email is configured: letting what the app schedules after responding finish                          |
 
-## Pasos
+## Steps
 
-1. **Base.** Crea la base en el Postgres administrado. Anota dos direcciones: la del
-   intermediario de conexiones (para la app) y una directa (para migrar).
-2. **Archivos.** Crea un contenedor en el almacenamiento S3 y unas llaves que solo puedan usar
-   ese contenedor.
-3. **Variables.** Carga en el proyecto las de
+1. **Database.** Create the database in the managed Postgres. Write down two addresses: the
+   connection pooler's (for the app) and a direct one (to migrate).
+2. **Files.** Create a bucket in the S3 storage and keys that can only use that bucket.
+3. **Variables.** Load into the project the ones in
    [`deploy/serverless/serverless.env.example`](../../deploy/serverless/serverless.env.example),
-   con `DATABASE_URL` apuntando al intermediario (con `?sslmode=verify-full`: la app no arranca si la
-   conexión a la base no va cifrada y verificada, salvo hacia esta máquina o un servidor de
-   `PLAINTEXT_NETWORKS`; ver [Cómo viaja cada conexión](../instalacion.md#cómo-viaja-cada-conexión)) y
-   secretos nuevos al azar. La app se niega a
-   arrancar si falta una o si la combinación no sirve sin disco (por ejemplo `FILES_DRIVER=disk`
-   o `CACHE_DRIVER=memory` con `RUN_MODE=serverless`), y el aviso nombra la variable.
-   **Guarda la `MASTER_KEY` aparte.** `CLIENT_IP_HEADER` es obligatoria en este modo (ver
-   [La dirección de quien pide](#la-dirección-de-quien-pide)). Si la caché va en un Redis en vez de la base
-   (`CACHE_DRIVER=redis` y `REDIS_URL`), vale igual en este modo: ver
-   [la caché en Redis](../instalacion.md#la-caché-en-redis-opcional). Con `rediss://`, que es lo
-   normal en otra máquina; con `redis://` la app no arranca salvo hacia esta máquina o un servidor de
-   `PLAINTEXT_NETWORKS` ([ADR 0131](../adr/0131-redis-sin-cifrar-solo-donde-se-declara.md)). Cada función abre su propia
-   conexión al usar la caché y la corta por plazo si Redis no responde.
-4. **Migrar.** Antes de publicar cada versión, desde el proceso de publicación o desde tu
-   máquina, con la dirección **directa**.
+   with `DATABASE_URL` pointing at the pooler (with `?sslmode=verify-full`: the app does not start
+   if the database connection is not encrypted and verified, except towards this machine or a server
+   in `PLAINTEXT_NETWORKS`; see [How each connection
+travels](../instalacion.md#how-each-connection-travels)) and new random secrets. The app refuses
+   to start if one is missing or if the combination does not work without a disk (for example
+   `FILES_DRIVER=disk` or `CACHE_DRIVER=memory` with `RUN_MODE=serverless`), and the message names
+   the variable. **Keep the `MASTER_KEY` apart.** `CLIENT_IP_HEADER` is required in this mode (see
+   [The requester's address](#the-requesters-address)). If the cache goes in a Redis instead of the
+   database (`CACHE_DRIVER=redis` and `REDIS_URL`), it works the same in this mode: see [Caching in
+Redis](../instalacion.md#caching-in-redis-optional). Use `rediss://`, which is the norm for
+   another machine; with `redis://` the app does not start except towards this machine or a server
+   in `PLAINTEXT_NETWORKS` ([ADR 0131](../adr/0131-redis-sin-cifrar-solo-donde-se-declara.md)). Each
+   function opens its own connection when it uses the cache and cuts it off on a timeout if Redis
+   does not answer.
+4. **Migrate.** Before publishing each version, from the publishing process or from your machine,
+   with the **direct** address.
 
-   **Al actualizar, antes de migrar, saca de servicio la versión anterior entera**: que la
-   plataforma no la sirva más (sin despliegue gradual ni las dos versiones atendiendo a la vez),
-   que ninguna vista previa o copia de esa versión use esta base, y que el programador no llame
-   mientras tanto. En la versión en que cada conexión de archivos pasó a tener sus propias tablas
-   ([ADR 0064](../adr/0064-archivos-cada-conexion-con-sus-tablas.md)) es obligatorio: una función
-   con la versión anterior sigue cargando en el lugar anterior del espacio y puede dejar dos copias
-   de una tabla sin forma de saber cuál vale, o borrar la fila de una tabla que la conexión sigue
-   leyendo. Cómo comprobarlo: **en la plataforma**, que ninguna versión anterior esté publicada ni
-   reciba tráfico. Preguntarle a la base quién está conectado no sirve aquí: la app entra por el
-   intermediario, y la base lo ve a él y no a cada función. Si aun así quedó una, la cola lo dice
-   (`materialization.legacy_reappeared` en el registro); lo que hay que hacer está en la
-   [guía de instalación](../instalacion.md#si-la-cola-dice-que-quedó-una-instancia-anterior).
+   **When upgrading, before you migrate, take the previous version entirely out of service**: the
+   platform must no longer serve it (no gradual rollout, and no two versions serving at once), no
+   preview or copy of that version may use this database, and the scheduler must not call in the
+   meantime. In the version in which each file connection got its own tables ([ADR
+0064](../adr/0064-archivos-cada-conexion-con-sus-tablas.md)) this is mandatory: a function on the
+   previous version keeps loading into the workspace's previous location and can leave two copies of
+   a table with no way to know which one counts, or delete the row of a table the connection is
+   still reading. How to check: **on the platform**, that no previous version is published or
+   receives traffic. Asking the database who is connected does not help here: the app comes in
+   through the pooler, and the database sees the pooler and not each function. If one was left
+   anyway, the queue says so (`materialization.legacy_reappeared` in the log); what to do is in the
+   [installation guide](../instalacion.md#if-the-queue-reports-a-leftover-old-instance).
 
-   Si la versión trae migraciones nuevas, toma antes un respaldo de la base: es lo que permite
-   volver atrás (ver "Volver a la versión anterior"):
+   If the version brings new migrations, back up the database first: it is what lets you go back
+   (see "Going back to the previous version"):
 
    ```
    pnpm install --frozen-lockfile
-   DATABASE_URL=<dirección directa> pnpm --filter @mixto/db db:migrate
+   DATABASE_URL=<direct address> pnpm --filter @mixto/db db:migrate
    ```
 
-   La dirección directa también lleva `?sslmode=verify-full`: es la clave que puede cambiar el
-   esquema, y el comando no se conecta sin cifrar a otra máquina.
+   The direct address also carries `?sslmode=verify-full`: it is the password that can change the
+   schema, and the command does not connect to another machine unencrypted.
 
-   Migrar toma un turno en la base para que dos migraciones no se pisen. Si el proceso que migra
-   muere, la base suelta ese turno solo si la conexión es directa: con un intermediario en medio,
-   la base ve al intermediario, que sigue vivo (ADR 0054). Por eso la dirección directa.
-5. **Publicar.** La plataforma construye con `pnpm --filter @mixto/web build` desde la raíz del
-   repositorio (o la orden equivalente que pida) y sirve `apps/web`.
-6. **Programador.** Que algo llame cada minuto a:
+   Migrating takes a turn in the database so that two migrations do not step on each other. If the
+   migrating process dies, the database releases that turn only if the connection is direct: with a
+   pooler in between, the database sees the pooler, which is still alive (ADR 0054). Hence the
+   direct address.
+5. **Publish.** The platform builds with `pnpm --filter @mixto/web build` from the root of the
+   repository (or the equivalent command it asks for) and serves `apps/web`.
+6. **Scheduler.** Have something call this every minute:
 
    ```
-   POST https://bi.ejemplo.test/api/internal/tick
+   POST https://bi.example.test/api/internal/tick
    Authorization: Bearer <TICK_SECRET>
    ```
 
-   Sirve el programador de la propia plataforma si deja poner esa cabecera, o
-   [`deploy/scheduler.mjs`](../../deploy/scheduler.mjs) corriendo en cualquier lado con Node 24
-   (`TICK_URL=… TICK_SECRET=… node deploy/scheduler.mjs`), o el cron de cualquier sistema con
-   `node deploy/scheduler.mjs --once`. Si lo copias fuera del repo, van juntos ese archivo y
-   [`llamado-directo.mjs`](../../deploy/llamado-directo.mjs): sin el segundo no parte.
-7. Abre `https://bi.ejemplo.test/setup` y crea a la persona propietaria.
+   The platform's own scheduler works if it lets you set that header, or
+   [`deploy/scheduler.mjs`](../../deploy/scheduler.mjs) running anywhere with Node 24
+   (`TICK_URL=… TICK_SECRET=… node deploy/scheduler.mjs`), or any system's cron with
+   `node deploy/scheduler.mjs --once`. If you copy it out of the repo, that file and
+   [`llamado-directo.mjs`](../../deploy/llamado-directo.mjs) go together: without the second one it
+   does not start.
+7. Open `https://bi.example.test/setup` and create the owner.
 
-## Cómo saber que quedó bien
+## How to know it worked
 
-- `https://bi.ejemplo.test/api/health` responde `"status":"ok"` y, un minuto después de la
-  primera llamada del programador, `"masterKey":"ok"` y una fecha en
-  `heartbeat.lastSucceededAt`.
-- Esa fecha avanza un minuto con cada minuto. Si se queda atrás, el programador no está
-  llamando. Si la plataforma solo deja programar una vez al día, el latido deja una corrida al
-  día: funciona, pero las tareas corren con ese ritmo.
+- `https://bi.example.test/api/health` answers `"status":"ok"` and, one minute after the scheduler's
+  first call, `"masterKey":"ok"` and a date in `heartbeat.lastSucceededAt`.
+- That date moves forward one minute every minute. If it falls behind, the scheduler is not calling.
+  If the platform only lets you schedule once a day, the heartbeat leaves one run a day: it works,
+  but tasks run at that pace.
 
-## Cabeceras de seguridad
+## Security headers
 
-La app pone sus cabeceras de seguridad en cada respuesta: la política de contenido con un nonce
-nuevo por petición, `nosniff`, la de la dirección de origen y, si `APP_URL` es https, HSTS
-([ADR 0058](../adr/0058-cabeceras-de-seguridad-y-politica-de-contenido.md)). En la plataforma:
+The app sets its security headers on every response: the content security policy with a new nonce
+per request, `nosniff`, the referrer policy and, if `APP_URL` is https, HSTS ([ADR
+0058](../adr/0058-cabeceras-de-seguridad-y-politica-de-contenido.md)). On the platform:
 
-- **No agregues otra política de contenido** ni cambies estas cabeceras. Dos políticas se suman, y
-  una que no lleve el nonce de cada respuesta bloquea los scripts de la app.
-- **`APP_URL` con `https://`**: de eso sale HSTS y que las cookies vayan con `Secure` y `__Host-`.
-- Si la plataforma sirve `/_next/static/` sin pasar por la app, esos archivos llevan las
-  cabeceras de la plataforma y no las de la app. Son los scripts y estilos de la construcción; lo
-  demás sí pasa por la app.
+- **Do not add another content security policy** or change these headers. Two policies add up, and
+  one without each response's nonce blocks the app's scripts.
+- **`APP_URL` with `https://`**: HSTS depends on it, and so do cookies with `Secure` and `__Host-`.
+- If the platform serves `/_next/static/` without going through the app, those files carry the
+  platform's headers and not the app's. They are the build's scripts and styles; everything else
+  does go through the app.
 
-## Lo que cambia frente al modo servidor
+## What changes compared with server mode
 
-- **El tiempo de la llamada de tareas.** La llamada responde cuando terminan las tareas que tomó.
-  El latido dura menos de un segundo; la limpieza de cada hora puede tardar más con mucho que
-  borrar (su tope es de cinco minutos). Si la plataforma corta la función antes, esa corrida
-  queda abierta y la siguiente llamada la cierra como fallida cuando pasa su tope: nunca queda
-  como exitosa, y la limpieza vuelve a correr en la hora siguiente. Con 60 segundos alcanza
-  para las tareas de la instalación; las consultas largas piden más (siguiente punto).
-- **Consultas largas (tarea 11 de F1).** Se piden por `POST /api/w/<espacio>/queries/jobs` y las
-  toma la llamada de tareas, así que en serverless empiezan en la llamada siguiente del
-  programador (hasta un minuto con el de la plataforma; 20 segundos con `deploy/scheduler.mjs`).
-  Una fuente que sabe lanzar trabajos por su cuenta (`async_jobs`) termina por varias llamadas
-  cortas, cada una de unos segundos, sin importar cuánto tarde. Una que no sabe (Postgres) corre
-  entera dentro de la llamada que la toma: esa llamada tiene que poder durar lo que dure la
-  consulta, hasta `QUERY_JOB_TIMEOUT_SECONDS` (900 s por defecto). Si la plataforma corta la
-  función antes, la consulta queda fallida como interrumpida y no se vuelve a lanzar sola. Cada
-  consulta larga de este tipo ocupa una llamada: con las cuatro en vuelo que deja el programador
-  de `deploy/scheduler.mjs`, la quinta espera y el latido también. El ADR 0034 lo anota para la
-  prueba de carga.
-- **Hilos para las formas (ADR 0175).** Las formas de una página corren en hilos
-  (`worker_threads`) de la misma función: cuántos y con cuánta memoria cada uno sale de
-  `INSTALLATION_SIZE` (1 de 256 MiB en la chica, 2 de 1024 MiB en las otras), o de
-  `SHAPE_WORKERS` y `SHAPE_WORKER_MEMORY_MB`; lo que pueden ocupar las filas de los pedidos de
-  formas en curso, también (96 MiB en la chica, 768 en las otras, o `SHAPE_ROWS_MB`). La plataforma tiene que dejar crear hilos en el entorno de Node (todas las que
-  corren Node completo lo hacen; un entorno «edge» no). Si no los deja, las formas no se calculan
-  y la petición falla con un error interno (`shape_worker_failed`): no se vuelve al hilo de la
-  función, porque una forma pesada la dejaría sin atender varios segundos. La memoria de la
-  función tiene que alcanzar para la app y para esos hilos cuando una forma es pesada.
-- **Las conexiones.** Cada función abre a lo más `DATABASE_POOL_MAX` conexiones con el usuario
-  de la app, y otras tantas, como mucho, para leer el almacén de materialización (abajo): el
-  doble en total. Con muchas funciones a la vez, el intermediario es lo que evita agotar la base.
-- **El almacén de materialización (ADR 0033).** El usuario de la base tiene que poder crear
-  roles (`CREATEROLE`; los Postgres administrados suelen dárselo al usuario principal). La app
-  crea un rol de lectura por conexión de archivos (ADR 0064), y ese rol entra con su propia
-  clave por la **misma dirección** de `DATABASE_URL`: el intermediario tiene que dejar pasar
-  usuarios que no tiene escritos en su configuración, preguntándole a la base por ellos (lo que
-  algunos llaman "consulta de autenticación" o modo de paso). Si no los deja pasar, lo demás anda
-  y el almacén responde que no está disponible. El almacén no fija nada al conectar, solo dentro
-  de cada transacción, así que funciona en modo transacción. Entre todos los roles de lectura, cada
-  función abre a lo más `DATABASE_POOL_MAX` conexiones (ADR 0045), y se cierran solas a los diez
-  segundos sin uso. Con ese tope lleno, la consulta siguiente espera su turno hasta diez
-  segundos; si nadie suelta una conexión, falla como "no se pudo llegar a la fuente" y en el
-  registro queda "The store has no free connections". Una función en pausa conserva sus
-  conexiones en reposo hasta que despierta, igual que las de la app.
-- **Respaldos.** No hay servicio de respaldo: se usan los del Postgres administrado y el
-  versionado del almacenamiento S3. Para un respaldo propio con el mismo formato del modo
-  servidor, desde cualquier máquina con Docker:
-
-  ```
-  docker run --rm -e PGPASSWORD=<clave> -v "$PWD:/out" postgres:16.16-alpine \
-    pg_dump --format=custom --no-owner --no-privileges -h <servidor directo> -U <usuario> \
-    -d <base> -f /out/database.dump
-  ```
-
-  Ese archivo trae la base entera sin cifrar: guárdalo donde solo lo lea quien administra.
-- **Recuperar una contraseña cuando nadie puede desde la pantalla.** No hay máquina donde entrar:
-  el comando de consola se corre desde una máquina con el código, con las variables de la
-  instalación:
+- **The duration of the tasks call.** The call answers when the tasks it took finish. The heartbeat
+  takes less than a second; the hourly cleanup can take longer when there is a lot to delete (its
+  limit is five minutes). If the platform cuts the function off earlier, that run stays open and the
+  next call closes it as failed once its limit passes: it is never left as successful, and the
+  cleanup runs again the following hour. 60 seconds is enough for the installation's tasks; long
+  queries need more (next point).
+- **Long queries.** They are requested with `POST /api/w/<workspace>/queries/jobs` and taken by the
+  tasks call, so in serverless they start on the scheduler's next call (up to one minute with the
+  platform's; 20 seconds with `deploy/scheduler.mjs`). A source that can launch jobs on its own
+  (`async_jobs`) finishes over several short calls, a few seconds each, however long it takes. One
+  that cannot (Postgres) runs entirely inside the call that takes it: that call has to be able to
+  last as long as the query does, up to `QUERY_JOB_TIMEOUT_SECONDS` (900 s by default). If the
+  platform cuts the function off earlier, the query is left failed as interrupted and is not
+  launched again by itself. Each long query of this kind occupies one call: with the four in flight
+  that `deploy/scheduler.mjs` allows, the fifth one waits, and so does the heartbeat. ADR 0034 notes
+  this for the load test.
+- **Threads for the shapes (ADR 0175).** A page's shapes run in threads (`worker_threads`) of the
+  same function: how many, and with how much memory each, comes from `INSTALLATION_SIZE` (1 of 256
+  MiB for small, 2 of 1024 MiB for the others), or from `SHAPE_WORKERS` and
+  `SHAPE_WORKER_MEMORY_MB`; so does what the rows of the shape requests in progress can take up (96
+  MiB for small, 768 for the others, or `SHAPE_ROWS_MB`). The platform has to allow creating threads
+  in the Node environment (all those that run full Node do; an "edge" environment does not). If it
+  does not allow them, the shapes are not computed and the request fails with an internal error
+  (`shape_worker_failed`): it does not fall back to the function's own thread, because a heavy shape
+  would leave the function unresponsive for several seconds. The function's memory has to be enough
+  for the app and for those threads when a shape is heavy.
+- **Connections.** Each function opens at most `DATABASE_POOL_MAX` connections with the app's user,
+  and at most as many again to read the materialization store (below): double in total. With many
+  functions at once, the pooler is what keeps the database from running out.
+- **The materialization store (ADR 0033).** The database user has to be able to create roles
+  (`CREATEROLE`; managed Postgres services usually grant it to the main user). The app creates one
+  read role per file connection (ADR 0064), and that role signs in with its own password at the
+  **same address** as `DATABASE_URL`: the pooler has to let through users that are not written in
+  its configuration, asking the database about them (what some call an "auth query" or passthrough
+  mode). If it does not let them through, everything else works and the store answers that it is
+  unavailable. The store sets nothing when it connects, only inside each transaction, so it works in
+  transaction mode. Across all the read roles, each function opens at most `DATABASE_POOL_MAX`
+  connections (ADR 0045), and they close by themselves after ten seconds without use. When that
+  limit is full, the next query waits its turn for up to ten seconds; if nobody releases a
+  connection, it fails as "the source could not be reached" and the log has "The store has no free
+  connections". A paused function keeps its idle connections until it wakes up, just like the app's.
+- **Backups.** There is no backup service: use the managed Postgres's own backups and the S3
+  storage's versioning. For a backup of your own in the same format as server mode, from any machine
+  with Docker:
 
   ```
-  DATABASE_URL=<cualquiera de las dos direcciones> APP_URL=https://bi.ejemplo.test \
-    pnpm -s --filter @mixto/web reset-link ana@ejemplo.test
+  docker run --rm -e PGPASSWORD=<password> -v "$PWD:/out" postgres:16.16-alpine \
+    pg_dump --format=custom --no-owner --no-privileges -h <direct server> -U <user> \
+    -d <database> -f /out/database.dump
   ```
 
-  Escribe solo el enlace, de un solo uso y con 30 minutos de vida. Detalle en la
-  [guía de instalación](../instalacion.md#cuando-nadie-puede-generar-el-enlace-el-comando-de-consola).
+  That file contains the entire database unencrypted: keep it where only whoever administers the
+  installation can read it.
+- **Recovering a password when nobody can do it from the screen.** There is no machine to log in to:
+  the console command runs from a machine with the code, with the installation's variables:
 
-## La dirección de quien pide
+  ```
+  DATABASE_URL=<either of the two addresses> APP_URL=https://bi.example.test \
+    pnpm -s --filter @mixto/web reset-link ana@example.test
+  ```
 
-En modo serverless la app **no arranca sin `CLIENT_IP_HEADER`**
-([ADR 0133](../adr/0133-nadie-sin-cuenta-frena-las-dos-entradas.md)). Va el nombre de la cabecera
-en que la plataforma pone la dirección de red de quien hace cada petición. Cada plataforma tiene la
-suya; búscala en su documentación. Tiene que ser una que la plataforma escribe ella misma en cada
-petición, encima de lo que mande el navegador: si deja pasar la que trae quien pide, cualquiera
-inventa una dirección por petición. Si la plataforma agrega direcciones a una lista (como hace
-`x-forwarded-for`), pon además en `TRUSTED_PROXIES` las de sus intermediarios.
+  It writes only the link, which works once and lives for 30 minutes. Details in the [installation
+guide](../instalacion.md#when-nobody-can-create-the-link-the-console-command).
 
-Sin esa dirección, una sola fuente, sin cuenta y sin conocer ningún correo, podía frenar a la vez
-las dos entradas de la instalación: llenar el tope de todos de la entrada con el proveedor y la
-fila de contraseñas de cada función. Con ella, cada dirección gasta solo lo suyo: 30
-intentos de entrada con contraseña, 20 vueltas fallidas del proveedor y 30 inicios del proveedor
-sin terminar cada 15 minutos (ver
-[El límite de peticiones](../instalacion.md#el-límite-de-peticiones)).
+## The requester's address
 
-Si una petición llega sin la cabecera (la plataforma no la puso), la entrada con el proveedor la
-cuenta junto con todas las que tampoco la traen, en un solo cupo, y el registro avisa con
-`auth.address_unresolved`. Si ves ese aviso seguido, la cabecera configurada no es la que pone la
-plataforma.
+In serverless mode the app **does not start without `CLIENT_IP_HEADER`** ([ADR
+0133](../adr/0133-nadie-sin-cuenta-frena-las-dos-entradas.md)). Its value is the name of the header
+in which the platform puts the network address of whoever makes each request. Each platform has its
+own; look it up in its documentation. It has to be one the platform itself writes on every request,
+over whatever the browser sends: if it lets through the one the requester sends, anyone can make up
+a different address for each request. If the platform appends addresses to a list (as
+`x-forwarded-for` does), also put its proxies' addresses in `TRUSTED_PROXIES`.
 
-**Si ya tienes una instalación en modo serverless y actualizas a esta versión:** pon
-`CLIENT_IP_HEADER` en las variables del proyecto **antes** de publicar. Sin ella la función nueva
-no arranca: termina con código 1 y su registro dice
-`CLIENT_IP_HEADER is required when RUN_MODE=serverless`. No se pierde ni se cambia nada guardado; la
-versión anterior sigue atendiendo hasta que publiques una que arranque. Las sesiones abiertas
-siguen valiendo.
+Without that address, a single source, with no account and without knowing any email, could block
+both of the installation's sign-ins at once: by using up everyone's limit for provider sign-in and
+by filling each function's password queue. With it, each address uses up only its own quota: 30
+password sign-in attempts, 20 failed provider callbacks and 30 unfinished provider starts every 15
+minutes (see [Rate limits](../instalacion.md#rate-limits)).
 
-## Qué comprueba la app al arrancar
+If a request arrives without the header (the platform did not set it), provider sign-in counts it
+together with all the others that lack it, in a single quota, and the log reports
+`auth.address_unresolved`. If you see that notice often, the configured header is not the one the
+platform sets.
 
-Antes que nada, la configuración: si falta una variable o una combinación no sirve en este modo
-(`CLIENT_IP_HEADER` vacía, archivos en disco, caché en memoria), la función termina con código 1 y
-el registro nombra la variable.
+**If you already have an installation in serverless mode and are upgrading to this version:** set
+`CLIENT_IP_HEADER` in the project's variables **before** publishing. Without it the new function
+does not start: it exits with code 1 and its log says
+`CLIENT_IP_HEADER is required when RUN_MODE=serverless`. Nothing saved is lost or changed; the
+previous version keeps serving until you publish one that starts. Open sessions remain valid.
 
-En modo serverless la app no migra (lo hace quien publica, paso 4), así que al nacer cada función
-**compara el diario de la base con las migraciones que trae su versión**
-([ADR 0065](../adr/0065-la-app-serverless-compara-la-base-al-arrancar.md)). Si no calzan, la
-función termina con código 1 y escribe en su registro el mismo error que da `db:migrate`; no
-atiende ninguna petición. No calzan cuando:
+## What the app checks when it starts
 
-- la base trae una migración que esta versión no tiene (la migró una versión más nueva);
-- una migración ya aplicada tiene otro SQL que su archivo (se editó);
-- falta aplicar una migración de esta versión: **no corriste `db:migrate` antes de publicar**;
-- la base no se migró nunca.
+First of all, the configuration: if a variable is missing or a combination does not work in this
+mode (empty `CLIENT_IP_HEADER`, files on disk, in-memory cache), the function exits with code 1 and
+the log names the variable.
 
-También termina si no puede comprobar: la base no contesta, la clave no vale, o la construcción no
-trae las migraciones. El mensaje no lleva la dirección de la base ni claves; solo un código corto
-(`ECONNREFUSED`, `28P01`, `TIMEOUT`). La plataforma ve una función que muere al arrancar, y quien
-visita ve el error de la plataforma, no uno de Mixto Lab: el texto claro está en el registro de la
-función.
+In serverless mode the app does not migrate (whoever publishes does, step 4), so when each function
+is born it **compares the database's journal with the migrations its version includes** ([ADR
+0065](../adr/0065-la-app-serverless-compara-la-base-al-arrancar.md)). If they do not match, the
+function exits with code 1 and writes to its log the same error `db:migrate` gives; it serves no
+request. They do not match when:
 
-La comprobación espera a la base **10 segundos como máximo**, entre conectar y leer. Si la base
-recibe la conexión y no contesta (un intermediario trabado, una base que está despertando), la
-función termina con `TIMEOUT` en vez de quedarse esperando sin decir nada. Con una base que tarda
-más que eso en despertar, la primera función muere y la siguiente la encuentra despierta.
+- the database has a migration this version does not have (a newer version migrated it);
+- an already applied migration has different SQL from its file (it was edited);
+- a migration of this version has not been applied: **you did not run `db:migrate` before
+  publishing**;
+- the database was never migrated.
 
-Lo que hace la comprobación: una sola lectura del diario por el intermediario de conexiones. No
-toma el turno de migrar, no escribe y no crea nada. Lo que no hace: si la base cambia **después**
-de que una función nació (alguien migra mientras esa función sigue viva), esa función no vuelve a
-comparar. Por eso el paso 4 pide sacar de servicio la versión anterior entera antes de migrar.
+It also exits if it cannot check: the database does not answer, the password is wrong, or the build
+does not include the migrations. The message does not contain the database's address or passwords,
+only a short code (`ECONNREFUSED`, `28P01`, `TIMEOUT`). The platform sees a function that dies on
+start, and visitors see the platform's error, not a Mixto Lab one: the clear text is in the
+function's log.
 
-La construcción lleva las migraciones junto a la app (`packages/db/drizzle` dentro de la salida).
-Si tu plataforma arma la app de otra forma y no las trae, la función no arranca y lo dice.
+The check waits for the database for **10 seconds at most**, between connecting and reading. If the
+database accepts the connection and does not answer (a stuck pooler, a database that is waking up),
+the function exits with `TIMEOUT` instead of waiting silently. With a database that takes longer
+than that to wake up, the first function dies and the next one finds it awake.
 
-## Volver a la versión anterior
+What the check does: a single read of the journal through the connection pooler. It does not take
+the migration turn, does not write and creates nothing. What it does not do: if the database changes
+**after** a function was born (someone migrates while that function is still alive), that function
+does not compare again. That is why step 4 asks you to take the whole previous version out of
+service before migrating.
 
-Las migraciones solo van hacia adelante, y lo que la versión nueva guardó queda en su formato: la
-versión anterior no lo abre. Volver atrás es **restaurar el respaldo de la base de antes de
-migrar** y recién entonces publicar la versión anterior. No hay opción para saltarse la
-comprobación ([ADR 0061](../adr/0061-comparar-las-huellas-de-las-migraciones-aplicadas.md)).
+The build carries the migrations along with the app (`packages/db/drizzle` inside the output). If
+your platform packages the app differently and leaves them out, the function does not start and says
+so.
 
-Si solo vuelves a publicar la versión anterior (una que ya trae esta comprobación; las anteriores a
-ella no la tienen), la app **no arranca**: al nacer cada función
-compara la base con las migraciones que trae su versión (ver "Qué comprueba la app al arrancar",
-más arriba), ve que la base trae una migración que esa versión no tiene, escribe el error en el
-registro de la función y termina. No atiende ninguna petición y no escribe nada en la base. Aun
-así, no lo uses como vuelta atrás: el paso de migrar sigue siendo lo que lo dice antes de publicar
-(`db:migrate` termina con error, nombra la migración y no aplica nada).
+## Going back to the previous version
 
-El recorrido, probado contra un Postgres de prueba con estas mismas órdenes:
+Migrations only go forward, and what the new version saved stays in its format: the previous version
+cannot open it. Going back means **restoring the database backup from before the migration** and
+only then publishing the previous version. There is no option to skip the check ([ADR
+0061](../adr/0061-comparar-las-huellas-de-las-migraciones-aplicadas.md)).
 
-1. **Antes de migrar a la versión nueva, un respaldo.** El del Postgres administrado, o uno propio
-   con la orden de "Respaldos", más arriba (`pg_dump --format=custom --no-owner --no-privileges`).
-2. **Para volver, deja de escribir en la base.** Lo que se guarde desde aquí se pierde: saca la
-   app de servicio como lo permita la plataforma.
-3. **Restaura el respaldo en una base vacía.** Una base nueva, o la misma después de borrarla y
-   crearla de nuevo. Con un respaldo propio:
+If you only publish the previous version again (one that already includes this check; the ones
+before it do not), the app **does not start**: when each function is born it compares the database
+with the migrations its version includes (see "What the app checks when it starts" above), sees that
+the database has a migration that version does not have, writes the error to the function's log and
+exits. It serves no request and writes nothing to the database. Even so, do not use it as a way of
+going back: the migration step is still what tells you before publishing (`db:migrate` ends with an
+error, names the migration and applies nothing).
+
+The procedure, tested against a test Postgres with these same commands:
+
+1. **Before migrating to the new version, a backup.** The managed Postgres's, or one of your own
+   with the command in "Backups" above (`pg_dump --format=custom --no-owner --no-privileges`).
+2. **To go back, stop writing to the database.** Whatever is saved from here on is lost: take the
+   app out of service in whatever way the platform allows.
+3. **Restore the backup into an empty database.** A new database, or the same one after dropping it
+   and creating it again. With a backup of your own:
 
    ```
-   docker run --rm -e PGPASSWORD=<clave> -v "$PWD:/in" postgres:16.16-alpine \
-     pg_restore --exit-on-error --no-owner --no-privileges -h <servidor directo> -U <usuario> \
-     -d <base vacía> /in/database.dump
+   docker run --rm -e PGPASSWORD=<password> -v "$PWD:/in" postgres:16.16-alpine \
+     pg_restore --exit-on-error --no-owner --no-privileges -h <direct server> -U <user> \
+     -d <empty database> /in/database.dump
    ```
 
-   No restaures encima de la base que dejó la versión nueva. Así como está la orden,
-   `pg_restore` se niega, porque ya existe lo que quiere crear (`schema "drizzle" already
-   exists`). Y forzarlo con `--clean` es peor: quedan las tablas que creó la versión nueva junto
-   a un diario que dice que no se aplicaron, y el paso 4 pasa igual, sin notarlo.
-4. **Corre la migración de la versión anterior, con su código y la dirección directa:**
+   Do not restore on top of the database the new version left. As the command stands, `pg_restore`
+   refuses, because what it wants to create already exists (`schema "drizzle" already exists`). And
+   forcing it with `--clean` is worse: the tables the new version created remain, next to a journal
+   that says they were not applied, and step 4 passes anyway, without noticing.
+4. **Run the previous version's migration, with its code and the direct address:**
 
    ```
-   DATABASE_URL=<dirección directa> pnpm --filter @mixto/db db:migrate
+   DATABASE_URL=<direct address> pnpm --filter @mixto/db db:migrate
    ```
 
-   Tiene que terminar bien (`db.migrated`). Si se niega, la base no es la del respaldo: no
-   publiques.
-5. **Recién entonces publica la versión anterior**, con `DATABASE_URL` apuntando a esa base si es
-   una nueva.
+   It has to finish successfully (`db.migrated`). If it refuses, the database is not the one from
+   the backup: do not publish.
+5. **Only then publish the previous version**, with `DATABASE_URL` pointing to that database if it
+   is a new one.
 
-Se pierde lo que se guardó entre la migración y la vuelta atrás. Los archivos no van en el
-respaldo de la base: para ellos está el versionado del almacenamiento S3.
+Whatever was saved between the migration and going back is lost. Files are not in the database
+backup: the S3 storage's versioning covers them.
 
-Lo que no se probó: restaurar con el respaldo del Postgres administrado, que depende de cada
-plataforma. Vale lo mismo: la base tiene que quedar como estaba antes de migrar, y el paso 4 lo
-confirma.
+What has not been tested: restoring with the managed Postgres's own backup, which depends on each
+platform. The same applies: the database has to end up as it was before migrating, and step 4
+confirms it.

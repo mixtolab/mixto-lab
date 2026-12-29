@@ -55,7 +55,7 @@ describe("del manifiesto al formulario", () => {
           label: { en: "Mode", es: "Modo" },
           options: [
             { value: "a", label: { en: "Alpha", es: "Alfa" } },
-            { value: "b", label: { en: "Beta", es: "Beta" } },
+            { value: "b", label: { en: "Beta", es: "Beta" }, unencrypted: true },
           ],
         },
         {
@@ -90,6 +90,14 @@ describe("del manifiesto al formulario", () => {
     const shown = (values: FormValues) => visibleFields(def.fields, values).map((f) => f.key);
     expect(shown(initialValues(def.fields))).not.toContain("extra");
     expect(shown({ mode: "b" })).toContain("extra");
+  });
+
+  it("lleva a la pantalla qué opción deja la conexión sin cifrar, y solo esa", () => {
+    const { fields } = toFormDefinition(manifest, "es");
+    expect(fields.find((f) => f.key === "mode")?.options).toEqual([
+      { value: "a", label: "Alfa" },
+      { value: "b", label: "Beta", unencrypted: true },
+    ]);
   });
 
   it("un secreto de varias líneas sin tope declarado lleva el que aplica el servidor", () => {
@@ -245,6 +253,27 @@ describe("los conectores instalados en la app", () => {
         for (const f of upload?.fields ?? []) expect(f.label.length).toBeGreaterThan(0);
       }
     }
+  });
+
+  it("todo el que deja elegir no cifrar declara cuál de sus opciones lo hace (ADR 0286)", () => {
+    const declaring = getConnectorRegistry()
+      .list()
+      .filter((installed) =>
+        toFormDefinition(installed, "es").fields.some((field) =>
+          field.options.some((option) => option.unencrypted),
+        ),
+      )
+      .map((installed) => installed.id);
+    const offering = getConnectorRegistry()
+      .list()
+      .filter((installed) =>
+        toFormDefinition(installed, "es").fields.some((field) =>
+          field.options.some((option) => /sin cifrar|no cifrar/i.test(option.label)),
+        ),
+      )
+      .map((installed) => installed.id);
+    expect(offering.length).toBeGreaterThan(0);
+    expect(declaring).toEqual(offering);
   });
 
   it("la pantalla de recursos sale del manifiesto: la tiene el conector que carga recursos por sus opciones, y nadie más", () => {

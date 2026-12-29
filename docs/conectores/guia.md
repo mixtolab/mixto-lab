@@ -1,880 +1,928 @@
-# Cómo escribir un conector
+# How to write a connector
 
-Esta guía es para quien va a sumar una fuente de datos a Mixto Lab sin haber escrito el contrato del
-conector. Con ella y la plantilla se llega a un conector que pasa la suite de conformidad sin tocar
-el núcleo. Todos los ejemplos usan fuentes y datos inventados.
+This guide is for anyone who wants to add a data source to Mixto Lab without having written the
+connector contract. With it and the template you get to a connector that passes the conformance
+suite without touching the core. All the examples use made-up sources and data.
 
-Lo que cambia fuera de la carpeta de tu conector está medido y nombrado en la
-sección [Qué archivos cambian fuera de tu carpeta](#4-qué-archivos-cambian-fuera-de-tu-carpeta). Lo
-que el contrato no dice todavía está en [Lo que el contrato todavía no dice](#7-lo-que-el-contrato-todavía-no-dice).
+What changes outside your connector's folder is measured and named in the section [Which files
+change outside your folder](#4-which-files-change-outside-your-folder). What the contract does not
+say yet is in [What the contract does not say yet](#7-what-the-contract-does-not-say-yet).
 
-El contrato va en su versión 3 (ADR 0100, 22-nov-2026): una subida dice cuáles de sus extensiones
-son texto y en qué codificaciones (ver
-[`tabular` con contenido subido](#tabular-con-contenido-subido-archivos)). Lo que cambió de la 1 a
-la 2 está resumido en [Lo que cerró la segunda ronda](#lo-que-cerró-la-segunda-ronda), y de la 2 a
-la 3 en [Lo que cerró la versión 3](#lo-que-cerró-la-versión-3).
+The contract is at version 3 (ADR 0100, 22 November 2026): an upload says which of its extensions
+are text and in which encodings (see [`tabular` with uploaded
+content](#tabular-with-uploaded-content-files)). What changed from 1 to 2 is summarized in [What the
+second round closed](#what-the-second-round-closed), and from 2 to 3 in [What version 3
+closed](#what-version-3-closed).
 
-Desde el 22-nov-2026 (ADR 0106), sin cambiar de versión, los límites de cada llamado llegan
-revisados: un límite que no es un número finito y mayor que 0 no llega nunca a tu conector (paso 3,
-regla 8, y [Los límites llegan revisados](#los-límites-llegan-revisados)).
+Since 22 November 2026 (ADR 0106), without a version change, the limits of each call arrive already
+checked: a limit that is not a finite number greater than 0 never reaches your connector (step 3,
+rule 8, and [Limits arrive already checked](#limits-arrive-already-checked)).
 
-## 1. Qué es un conector
+Some names in the repo are still in Spanish. The ones you will meet here: `plantilla` is "template",
+`imagen` is "image", `caso` is "case", `fuente-simulada` is "simulated source", `verificacion` is
+"verification" and `guia` is "guide".
 
-Un conector es un paquete del repo (`packages/connector-<id>`) que le enseña a Mixto Lab a hablar con
-una fuente. El núcleo no sabe de ninguna fuente: lee el **manifiesto** del conector (un dato llano
-con sus campos, su dialecto, lo que sabe hacer) y le pide tres cosas:
+## 1. What a connector is
 
-| Qué                     | Para qué                                                                                                                        |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `test(datos, contexto)` | Probar una conexión. Devuelve un diagnóstico por pasos; un problema de la fuente no se lanza, va en el paso que falló.          |
-| `open(datos, contexto)` | Abrir una **sesión** contra la fuente.                                                                                          |
-| La sesión               | Los métodos que el manifiesto declara: `execute` o `read`, `introspect`, `estimate`, y los de trabajos largos. Siempre `close`. |
+A connector is a package in the repo (`packages/connector-<id>`) that teaches Mixto Lab to talk to a
+source. The core knows nothing about any source: it reads the connector's **manifest** (plain data
+with its fields, its dialect and what it can do) and asks it for three things:
 
-El conector no guarda nada entre sesiones y no ve nada de la app (ni la base, ni la caché, ni otras
-conexiones). Recibe los datos de la conexión ya validados contra sus campos, y un `contexto` con la
-señal de cancelación, la **puerta a la red** y el registro.
+| What                  | What for                                                                                                                        |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `test(data, context)` | Testing a connection. Returns a step-by-step diagnosis; a problem in the source is not thrown, it goes in the step that failed. |
+| `open(data, context)` | Opening a **session** against the source.                                                                                       |
+| The session           | The methods the manifest declares: `execute` or `read`, `introspect`, `estimate`, and the ones for long jobs. Always `close`.   |
 
-El contrato completo está en `packages/connectors/src/connector.ts` y `manifest.ts`, con su
-decisión en [ADR 0022](../adr/0022-contrato-del-conector.md) y su segunda ronda en
-[ADR 0066](../adr/0066-segunda-ronda-del-contrato-del-conector.md). La suite que comprueba un
-conector está en [ADR 0023](../adr/0023-suite-de-conformidad.md).
+The connector keeps nothing between sessions and sees nothing of the app (not the database, nor the
+cache, nor other connections). It receives the connection's data already validated against its
+fields, and a `context` with the cancellation signal, the **network gateway** and the log.
 
-### Las tres familias
+The complete contract is in `packages/connectors/src/connector.ts` and `manifest.ts`, with its
+decision in [ADR 0022](../adr/0022-contrato-del-conector.md) and its second round in [ADR
+0066](../adr/0066-segunda-ronda-del-contrato-del-conector.md). The suite that checks a connector is
+in [ADR 0023](../adr/0023-suite-de-conformidad.md).
 
-Se elige por **cómo se consulta** la fuente, no por su marca.
+### The three families
 
-| Familia (`family`) | La fuente…                                             | La sesión tiene                          | Ejemplo de referencia                                        |
-| ------------------ | ------------------------------------------------------ | ---------------------------------------- | ------------------------------------------------------------ |
-| `sql`              | ejecuta una consulta SQL                               | `execute(consulta, parámetros, límites)` | `packages/connector-postgres`, `packages/connector-bigquery` |
-| `tabular`          | entrega las filas de un recurso (tabla, hoja, archivo) | `read(recurso, opciones, límites)`       | `packages/connector-files`                                   |
-| `api`              | responde peticiones HTTP con datos                     | `read(recurso, opciones, límites)`       | `packages/connector-api`                                     |
+Choose by **how the source is queried**, not by its brand.
 
-`tabular` y `api` se escriben igual: cambia lo que lee `read`. La plantilla es de la familia
-`tabular`; la sección 5 dice qué cambia para `sql`.
+| Family (`family`) | The source…                                          | The session has                      | Reference example                                            |
+| ----------------- | ---------------------------------------------------- | ------------------------------------ | ------------------------------------------------------------ |
+| `sql`             | runs a SQL query                                     | `execute(query, parameters, limits)` | `packages/connector-postgres`, `packages/connector-bigquery` |
+| `tabular`         | delivers the rows of a resource (table, sheet, file) | `read(resource, options, limits)`    | `packages/connector-files`                                   |
+| `api`             | answers HTTP requests with data                      | `read(resource, options, limits)`    | `packages/connector-api`                                     |
 
-## 2. Antes de empezar
+`tabular` and `api` are written the same way: what changes is what `read` reads. The template
+belongs to the `tabular` family; section 5 says what changes for `sql`.
 
-Necesitas Node 24 y pnpm 10 (ver `README.md`), y haber corrido `pnpm install` en la raíz del repo.
-Para trabajar en tu conector (`pnpm --filter @mixto/connector-<id> test`, `pnpm conformance ...`)
-con una fuente simulada no necesitas Postgres ni contenedores. La corrida completa (`pnpm test`,
-`pnpm conformance:connectors`) sí: pide un Postgres de pruebas (`TEST_DATABASE_URL`) y un servicio
-S3 (`TEST_S3_*`), los mismos que usa el CI; ver `.github/workflows/ci.yml` para los valores. Todos
-los comandos de esta guía se corren desde la raíz del repo. La prueba de creación de la plantilla,
-que corre dentro de `pnpm test`, necesita además `git` y el almacén de pnpm lleno (corre
-`pnpm install --offline`).
+## 2. Before you start
 
-## 3. Receta, paso a paso
+You need Node 24 and pnpm 10 (see `README.md`), and to have run `pnpm install` at the root of the
+repo. To work on your connector (`pnpm --filter @mixto/connector-<id> test`, `pnpm conformance ...`)
+with a simulated source you need neither Postgres nor containers. The complete run (`pnpm test`,
+`pnpm conformance:connectors`) does: it asks for a test Postgres (`TEST_DATABASE_URL`) and an S3
+service (`TEST_S3_*`), the same ones CI uses; see `.github/workflows/ci.yml` for the values. All the
+commands in this guide are run from the root of the repo. The template's creation test, which runs
+inside `pnpm test`, also needs `git` and a full pnpm store (it runs `pnpm install --offline`).
 
-### Paso 1. Crear el paquete desde la plantilla
+## 3. Recipe, step by step
+
+### Step 1. Create the package from the template
 
 ```sh
-pnpm connector:new hojas-de-calculo      # el id: minúsculas, números y guiones
-pnpm install                             # enlaza el paquete, se lo suma a la app y actualiza pnpm-lock.yaml
-pnpm --filter @mixto/connector-hojas-de-calculo test
+pnpm connector:new spreadsheets   # the id: lowercase letters, numbers and hyphens
+pnpm install                      # links the package, adds it to the app and updates pnpm-lock.yaml
+pnpm --filter @mixto/connector-spreadsheets test
 ```
 
-Eso copia `packages/connector-plantilla` a `packages/connector-hojas-de-calculo` cambiando los
-nombres, y **pasa la suite tal como viene**, contra una fuente de mentira. Parte de ahí: cada
-cambio que hagas se prueba contra la misma suite, y la que falle te dice qué rompiste.
+That copies `packages/connector-plantilla` to `packages/connector-spreadsheets`, changing the names,
+and it **passes the suite as it comes**, against a fake source. Start from there: every change you
+make is tested against the same suite, and whichever check fails tells you what you broke.
 
-Qué trae el paquete (`src/`, y al lado `imagen/` y `package.json`):
+What the package contains (`src/`, and next to it `imagen/` and `package.json`):
 
-| Archivo                      | Qué es                                                                                                               | ¿Lo cambias?                                                                              |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `../imagen/caso.mjs`         | El caso que la prueba de la imagen del servidor le corre a tu conector (paso 9). Va fuera de `src/`                  | Sí, cuando el driver exista                                                               |
-| `../package.json`            | `mixto.factory`: la función que crea el conector (la app lo descubre por ahí, paso 8); `mixto.conformance`: su arnés | No, salvo que renombres la función                                                        |
-| `manifest.ts`                | Lo que el conector declara de sí mismo                                                                               | Sí, es lo primero                                                                         |
-| `source.ts`                  | La costura: las dos interfaces (`SourceDriver`, `SourceLink`) que separan el contrato de tu fuente                   | Solo si cambia lo que le pides a la fuente (en `sql`, `scan` pasa a `execute`; sección 5) |
-| `driver.ts`                  | El código que habla con tu fuente real. Hoy es un `TODO`                                                             | **Sí, es el trabajo**                                                                     |
-| `connector.ts`               | Cumple el contrato sobre el driver: pasos de la prueba, sesión, lotes, límites                                       | Poco (en `sql`, la sesión pasa de `read` a `execute`)                                     |
-| `testing/fake-source.ts`     | La fuente de mentira con la que pasa hoy                                                                             | Se reemplaza                                                                              |
-| `testing/harness.ts`         | El arnés: cómo la suite levanta tu fuente de prueba                                                                  | Sí                                                                                        |
-| `index.ts`                   | Lo que exporta el paquete, para la app y las pruebas                                                                 | Solo si quitas o sumas algo que exporta (al quitar `resource`, el compilador lo marca)    |
-| `conformance.test.ts`        | La prueba que corre la suite en `pnpm test`; exige que pasen las comprobaciones que tu manifiesto hace obligatorias  | No: la lista sale del manifiesto y sirve a cualquier familia (paso 5)                     |
-| `testing/required-checks.ts` | Qué comprobaciones tiene que pasar tu conector según su manifiesto; lo usa `conformance.test.ts`                     | No                                                                                        |
+| File                         | What it is                                                                                                                             | Do you change it?                                                                                  |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `../imagen/caso.mjs`         | The case that the server image test runs against your connector (step 9). It goes outside `src/`                                       | Yes, once the driver exists                                                                        |
+| `../package.json`            | `mixto.factory`: the function that creates the connector (the app discovers it through this, step 8); `mixto.conformance`: its harness | No, unless you rename the function                                                                 |
+| `manifest.ts`                | What the connector declares about itself                                                                                               | Yes, first of all                                                                                  |
+| `source.ts`                  | The seam: the two interfaces (`SourceDriver`, `SourceLink`) that separate the contract from your source                                | Only if what you ask of the source changes (in `sql`, `scan` becomes `execute`; section 5)         |
+| `driver.ts`                  | The code that talks to your real source. Today it is a `TODO`                                                                          | **Yes, this is the work**                                                                          |
+| `connector.ts`               | Fulfills the contract on top of the driver: test steps, session, batches, limits                                                       | Little (in `sql`, the session goes from `read` to `execute`)                                       |
+| `testing/fake-source.ts`     | The fake source it passes with today                                                                                                   | It gets replaced                                                                                   |
+| `testing/harness.ts`         | The harness: how the suite starts your test source                                                                                     | Yes                                                                                                |
+| `index.ts`                   | What the package exports, for the app and the tests                                                                                    | Only if you remove or add something it exports (when you remove `resource`, the compiler flags it) |
+| `conformance.test.ts`        | The test that runs the suite in `pnpm test`; it requires the checks your manifest makes mandatory to pass                              | No: the list comes from the manifest and works for any family (step 5)                             |
+| `testing/required-checks.ts` | Which checks your connector has to pass according to its manifest; `conformance.test.ts` uses it                                       | No                                                                                                 |
 
-### Paso 2. Declarar el conector (`manifest.ts`)
+### Step 2. Declare the connector (`manifest.ts`)
 
-- `id`: único, minúsculas y guiones. `contract: 3`. `version` del conector.
-- `name` (obligatorio) y `description` (opcional, y la galería la muestra) en **español e inglés**,
-  los dos. Los textos del conector van aquí, no en los archivos de idioma de la app: sumar un
-  conector no los toca. El generador deja un `TODO` en la descripción del manifiesto y en la de
-  `package.json`, y nada lo detecta: antes de dar el conector por listo, `grep -rn TODO
-  packages/connector-<id>`.
-- `config.fields`: los datos de la conexión. Cada campo es de una de cinco clases: `text`,
-  `secret`, `integer`, `boolean` o `select`. De esa lista salen el formulario, la validación, qué
-  se cifra y los tipos al compilar. **Todo lo que sea una credencial es `secret`**: se guarda
-  cifrado, no vuelve nunca a la pantalla y la suite lo busca en todo lo que el conector escribe.
-- `resource.fields` (familias `tabular` y `api`): las opciones de lo que se lee de un recurso.
-  `resource.upload` si el contenido lo sube una persona (un archivo): las extensiones que aceptas
-  y, sin valor por defecto, cuáles de ellas son texto y en qué codificaciones (sección 5).
-- `capabilities`: lo que sabe hacer. Declara solo lo que cumples; cada una exige su método en la
-  sesión y el compilador lo comprueba.
+- `id`: unique, lowercase letters and hyphens. `contract: 3`. The connector's `version`.
+- `name` (required) and `description` (optional, shown in the gallery) in **Spanish and English**,
+  both. The connector's texts go here, not in the app's language files: adding a connector does not
+  touch those. The generator leaves a `TODO` in the manifest's description and in the one in
+  `package.json`, and nothing detects it: before you call the connector ready, run
+  `grep -rn TODO packages/connector-<id>`.
+- `icon` (optional): an SVG as text. If you draw it with `currentColor`, the app only takes its shape
+  and paints it with the color of the theme, in light and dark: it is the way that is always seen. If
+  you use your own colors, they are kept as they are, and you check that they can be seen on both
+  backgrounds. Do not mix the two: everything would come out in one color.
+- `config.fields`: the connection's data. Each field is one of five kinds: `text`, `secret`,
+  `integer`, `boolean` or `select`. The form, the validation, what gets encrypted and the
+  compile-time types all come from that list. **Anything that is a credential is `secret`**: it is
+  saved encrypted, it never goes back to the screen, and the suite looks for it in everything the
+  connector writes. If an option of a `select` leaves the connection unencrypted, mark it with
+  `unencrypted: true`: the screen warns when someone picks it.
+  **A `text` field that is an address declares its form** with `format` (ADR 0295), and whatever does
+  not have it is rejected when a person types it, with an error that names the field and not the value:
 
-  | Capacidad                   | Promete                                                          | Método                              |
-  | --------------------------- | ---------------------------------------------------------------- | ----------------------------------- |
-  | `catalog`                   | Listar los recursos con sus columnas                             | `introspect`                        |
-  | `streaming`                 | Entregar sin tener todo el resultado en memoria                  | (el protocolo de lotes)             |
-  | `cancel`                    | Al cancelar, la fuente **deja de trabajar** (no solo el cliente) | (la señal)                          |
-  | `estimate` (`sql`)          | Decir el costo sin ejecutar                                      | `estimate`                          |
-  | `read_only_session` (`sql`) | La sesión rechaza lo que no es lectura, y lo decide la fuente    | (ver abajo)                         |
-  | `async_jobs` (`sql`)        | Lanzar una consulta y recogerla después, desde otra sesión       | `start`, `check`, `collect`, `stop` |
+  | `format`      | Accepts                                                                               |
+  | ------------- | ------------------------------------------------------------------------------------- |
+  | `server`      | The name of one server, or its IP. The port has its own field                         |
+  | `servers`     | One or more servers separated by commas, each with its port if it needs one           |
+  | `web_address` | `https://` or `http://`, a server, its port and a path; no user, password, `?` or `#` |
 
-  `read_only_session` promete el efecto: aunque la credencial pueda escribir, la sesión
-  rechaza, sin ejecutarla, toda sentencia que no sea de lectura. Quien decide qué es una lectura
-  es **la fuente**, de una de dos formas: abre la sesión en modo de solo lectura (Postgres), o
-  clasifica cada sentencia antes de ejecutarla y tu conector rechaza la que no es lectura y la
-  que la fuente no clasificó (la bodega). **Un filtro tuyo que lee el texto de la consulta no
-  cuenta**: no la declares por eso. La suite no distingue una cosa de la otra, así que lo mira
-  quien revisa tu conector.
+  It is only for `config.fields`. An address already saved is read without that check, so your
+  connector still checks what it receives. The suite fails if a field gets a web address in the test
+  data and does not say so.
+- `resource.fields` (`tabular` and `api` families): the options for what is read from a resource.
+  `resource.upload` if a person uploads the content (a file): the extensions you accept and, with no
+  default, which of them are text and in which encodings (section 5).
+- `capabilities`: what it can do. Declare only what you fulfill; each one requires its method in the
+  session, and the compiler checks it.
 
-- `requirements`: lo que exige de la instalación. Son cuatro: `outbound_network` (salir a la
-  red), `native_binaries` (correr programas compilados para la máquina), `local_disk` (un disco
-  donde escribir archivos temporales) y `local_files` (leer archivos del servidor donde corre la
-  instalación). Si llegas a la fuente por la red, declara `outbound_network`: es el único que la
-  suite comprueba (falla si lo usas sin declararlo); los otros tres los declaras tú. Una fuente
-  local, como un archivo del servidor, declara `local_files` y no `outbound_network` (ver
-  [Una fuente sin red ni credencial](#una-fuente-sin-red-ni-credencial)).
-- **Si cambias `config.fields`**, otros tres archivos tienen que seguirte: el tipo `Connection` de
-  `source.ts` sale de los campos, así que el compilador marca lo que falta; `testing/fake-source.ts`
-  (lo que lee de `config`) y `testing/harness.ts` (los datos de las cuentas de prueba).
-- `settingsVersion`: la versión de lo que se guarda de tu conector. **Si cambias los campos de la
-  conexión, súbela y escribe la conversión** de la versión anterior en `upgrades` (hay un ejemplo
-  comentado en `connector.ts`). Sin la conversión, el conector no se registra. Añade además en el
-  arnés un ejemplo guardado por la versión vieja (`storedExamples`, con el ejemplo comentado en
-  `testing/harness.ts`), o la suite no puede saber si la conversión funciona. Esto vale desde
-  que alguien guardó una conexión con tu conector, no mientras lo armas: al partir de la
-  plantilla, cambiar sus campos de ejemplo no pide subir la versión (queda en 1).
+  | Capability                  | Promises                                                                   | Method                              |
+  | --------------------------- | -------------------------------------------------------------------------- | ----------------------------------- |
+  | `catalog`                   | Listing the resources with their columns                                   | `introspect`                        |
+  | `streaming`                 | Delivering without holding the whole result in memory                      | (the batch protocol)                |
+  | `cancel`                    | On cancelling, the source **stops working** (not just the client)          | (the signal)                        |
+  | `estimate` (`sql`)          | Saying the cost without running                                            | `estimate`                          |
+  | `read_only_session` (`sql`) | The session rejects anything that is not a read, and the source decides it | (see below)                         |
+  | `async_jobs` (`sql`)        | Launching a query and collecting it later, from another session            | `start`, `check`, `collect`, `stop` |
 
-### Paso 3. Escribir el driver (`driver.ts`)
+  `read_only_session` promises the effect: even if the credential can write, the session rejects,
+  without running it, every statement that is not a read. What decides what counts as a read is
+  **the source**, in one of two ways: it opens the session in read-only mode (Postgres), or it
+  classifies each statement before running it and your connector rejects the ones that are not reads
+  and the ones the source did not classify (the data warehouse). **A filter of yours that reads the
+  query's text does not count**: do not declare the capability because of one. The suite cannot tell
+  one from the other, so whoever reviews your connector looks at it.
 
-Es el único archivo que habla con tu fuente. Implementa dos funciones y una conexión:
+- `requiresReadOnlyCredential: true` (optional): your connector does not query with an account that
+  can write, nor with one it could not check. It is for a source with no way to open a read-only
+  session, and it does not go together with `read_only_session`. The connection test says so, and the
+  suite checks it both ways: if you declare it, your connector must reject the `writer` and
+  `partialWriter` accounts; if you do not, it must be able to read with them.
+
+- `requirements`: what it demands of the installation. There are four: `outbound_network` (going out
+  to the network), `native_binaries` (running programs compiled for the machine), `local_disk` (a
+  disk for writing temporary files) and `local_files` (reading files on the server where the
+  installation runs). If you reach the source over the network, declare `outbound_network`: it is
+  the only one the suite checks (it fails if you use it without declaring it); the other three are
+  on your word. A local source, such as a file on the server, declares `local_files` and not
+  `outbound_network` (see [A source with no network or
+credential](#a-source-with-no-network-or-credential)).
+- **If you change `config.fields`**, three other files have to follow: the `Connection` type in
+  `source.ts` comes from the fields, so the compiler flags what is missing; `testing/fake-source.ts`
+  (what it reads from `config`) and `testing/harness.ts` (the test accounts' data).
+- `settingsVersion`: the version of what is saved about your connector. **If you change the
+  connection's fields, raise it and write the conversion** from the previous version in `upgrades`
+  (there is a commented example in `connector.ts`). Without the conversion, the connector is not
+  registered. Also add to the harness an example saved by the old version (`storedExamples`, with
+  the commented example in `testing/harness.ts`), or the suite cannot know whether the conversion
+  works. This applies once someone has saved a connection with your connector, not while you are
+  building it: when you start from the template, changing its example fields does not require
+  raising the version (it stays at 1).
+
+### Step 3. Write the driver (`driver.ts`)
+
+It is the only file that talks to your source. It implements two functions and a connection:
 
 ```ts
-export const miDriver: SourceDriver = {
+export const myDriver: SourceDriver = {
   resolve(config, context) {
-    /* a dónde conectarse: context.network.endpoint(...) */
+    /* where to connect: context.network.endpoint(...) */
   },
   connect(endpoint, config, context) {
-    /* abre la conexión y devuelve un SourceLink */
+    /* opens the connection and returns a SourceLink */
   },
 };
 ```
 
-Un `SourceLink` tiene `authenticate`, `checkRead`, `detectWrite`, `version`, `catalog`, `scan` y
-`close`. Con `resolve` y `connect` del driver, arman los cinco pasos de la prueba de conexión, en
-este orden: `resolve`, `connect`, `authenticate`, `read` (`checkRead`) y `write_check`
-(`detectWrite`). Un conector informa solo los pasos que le aplican: una fuente local no tiene
-`resolve` (su driver entrega `open` en vez de `resolve` y `connect`), y una sin credencial no
-tiene `authenticate` (su `SourceLink` no lo trae).
+A `SourceLink` has `authenticate`, `checkRead`, `detectWrite`, `version`, `catalog`, `scan` and
+`close`. Together with the driver's `resolve` and `connect`, they make up the five steps of the
+connection test, in this order: `resolve`, `connect`, `authenticate`, `read` (`checkRead`) and
+`write_check` (`detectWrite`). A connector reports only the steps that apply to it: a local source
+has no `resolve` (its driver provides `open` instead of `resolve` and `connect`), and one without a
+credential has no `authenticate` (its `SourceLink` does not include it).
 
-`detectWrite` dice si la credencial puede escribir. **`not_detected` es una revisión completa**:
-dilo solo si miraste todo lo que tu fuente deja mirar y no encontraste ningún permiso de
-escritura. Si miraste una parte (la primera tabla, las primeras cien) y ahí no había, o no hay
-forma de saberlo, devuelve `unknown`. Con un solo permiso que encuentres, `detected`.
+`detectWrite` says whether the credential can write. **`not_detected` means a complete check**: say
+it only if you looked at everything your source lets you look at and found no write permission. If
+you looked at a part (the first table, the first hundred) and there was none there, or there is no
+way to know, return `unknown`. With a single permission found, `detected`.
 
-Reglas que **no se negocian** (la suite o `pnpm lint` las comprueban):
+Rules that are **not negotiable** (the suite or `pnpm lint` checks them):
 
-1. **La red.** Nunca abras una conexión por tu cuenta. El destino sale de
-   `context.network.endpoint({ host, port })`, que lo revisa (destinos internos, de metadatos) y es
-   el punto donde se suma un túnel; un servicio HTTP usa `context.network.fetch`. Importar `net`,
-   `tls`, `http`, `https`, `dns`, `undici` o llamar al `fetch` global en el código del conector es
-   un error de `pnpm lint` (regla 5). Los archivos de `src/testing/` y las pruebas están exentos.
-2. **Los errores.** Todo problema de la fuente se lanza como `SourceError(clase, mensajeFijo, {
-   sourceMessage })`. Hay siete clases:
+1. **The network.** Never open a connection on your own. The destination comes from
+   `context.network.endpoint({ host, port })`, which checks it (internal and metadata destinations)
+   and is the point where a tunnel can be added; an HTTP service uses `context.network.fetch`.
+   Importing `net`, `tls`, `http`, `https`, `dns`, `undici` or calling the global `fetch` in the
+   connector's code is a `pnpm lint` error (rule 5). The files in `src/testing/` and the tests are
+   exempt.
+2. **Errors.** Every problem in the source is thrown as
+   `SourceError(class, fixedMessage, { sourceMessage })`. There are seven classes:
 
-   | Clase            | Cuándo                                                                                      |
-   | ---------------- | ------------------------------------------------------------------------------------------- |
-   | `configuration`  | Los datos o lo pedido están mal: un recurso que no existe, un destino no permitido          |
-   | `authentication` | La credencial es mala                                                                       |
-   | `permission`     | La credencial entra pero no puede leer (o la sesión es de solo lectura y se pidió escribir) |
-   | `syntax`         | La consulta está mal escrita (familia `sql`)                                                |
-   | `limit_exceeded` | La fuente cortó por un límite suyo                                                          |
-   | `timeout`        | La fuente tardó de más                                                                      |
-   | `unavailable`    | No se llega a la fuente                                                                     |
+   | Class            | When                                                                                                |
+   | ---------------- | --------------------------------------------------------------------------------------------------- |
+   | `configuration`  | The data or the request is wrong: a resource that does not exist, a destination that is not allowed |
+   | `authentication` | The credential is bad                                                                               |
+   | `permission`     | The credential gets in but cannot read (or the session is read-only and a write was requested)      |
+   | `syntax`         | The query is badly written (`sql` family)                                                           |
+   | `limit_exceeded` | The source cut it off because of a limit of its own                                                 |
+   | `timeout`        | The source took too long                                                                            |
+   | `unavailable`    | The source cannot be reached                                                                        |
 
-   Si el problema se arregla en la fuente y sabes cómo, el error puede llevar `help`: un texto en
-   cada idioma y, si sirven, órdenes para copiar. La pantalla lo muestra en lugar del texto
-   general de la clase, a quien administra (ADR 0234).
+   If the problem is fixed at the source and you know how, the error can carry `help`: a text in
+   each language and, if useful, commands to copy. The screen shows it, instead of the class's
+   general text, to whoever manages the connection (ADR 0234).
 
-   El **mensaje fijo** (en inglés) sale por la API a cualquiera que reciba el error: nunca nombra
-   tablas, columnas ni valores. El mensaje original de la fuente va aparte en `sourceMessage`, y
-   solo lo ve quien administra. Lo que lances que no sea un `SourceError` se trata como falla del
-   conector y sale como error interno.
-3. **Los secretos.** Nunca los escribas en un error, ni en el registro, ni en lo que devuelves.
-4. **Los tipos.** Cada columna tiene uno de diez tipos comunes (`text`, `integer`, `decimal`,
-   `float`, `boolean`, `date`, `datetime`, `time`, `json`, `binary`), y cada uno viaja de **una
-   sola forma** (los enteros grandes y los decimales como texto, los instantes en UTC con `Z`...).
-   No conviertas a mano: `createRowEncoder(columnas)` convierte una fila cruda de tu librería, y
-   lo que un tipo no puede representar (NaN, años fuera de 0001–9999) llega como nulo; un valor que
-   la fuente entrega bien no (`24:00:00`, ver abajo), y una hora que no existe es un error.
-   Traduce el
-   tipo de la fuente al común en tu `catalog` y en `scan`; el tipo original va en `sourceType`.
-   Lo que acepta `createRowEncoder` de la librería, por tipo (el detalle, en `toCommonValue`, de
-   `packages/connectors/src/values.ts`): `text`, solo texto; `integer`, entero exacto, `bigint` o
-   texto de dígitos; `decimal`, texto, `bigint` o número; `float`, número, `bigint` o texto
-   numérico; `boolean`, solo `true` o `false` (si tu fuente guarda 0 y 1, conviértelo antes);
-   `date`, texto `AAAA-MM-DD` (no un `Date`); `datetime`, texto con fecha y hora, con o sin zona,
-   o un `Date`; `time`, texto `HH:mm[:ss[.fracción]]`; `json`, cualquier valor JSON (si tu fuente
-   lo guarda como texto, pásalo antes por `JSON.parse`: un texto es un texto); `binary`, bytes o
-   base64.
-   **El fin del día y el segundo intercalar** (decisión del equipo del 21-nov-2026, ADR 0066 punto
-   10): como Postgres, un `time` acepta `24:00:00` (el fin del día, el mayor de los `time`) y el
-   segundo 60 pasa al minuto siguiente, con su fracción (`23:59:60` queda `24:00:00` y
-   `12:00:60.5`, `12:01:00.5`). Un `datetime` con `24:00:00` o con segundo 60, con zona o sin
-   ella, llega en el día o el minuto siguiente: el mismo instante. La hora escrita no pasa de
-   `24:00:00`: `24:00:00.5`, `23:59:60.5`, `25:00:00` o `10:61:00` son un error, como en
-   Postgres, y nunca un nulo: `createRowEncoder` lanza el error interno y la consulta falla. Si
-   tu fuente tiene horas más anchas que un día (una duración), declara esa columna como `text`.
-   No normalices a mano: pasa las horas tal cual por `createRowEncoder`. Si tu fuente no admite
-   `24:00:00` en un parámetro `time`, el error de la fuente se ve: no se cambia el valor en
-   silencio.
-5. **Cancelar.** Cada llamado trae `call.signal`. Si se activa, termina pronto (con cualquier
-   error) y suelta lo que tenías tomado. Con la capacidad `cancel`, además la fuente deja de
-   trabajar. Mira también si la señal **ya viene cancelada** al empezar.
-6. **Los lotes.** El resultado se entrega por lotes con al menos una fila, ninguno más grande que
-   `maxBatchRows`, `null` al final y de nuevo después, y nunca menos filas que `maxRows` (el motor
-   cuenta; tú no cortas antes). `connector.ts` ya lo hace por ti a partir de las filas de `scan`.
-7. **Las opciones de `read`.** Llegan validadas contra `resource.fields` y con sus valores por
-   defecto: lo hace el contrato antes de llamar a tu `read`. Con opciones que no calzan (un entero
-   en 0 donde el mínimo es 1, un 1,5, una clave que no declaraste), tu `read` ni siquiera se
-   llama. No las revises de nuevo; revisa solo lo que una lista de campos no puede decir.
-8. **Los límites.** `request.limits` (en `execute`, `read`, `start` y `collect`) y
-   `maxResources` (en `introspect`) llegan revisados: cada uno es un número finito y mayor que 0.
-   Un `NaN`, un infinito, un 0, un negativo o algo que no es un número se rechaza antes, y tu
-   método ni siquiera se llama (ADR 0106). Te llega una copia congelada con solo los límites del
-   contrato. No hace falta revisarlos de nuevo. Lo que sí puede llegar es una fracción o un número
-   muy grande: si tu fuente pide un entero, o tiene un máximo (un plazo de un temporizador, un
-   tamaño de página), redondea o recorta tú, como hace Postgres con su plazo.
+   The **fixed message** (in English) goes out through the API to anyone who receives the error: it
+   never names tables, columns or values. The source's original message goes separately in
+   `sourceMessage`, and only whoever manages the connection sees it. Anything you throw that is not
+   a `SourceError` is treated as a failure of the connector and comes out as an internal error.
+3. **Secrets.** Never write them in an error, in the log or in what you return.
+4. **Types.** Each column has one of ten common types (`text`, `integer`, `decimal`, `float`,
+   `boolean`, `date`, `datetime`, `time`, `json`, `binary`), and each one travels in **a single
+   form** (large integers and decimals as text, instants in UTC with `Z`...). Do not convert by
+   hand: `createRowEncoder(columns)` converts a raw row from your library. What a type cannot
+   represent (NaN, years outside 0001–9999) arrives as null; a value the source delivers correctly
+   does not (`24:00:00`, see below), and a time that does not exist is an error. Translate the
+   source's type to the common one in your `catalog` and in `scan`; the original type goes in
+   `sourceType`. What `createRowEncoder` accepts from the library, by type (the details are in
+   `toCommonValue`, in `packages/connectors/src/values.ts`): `text`, only text; `integer`, an exact
+   integer, a `bigint` or text made of digits; `decimal`, text, a `bigint` or a number; `float`, a
+   number, a `bigint` or numeric text; `boolean`, only `true` or `false` (if your source stores 0
+   and 1, convert it first); `date`, text `YYYY-MM-DD` (not a `Date`); `datetime`, text with date
+   and time, with or without a zone, or a `Date`; `time`, text `HH:mm[:ss[.fraction]]`; `json`, any
+   JSON value (if your source stores it as text, run it through `JSON.parse` first: a text is a
+   text); `binary`, bytes or base64. **The end of the day and the leap second** (decided on 21
+   November 2026, ADR 0066 point 10): like Postgres, a `time` accepts `24:00:00` (the end of the
+   day, the highest of the `time` values), and second 60 moves to the next minute, with its fraction
+   (`23:59:60` becomes `24:00:00`, and `12:00:60.5`, `12:01:00.5`). A `datetime` with `24:00:00` or
+   with second 60, with or without a zone, arrives on the next day or minute: the same instant. The
+   written time does not go past `24:00:00`: `24:00:00.5`, `23:59:60.5`, `25:00:00` or `10:61:00`
+   are an error, as in Postgres, and never a null: `createRowEncoder` throws the internal error and
+   the query fails. If your source has times longer than a day (a duration), declare that column as
+   `text`. Do not normalize by hand: pass the times as they are through `createRowEncoder`. If your
+   source does not accept `24:00:00` in a `time` parameter, the source's error is shown: the value
+   is not silently changed.
+5. **Cancelling.** Every call carries `call.signal`. If it fires, finish soon (with any error) and
+   release whatever you were holding. With the `cancel` capability, the source also stops working.
+   Also check whether the signal is **already cancelled** when you start.
+6. **Batches.** The result is delivered in batches of at least one row, none larger than
+   `maxBatchRows`, `null` at the end and again after that, and never fewer rows than `maxRows` (the
+   engine counts; you do not cut early). `connector.ts` already does it for you from the rows of
+   `scan`.
+7. **The options of `read`.** They arrive validated against `resource.fields` and with their
+   defaults: the contract does it before calling your `read`. With options that do not fit (an
+   integer at 0 where the minimum is 1, a 1.5, a key you did not declare), your `read` is not even
+   called. Do not check them again; check only what a list of fields cannot express.
+8. **Limits.** `request.limits` (in `execute`, `read`, `start` and `collect`) and `maxResources` (in
+   `introspect`) arrive checked: each one is a finite number greater than 0. A `NaN`, an infinity, a
+   0, a negative or something that is not a number is rejected earlier, and your method is not even
+   called (ADR 0106). You get a frozen copy with only the contract's limits. There is no need to
+   check them again. What can arrive is a fraction or a very large number: if your source wants an
+   integer, or has a maximum (a timer's duration, a page size), round or trim it yourself, as
+   Postgres does with its timeout.
 
-### Paso 4. Escribir el arnés (`testing/harness.ts`)
+### Step 4. Write the harness (`testing/harness.ts`)
 
-La suite trae sus propios datos inventados; **tú le entregas cómo cargarlos en tu fuente de
-prueba**. El arnés devuelve tu conector y una función `start(fixture)` que levanta la fuente, le
-carga las tablas de `fixture.tables` y devuelve un `ConformanceSource`:
+The suite brings its own made-up data; **you tell it how to load that data into your test source**.
+The harness returns your connector and a function `start(fixture)` that starts the source, loads the
+tables in `fixture.tables` into it and returns a `ConformanceSource`:
 
-| Campo                         | Qué es                                                                               |
-| ----------------------------- | ------------------------------------------------------------------------------------ |
-| `config`                      | Una cuenta que puede leer todo lo cargado                                            |
-| `wrongCredential`             | Los mismos datos con una credencial que la fuente rechaza                            |
-| `unreachable`                 | Datos que apuntan a un servidor donde no atiende nadie                               |
-| `noReadPermission`            | Una cuenta que entra pero no puede leer                                              |
-| `writer`                      | Una cuenta que puede escribir (para comprobar que la prueba de conexión lo advierte) |
-| `partialWriter`               | Una que escribe solo en una parte, y no en lo primero que la fuente lista            |
-| `network`                     | La puerta a la red que llega hasta la fuente de prueba                               |
-| `path(tabla)` / `read(tabla)` | Dónde quedó cada tabla de la suite y cómo pedirla (con `upload`, si se sube)         |
-| `missingRead(marca)`          | Una lectura de algo que no existe. Obligatoria si tus lecturas no traen `resource`   |
-| `slow`                        | Algo que tarda varios segundos en entregarse, para probar que cancelar corta         |
-| `activeWork()`                | Cuántas lecturas siguen corriendo en la fuente. Obligatoria si declaras `cancel`     |
-| `stop()`                      | Apaga la fuente y borra lo cargado                                                   |
+| Field                         | What it is                                                                                         |
+| ----------------------------- | -------------------------------------------------------------------------------------------------- |
+| `config`                      | An account that can read everything that was loaded                                                |
+| `wrongCredential`             | The same data with a credential the source rejects                                                 |
+| `unreachable`                 | Data that points to a server where nobody answers                                                  |
+| `noReadPermission`            | An account that gets in but cannot read                                                            |
+| `writer`                      | An account that can write (to check that the connection test warns about it)                       |
+| `partialWriter`               | One that writes only in one part, and not in the first thing the source lists                      |
+| `network`                     | The network gateway that reaches the test source                                                   |
+| `path(table)` / `read(table)` | Where each of the suite's tables ended up and how to ask for it (with `upload`, if it is uploaded) |
+| `missingRead(mark)`           | A read of something that does not exist. Mandatory if your reads carry no `resource`               |
+| `slow`                        | Something that takes several seconds to be delivered, to prove that cancelling cuts it off         |
+| `activeWork()`                | How many reads are still running at the source. Mandatory if you declare `cancel`                  |
+| `stop()`                      | Shuts the source down and deletes what was loaded                                                  |
 
-El archivo `testing/harness.ts` de la plantilla está comentado campo por campo. Ejemplos con
-fuentes de verdad: el de Postgres crea una base nueva en un servidor de pruebas (`TEST_DATABASE_URL`), las tablas con `create table` y cuentas con permisos distintos; el de API
-levanta un servicio simulado; el de archivos escribe los datos como CSV.
+The template's `testing/harness.ts` is commented field by field. Examples with real sources: the
+Postgres one creates a new database on a test server (`TEST_DATABASE_URL`), the tables with
+`create table` and accounts with different permissions; the API one starts a simulated service; the
+files one writes the data as CSV.
 
-`partialWriter` es la cuenta que delata una revisión a medias: escribe en una sola tabla, que
-no es la primera. Con ella la suite exige que la prueba de conexión no diga `not_detected`. Falta
-solo si tu fuente no da permisos por recurso.
+`partialWriter` is the account that exposes a half-done check: it writes in a single table, which is
+not the first one. With it the suite requires that the connection test does not say `not_detected`.
+Leave it out only if your source does not grant permissions per resource.
 
-`missingRead(marca)` es para un conector sin catálogo, que define lo que lee por opciones o por
-lo que se sube: la suite no sabe pedirle algo que no exista, así que se lo entregas tú, con la
-marca que te pasa en la ruta o en el nombre (en el conector de API, `path: "/" + marca`). Tiene que
-fallar como `configuration`, y el mensaje fijo no puede repetir la marca. Con catálogo no hace
-falta: la suite arma sola la ruta que no existe.
+`missingRead(mark)` is for a connector without a catalog, which defines what it reads through
+options or through what is uploaded: the suite does not know how to ask it for something that does
+not exist, so you provide it, with the mark you are given in the path or in the name (in the API
+connector, `path: "/" + mark`). It has to fail as `configuration`, and the fixed message cannot
+repeat the mark. With a catalog it is not needed: the suite builds the nonexistent path itself.
 
-Si tu fuente no puede dar algo, el arnés lo omite y **la suite lo salta diciéndolo en el informe**
-(sin credencial no hay una equivocada; sin red no hay un servidor al que no se llegue; una fuente
-que no admite nombres raros declara `hostileNamesUnsupported` con la razón). Una omisión sin razón
-no pasa. Los datos de prueba que pongas son inventados y las contraseñas de prueba tienen al menos
-8 caracteres y son reconocibles: la suite las busca en todo lo que el conector entrega o escribe.
+If your source cannot provide something, the harness omits it and **the suite skips it and says so
+in the report** (without a credential there is no wrong one; without a network there is no server
+that cannot be reached; a source that does not accept strange names declares
+`hostileNamesUnsupported` with the reason). An omission without a reason does not pass. The test
+data you add is made up, and the test passwords have at least 8 characters and are recognizable: the
+suite looks for them in everything the connector delivers or writes.
 
-Todo el arnés debe poder correr **sin que nadie lo prepare a mano**: si la fuente es un contenedor,
-el arnés lo levanta; si no se puede (no hay credenciales), el conector se prueba contra un
-simulador, como el de API y el de la bodega.
+The whole harness must be able to run **without anyone preparing it by hand**: if the source is a
+container, the harness starts it; if that is not possible (there are no credentials), the connector
+is tested against a simulator, like the API one and the data warehouse one.
 
-### Paso 5. Correr la suite
+### Step 5. Run the suite
 
 ```sh
-pnpm conformance packages/connector-hojas-de-calculo/src/testing/harness.ts#hojasDeCalculoHarness
-pnpm conformance:connectors connector-hojas-de-calculo   # el tuyo, descubierto como lo hace el CI
-pnpm conformance:connectors                              # todos (el de Postgres pide TEST_DATABASE_URL, ver su arnés)
-pnpm --filter @mixto/connector-hojas-de-calculo test    # la misma suite desde vitest
+pnpm conformance packages/connector-spreadsheets/src/testing/harness.ts#spreadsheetsHarness
+pnpm conformance:connectors connector-spreadsheets   # yours, discovered the way CI does it
+pnpm conformance:connectors                          # all of them (Postgres needs TEST_DATABASE_URL, see its harness)
+pnpm --filter @mixto/connector-spreadsheets test     # the same suite from vitest
 ```
 
-El informe imprime una línea por comprobación: `PASS`, `FAIL` (con el motivo) o `SKIP` (con la
-razón). Sale con 0 si no falla nada. Son 28 comprobaciones: las 22 del ADR 0023, las cuatro que
-sumó el ADR 0066 (`read_options`, `parameter_types`, `string_escape` y `single_statement`),
-`limits` del ADR 0106 y `formulas` del ADR 0228. Una
-`FAIL` te dice cuál comprobación y qué esperaba; corre una sola con `--only id,id`.
+The report prints one line per check: `PASS`, `FAIL` (with the cause) or `SKIP` (with the reason).
+It exits with 0 if nothing fails. There are 28 checks: the 22 of ADR 0023, the four ADR 0066 added
+(`read_options`, `parameter_types`, `string_escape` and `single_statement`), `limits` from ADR 0106
+and `formulas` from ADR 0228. A `FAIL` tells you which check and what it expected; run a single one
+with `--only id,id`.
 
-Un conector `tabular` que declara `catalog` pasa 18 y salta 10 (las de consultas y las de
-capacidades `sql`). Un `sql` con credencial y red pasa 23 y salta 5 (`read_options`, que es de
-quien lee recursos, y `formulas`, `estimate`, `async_jobs` y `read_only_session`, si no las declara);
-uno local, sin credencial ni red, 19 y 9. **Saltar es válido solo si el informe da la razón y es
-cierta**: una prueba que pasa porque casi todo se saltó no prueba nada. Por eso
-`conformance.test.ts` exige que _pasen_ las comprobaciones que tu manifiesto hace obligatorias
-(`wrong_credential` y `secrets` si tienes un campo secreto, `unreachable` si declaras
-`outbound_network`, las de consultas si eres `sql`, `formulas` si las declaras, `read_options` si
-lees recursos, `abort` si declaras `cancel`, y siempre las dos de errores y `limits`). La lista sale del manifiesto
-(`testing/required-checks.ts`): no hay que cambiarla al cambiar de familia, y conviene que la
-mantengas. Solo acepta que se salten tres, y solo con su razón: `no_read_permission` (tu fuente no
-tiene permisos), `identifier_names` (tu fuente no admite nombres con comillas, y lo dices con
-`hostileNamesUnsupported` en el arnés) y `single_statement` (tu dialecto declara que dos
-sentencias se separan sin punto y coma). Cualquier otra saltada hace fallar la prueba.
+A `tabular` connector that declares `catalog` passes 18 and skips 10 (the query ones and the ones
+for `sql` capabilities). A `sql` one with a credential and a network passes 23 and skips 5
+(`read_options`, which is for connectors that read resources, and `formulas`, `estimate`,
+`async_jobs` and `read_only_session`, if it does not declare them); a local one, with no credential
+or network, 19 and 9. **Skipping is valid only if the report gives the reason and the reason is
+true**: a test that passes because almost everything was skipped proves nothing. That is why
+`conformance.test.ts` requires that the checks your manifest makes mandatory actually _pass_
+(`wrong_credential` and `secrets` if you have a secret field, `unreachable` if you declare
+`outbound_network`, the query ones if you are `sql`, `formulas` if you declare them, `read_options`
+if you read resources, `abort` if you declare `cancel`, and always the two error ones and `limits`).
+The list comes from the manifest (`testing/required-checks.ts`): there is no need to change it when
+you change families, and you should keep it. It accepts only three being skipped, and only with
+their reason: `no_read_permission` (your source has no permissions), `identifier_names` (your source
+does not accept quoted names, and you say so with `hostileNamesUnsupported` in the harness) and
+`single_statement` (your dialect declares that two statements are separated without a semicolon).
+Any other skipped check makes the test fail.
 
-### Paso 6. Tus propias pruebas
+### Step 6. Your own tests
 
-La suite usa las consultas y lecturas más simples posibles; un conector que entiende solo eso
-pasa. Todo lo propio de tu fuente lo pruebas tú, en `src/*.test.ts` (vitest): paginación, cada
-código de error de la fuente a su clase, tipos raros, un servidor que se corta a la mitad, que un
-secreto no aparece en un mensaje. Mira `packages/connector-api/src/connector.test.ts` como molde.
+The suite uses the simplest possible queries and reads; a connector that understands only those
+passes. Everything specific to your source you test yourself, in `src/*.test.ts` (vitest):
+pagination, each source error code mapped to its class, unusual types, a server that drops halfway
+through, a secret not showing up in a message. Use `packages/connector-api/src/connector.test.ts` as
+a model.
 
-**Si tu conector carga recursos** (declara `resource` y la app guarda lo que lee en el almacén),
-trae además dos pruebas que viven en la app, porque lo que prueban es el camino entero y no solo tu
-carpeta. Son archivos nuevos: no cambian ninguno que ya exista.
+**If your connector loads resources** (it declares `resource` and the app keeps what it reads in the
+store), it also brings two tests that live in the app, because what they test is the whole path and
+not just your folder. They are new files: they change none that already exists.
 
-- **Su prueba en la app**, contra la base y el almacén de verdad: cargar, consultar desde un
-  dataset, refrescar y ver el cambio, las formas de fallar (la carga anterior queda entera), los
-  permisos y que ningún secreto salga por ninguna salida. Moldes:
-  `apps/web/src/server/resource-load.test.ts` (tarea 28) y `resource-load-spreadsheet.test.ts`
-  (tarea 23).
-- **Su recorrido**, de punta a punta en el navegador: la conexión, la carga, el dataset en el
-  editor y el refresco. Moldes: `apps/web/e2e/recurso-api.spec.ts` (tarea 28) y
-  `apps/web/e2e/planilla.spec.ts` (tarea 23).
+- **Its test in the app**, against the real database and store: loading, querying from a dataset,
+  refreshing and seeing the change, the ways it can fail (the previous load stays whole), the
+  permissions, and no secret leaking through any output. Models:
+  `apps/web/src/server/resource-load.test.ts` and `resource-load-spreadsheet.test.ts`.
+- **Its end-to-end test**, in the browser: the connection, the load, the dataset in the editor and
+  the refresh. Models: `apps/web/e2e/recurso-api.spec.ts` and `apps/web/e2e/planilla.spec.ts`.
 
-### Paso 7. Las reglas del repo
+### Step 7. The rules of the repo
 
-Antes de dar el conector por listo corre, desde la raíz: `pnpm lint`, `pnpm typecheck`,
-`pnpm test` (necesita el Postgres y el S3 de pruebas, ver la sección 2), `pnpm build` y
-`pnpm check:agnostic`, y busca lo que el generador dejó por escribir (`grep -rn TODO
-packages/connector-<id>`). Lo que mira cada una y te puede tocar:
+Before you call the connector ready, run from the root: `pnpm lint`, `pnpm typecheck`, `pnpm test`
+(it needs the test Postgres and S3, see section 2), `pnpm build` and `pnpm check:agnostic`, and look
+for whatever the generator left for you to write (`grep -rn TODO packages/connector-<id>`). What
+each one checks that may affect you:
 
-- **Agnosticismo.** Ningún archivo nombra una marca ajena o un cliente, ni fija una zona horaria
-  ni una moneda. Los ejemplos y los datos de prueba son inventados. Un conector **puede** nombrar
-  las direcciones públicas de su propia fuente (por ejemplo, un dominio de una nube): declara cuáles
-  en su `package.json`, y solo vale dentro de su carpeta:
+- **Agnosticism.** No file names someone else's brand or a customer, or hard-codes a time zone or a
+  currency. The examples and the test data are made up. A connector **can** name the public
+  addresses of its own source (for example, a cloud's domain): declare which ones in its
+  `package.json`, and it applies only inside its folder:
 
   ```json
-  "mixto": { "platforms": ["googleapis"], "conformance": "src/testing/harness.ts#miArnes" }
+  "mixto": { "platforms": ["googleapis"], "conformance": "src/testing/harness.ts#myHarness" }
   ```
 
-  `platforms` son los nombres de la lista de `scripts/agnostic.config.json` que tu conector
-  necesita. Una plataforma que no declaras sigue prohibida.
-- **Dependencias.** Declara en tu `package.json` los paquetes del repo que usas. `core` no importa
-  a nadie y nadie importa `apps/web`.
-- **Ningún conector depende de otro.** Tu `package.json` no declara ningún `@mixto/connector-*`,
-  en ningún campo de dependencias: quitar un conector es borrar su carpeta, y eso deja de valer si
-  otro lo usa. Lo mira `pnpm lint` (`check:deps`), y `scripts/conectores-independientes.test.mjs`
-  borra cada conector en una copia y comprueba que los demás instalan.
-- **Lo que dos conectores comparten va en `packages/source-kit`** (`@mixto/source-kit`, ADR 0095),
-  nunca en uno de ellos: se mueve allí, se le suma su línea de `exports` y cada conector que lo usa
-  lo declara. Hoy trae la inferencia y la conversión de celdas (`./cells`), los topes de una tabla
-  de texto (`./limits`), la llave de una cuenta de servicio (`./service-account`), un cliente HTTP
-  por `context.network` (`./http`) y los lectores de archivos (ver "`tabular` con contenido subido"
-  en la sección 5). Ese paquete
-  corre dentro de los conectores, con sus credenciales, así que le valen las mismas reglas: todo su
-  código vive en su `src/` (paso 8), no sale a la red por su cuenta y no depende de ningún
-  conector. Un cambio en `packages/source-kit/src/` pasa por la misma revisión que el `src/` de un
-  conector.
-- **El arnés se descubre solo.** `mixto.conformance` en tu `package.json` (`archivo#exportación`)
-  es lo que lee `pnpm conformance:connectors`, que es lo que corre el CI. Un conector sin esa línea
-  hace fallar el comando; no se salta en silencio.
-- **Textos y colores.** Un conector no dibuja pantallas: sus textos van en el manifiesto, en `es` y
-  `en`. Si tu fuente necesita una pantalla propia, no es de esta guía.
-- **Todo documento guardado lleva su versión de esquema**: por eso `settingsVersion` y `upgrades`.
+  `platforms` are the names from the list in `scripts/agnostic.config.json` that your connector
+  needs. A platform you do not declare is still forbidden.
+- **Dependencies.** Declare in your `package.json` the repo packages you use. `core` imports nothing
+  from the repo, and nothing imports `apps/web`.
+- **No connector depends on another.** Your `package.json` declares no `@mixto/connector-*`, in any
+  dependency field: removing a connector means deleting its folder, and that stops being true if
+  another one uses it. `pnpm lint` checks it (`check:deps`), and
+  `scripts/conectores-independientes.test.mjs` deletes each connector in a copy and checks that the
+  others install.
+- **What two connectors share goes in `packages/source-kit`** (`@mixto/source-kit`, ADR 0095), never
+  in one of them: it is moved there, its `exports` line is added, and each connector that uses it
+  declares it. Today it contains cell inference and conversion (`./cells`), the limits of a text
+  table (`./limits`), a service account's key (`./service-account`), an HTTP client over
+  `context.network` (`./http`) and the file readers (see "`tabular` with uploaded content" in
+  section 5). That package runs inside the connectors, with their credentials, so the same rules
+  apply to it: all its code lives in its `src/` (step 8), it does not go out to the network on its
+  own and it depends on no connector. A change in `packages/source-kit/src/` goes through the same
+  review as a connector's `src/`.
+- **The harness is discovered automatically.** `mixto.conformance` in your `package.json`
+  (`file#export`) is what `pnpm conformance:connectors` reads, which is what CI runs. A connector
+  without that line makes the command fail; it is not skipped silently.
+- **Texts and colors.** A connector draws no screens: its texts go in the manifest, in `es` and
+  `en`. If your source needs a screen of its own, that is outside this guide.
+- **Every saved document carries its schema version**: hence `settingsVersion` and `upgrades`.
 
-### Paso 8. Instalarlo en la app
+### Step 8. Install it in the app
 
-No hay nada que hacer: la app lleva **todos** los conectores de `packages/connector-*` y los
-descubre sola (ADR 0081). Lo que hace falta ya lo hiciste en los pasos anteriores:
+There is nothing to do: the app includes **all** the connectors in `packages/connector-*` and
+discovers them by itself (ADR 0081). You already did what is needed in the previous steps:
 
-1. `package.json` del conector, con `"name": "@mixto/connector-<id>"`, `"exports"` apuntando a su
-   `src/index.ts` y `"mixto": { "factory": "createHojasDeCalculoConnector", ... }`: el nombre de la
-   función que crea el conector. `pnpm connector:new` ya lo deja escrito. La función puede crear
-   también una lista, cuando un mismo código sirve para varios tipos de conexión que declaran cosas
-   distintas (MySQL y MariaDB): cada uno con su `id` y su caso de la imagen (paso 9).
-   **Todo el código del conector que la app carga vive en su `src/`** (ADR 0094): `exports` (y
-   `main`, `module`, `types`, `imports` si los pones) solo apuntan a archivos de `./src/`, cada
-   entrada escrita entera: sin `..`, sin comodines (`"./*": "./src/*"` no vale) y sin enlaces
-   simbólicos. La carpeta del conector es una carpeta de verdad (no un enlace a otra), su `src/`
-   se llama así, en minúsculas, y bajo `src/` no hay enlaces ni una carpeta `node_modules`. Ningún
-   archivo de `src/` importa nada de fuera de `src/` (ni `../lib`).
-   Lo que no sea `src/` (la carpeta `imagen/`, por ejemplo) la app no lo carga. La regla de rutas
-   sensibles revisa aparte todo cambio en `src/`; por eso no puede haber código que la app lleve
-   y que viva en otro lado. Si no se cumple, la instalación y la generación del registro fallan
-   nombrando el conector y el campo o el archivo, y `pnpm check:deps` nombra el import.
-2. `pnpm install`: `.pnpmfile.cjs` le suma el conector a la app (`@mixto/web`) y escribe el
-   conector en `pnpm-lock.yaml` (no se edita a mano). Sube tu carpeta y el lockfile.
+1. The connector's `package.json`, with `"name": "@mixto/connector-<id>"`, `"exports"` pointing to
+   its `src/index.ts` and `"mixto": { "factory": "createSpreadsheetsConnector", ... }`: the name of
+   the function that creates the connector. `pnpm connector:new` already leaves it written. The
+   function can also create a list, when the same code serves several connection types that declare
+   different things (MySQL and MariaDB): each with its `id` and its image case (step 9). **All the
+   connector code the app loads lives in its `src/`** (ADR 0094): `exports` (and `main`, `module`,
+   `types`, `imports` if you set them) point only to files in `./src/`, each entry written in full:
+   no `..`, no wildcards (`"./*": "./src/*"` is not valid) and no symbolic links. The connector's
+   folder is a real folder (not a link to another one), its `src/` is called exactly that, in
+   lowercase, and under `src/` there are no links and no `node_modules` folder. No file in `src/`
+   imports anything from outside `src/` (not even `../lib`). Whatever is not `src/` (the `imagen/`
+   folder, for example) is not loaded by the app. The sensitive paths rule sends every change in
+   `src/` to a separate review; that is why there cannot be code the app includes that lives
+   somewhere else. If this is not met, the installation and the generation of the registry fail
+   naming the connector and the field or the file, and `pnpm check:deps` names the import.
+2. `pnpm install`: `.pnpmfile.cjs` adds the connector to the app (`@mixto/web`) and writes the
+   connector in `pnpm-lock.yaml` (do not edit it by hand). Commit your folder and the lockfile.
 
-En cada `build`, `dev`, prueba y `typecheck` de la app, `scripts/generar-conectores.mjs` arma
-`apps/web/src/server/connectors.generated.ts` (no se sube al repo) con un `import` por conector, y
-`connectors.ts` los registra. Con eso la app lo muestra en la galería de "Nueva conexión", dibuja su
-formulario desde el manifiesto, cifra sus secretos, explora su catálogo y lo ofrece en los datasets,
-sin cambiar rutas ni pantallas. **No** hay que tocar `apps/web/package.json`, `connectors.ts`,
-`next.config.ts`, el `Dockerfile` del modo servidor, el CI, la regla de agnosticismo, la lista de
-recorridos ni la prueba de la imagen (cada conector trae su caso, paso 9).
+On every `build`, `dev`, test and `typecheck` of the app, `scripts/generar-conectores.mjs` builds
+`apps/web/src/server/connectors.generated.ts` (not committed to the repo) with one `import` per
+connector, and `connectors.ts` registers them. With that the app shows it in the "New connection"
+gallery, draws its form from the manifest, encrypts its secrets, explores its catalog and offers it
+in datasets, without changing routes or screens. You do **not** have to touch
+`apps/web/package.json`, `connectors.ts`, `next.config.ts`, the server mode `Dockerfile`, CI, the
+agnosticism rule, the list of end-to-end tests or the image test (each connector brings its own
+case, step 9).
 
-Si algo está mal, el armado se detiene con un error que nombra el paquete: una carpeta
-`packages/connector-*` sin `package.json` o con otro nombre, sin `mixto.factory`, o cuya función no
-existe; un `exports` que sale de `src/` o usa un comodín; un enlace simbólico en el lugar de la
-carpeta o bajo `src/`; dos conectores con el mismo `id`; o un conector que `pnpm install` todavía
-no enlazó a la app. Nada se salta ni se pisa en silencio. La plantilla (`mixto.template: true`) es
-la única carpeta que la app no lleva.
+If something is wrong, the build stops with an error that names the package: a
+`packages/connector-*` folder without a `package.json` or with another name, without
+`mixto.factory`, or whose function does not exist; an `exports` that leaves `src/` or uses a
+wildcard; a symbolic link in place of the folder or under `src/`; two connectors with the same `id`;
+or a connector that `pnpm install` has not linked to the app yet. Nothing is skipped or overwritten
+silently. The template (`mixto.template: true`) is the only folder the app does not include.
 
-### Paso 9. El caso de la imagen (`imagen/caso.mjs`)
+### Step 9. The image case (`imagen/caso.mjs`)
 
-Mixto Lab se instala como una imagen de Docker (`deploy/server/Dockerfile`), y un conector puede
-funcionar en el repo y no dentro de ella: una dependencia que la imagen no instala, un binario que
-falta, una ruta que cambia. La prueba de la imagen (`deploy/server/image-connectors.test.mjs`)
-construye la imagen de verdad, la levanta con un Postgres temporal y le corre a cada conector su
-caso. Es lo que te dice, antes de entrar a main, que tu conector sirve en una instalación (ADR 0087).
+Mixto Lab is installed as a Docker image (`deploy/server/Dockerfile`), and a connector can work in
+the repo and not inside the image: a dependency the image does not install, a missing binary, a path
+that changes. The image test (`deploy/server/image-connectors.test.mjs`) builds the real image,
+starts it with a temporary Postgres and runs each connector's case against it. It is what tells you,
+before the change goes into main, that your connector works in an installation (ADR 0087).
 
-**El caso viaja con el conector**, en su carpeta y fuera de `src/` (no es código del producto):
+**The case travels with the connector**, in its folder and outside `src/` (it is not product code):
 
 ```text
-packages/connector-<id>/imagen/caso.mjs             obligatorio; `pnpm connector:new` lo deja escrito
-packages/connector-<id>/imagen/caso-<otro>.mjs      uno por cada conector más del mismo paquete
-packages/connector-<id>/imagen/fuente-simulada.mjs  solo si tu fuente no corre en la prueba
+packages/connector-<id>/imagen/caso.mjs             mandatory; `pnpm connector:new` leaves it written
+packages/connector-<id>/imagen/caso-<other>.mjs     one for each additional connector in the same package
+packages/connector-<id>/imagen/fuente-simulada.mjs  only if your source does not run in the test
 ```
 
-**Si tu fuente es un servidor que corre en un contenedor** (un MySQL, por ejemplo), `caso.mjs`
-exporta además `servicio`: `{ imagen, entorno, listo }`, con la imagen de etiqueta fija, sus
-variables y el comando que sale bien cuando ya atiende. La prueba lo levanta en la red de la app y
-tu caso lo alcanza con `ctx.servicio(connectorId)`: `{ host, exec(args, { input }) }`. La clave que
-necesite la inventa el propio módulo al cargar. El modelo está en `packages/connector-mysql/imagen/`.
+**If your source is a server that runs in a container** (a MySQL, for example), `caso.mjs` also
+exports `servicio`: `{ imagen, entorno, listo }`, with the image at a fixed tag, its environment
+variables and the command that succeeds once it is ready. The test starts it on the app's network
+and your case reaches it with `ctx.servicio(connectorId)`: `{ host, exec(args, { input }) }`. The
+module itself makes up whatever password it needs when it loads. The model is in
+`packages/connector-mysql/imagen/`.
 
-La prueba descubre los casos como la app descubre los conectores (`scripts/connectors-installed.cjs`
-y `scripts/imagen-casos.mjs`): **no hay lista que anotar** y no se toca nada de `deploy/`. Un
-conector sin `imagen/caso.mjs` hace fallar la prueba con un mensaje que lo nombra; nunca se salta.
+The test discovers the cases the way the app discovers the connectors
+(`scripts/connectors-installed.cjs` and `scripts/imagen-casos.mjs`): **there is no list to add
+yourself to**, and nothing in `deploy/` changes. A connector without `imagen/caso.mjs` makes the
+test fail with a message that names it; it is never skipped.
 
-`caso.mjs` exporta el `id` de tu manifiesto (`connectorId`) y una función `run(ctx)` que lanza si algo
-falla (usa `node:assert/strict`). Todos los casos cargan en el mismo espacio: dale a tus tablas un
-nombre que ningún otro caso use (por ejemplo, con el de tu conector), o la carga choca con
-`table_taken`. `ctx` trae `api(ruta, opciones)` (llama a la app, en el espacio de la
-prueba, y devuelve `{ status, text, json }`), `db` y `psql(sql)` (un Postgres temporal, para sembrar
-datos) y `fuenteUrl(id)` (dónde atiende tu fuente simulada). Los modelos están en
-`packages/connector-postgres/imagen/` (con una base de verdad), `packages/connector-api/imagen/` y
-`packages/connector-bigquery/imagen/` (con fuente simulada) y `packages/connector-files/imagen/`
-(sube un archivo y lo consulta).
+`caso.mjs` exports your manifest's `id` (`connectorId`) and a function `run(ctx)` that throws if
+something fails (use `node:assert/strict`). All the cases load into the same workspace: give your
+tables a name no other case uses (for example, with your connector's name), or the load collides
+with `table_taken`. `ctx` carries `api(path, options)` (calls the app, in the test's workspace, and
+returns `{ status, text, json }`), `db` and `psql(sql)` (a temporary Postgres, for seeding data) and
+`fuenteUrl(id)` (where your simulated source answers). The models are in
+`packages/connector-postgres/imagen/` (with a real database), `packages/connector-api/imagen/` and
+`packages/connector-bigquery/imagen/` (with a simulated source) and
+`packages/connector-files/imagen/` (uploads a file and queries it).
 
-**Qué tiene que probar un caso**, todo contra la imagen en marcha y no contra el código del repo:
+**What a case has to prove**, all of it against the running image and not against the repo's code:
 
-1. **Que la conexión se prueba**: `POST /connections/test` con una configuración válida y
-   `report.ok === true`. Es lo que ejercita el driver y sus dependencias tal como la imagen las instaló.
-2. **Que se guarda**: `POST /connections` responde 201 (cifra los secretos con la clave de la imagen).
-3. **Que lee algo de la fuente**: una consulta (`POST /queries/run`), o la carga de un archivo, y las
-   filas que vuelven son las esperadas. Una conexión que abre y no lee no prueba el driver.
-4. **Datos inventados**, y ningún secreto real: la fuente es la tuya de mentira.
+1. **That the connection is tested**: `POST /connections/test` with a valid configuration and
+   `report.ok === true`. This is what exercises the driver and its dependencies as the image
+   installed them.
+2. **That it is saved**: `POST /connections` answers 201 (it encrypts the secrets with the image's
+   key).
+3. **That it reads something from the source**: a query (`POST /queries/run`), or loading a file,
+   and the rows that come back are the expected ones. A connection that opens and does not read does
+   not prove the driver.
+4. **Made-up data**, and no real secret: the source is your fake one.
 
-La plantilla trae solo el piso (que la imagen lleve tu conector y la app lo anuncie) y un `TODO`:
-cuando el driver exista, el caso tiene que llegar hasta el punto 3. Si tu fuente no puede correr en
-un contenedor de la prueba, escribe `imagen/fuente-simulada.mjs`: un módulo **sin imports** cuyo
-`export default async (req, res, p) => …` responde y devuelve `true` si atendió la petición (`p`:
-`{ path, method, headers, readJson(req), sendJson(res, status, cuerpo) }`). La prueba la corre en la
-misma red que la app, bajo `http://mock-sources:8080/<id>/`; tu caso lee la dirección con
-`ctx.fuenteUrl(id)`. Para probarla en tu máquina:
+The template brings only the bare minimum (that the image includes your connector and the app
+announces it) and a `TODO`: once the driver exists, the case has to get as far as point 3. If your
+source cannot run in a container in the test, write `imagen/fuente-simulada.mjs`: a module **without
+imports** whose `export default async (req, res, p) => …` answers and returns `true` if it handled
+the request (`p`: `{ path, method, headers, readJson(req), sendJson(res, status, body) }`). The test
+runs it on the same network as the app, under `http://mock-sources:8080/<id>/`; your case reads the
+address with `ctx.fuenteUrl(id)`. To try it on your machine:
 
 ```sh
-node --test deploy/server/image-connectors.test.mjs      # pide Docker; construye la imagen entera
+node --test deploy/server/image-connectors.test.mjs   # needs Docker; builds the whole image
 ```
 
-**Cuándo corre.** En el CI, y en el control local, solo si el cambio puede afectar la imagen:
-`node scripts/imagen-afectada.mjs <base> <punta>` escribe `si` o `no` mirando qué archivos cambiaron
-(`deploy/`, el lockfile, `pnpm-workspace.yaml`, los `package.json`, `.pnpmfile.cjs`, los guiones que
-arman el registro y la carpeta de un conector, la tuya incluida). Ante la duda dice `si`. Un cambio
-solo de código de la app no la corre.
+**When it runs.** In CI, and in the local check, only if the change can affect the image:
+`node scripts/imagen-afectada.mjs <base> <head>` writes `si` ("yes") or `no` by looking at which
+files changed (`deploy/`, the lockfile, `pnpm-workspace.yaml`, the `package.json` files,
+`.pnpmfile.cjs`, the scripts that build the registry and a connector's folder, yours included). When
+in doubt it says `si`. A change only in the app's code does not run it.
 
-## 4. Qué archivos cambian fuera de tu carpeta
+## 4. Which files change outside your folder
 
-El criterio de la fase es que sumar un conector no modifique ningún archivo fuera de su carpeta
-salvo el lockfile, y hoy se cumple (ADR 0081; antes tocaba dos archivos de la app, ADR 0044). Lo
-mide en una copia del repo `packages/connector-plantilla/verificacion/crear-conector.test.ts`, que
-corre en `pnpm test`:
+The criterion is that adding a connector modifies no file outside its folder except the lockfile,
+and today it is met (ADR 0081; before that it touched two files of the app, ADR 0044).
+`packages/connector-plantilla/verificacion/crear-conector.test.ts`, which runs in `pnpm test`,
+measures it in a copy of the repo:
 
-| Acto                                                                                       | Archivos fuera de la carpeta del conector | Por qué                                                                                                                                                                                                                    |
-| ------------------------------------------------------------------------------------------ | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Crear** el conector, instalarlo, que pase la suite, el lint, los tipos y el agnosticismo | Solo `pnpm-lock.yaml`                     | Es un archivo generado: `pnpm install` lo escribe al sumar un paquete al workspace. Nadie lo edita. No se puede evitar con pnpm                                                                                            |
-| **Instalarlo** en la app                                                                   | Ninguno                                   | `.pnpmfile.cjs` le suma a la app todo `packages/connector-*` al instalar, y el registro de la app se genera en cada build, prueba y arranque de desarrollo (`apps/web/src/server/connectors.generated.ts`, que no se sube) |
+| Act                                                                                                   | Files outside the connector's folder | Why                                                                                                                                                                                                                                         |
+| ----------------------------------------------------------------------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Creating** the connector, installing it, and passing the suite, the lint, the types and agnosticism | Only `pnpm-lock.yaml`                | It is a generated file: `pnpm install` writes it when a package is added to the workspace. Nobody edits it. With pnpm it cannot be avoided                                                                                                  |
+| **Installing it** in the app                                                                          | None                                 | `.pnpmfile.cjs` adds everything in `packages/connector-*` to the app at install time, and the app's registry is generated on each build, test and development start (`apps/web/src/server/connectors.generated.ts`, which is not committed) |
 
-Un conector que carga recursos suma además su prueba en la app y su recorrido (paso 6): son
-archivos nuevos en `apps/web`, y no cambian ninguno que ya exista. Y si necesita código que ya
-tiene otro conector, ese código se mueve a `packages/source-kit` (paso 7): mover el archivo sí
-toca al otro conector, una sola vez, y no se le abre un `exports` a ningún conector.
+A connector that loads resources also adds its test in the app and its end-to-end test (step 6):
+they are new files in `apps/web`, and they change none that already exists. And if it needs code
+that another connector already has, that code moves to `packages/source-kit` (step 7): moving the
+file does touch the other connector, only once, and no connector gets an `exports` opened.
 
-Lo que antes tocaba y hoy no: la lista de transpilación de `next.config.ts` (ADR 0044), los pasos
-de conformidad del CI, la lista `platformAllowedDirs` de la regla de agnosticismo, los recorridos,
-y desde la tarea 27 `apps/web/package.json` y `apps/web/src/server/connectors.ts`.
+What used to change and no longer does: the transpilation list in `next.config.ts` (ADR 0044), the
+conformance steps in CI, the `platformAllowedDirs` list of the agnosticism rule, the end-to-end
+tests, and also `apps/web/package.json` and `apps/web/src/server/connectors.ts`.
 
-**La regla de dependencias sigue entera.** "Cada paquete declara en su `package.json` los paquetes
-del repo que usa": para la app, esa declaración es su `package.json` más lo que `.pnpmfile.cjs`
-le suma, y `pnpm check:deps` comprueba que el lockfile instale exactamente eso para `apps/web`.
-Es código que corre al instalar: su huella queda en `pnpm-lock.yaml` (`pnpmfileChecksum`) y
-`pnpm install --frozen-lockfile` falla si el archivo cambió sin el lockfile.
+**The dependency rule still holds in full.** "Each package declares in its `package.json` the repo
+packages it uses": for the app, that declaration is its `package.json` plus what `.pnpmfile.cjs`
+adds to it, and `pnpm check:deps` checks that the lockfile installs exactly that for `apps/web`. It
+is code that runs at install time: its checksum is recorded in `pnpm-lock.yaml`
+(`pnpmfileChecksum`), and `pnpm install --frozen-lockfile` fails if the file changed without the
+lockfile.
 
-### Cómo se comprueba
+### How it is checked
 
-`pnpm test` corre `verificacion/crear-conector.test.ts` en `packages/connector-plantilla`. Hace una
-copia desechable del repo, crea ahí un conector inventado (`hojas-inventadas`) con
-`pnpm connector:new`, le corre `pnpm install`, los tipos, sus pruebas, la suite de conformidad por
-comando y por el descubrimiento del CI, el lint y las reglas de dependencias y de agnosticismo, y
-compara el contenido de cada archivo antes y después. Después mira que la app lo vea: que su
-registro generado lo importe, que sus tipos compilen y que su registro lo liste. Y que la regla de
-dependencias falle si el lockfile no calza, que la instalación congelada falle si cambia
-`.pnpmfile.cjs` sin su huella, y que un conector a medias detenga el armado con un error.
+`pnpm test` runs `verificacion/crear-conector.test.ts` in `packages/connector-plantilla`. It makes a
+disposable copy of the repo, creates a made-up connector there (`hojas-inventadas`) with
+`pnpm connector:new`, runs `pnpm install`, the types, its tests, the conformance suite by command
+and through CI's discovery, the lint and the dependency and agnosticism rules on it, and compares
+the content of every file before and after. Then it checks that the app sees it: that its generated
+registry imports it, that its types compile and that its registry lists it. It also checks that the
+dependency rule fails if the lockfile does not match, that the frozen install fails if
+`.pnpmfile.cjs` changes without its checksum, and that a half-made connector stops the build with an
+error.
 
-Falla si cambia algo fuera de la carpeta que no sea el lockfile, si aparece un archivo que nombra
-a los conectores en la app, si pasan menos de 15 comprobaciones, o si esta guía no nombra
-`pnpm-lock.yaml` y `.pnpmfile.cjs`.
+It fails if anything changes outside the folder other than the lockfile, if a file that names the
+connectors appears in the app, if fewer than 15 checks pass, or if this guide does not name
+`pnpm-lock.yaml` and `.pnpmfile.cjs`.
 
-**Lo que no mide**: que la app se construya (`pnpm build`) y funcione de punta a punta con el
-conector instalado. Eso lo corren el CI y el control local en el PR que instala un conector de
-verdad (ADR 0081).
+**What it does not measure**: that the app builds (`pnpm build`) and works end to end with the
+connector installed. CI and the local check run that on the PR that installs a real connector (ADR
+0081).
 
-## 5. Lo que cambia para cada familia
+## 5. What changes for each family
 
 ### `sql`
 
-Declara además un `dialect` en el manifiesto (el motor arma la consulta con él):
+It also declares a `dialect` in the manifest (the engine builds the query with it):
 
-- `name`: el nombre de tu variante de SQL, en minúsculas, números, guiones y guion bajo (hasta 40
-  caracteres, empezando con letra): `mi-sql`. Lo ve quien escribe la consulta, una persona o el
-  agente.
-- `identifierQuote`: `double_quote`, `backtick` o `bracket`.
-- `identifierEscape`: `doubled` (la comilla se repite) o `backslash` (se le antepone una barra
-  invertida). **Se declara mirando la documentación de la fuente**, no por parecido con otra: un
-  valor equivocado deja que un nombre armado a propósito cierre las comillas y siga como consulta.
-- `stringEscape`: lo mismo para los **textos entre comillas simples**: `doubled` (`''`) o
-  `backslash` (`\'`, y la barra también se escapa). No tiene por qué ser igual al de los nombres:
-  hay fuentes que repiten la comilla en los nombres y leen la barra invertida en los textos. Con
-  él leen tu consulta el analizador y el filtro de solo lectura. Si tu fuente lo cambia con un
-  ajuste del servidor, fíjalo al abrir la sesión (Postgres lo hace en `connection.ts`).
-- `statementSeparator`: `semicolon` si dos sentencias necesitan un punto y coma entre ellas, u
-  `optional` si basta un espacio o un salto de línea. Con `optional` el filtro de solo lectura
-  rechaza además las palabras que abren una sentencia (`drop`, `create`, `exec`...); si tu fuente
-  tiene otras, súmalas a `STATEMENT_START_WORDS` de `packages/query/src/read-only.ts`, con su
-  prueba. Declarar `semicolon` en una fuente que no lo pide deja pasar `select 1 drop table t`.
-- `parameters`: un objeto con su estilo: `{ style: "numbered", prefix: "$" }` (`$1`),
-  `{ style: "positional" }` (`?`), `{ style: "named", prefix: "@" }` (`@p1`) o `{ style: "inline" }`.
-  Los valores **nunca** se pegan en el texto: viajan aparte con su tipo. Con `inline` (una fuente sin
-  parámetros) debes entregar además `literal`, tu función de escape, y la suite la ataca con
-  valores armados para romper la consulta.
-- `parameterTypes` (opcional): cómo se llama en tu fuente el tipo de cada parámetro
-  (`{ integer: "bigint", decimal: "numeric", ... }`; el texto no lleva). Con eso el motor escribe
-  la marca con su tipo, `CAST($1 AS bigint)`, y un parámetro es del tipo que se declaró aunque no
-  tenga una columna al lado (`{{a}} < {{b}}`). **Decláralo si tu fuente recibe los valores como
-  texto y adivina su tipo por el lugar** (Postgres). Si los recibe con su tipo por el protocolo
-  (la bodega), no declares nada. `datetime` son dos claves: `instant` (termina en `Z`) y
-  `datetime` (hora de reloj). La suite lo comprueba comparando dos parámetros sin columna. Los
-  elementos de una lista (`id in ({{ids}})`) van siempre con la marca sola, declares lo que
-  declares: tienen al lado una columna que les da tipo.
-- `rowLimit`: `limit`, `fetch_first`, `top` o `none`.
-- `grouping` (opcional): cómo compara tu fuente un texto letra por letra. Declararlo promete que
-  la fuente acepta la consulta del autor dentro de otra (ADR 0226). Prueba también si conserva el
-  orden de esa consulta: si lo pierde al numerar las filas, declara `losesQueryOrder`; si lo pierde
-  hasta al filtrarlas, además `filteringLosesOrder` ([ADR 0267](../adr/0267-mariadb-resume-en-la-fuente.md)).
-- `formulas` (opcional, pide `grouping`): una plantilla por cada operación de una fórmula, con sus
-  huecos numerados (`divide: "({0} / NULLIF({1}, 0))"`). La lista, con lo que tiene que dar cada
-  una, está en `FORMULA_OPERATIONS` (`packages/connectors/src/manifest.ts`), y `formula-postgres.ts`
-  es el molde. Sin declararlo, tu conector no calcula fórmulas en la fuente. **Una plantilla
-  que se ve bien suele fallar en una orilla** (el último día del mes, un texto con tilde, dividir por
-  cero): declárala solo si puedes probarla contra una base de verdad. La comprobación
-  `formulas` la compara con el cálculo del servidor; para eso, tu arnés carga la tabla
-  `fixture.formulas` y dice dónde quedó con `formulasPath()`. Si tu fuente guarda menos fechas y horas
-  que los años 0001 a 9999, dilo con `instantRange`.
-- `exactNumbers` (opcional): cuántas cifras enteras y cuántos decimales guarda tu fuente en un número
-  exacto, si tiene tope. Declararlo junto con `formulas` pide tres operaciones más (`fits`, `multiply` y
-  `short_float`), porque **una cuenta que no cabe tiene que fallar, nunca dar otra cifra**. Antes de decir
-  que no hay tope, multiplica dos números largos y pasa uno por una subconsulta: hay fuentes que
-  recortan sin avisar. `packages/connector-mysql/src/formulas.ts` es el molde ([ADR 0266](../adr/0266-las-formulas-en-mysql.md)).
-- `valueTypes` (opcional): el tipo de columna que guarda cada valor de una fórmula. Solo si tu fuente no sabe nombrar un
-  valor sin decir de qué tipo es: entonces la plantilla `once` lo escribe con `{3}`
-  ([ADR 0270](../adr/0270-las-formulas-en-mariadb.md)). Prueba tus plantillas en varias versiones de tu fuente: si alguna
-  da otra cifra, la sesión lo revisa antes de correr la fórmula, como en `packages/connector-mysql/src/formula-check.ts`.
-- `nestedSelects` (opcional): cuántos `SELECT` admite tu fuente uno dentro de otro, sin contar el de afuera, si tiene
-  tope. Se compara con la consulta terminada: la que lo pasa se rechaza antes de enviarla, con su motivo.
+- `name`: the name of your SQL variant, in lowercase letters, numbers, hyphens and underscores (up
+  to 40 characters, starting with a letter): `my-sql`. Whoever writes the query, a person or the
+  agent, sees it.
+- `identifierQuote`: `double_quote`, `backtick` or `bracket`.
+- `identifierEscape`: `doubled` (the quote is repeated) or `backslash` (a backslash is put before
+  it). **Declare it by looking at the source's documentation**, not because it resembles another
+  one: a wrong value lets a name crafted on purpose close the quotes and carry on as part of the
+  query.
+- `stringEscape`: the same for **strings in single quotes**: `doubled` (`''`) or `backslash` (`\'`,
+  and the backslash is escaped too). It does not have to be the same as for names: some sources
+  repeat the quote in names and read the backslash in strings. The parser and the read-only filter
+  use it to read your query. If your source changes it with a server setting, fix it when you open
+  the session (Postgres does it in `connection.ts`).
+- `statementSeparator`: `semicolon` if two statements need a semicolon between them, or `optional`
+  if a space or a line break is enough. With `optional` the read-only filter also rejects the words
+  that start a statement (`drop`, `create`, `exec`...); if your source has others, add them to
+  `STATEMENT_START_WORDS` in `packages/query/src/read-only.ts`, with their test. Declaring
+  `semicolon` on a source that does not require it lets `select 1 drop table t` through.
+- `parameters`: an object with their style: `{ style: "numbered", prefix: "$" }` (`$1`),
+  `{ style: "positional" }` (`?`), `{ style: "named", prefix: "@" }` (`@p1`) or
+  `{ style: "inline" }`. Values are **never** pasted into the text: they travel separately with
+  their type. With `inline` (a source without parameters) you must also provide `literal`, your
+  escaping function, and the suite attacks it with values crafted to break the query.
+- `parameterTypes` (optional): what each parameter's type is called in your source
+  (`{ integer: "bigint", decimal: "numeric", ... }`; text has none). With that the engine writes the
+  marker with its type, `CAST($1 AS bigint)`, and a parameter has the type it was declared with even
+  if there is no column next to it (`{{a}} < {{b}}`). **Declare it if your source receives values as
+  text and guesses their type from where they are** (Postgres). If it receives them with their type
+  through the protocol (the data warehouse), declare nothing. `datetime` has two keys: `instant`
+  (ends in `Z`) and `datetime` (wall-clock time). The suite checks it by comparing two parameters
+  without a column. The items of a list (`id in ({{ids}})`) always go with the bare marker, whatever
+  you declare: they have a column next to them that gives them a type.
+- `rowLimit`: `limit`, `fetch_first`, `top` or `none`.
+- `grouping` (optional): how your source compares a text letter by letter. Declaring it promises
+  that the source accepts the author's query inside another one (ADR 0226). Also test whether it
+  keeps that query's order: if it loses it when numbering the rows, declare `losesQueryOrder`; if it
+  loses it even when filtering them, declare `filteringLosesOrder` as well ([ADR
+0267](../adr/0267-mariadb-resume-en-la-fuente.md)).
+- `formulas` (optional, requires `grouping`): one template for each operation of a formula, with its
+  slots numbered (`divide: "({0} / NULLIF({1}, 0))"`). The list, with what each one has to give, is
+  in `FORMULA_OPERATIONS` (`packages/connectors/src/manifest.ts`), and `formula-postgres.ts` is the
+  model. Without declaring it, your connector does not compute formulas in the source. **A template
+  that looks fine usually fails at an edge** (the last day of the month, a text with an accent,
+  dividing by zero): declare it only if you can test it against a real database. The `formulas`
+  check compares it with the server's calculation; for that, your harness loads the table
+  `fixture.formulas` and says where it ended up with `formulasPath()`. If your source stores a
+  narrower range of dates and times than the years 0001 to 9999, say so with `instantRange`.
+- `exactNumbers` (optional): how many integer digits and how many decimals your source stores in an
+  exact number, if it has a cap. Declaring it together with `formulas` requires three more
+  operations (`fits`, `multiply` and `short_float`), because **a calculation that does not fit has
+  to fail, never give another figure**. Before you say there is no cap, multiply two long numbers
+  and pass one through a subquery: some sources truncate without warning.
+  `packages/connector-mysql/src/formulas.ts` is the model ([ADR
+0266](../adr/0266-las-formulas-en-mysql.md)).
+- `valueTypes` (optional): the column type that stores each value of a formula. Only if your source
+  cannot name a value without saying what type it is: then the `once` template writes it with `{3}`
+  ([ADR 0270](../adr/0270-las-formulas-en-mariadb.md)). Test your templates on several versions of
+  your source: if any gives another figure, the session checks for it before running the formula, as
+  in `packages/connector-mysql/src/formula-check.ts`.
+- `nestedSelects` (optional): how many `SELECT`s your source accepts inside one another, not
+  counting the outermost, if it has a cap. It is compared with the finished query: one that exceeds
+  it is rejected before it is sent, with the reason.
 
-La sesión tiene `execute(consulta, parámetros, límites)` en lugar de `read`.
+The session has `execute(query, parameters, limits)` instead of `read`.
 
-**Convertir la plantilla a `sql` son seis cambios.** Los hace y los mide
-`packages/connector-plantilla/verificacion/conversion-a-sql.test.ts`, que corre en `pnpm test`:
-con la credencial y la red de la plantilla, la suite pasa 23 comprobaciones y salta 5
-(`read_options`, y `formulas`, `estimate`, `async_jobs` y `read_only_session`, que no se declararon).
+**Converting the template to `sql` takes six changes.**
+`packages/connector-plantilla/verificacion/conversion-a-sql.test.ts`, which runs in `pnpm test`,
+makes them and measures them: with the template's credential and network, the suite passes 23 checks
+and skips 5 (`read_options`, plus `formulas`, `estimate`, `async_jobs` and `read_only_session`,
+which were not declared).
 
-1. `manifest.ts`: `family: "sql"`, quita `resource` y agrega `dialect`.
-2. `source.ts`: en `SourceLink`, `scan(path, call)` pasa a `execute(sql, params, call)`, que
-   devuelve lo mismo (`columns` y `rows`). Un error de la consulta es `syntax`.
-3. `connector.ts`: en la sesión, `read` pasa a `execute(request, call)`, que llama a
-   `link.execute(request.sql, request.params, call)` y reparte en lotes con `request.limits`.
-   Ya no hay `firstRows`: los límites los trae la petición.
-4. `testing/fake-source.ts` (o tu fuente de prueba): que entienda las consultas que arma la suite
-   con el dialecto. Son pocas formas, y están listadas en
+1. `manifest.ts`: `family: "sql"`, remove `resource` and add `dialect`.
+2. `source.ts`: in `SourceLink`, `scan(path, call)` becomes `execute(sql, params, call)`, which
+   returns the same thing (`columns` and `rows`). An error in the query is `syntax`.
+3. `connector.ts`: in the session, `read` becomes `execute(request, call)`, which calls
+   `link.execute(request.sql, request.params, call)` and splits into batches with `request.limits`.
+   There is no `firstRows` any more: the request brings the limits.
+4. `testing/fake-source.ts` (or your test source): make it understand the queries the suite builds
+   with the dialect. There are few forms, and they are listed in
    `packages/connectors/src/conformance/harness.ts`:
-   - `SELECT * FROM <tabla> [WHERE <columna> = <valor>]`, donde el valor es la marca (sola o con
-     su tipo, `CAST(<marca> AS <tipo>)`, si declaras `parameterTypes`) o un texto entre comillas
-     simples escrito con tu `stringEscape`;
-   - `SELECT * FROM <tabla> WHERE <valor> < <valor>`, dos parámetros sin columna al lado;
-   - dos de esas seguidas sin punto y coma, que tienen que fallar si declaras `semicolon`;
-   - una mal escrita y, si declaras `read_only_session`, un `DELETE` con la cuenta `writer`.
+   - `SELECT * FROM <table> [WHERE <column> = <value>]`, where the value is the marker (alone or
+     with its type, `CAST(<marker> AS <type>)`, if you declare `parameterTypes`) or a string in
+     single quotes written with your `stringEscape`;
+   - `SELECT * FROM <table> WHERE <value> < <value>`, two parameters without a column next to them;
+   - two of those in a row without a semicolon, which have to fail if you declare `semicolon`;
+   - a badly written one and, if you declare `read_only_session`, a `DELETE` with the `writer`
+     account.
 
-   Una consulta mal escrita, o una tabla o columna que no existe, es `syntax`. Y como en SQL,
-   comparar con un parámetro nulo no devuelve filas: la suite lo comprueba. **Con una base de
-   verdad no hay nada que escribir.** Con una fuente de mentira en memoria tampoco, si tu
-   dialecto usa comillas dobles y marcas `$n`: `planMemoryQuery`, de
-   `@mixto/connectors/testing`, lee justo esas consultas y elige las filas (es lo que usa la
-   prueba de arriba). Con otro dialecto, parte de ese lector
-   (`packages/connectors/src/testing/memory-sql-connector.ts`) o del de la bodega
-   (`packages/connector-bigquery/src/testing/sim-sql.ts`).
-5. `testing/harness.ts`: quita `read` y, si declaras `cancel`, pon `slow: { sql: "SELECT * FROM
-   <tabla lenta>" }`, con la tabla citada por `qualifiedName(manifest.dialect, ruta)`.
-6. `index.ts`: quita la exportación de los campos del recurso, que ya no existen.
+   A badly written query, or a table or column that does not exist, is `syntax`. And as in SQL,
+   comparing with a null parameter returns no rows: the suite checks it. **With a real database
+   there is nothing to write.** With an in-memory fake source there is not either, if your dialect
+   uses double quotes and `$n` markers: `planMemoryQuery`, from `@mixto/connectors/testing`, reads
+   exactly those queries and picks the rows (it is what the test above uses). With another dialect,
+   start from that reader (`packages/connectors/src/testing/memory-sql-connector.ts`) or from the
+   data warehouse's (`packages/connector-bigquery/src/testing/sim-sql.ts`).
+5. `testing/harness.ts`: remove `read` and, if you declare `cancel`, set
+   `slow: { sql: "SELECT * FROM <slow table>" }`, with the table quoted by
+   `qualifiedName(manifest.dialect, path)`.
+6. `index.ts`: remove the export of the resource's fields, which no longer exist.
 
-`conformance.test.ts` no cambia. Modelos completos: `packages/connectors/src/testing/memory-sql-connector.ts`
-(todas las capacidades, sobre una fuente en memoria), `memory-inline-connector.ts` (dialecto
-`inline` con `literal` y escape de barra invertida), `packages/connector-postgres` (parámetros
-nativos, sesión de solo lectura, cancelación) y `packages/connector-bigquery` (estimación,
-trabajos que se recogen después, límite de bytes).
+`conformance.test.ts` does not change. Complete models:
+`packages/connectors/src/testing/memory-sql-connector.ts` (all the capabilities, over an in-memory
+source), `memory-inline-connector.ts` (an `inline` dialect with `literal` and backslash escaping),
+`packages/connector-postgres` (native parameters, read-only session, cancellation) and
+`packages/connector-bigquery` (estimation, jobs collected later, byte limit).
 
 ### `api`
 
-Igual que `tabular`: `read(recurso, opciones, límites)`. Lo propio es todo lo que rodea al HTTP: la
-credencial va en una **cabecera, nunca en la dirección**; las peticiones salen por
-`context.network.fetch`, que revisa el destino en cada salto; las redirecciones se siguen solo
-dentro del mismo origen; se paginan con un tope de páginas y de peticiones, y se aplana el JSON a
-filas. Mira `packages/connector-api` (ADR 0036). El arnés levanta un servicio simulado.
+Same as `tabular`: `read(resource, options, limits)`. What is specific is everything around HTTP:
+the credential goes in a **header, never in the address**; requests go out through
+`context.network.fetch`, which checks the destination at every hop; redirects are followed only
+within the same origin; pagination has a cap on pages and on requests, and the JSON is flattened
+into rows. Look at `packages/connector-api` (ADR 0036). The harness starts a simulated service.
 
-### `tabular` con contenido subido (archivos)
+### `tabular` with uploaded content (files)
 
-Si el contenido lo sube una persona, declara `resource.upload` y `read` recibe `request.upload`
-(`stream()` entrega los bytes) y `request.typeOverrides` (los tipos que la persona corrigió a mano:
-entrégalos con ese tipo o falla con `configuration`). Un conector así puede no tener credencial ni
-red: el arnés omite `wrongCredential` y `unreachable` y la suite salta esas dos comprobaciones.
-Mira `packages/connector-files` (ADR 0040).
+If a person uploads the content, declare `resource.upload`, and `read` receives `request.upload`
+(`stream()` delivers the bytes) and `request.typeOverrides` (the types the person corrected by hand:
+deliver them with that type or fail with `configuration`). A connector like this may have no
+credential and no network: the harness omits `wrongCredential` and `unreachable`, and the suite
+skips those two checks. Look at `packages/connector-files` (ADR 0040).
 
-`resource.upload` tiene dos partes, las dos obligatorias:
+`resource.upload` has two parts, both mandatory:
 
 ```ts
 upload: {
-  // Las que aceptas: sin punto, en minúsculas, sin repetir.
+  // The ones you accept: without a dot, in lowercase, without repeats.
   extensions: ["csv", "xlsx"],
-  // Cuáles de esas son texto, y en qué codificaciones puede venir cada una.
+  // Which of those are text, and in which encodings each one can come.
   text: [{ extension: "csv", encodings: ["utf-8", "windows-1252"] }],
 },
 ```
 
-- **`text` dice qué es texto.** Una extensión que está en `text` es texto; una aceptada que no está
-  no lo es (un libro de cálculo, que es un zip). Si ninguna es texto, escribe `text: []`: no hay
-  valor por defecto, porque cualquiera sería una suposición sobre tus archivos.
-- **Las codificaciones van con su nombre de `TEXT_ENCODINGS`** (`packages/connectors/src/uploads.ts`):
-  las del estándar de codificación de la web, que es lo que lee el decodificador de la plataforma,
-  como `utf-8`, `windows-1252`, `utf-16le` o `shift_jis`. Otro nombre de la misma codificación
-  (`latin1`, `utf8`) se rechaza, y el error dice cuál escribir. Declara solo las que tu conector
-  sabe leer: la plataforma acepta un archivo que sea texto en cualquiera de ellas.
-- **Lo que la revisión rechaza** al registrar tu conector (`defineConnector` y `checkConnector`),
-  con un error que dice qué falta y dónde: que falte `text`; una extensión de texto sin
-  codificación; una codificación que la plataforma no conoce, o repetida; una extensión de texto
-  que no está entre las aceptadas, o declarada dos veces.
-- **Lo que hace la plataforma con eso.** Al completar una subida de una extensión de texto, mira
-  los primeros 8 KiB y la rechaza (`not_text`) si no son texto en ninguna de tus codificaciones:
-  con controles que ningún texto lleva (un nulo, por ejemplo) o con bytes que ninguna lee (ADR 0079).
-  Tu conector no ve ese archivo. Una extensión que no es texto pasa sin esa revisión: **lo que
-  trae lo revisas tú** al leer, y si no lo puedes leer fallas con `configuration`. Si la versión
-  instalada de tu conector ya no acepta la extensión de una subida que empezó antes, la subida se
-  quita al completarla, con `unsupported_extension`.
-- **Una codificación amplia pesa en la revisión.** Con `utf-16le` o con una que lee cualquier byte
-  (`windows-1252`, `x-user-defined`), más archivos que no son texto pasan la revisión: los ves tú al
-  leer. Declara las que de verdad necesitas.
-- **Qué comprueba la suite.** La comprobación `manifest` mira que lo que sube tu arnés calce con la
-  declaración: que subas solo si declaras `upload`, que cada archivo tenga una extensión aceptada
-  y que el comienzo de cada archivo de una extensión de texto sea texto en tus codificaciones, con
-  la misma regla de la plataforma. Si no, la plataforma rechazaría el archivo con que se prueba tu
-  conector. De la lectura lenta (`slow`) mira solo el nombre.
-- **Si declaras `upload`, tu arnés sube.** Al menos una de las dos tablas que la suite lee de tu
-  conector (`types` y `long`) tiene que llegar como archivo subido (`read(tabla)` con `upload`). Si
-  tu conector además lee de un catálogo y tu arnés pide todo por ahí, `manifest` falla: la suite no
-  leería ninguna subida y tu declaración pasaría sin que nadie la mire. La lectura lenta no cuenta.
+- **`text` says what is text.** An extension that is in `text` is text; an accepted one that is not
+  there is not (a spreadsheet workbook, which is a zip). If none is text, write `text: []`: there is
+  no default, because any default would be an assumption about your files.
+- **Encodings go by their `TEXT_ENCODINGS` name** (`packages/connectors/src/uploads.ts`): those of
+  the web's encoding standard, which is what the platform's decoder reads, such as `utf-8`,
+  `windows-1252`, `utf-16le` or `shift_jis`. Another name for the same encoding (`latin1`, `utf8`)
+  is rejected, and the error says which one to write. Declare only the ones your connector can read:
+  the platform accepts a file that is text in any of them.
+- **What the check rejects** when your connector is registered (`defineConnector` and
+  `checkConnector`), with an error that says what is missing and where: `text` missing; a text
+  extension without an encoding; an encoding the platform does not know, or a repeated one; a text
+  extension that is not among the accepted ones, or is declared twice.
+- **What the platform does with it.** When an upload with a text extension completes, it looks at
+  the first 8 KiB and rejects it (`not_text`) if they are not text in any of your encodings: because
+  of control characters no text carries (a null, for example) or bytes none of them reads (ADR
+  0079). Your connector never sees that file. An extension that is not text goes through without
+  that check: **you check what it contains** when you read it, and if you cannot read it you fail
+  with `configuration`. If the installed version of your connector no longer accepts the extension
+  of an upload that started earlier, the upload is removed when it completes, with
+  `unsupported_extension`.
+- **A broad encoding affects the check.** With `utf-16le`, or with one that reads any byte
+  (`windows-1252`, `x-user-defined`), more files that are not text get through: you will see them
+  when reading. Declare the ones you really need.
+- **What the suite checks.** The `manifest` check makes sure that what your harness uploads matches
+  the declaration: that you upload only if you declare `upload`, that each file has an accepted
+  extension, and that the beginning of each file with a text extension is text in your encodings, by
+  the platform's same rule. Otherwise, the platform would reject the very file your connector is
+  tested with. For the slow read (`slow`) it looks only at the name.
+- **If you declare `upload`, your harness uploads.** At least one of the two tables the suite reads
+  from your connector (`types` and `long`) has to arrive as an uploaded file (`read(table)` with
+  `upload`). If your connector also reads from a catalog and your harness asks for everything that
+  way, `manifest` fails: the suite would not read any upload, and your declaration would pass
+  without anyone looking at it. The slow read does not count.
 
-La regla de qué es texto (`looksLikeText`, `TEXT_SNIFF_BYTES`) y la extensión de un nombre
-(`uploadExtensionOf`, lo que sigue al último punto, en minúsculas) están en `uploads.ts`, y las usan
-igual la plataforma y la suite.
+The rule for what is text (`looksLikeText`, `TEXT_SNIFF_BYTES`) and a name's extension
+(`uploadExtensionOf`, whatever follows the last dot, in lowercase) are in `uploads.ts`, and the
+platform and the suite use them alike.
 
-**Para leer un CSV, un libro de Excel o un JSON, no escribas tu lector.** `@mixto/source-kit/file-reader`
-(`readFile`) es la lectura que usan el conector de archivos y el de archivo remoto: el mismo archivo
-da la misma tabla, subido o leído de afuera (ADR 0108). Recibe el contenido como una subida
-(`UploadedContent`) y qué es (`kind`: texto, libro, JSON o JSON Lines), y devuelve el cursor de
-filas, con la
-inferencia de tipos, los topes y los lotes ya resueltos. Las opciones de lectura de un archivo (sus
-campos en el manifiesto y su validación) están en `./file-options`, el lector de CSV en `./csv` y
-el de libros `.xlsx`, con sus topes de lo descomprimido, en `./workbook`. Si el contenido no llega
-de una subida de la plataforma, pásalo por `textChecked` antes de leerlo como texto: es la misma
-revisión que hace la plataforma con una subida (ADR 0100). Las pruebas tienen sus armadores en
-`./testing/csv-text` y `./testing/workbook`.
+**To read a CSV, an Excel workbook or a JSON, do not write your own reader.**
+`@mixto/source-kit/file-reader` (`readFile`) is the reading that the files connector and the remote
+file one use: the same file gives the same table, whether uploaded or read from outside (ADR 0108).
+It takes the content as an upload (`UploadedContent`) and what it is (`kind`: text, workbook, JSON
+or JSON Lines), and returns the row cursor, with type inference, limits and batches already taken
+care of. A file's reading options (their fields in the manifest and their validation) are in
+`./file-options`, the CSV reader in `./csv` and the `.xlsx` workbook one, with its limits on
+decompressed size, in `./workbook`. If the content does not come from a platform upload, pass it
+through `textChecked` before reading it as text: it is the same check the platform makes on an
+upload (ADR 0100). The tests have their builders in `./testing/csv-text` and `./testing/workbook`.
 
-### Una fuente sin red ni credencial
+### A source with no network or credential
 
-Un archivo del servidor o algo embebido. La revisión de la tarea 20 lo probó con un conector
-inventado de la familia `sql` sobre un archivo SQLite local. Hoy lo mide la misma prueba de la
-conversión (`verificacion/conversion-a-sql.test.ts`, la variante local): la suite pasa 19
-comprobaciones y salta 9, cada una con su razón. Lo que cambia:
+A file on the server, or something embedded. This was tried with a made-up connector of the `sql`
+family over a local SQLite file. Today the same conversion test measures it
+(`verificacion/conversion-a-sql.test.ts`, the local variant): the suite passes 19 checks and skips
+9, each with its reason. What changes:
 
-- **Manifiesto:** ningún campo `secret`, y `local_files` en vez de `outbound_network` (los datos
-  de la conexión pueden ser solo la ruta del archivo). `local_disk` es otra cosa: un disco para
-  archivos temporales.
-- **Driver:** entrega `open(config, context)` en vez de `resolve` y `connect` (`LocalDriver`, en
-  `source.ts`). No hay servidor que encontrar: la prueba de conexión no informa el paso `resolve`,
-  y nadie te pide un destino de red. Si tu fuente tampoco tiene credencial, tu `SourceLink` no
-  trae `authenticate` y ese paso tampoco se informa. `open` comprueba que el archivo existe
-  (`configuration` si no).
-- **Permisos:** abrir el archivo para leer es trabajo de `checkRead`, que lanza `permission` si
-  no se puede: así, "una cuenta que entra y no puede leer" es un archivo sin permiso de lectura.
-  `detectWrite` mira si el archivo se puede escribir.
-- **Arnés:** omite `wrongCredential` y `unreachable` (la suite los salta con su razón). Arma
-  `config` con un archivo de solo lectura, `writer` con una copia que se puede escribir (para que
-  la prueba de conexión avise) y `noReadPermission` con un archivo sin permiso de lectura.
-  `network` puede ser `createTestContext().network`, de `@mixto/connectors/testing`.
-- **`conformance.test.ts`:** no cambia.
+- **Manifest:** no `secret` field, and `local_files` instead of `outbound_network` (the connection's
+  data can be just the file's path). `local_disk` is something else: a disk for temporary files.
+- **Driver:** it provides `open(config, context)` instead of `resolve` and `connect` (`LocalDriver`,
+  in `source.ts`). There is no server to find: the connection test does not report the `resolve`
+  step, and nobody asks you for a network destination. If your source has no credential either, your
+  `SourceLink` does not include `authenticate` and that step is not reported either. `open` checks
+  that the file exists (`configuration` if not).
+- **Permissions:** opening the file for reading is the job of `checkRead`, which throws `permission`
+  if it cannot: that way, "an account that gets in and cannot read" is a file without read
+  permission. `detectWrite` looks at whether the file can be written.
+- **Harness:** it omits `wrongCredential` and `unreachable` (the suite skips them with their
+  reason). Build `config` with a read-only file, `writer` with a copy that can be written (so that
+  the connection test warns) and `noReadPermission` with a file without read permission. `network`
+  can be `createTestContext().network`, from `@mixto/connectors/testing`.
+- **`conformance.test.ts`:** it does not change.
 
-**Cuidado con lo que lees.** Un conector local lee del servidor donde corre la instalación, y
-hoy nada le impide leer cualquier archivo que el proceso pueda abrir. El contrato todavía no tiene
-una puerta a los archivos, como la de la red, donde la instalación diga qué carpetas se pueden
-leer (ADR 0066, queda abierto). **Un conector local no entra a main sin ella**: si vas a escribir
-uno, esa puerta es lo primero.
+**Be careful with what you read.** A local connector reads from the server where the installation
+runs, and today nothing stops it from reading any file the process can open. The contract does not
+yet have a gateway to files, like the network one, where the installation says which folders can be
+read (ADR 0066, still open). **A local connector does not go into main without it**: if you are
+going to write one, that gateway comes first.
 
-## 6. Lo que la suite no comprueba (lo pruebas tú)
+## 6. What the suite does not check (you test it)
 
-- Que un resultado **se corte e informe** al llegar al límite: lo hace el motor, que cuenta. La
-  suite solo exige que no entregues menos que el límite y que termines a tiempo al cancelar.
-- Que entregues **por partes de verdad** (`streaming`): solo se comprueba el protocolo de lotes.
-- Consultas más largas o complejas que las de la suite, o más de un recurso a la vez.
-- Que `identifierEscape` sea el de tu fuente **cuando la fuente no admite nombres raros**: con
-  `hostileNamesUnsupported`, `identifier_names` se salta y el escape queda sin probar. Verifícalo
-  contra la documentación de la fuente y deja la prueba escrita.
-- Que el mensaje fijo no repita datos de la **conexión** (servidor, usuario): no hay forma de
-  buscarlos sin falsos avisos. Las contraseñas sí se buscan.
-- Que `cancel` detenga de verdad el trabajo, si tu arnés no entrega `activeWork`: sin él la suite
-  no lo ve. Entrégalo siempre que tu fuente deje contar lo que está corriendo.
-- La seguridad propia de tu fuente: qué sentencias o funciones pueden escribir aunque la consulta
-  empiece con `SELECT`. La credencial de solo lectura es la garantía real.
-- Que `read_only_session` la decida **la fuente** y no un filtro tuyo: la suite manda un `DELETE`
-  con una cuenta que escribe y exige que se rechace, y eso lo pasa igual un filtro de texto bien
-  hecho. Deja escrito en el ADR de tu conector cuál de las dos formas usa tu fuente.
-- Que `detectWrite` mire **todo** antes de decir `not_detected`, si tu arnés no entrega
-  `partialWriter`.
-- Que tu `stringEscape` sea el de la fuente con **cualquier ajuste del servidor**: la suite corre
-  contra tu fuente de prueba, con sus ajustes de fábrica.
-- Que **leas cada codificación que declaras** en `resource.upload.text`: la suite mira que tu
-  archivo de prueba sea texto en alguna, no que tu conector las lea todas. Prueba un archivo en
-  cada una (`packages/connector-files/src/connector.test.ts` lo hace con windows-1252).
-- Que **rechaces lo que no puedes leer** de una extensión que no es texto: la plataforma no lo
-  revisa por ti. Un archivo roto o de otro formato con esa extensión falla con `configuration`.
-- Las **extensiones que tu arnés no sube**: la suite mira solo los archivos que le entregas. Si
-  declaras `csv` y `tsv` y subes solo `.csv`, de `tsv` no mira nada. Prueba un archivo de cada
-  extensión que declaras.
+- That a result **is cut off and reported** when it reaches the limit: the engine does it, by
+  counting. The suite only requires that you do not deliver fewer rows than the limit and that you
+  finish in time when cancelled.
+- That you **really deliver in parts** (`streaming`): only the batch protocol is checked.
+- Queries longer or more complex than the suite's, or more than one resource at a time.
+- That `identifierEscape` is your source's **when the source does not accept strange names**: with
+  `hostileNamesUnsupported`, `identifier_names` is skipped and the escaping goes untested. Verify it
+  against the source's documentation and leave the test written.
+- That the fixed message does not repeat the **connection's** data (server, user): there is no way
+  to look for them without false alarms. Passwords are looked for.
+- That `cancel` really stops the work, if your harness does not provide `activeWork`: without it the
+  suite cannot see it. Provide it whenever your source lets you count what is running.
+- Your source's own security: which statements or functions can write even though the query starts
+  with `SELECT`. The read-only credential is the real guarantee.
+- That `read_only_session` is decided by **the source** and not by a filter of yours: the suite
+  sends a `DELETE` with an account that can write and requires it to be rejected, and a well-made
+  text filter passes that too. State in your connector's ADR which of the two ways your source uses.
+- That `detectWrite` looks at **everything** before saying `not_detected`, if your harness does not
+  provide `partialWriter`.
+- That your `stringEscape` is the source's under **any server setting**: the suite runs against your
+  test source, with its default settings.
+- That you **read each encoding you declare** in `resource.upload.text`: the suite checks that your
+  test file is text in one of them, not that your connector reads them all. Test a file in each one
+  (`packages/connector-files/src/connector.test.ts` does it with windows-1252).
+- That you **reject what you cannot read** from an extension that is not text: the platform does not
+  check it for you. A broken file, or one in another format, with that extension fails with
+  `configuration`.
+- The **extensions your harness does not upload**: the suite looks only at the files you give it. If
+  you declare `csv` and `tsv` and upload only `.csv`, it checks nothing about `tsv`. Test a file of
+  each extension you declare.
 
-## 7. Lo que el contrato todavía no dice
+## 7. What the contract does not say yet
 
-La segunda ronda del contrato (ADR 0066, aprobada por el equipo el 20-nov-2026) cerró siete de los
-huecos que esta sección listaba. Primero lo que se cerró, con lo que haces ahora; después lo que
-sigue abierto. **Lo abierto no se cambia aquí:** el contrato lo decide el equipo.
+The contract's second round (ADR 0066, approved on 20 November 2026) closed seven of the gaps this
+section used to list. First comes what was closed, with what you do now; then what is still open.
+**What is open is not changed here:** changes to the contract are decided by the project's
+maintainers.
 
-### Lo que cerró la segunda ronda
+### What the second round closed
 
-| Hueco                                                              | Cómo quedó                                                                                                                                                              |
-| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| La suite no podía provocar "un recurso que no existe" sin catálogo | El arnés entrega `missingRead(marca)`, obligatoria sin catálogo. `error_classes` y `error_messages` ya no se saltan (paso 4).                                           |
-| `checkConnector` no validaba las opciones de `read`                | Las valida y completa el contrato antes de llamar a `read`. No las revises de nuevo (paso 3, regla 7).                                                                  |
-| El dialecto no declaraba el escape de los textos                   | `stringEscape`, obligatorio y sin valor por defecto. Lo comprueba `string_escape` (sección 5).                                                                          |
-| El dialecto no declaraba la marca de un parámetro con su tipo      | `parameterTypes`: el motor escribe `CAST($1 AS bigint)`. Nadie tiene que escribir `{{n}}::int`. Lo comprueba `parameter_types` (sección 5).                             |
-| Sentencias sin punto y coma                                        | `statementSeparator`, obligatorio y sin valor por defecto. Lo comprueba `single_statement` (sección 5).                                                                 |
-| Qué promete `read_only_session`                                    | El efecto, y que decide la fuente: sesión de solo lectura, o clasificar cada sentencia. La bodega la declara (paso 2).                                                  |
-| Una fuente local no tenía requisito ni paso propio                 | Requisito `local_files`; la prueba de conexión informa solo los pasos que aplican; la plantilla admite un driver local (sección 5, "Una fuente sin red ni credencial"). |
+| Gap                                                                            | How it ended up                                                                                                                                                                  |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The suite could not provoke "a resource that does not exist" without a catalog | The harness provides `missingRead(mark)`, mandatory without a catalog. `error_classes` and `error_messages` are no longer skipped (step 4).                                      |
+| `checkConnector` did not validate the options of `read`                        | The contract validates and completes them before calling `read`. Do not check them again (step 3, rule 7).                                                                       |
+| The dialect did not declare how strings are escaped                            | `stringEscape`, mandatory and with no default. `string_escape` checks it (section 5).                                                                                            |
+| The dialect did not declare a parameter's marker with its type                 | `parameterTypes`: the engine writes `CAST($1 AS bigint)`. Nobody has to write `{{n}}::int`. `parameter_types` checks it (section 5).                                             |
+| Statements without a semicolon                                                 | `statementSeparator`, mandatory and with no default. `single_statement` checks it (section 5).                                                                                   |
+| What `read_only_session` promises                                              | The effect, and that the source decides: a read-only session, or classifying each statement. The data warehouse declares it (step 2).                                            |
+| A local source had no requirement or step of its own                           | The `local_files` requirement; the connection test reports only the steps that apply; the template accepts a local driver (section 5, "A source with no network or credential"). |
 
-Dos cosas más que quedaron escritas: `not_detected` es una revisión completa de los permisos de
-escritura (paso 3), y un número de más de 1.000 dígitos llega como nulo también si tu librería lo
-entrega como `bigint`.
+Two more things were written down: `not_detected` means a complete check of the write permissions
+(step 3), and a number of more than 1,000 digits arrives as null also if your library delivers it as
+a `bigint`.
 
-**Lo que cuesta la marca con tipo**, para que lo sepas al declarar `parameterTypes` (medido contra
-Postgres 16 en `packages/connector-postgres/src/postgres.dialect.test.ts`): un parámetro número
-que no se declaró entero viaja como decimal y, comparado con una columna entera, la base no usa
-su índice; un número comparado con una columna de texto deja de correr; y donde la base pide un
-entero chico (`left(nombre, {{n}})`) hay que seguir escribiendo la conversión. Cuando la fuente
-rechaza una consulta así, el editor le dice a la persona con qué tipo viajó cada parámetro y qué
-declarar. Las listas no pagan nada de esto: van sin tipo, como antes.
+**What the typed marker costs**, so you know when you declare `parameterTypes` (measured against
+Postgres 16 in `packages/connector-postgres/src/postgres.dialect.test.ts`): a number parameter that
+was not declared an integer travels as a decimal and, compared with an integer column, the database
+does not use its index; a number compared with a text column stops working; and where the database
+wants a small integer (`left(name, {{n}})`) you still have to write the conversion. When the source
+rejects a query like that, the editor tells the person which type each parameter traveled with and
+what to declare. Lists pay none of this: they go without a type, as before.
 
-### Lo que cerró la versión 3
+### What version 3 closed
 
-La versión 3 (ADR 0100, 22-nov-2026) cerró un hueco que dejó la revisión de que una
-subida es texto (ADR 0079): el contrato no decía qué subidas son texto, y la plataforma revisaba
-todas como si lo fueran, con las codificaciones que leía del campo `encoding` del conector de
-archivos (y solo `utf-8` si un conector no tenía ese campo).
+Version 3 (ADR 0100, 22 November 2026) closed a gap left by the check that an upload is text (ADR
+0079): the contract did not say which uploads are text, and the platform checked them all as if they
+were, with the encodings it read from the files connector's `encoding` field (and only `utf-8` if a
+connector did not have that field).
 
-| Hueco                                                                         | Cómo quedó                                                                                                                                                 |
-| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| El contrato no decía qué subidas son texto ni en qué codificaciones           | `resource.upload.text`, obligatorio y sin valor por defecto: cada extensión de texto con sus codificaciones. Las demás aceptadas no son texto (sección 5). |
-| La revisión de texto leía las codificaciones de un campo con nombre fijo      | Las lee de `resource.upload.text`. El nombre de tus campos no importa.                                                                                     |
-| Una subida que no es texto (un libro de cálculo) se rechazaba como `not_text` | Si no la declaras texto, pasa sin esa revisión y la revisas tú al leer.                                                                                    |
+| Gap                                                                            | How it ended up                                                                                                                                  |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The contract did not say which uploads are text or in which encodings          | `resource.upload.text`, mandatory and with no default: each text extension with its encodings. The other accepted ones are not text (section 5). |
+| The text check read the encodings from a field with a fixed name               | It reads them from `resource.upload.text`. The names of your fields do not matter.                                                               |
+| An upload that is not text (a spreadsheet workbook) was rejected as `not_text` | If you do not declare it as text, it goes through without that check and you check it when reading.                                              |
 
-**De la 2 a la 3 cambia un número y, si tienes subidas, una lista.** `contract: 3` en el manifiesto
-y, si declaras `resource.upload`, su `text`. Un conector escrito para la 2 se rechaza al
-registrarlo. Nada guardado cambia: el manifiesto no se guarda.
+**From 2 to 3, one number changes and, if you have uploads, one list.** `contract: 3` in the
+manifest and, if you declare `resource.upload`, its `text`. A connector written for 2 is rejected
+when it is registered. Nothing saved changes: the manifest is not saved.
 
-### Los límites llegan revisados
+### Limits arrive already checked
 
-Un cambio del 22-nov-2026 (ADR 0106, decisión del equipo) cerró un hueco que dejó la revisión del
-conector de API (ADR 0072): el contrato no revisaba los límites que recibe un conector, y uno que
-no se defendía perdía su tope con un `NaN` (comparar con `NaN` da siempre falso). El conector de
-API leyó 40 MiB así.
+A change on 22 November 2026 (ADR 0106) closed a gap left by the review of the API connector (ADR
+0072): the contract did not check the limits a connector receives, and one that did not defend
+itself lost its cap with a `NaN` (comparing with `NaN` is always false). The API connector read 40
+MiB that way.
 
-| Hueco                                                     | Cómo quedó                                                                                                                             |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `checkConnector` no revisaba los límites de cada llamado  | Los revisa en `execute`, `read`, `start` y `collect`, y `maxResources` en `introspect`, antes de llamar a tu método (paso 3, regla 8). |
-| Cada conector tenía que defenderse solo de un límite malo | Un límite que no es un número finito y mayor que 0 falla con un error interno (`invalid_limits`) que dice cuál y por qué, y se anota.  |
-| La suite no lo comprobaba                                 | La comprobación `limits` lo exige a todo conector (paso 5).                                                                            |
+| Gap                                                     | How it ended up                                                                                                                                   |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `checkConnector` did not check the limits of each call  | It checks them in `execute`, `read`, `start` and `collect`, and `maxResources` in `introspect`, before calling your method (step 3, rule 8).      |
+| Each connector had to defend itself against a bad limit | A limit that is not a finite number greater than 0 fails with an internal error (`invalid_limits`) that says which one and why, and it is logged. |
+| The suite did not check it                              | The `limits` check requires it of every connector (step 5).                                                                                       |
 
-**No cambia la versión ni hay nada que hacer en tu conector.** Si ya revisabas tus límites, puedes
-dejarlo: no estorba. Lo que el contrato no exige todavía es que sean enteros: una fracción pasa.
+**The version does not change, and there is nothing to do in your connector.** If you already
+checked your limits, you can leave it: it does no harm. What the contract does not require yet is
+that they be integers: a fraction goes through.
 
-### Lo que sigue abierto
+### What is still open
 
-1. **`fetch` no separa `resolve` de `connect`** (ADR 0035). Un conector HTTP no puede informar los
-   dos pasos por separado; `connector-api` pide `network.endpoint` antes como sonda del paso
-   `resolve`, con una resolución más por prueba. _Propuesta:_ un paso propio para HTTP.
-2. **`estimate` no devuelve el tipo de sentencia** (ADR 0035): hay dos ensayos por consulta cuando
-   el motor la pide. _Propuesta:_ que `estimate` pueda devolverlo.
-3. **`introspect` entrega el catálogo de una vez, hasta un tope** (ADR 0022): una fuente con más
-   recursos que el tope deja fuera lo que sobra, y no hay forma de pedir una parte. _Qué haces:_
-   ordena el catálogo por lo que más importa y avisa con `truncated`.
-4. **Consultas largas en modo serverless** (ADR 0034). No es un hueco, pero conviene saberlo: una
-   fuente `sql` que quiera consultas largas sin atar una petición declara `async_jobs` (el
-   comprobante de un trabajo es un dato JSON chico, sin secretos, que sirve desde otra sesión), y
-   la suite prueba sus cuatro métodos. Sin `async_jobs`, una consulta larga ocupa una petición.
-5. **Agregar un conector toca dos archivos de la app y el lockfile** (sección 4). No es un hueco
-   del contrato sino de la forma de anotar los conectores (ADR 0027). Está medido y nombrado, y la
-   propuesta es que el registro de la app se arme sin escribir cada conector (por ejemplo,
-   generado al construir a partir de las dependencias de la app); decide el equipo.
-6. **La puerta a los archivos de una fuente local** (ADR 0066). `local_files` solo declara que
-   el conector lee archivos del servidor: nada le impide leer cualquiera. Falta una puerta, como
-   la de la red, donde la instalación diga qué carpetas se pueden leer. _Qué haces:_ no escribas
-   un conector local sin ella; es lo primero que pide.
-7. **Lo demás que el analizador deduce del dialecto** (ADR 0030, 0066). Qué abre un comentario
-   (`#`, `--` sin espacio) y si `$$` o `'''` abren un texto lo sigue deduciendo de cómo cita los
-   nombres. Con parámetros aparte, una lectura equivocada solo rechaza o hace fallar la consulta,
-   y en una fuente sin parámetros el analizador ya lee todas las variantes. _Qué haces:_ si tu
-   fuente lee algo de eso distinto, anótalo en el ADR de tu conector.
-8. **Nadie lee todavía `requirements`** (ADR 0066). Los requisitos son una declaración: la app no
-   se niega a registrar un conector que pide algo que la instalación no ofrece. _Qué haces:_
-   decláralos igual; es lo que leerá la app cuando lo compruebe.
-9. **Los límites no tienen que ser enteros** (ADR 0106; propuesta de este punto). El contrato rechaza lo que no es un
-   número finito y mayor que 0, pero deja pasar una fracción y un número muy grande. Ningún
-   llamador de la app los manda hoy. _Qué haces:_ si tu fuente pide un entero o tiene un máximo,
-   redondea o recorta tú (paso 3, regla 8).
+1. **`fetch` does not separate `resolve` from `connect`** (ADR 0035). An HTTP connector cannot
+   report the two steps separately; `connector-api` asks for `network.endpoint` first as a probe for
+   the `resolve` step, with one extra resolution per test. _Proposal:_ a step of its own for HTTP.
+2. **`estimate` does not return the statement type** (ADR 0035): there are two dry runs per query
+   when the engine asks for it. _Proposal:_ let `estimate` return it.
+3. **`introspect` delivers the catalog all at once, up to a cap** (ADR 0022): a source with more
+   resources than the cap leaves out the rest, and there is no way to ask for a part. _What you do:_
+   order the catalog by what matters most and signal it with `truncated`.
+4. **Long queries in serverless mode** (ADR 0034). It is not a gap, but it is worth knowing: an
+   `sql` source that wants long queries without tying up a request declares `async_jobs` (a job's
+   receipt is a small piece of JSON data, without secrets, that works from another session), and the
+   suite tests its four methods. Without `async_jobs`, a long query occupies a request.
+5. **The gateway to a local source's files** (ADR 0066). `local_files` only declares that the
+   connector reads files on the server: nothing stops it from reading any of them. A gateway is
+   missing, like the network one, where the installation says which folders can be read. _What you
+   do:_ do not write a local connector without it; it is the first thing it needs.
+6. **Whatever else the parser deduces from the dialect** (ADR 0030, 0066). What opens a comment
+   (`#`, `--` without a space) and whether `$$` or `'''` open a string is still deduced from how it
+   quotes names. With separate parameters, a wrong reading only rejects the query or makes it fail,
+   and in a source without parameters the parser already reads all the variants. _What you do:_ if
+   your source reads any of that differently, note it in your connector's ADR.
+7. **Nobody reads `requirements` yet** (ADR 0066). The requirements are a declaration: the app does
+   not refuse to register a connector that asks for something the installation does not offer. _What
+   you do:_ declare them anyway; it is what the app will read once it checks it.
+8. **Limits do not have to be integers** (ADR 0106). The contract rejects what is not a finite
+   number greater than 0, but lets through a fraction and a very large number. No caller in the app
+   sends them today. _What you do:_ if your source wants an integer or has a maximum, round or trim
+   it yourself (step 3, rule 8).
 
-## 8. Dónde mirar
+## 8. Where to look
 
-| Si necesitas…                                        | Mira                                                                                         |
-| ---------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| El contrato, tipo por tipo                           | `packages/connectors/src/connector.ts`, `manifest.ts`, `fields.ts`, `values.ts`, `errors.ts` |
-| Un conector mínimo que pasa la suite                 | `packages/connector-plantilla`                                                               |
-| Una fuente SQL con todas las capacidades, en memoria | `packages/connectors/src/testing/memory-sql-connector.ts`                                    |
-| Las comprobaciones de la suite                       | `packages/connectors/src/conformance/checks.ts` y el ADR 0023                                |
-| Cómo se arma un arnés para una fuente real           | `packages/connector-postgres/src/testing/harness.ts` y el resto de los `harness.ts`          |
-| Cómo la app anota y muestra los conectores           | ADR 0027, ADR 0081 y `apps/web/src/server/connectors.ts`                                     |
+| If you need…                                      | Look at                                                                                      |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| The contract, type by type                        | `packages/connectors/src/connector.ts`, `manifest.ts`, `fields.ts`, `values.ts`, `errors.ts` |
+| A minimal connector that passes the suite         | `packages/connector-plantilla`                                                               |
+| A SQL source with all the capabilities, in memory | `packages/connectors/src/testing/memory-sql-connector.ts`                                    |
+| The suite's checks                                | `packages/connectors/src/conformance/checks.ts` and ADR 0023                                 |
+| How to build a harness for a real source          | `packages/connector-postgres/src/testing/harness.ts` and the other `harness.ts` files        |
+| How the app registers and shows the connectors    | ADR 0027, ADR 0081 and `apps/web/src/server/connectors.ts`                                   |

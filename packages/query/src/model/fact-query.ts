@@ -53,6 +53,14 @@ import {
   SourceBuilder,
 } from "./source";
 import {
+  chooseSummary,
+  fitsTarget,
+  rowsColumn,
+  SummaryMiss,
+  type SummaryPick,
+  summaryMeasure,
+} from "./summary";
+import {
   bucketExpression,
   dateLiteral,
   datetimeLiteral,
@@ -169,6 +177,7 @@ async function writtenDays(
   fact: FactPlan,
   { path, table, column, kind }: DateAt,
   level: PeriodLevel = "day",
+  summary: SummaryPick | null = null,
 ): Promise<readonly [string, string] | null> {
   // Un momento puede traer zona o no: hay que leer alguno para saber si es lo que el modelo dice.
   if (engine.columnType(table, column) === "date") {
@@ -178,7 +187,44 @@ async function writtenDays(
       if (days / LEVEL_DAYS[level] <= UNSEEN_MAX) return asked;
     }
   }
-  return engine.dateRange(table, column, kind);
+  return datesIn(engine, summary, path, table, column, kind);
+}
+
+/**
+ * El primer y el último día de una fecha de la sentencia. Si la tabla de hechos sale de un resumen, se
+ * miran en él: tal cual tiene los mismos valores, y por período, los primeros días de los que tienen
+ * filas, que caen en los mismos períodos del modelo. Un momento cortado por período se revisa en el
+ * detalle, como si no hubiera resumen: el resumen no dice si traía zona.
+ */
+function datesIn(
+  engine: Engine,
+  summary: SummaryPick | null,
+  path: Path,
+  table: string,
+  column: string,
+  kind: DataModelDateKind,
+): Promise<readonly [string, string] | null> {
+  const own = path.length === 0 ? summary?.columns.get(column) : undefined;
+  if (summary === null || own === undefined) return engine.dateRange(table, column, kind);
+  if (own.kind === "periods" && engine.columnType(table, column) !== "date") {
+    return engine.dateRange(table, column, kind);
+  }
+  return engine.summaryRange(summary, table, column, own.kind === "same" ? kind : null);
+}
+
+/** Revisa que una fecha traiga zona solo si se declaró `instant`, donde se lee. */
+async function checkDates(
+  engine: Engine,
+  builder: SourceBuilder,
+  path: Path,
+  column: string,
+  kind: DataModelDateKind,
+): Promise<void> {
+  const table = builder.tableAt(path);
+  if (engine.columnType(table, column) !== "datetime") return;
+  const { summary } = builder;
+  if (summary === null || path.length > 0) await engine.checkKind(table, column, kind);
+  else await datesIn(engine, summary, path, table, column, kind);
 }
 
 interface DateAt {
@@ -310,15 +356,27 @@ async function cutCell(
   }
   if (target.kind === "calendar") return builder.calendar(target.date).column(target.column);
   const photo = cut.ofTime && builder.root.kind === "snapshot";
-  const raw = photo ? builder.photo() : builder.column(target.path, target.column);
+  const { summary } = builder;
+  // De un resumen, una fecha cortada por período sirve como corte solo si el período es de los suyos.
+  if (summary !== null && !fitsTarget(engine, summary, fact.table.name, target, null)) {
+    throw new SummaryMiss();
+  }
+  const raw = photo
+    ? builder.photo()
+    : builder.column(target.path, target.column, target.kind === "bucket");
   if (target.kind === "column") return raw;
   const table = builder.tableAt(target.path);
   let range: readonly [string, string] | null;
   if (photo || builder.root.kind === "days") range = span.photos;
-  else if (raw.type === "date" && target.level === "day") range = null;
-  else {
+  else if (raw.type === "date" && target.level === "day") {
+    range = null;
+    // Lo que el modelo dice de un momento tiene que ser cierto, aunque no haga falta su rango.
+    if (summary !== null)
+      await checkDates(engine, builder, target.path, target.column, target.dateKind);
+  } else {
     const { path, column, dateKind } = target;
-    range = await writtenDays(engine, fact, { path, table, column, kind: dateKind }, target.level);
+    const at = { path, table, column, kind: dateKind };
+    range = await writtenDays(engine, fact, at, target.level, summary);
   }
   // La foto de un día ya es un día del negocio, venga de donde venga.
   const kind = photo && raw.type === "date" ? "local" : target.dateKind;
@@ -340,11 +398,18 @@ async function addCondition(
     cell = moved.cell();
   } else {
     const photo = ofTime && builder.root.kind === "snapshot";
-    cell = photo ? builder.photo() : builder.column(target.path, target.column);
-    kind = target.kind === "column" ? target.dateKind : null;
-    if (cell.type === "datetime" && kind !== null) {
-      await engine.checkKind(builder.tableAt(target.path), target.column, kind);
+    const { summary } = builder;
+    // De un resumen, una fecha cortada por período se filtra solo entre bordes de sus períodos.
+    if (summary !== null && !fitsTarget(engine, summary, fact.table.name, target, filter)) {
+      throw new SummaryMiss();
     }
+    cell = photo ? builder.photo() : builder.column(target.path, target.column, true);
+    kind = target.kind === "column" ? target.dateKind : null;
+    if (kind !== null && (cell.type === "datetime" || summary !== null)) {
+      await checkDates(engine, builder, target.path, target.column, kind);
+    }
+    // Un período del resumen es una fecha: se compara con días, sin zona.
+    if (cell.type !== "datetime") kind = null;
   }
   const value = "value" in filter ? { kind: "literal" as const, value: filter.value } : undefined;
   const page = { field: cell.alias, op: filter.op, ...(value === undefined ? {} : { value }) };
@@ -402,7 +467,7 @@ async function group(
     engine.dialect,
     built.access,
   );
-  const rows = await engine.run(query, built.applied, built.tables);
+  const rows = await engine.run(query, built.applied, built.tables, built.summary);
   const width = keys.length + measures.reduce((sum, one) => sum + (one.agg === "avg" ? 2 : 1), 0);
   built.flags.forEach((flag, i) => {
     const seen = rows.reduce((max, row) => Math.max(max, Number(row[width + i] ?? 0)), 0);
@@ -770,6 +835,22 @@ async function formulaCells(
   };
 }
 
+/** Un sí/no como 1 y 0: no toda fuente sabe cuál es el menor de dos. */
+function booleanAsNumber(builder: SourceBuilder, cell: Cell): Cell {
+  if (cell.type !== "boolean") return cell;
+  return builder.compute(
+    "integer",
+    `CASE WHEN ${cell.alias} IS NULL THEN NULL WHEN ${cell.alias} THEN 1 ELSE 0 END`,
+  );
+}
+
+/** Cuántas filas del detalle hay detrás de cada grupo: la suma de los conteos de filas del resumen. */
+function summaryRows(builder: SourceBuilder, summary: SummaryPick): SourceMeasure {
+  const column = rowsColumn(summary);
+  if (column === undefined) throw new SummaryMiss();
+  return { agg: "sum", column: cellRef(builder.summaryCount(column)) };
+}
+
 /** Los avisos del otro período dicen que son de él. */
 const ofPeriod = (result: MeasureResult): MeasureResult => ({
   ...result,
@@ -787,9 +868,29 @@ export async function runGroup(
   return new Map([...results].map(([name, result]) => [name, ofPeriod(result)]));
 }
 
+/**
+ * Con un resumen que la responda, si hay uno (ADR 0286), y si no, con el detalle. Lo que el resumen no
+ * trae se nota al armar la sentencia, antes de correrla, y entonces se arma con el detalle.
+ */
 async function runOwn(
   engine: Engine,
   request: GroupRequest,
+): Promise<ReadonlyMap<string, MeasureResult>> {
+  const summary = chooseSummary(engine, request);
+  if (summary !== null) {
+    try {
+      return await runIn(engine, request, summary);
+    } catch (error) {
+      if (!(error instanceof SummaryMiss)) throw error;
+    }
+  }
+  return runIn(engine, request, null);
+}
+
+async function runIn(
+  engine: Engine,
+  request: GroupRequest,
+  summary: SummaryPick | null,
 ): Promise<ReadonlyMap<string, MeasureResult>> {
   const { fact, plans, restrictions, rest } = request;
   const [first] = plans;
@@ -816,7 +917,7 @@ async function runOwn(
   if (photos !== null && photos.chosen.length === 0) return nothing();
 
   const root: Root = !snapshot
-    ? { kind: "table", table: name }
+    ? { kind: "table", table: name, summary }
     : carry
       ? snapshotRoot(fact, photos?.chosen ?? [], null)
       : // Siempre escritas, aunque sean todas: una foto que llegue ahora no entra en la suma.
@@ -839,6 +940,8 @@ async function runOwn(
   const converter = money?.converter ?? null;
 
   const measures: SourceMeasure[] = [];
+  /** Lo que se le pide a la fuente: lo mismo, o las cuentas del resumen de donde sale cada medida. */
+  const asked: SourceMeasure[] = [];
   /** De cada fórmula por fila, en cuántas le faltaba una parte y en qué columnas. */
   const missing: { plan: MeasurePlan; columns: readonly FormulaColumnAt[] }[] = [];
   const missingMeasures: SourceMeasure[] = [];
@@ -846,6 +949,18 @@ async function runOwn(
   for (const plan of plans) {
     const { agg, value } = plan;
     let input: Cell | null = null;
+    const counted = summary === null ? null : summaryMeasure(engine, summary, plan);
+    if (summary !== null && counted === null) throw new SummaryMiss();
+    if (counted !== null && counted.over.length > 0) {
+      // La cifra sale de las cuentas del resumen: una suma de sumas, de conteos, el menor de los menores.
+      const cells = counted.over.map(({ agg: own, column }) => ({
+        agg: own,
+        cell: booleanAsNumber(builder, builder.summaryCount(column)),
+      }));
+      for (const one of cells) asked.push({ agg: one.agg, column: cellRef(one.cell) });
+      measures.push({ agg, column: cellRef(cells[0]?.cell ?? builder.empty("integer")) });
+      continue;
+    }
     if (value?.kind === "column") input = builder.at(value);
     else if (value !== null) {
       const made = await formulaCells(engine, builder, value);
@@ -856,12 +971,7 @@ async function runOwn(
       }
     }
     // No toda fuente sabe cuál es el menor de dos sí/no.
-    if (input?.type === "boolean" && (agg === "min" || agg === "max")) {
-      input = builder.compute(
-        "integer",
-        `CASE WHEN ${input.alias} IS NULL THEN NULL WHEN ${input.alias} THEN 1 ELSE 0 END`,
-      );
-    }
+    if (input !== null && (agg === "min" || agg === "max")) input = booleanAsNumber(builder, input);
     if (converter !== null && money !== null && input !== null) {
       const inverse = value?.kind === "formula" && value.inverse;
       const note = (sql: string): SourceMeasure => ({
@@ -899,7 +1009,9 @@ async function runOwn(
         input = builder.outer("float", sql);
       } else input = builder.outer("decimal", converter.amount(input));
     }
-    measures.push({ agg, column: input === null ? null : cellRef(input) });
+    const measure: SourceMeasure = { agg, column: input === null ? null : cellRef(input) };
+    measures.push(measure);
+    asked.push(measure);
   }
 
   // Fecha por fecha: cada una vuelve en su fila.
@@ -909,8 +1021,9 @@ async function runOwn(
     ...(split && money !== null ? [money.cell] : []),
     ...(dated === null ? [] : [dated]),
   ];
-  // Cuántas filas tiene cada grupo: para decir cuánto quedó «sin dato».
-  const counted: SourceMeasure = { agg: "count_rows", column: null };
+  // Cuántas filas tiene cada grupo: para decir cuánto quedó «sin dato». De un resumen, sus conteos.
+  const rowCount = summary === null ? null : summaryRows(builder, summary);
+  const counted: SourceMeasure = rowCount ?? { agg: "count_rows", column: null };
   const built = await builder.build(filters);
   const exclude =
     rest === undefined || cells.length === 0
@@ -921,7 +1034,7 @@ async function runOwn(
             combo.map((value, i): SourceValue => ({ type: cells[i]?.type ?? "text", value })),
           ),
         };
-  const all = [...measures, counted, ...missingMeasures];
+  const all = [...asked, counted, ...missingMeasures];
   const rows = await group(engine, built, keys, all, exclude);
 
   // ── Leer lo que volvió ─────────────────────────────────────────────────────────────
@@ -942,6 +1055,8 @@ async function runOwn(
       const width = measure.agg === "avg" ? 2 : 1;
       const got = row.slice(at, at + width) as CommonValue[];
       at += width;
+      // Un conteo sin filas es cero, también cuando sale de sumar los conteos de un resumen.
+      if (summary !== null && measure.agg === "count" && got[0] === null) got[0] = 0;
       const type = outputType(plan, "none");
       let value = sourceMeasureValue(measure, type, got);
       if (type === "boolean" && value !== null) value = Number(value) === 1;

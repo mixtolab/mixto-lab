@@ -11,7 +11,10 @@ import { printFormula } from "@mixto/core/formula";
 import { Button, Dialog, Select, TextArea, TextField } from "@mixto/ui";
 import { Sigma } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { FormulaEditor } from "@/components/formula-editor/formula-editor";
+import type { FormulaName, FormulaTextProblem } from "@/lib/formula-editor/assist";
+import { modelFormulaCheck } from "@/lib/formula-editor/model-check";
 import {
   askedNames,
   isDateColumn,
@@ -150,6 +153,8 @@ export function MeasuresPanel({
   );
 }
 
+const MODEL_NAMING = { kind: "model" } as const;
+
 function MeasureDialog({
   name,
   initial,
@@ -168,16 +173,15 @@ function MeasureDialog({
   onSave: (name: string, measure: DataModelMeasure) => void;
 }) {
   const t = useTranslations("models.measures");
+  const reasons = useTranslations("models.problem");
   const columnOf = (of: MeasureForm) =>
     datasetOf(datasets, model, of.table)?.columns.find((one) => one.name === of.column);
   const [form, setForm] = useState(() => openedMeasureForm(initial, columnOf(initial)));
-  const [badAt, setBadAt] = useState<number | null>(null);
   const before = name === null ? undefined : model.measures[name];
   const set = (part: Partial<MeasureForm>) => {
     const chosen = "moneyFrom" in part || "moneyCode" in part || "moneyColumn" in part;
     const next = { ...form, ...part, ...(chosen ? { moneyByHand: true } : {}) };
     setForm(withColumnMoney(next, columnOf(next), currency));
-    setBadAt(null);
   };
 
   const tables = Object.entries(model.tables);
@@ -199,29 +203,51 @@ function MeasureDialog({
   const build = buildMeasure(form, before, overSnapshots, readColumn);
 
   const save = () => {
-    if (!build.ok) {
-      if (build.reason === "formula") setBadAt(build.at);
-      return;
-    }
+    // Lo que no se entiende ya lo marca el editor, en su lugar.
+    if (!build.ok) return;
     onSave(savedName, build.measure);
   };
 
   /** Lo que se puede meter en una fórmula, escrito como ella lo nombra. */
-  const references = [
+  const references: FormulaName[] = [
     ...Object.entries(model.measures)
       .filter(([other]) => other !== name)
-      .map(([other, measure]) => ({ value: `[${other}]`, label: titleOf(other, measure) })),
+      .map(([other, measure]) => ({
+        insert: `[${other.replaceAll("]", "]]")}]`,
+        label: titleOf(other, measure),
+        kind: "measure" as const,
+      })),
     ...tables.map(([table, piece]) => ({
-      value: `COUNTROWS([${table}])`,
+      insert: `COUNTROWS([${table.replaceAll("]", "]]")}])`,
       label: t("countRowsOf", { table: titleOf(table, piece) }),
+      kind: "table" as const,
     })),
     ...tables.flatMap(([table, piece]) =>
       (datasetOf(datasets, model, table)?.columns ?? []).map((column) => ({
-        value: `[${table}].[${column.name.replaceAll("]", "]]")}]`,
+        insert: `[${table.replaceAll("]", "]]")}].[${column.name.replaceAll("]", "]]")}]`,
         label: `${titleOf(table, piece)} · ${columnName(column)}`,
+        kind: "column" as const,
       })),
     ),
   ];
+  const check = useMemo(
+    () =>
+      modelFormulaCheck(
+        model,
+        savedName,
+        build.ok ? build.measure : undefined,
+        datasets,
+        currency ?? null,
+      ),
+    [model, savedName, build, datasets, currency],
+  );
+  const problemText = ({ reason, params }: FormulaTextProblem) => {
+    const text = reasons.has(reason as "invalid")
+      ? reasons(reason as "invalid")
+      : reasons("invalid");
+    const detail = params.column ?? params.name;
+    return typeof detail === "string" ? `${text} (${detail})` : text;
+  };
 
   const moneyColumns = tables.flatMap(([table, piece]) =>
     (datasetOf(datasets, model, table)?.columns ?? [])
@@ -245,13 +271,15 @@ function MeasureDialog({
           <Button variant="secondary" onClick={onClose}>
             {t("cancel")}
           </Button>
-          <Button onClick={save} disabled={!build.ok && build.reason === "incomplete"}>
+          <Button onClick={save} disabled={!build.ok}>
             {t("save")}
           </Button>
         </>
       }
     >
-      <div className="flex flex-col gap-3 overflow-y-auto">
+      {/* Se desplaza por dentro para que los botones de abajo queden a la vista. Deja a cada lado el lugar del
+          contorno de foco del tema (su ancho más su separación): sin él, el borde que se desplaza lo corta. */}
+      <div className="-m-[calc(var(--mx-border-focus-width)+var(--mx-border-focus-offset))] flex flex-col gap-3 overflow-y-auto p-[calc(var(--mx-border-focus-width)+var(--mx-border-focus-offset))]">
         <TextField
           label={t("label")}
           value={form.label}
@@ -315,29 +343,16 @@ function MeasureDialog({
             )}
           </>
         ) : (
-          <>
-            <TextArea
-              label={t("formulaLabel")}
-              hint={t("formulaHint")}
-              error={badAt === null ? undefined : t("formulaBad", { at: badAt })}
-              rows={3}
-              value={form.formula}
-              spellCheck={false}
-              onChange={(e) => set({ formula: e.target.value })}
-            />
-            <Select
-              label={t("insert")}
-              value=""
-              onChange={(e) => set({ formula: `${form.formula}${e.target.value}` })}
-            >
-              <option value="">{t("insertChoose")}</option>
-              {references.map((one) => (
-                <option key={one.value} value={one.value}>
-                  {one.label}
-                </option>
-              ))}
-            </Select>
-          </>
+          <FormulaEditor
+            label={t("formulaLabel")}
+            hint={t("formulaHint")}
+            value={form.formula}
+            onChange={(formula) => set({ formula })}
+            names={references}
+            naming={MODEL_NAMING}
+            check={check}
+            problemText={problemText}
+          />
         )}
 
         {overSnapshots ? (

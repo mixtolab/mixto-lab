@@ -9,7 +9,7 @@ import { tabItemClass } from "@/components/tabs";
 export function SettingsTabs({
   tabs,
 }: {
-  tabs: { id: "general" | "members" | "appearance" | "audit"; href: string }[];
+  tabs: { id: "general" | "members" | "appearance" | "agents" | "audit"; href: string }[];
 }) {
   const t = useTranslations("settings");
   const pathname = usePathname();

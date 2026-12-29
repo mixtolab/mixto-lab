@@ -69,6 +69,8 @@ export const TOOL_CALL_OUTCOMES = [
   "rejected",
   /** Venció el plazo, o quien pidió se fue. */
   "interrupted",
+  /** Salió bien, pero quien atiende al agente retuvo la respuesta (`ToolHost.holdReply`). */
+  "withheld",
   /** Una falla de la app. */
   "failed",
 ] as const;
@@ -100,6 +102,13 @@ export interface ToolJournal {
   finish(call: ToolCallEnd): Promise<void>;
 }
 
+/** Por qué quien atiende al agente no entrega una respuesta que ya se calculó. */
+export interface ToolHold {
+  readonly reason: string;
+  readonly message: string;
+  readonly hint: string;
+}
+
 export type ToolTurn =
   | { readonly granted: true }
   | { readonly granted: false; readonly retryAfterSeconds: number };
@@ -116,6 +125,12 @@ export interface ToolHost<Services> {
     readonly tool: string | null;
     readonly perMinute: number | null;
   }): Promise<ToolTurn>;
+  /**
+   * Se pregunta con la respuesta ya lista y antes de anotar el final. Si contesta una retención, la
+   * respuesta no sale: el agente recibe el motivo y la nota dice `withheld`, con lo que se leyó. No es
+   * una falla de la nota, ni se loguea como tal. Es lo que deja cortar el acceso con una llamada en marcha.
+   */
+  holdReply?(caller: ToolCaller): Promise<ToolHold | null>;
   /** Una huella con llave: sin ella, una entrada corta se adivina probando. */
   fingerprint(text: string): string;
   /** Se corta si quien pidió se va. */
@@ -387,13 +402,28 @@ export async function runTool<Services>(
         callId,
       }),
     );
+    let ready: Settled;
     try {
-      return settle(tool, result);
+      ready = settle(tool, result);
     } catch (error) {
       // La escritura ya se hizo: que la respuesta no quepa no la deshace, y hay que decirlo.
       if (write && isRejection(error)) throw badResult(error.message);
       throw error;
     }
+    const hold = await within(signal, async () => host.holdReply?.(caller) ?? null);
+    if (hold === null) return ready;
+    // Lo leído queda anotado; lo que sale es el motivo. Una escritura ya se hizo: se dice.
+    return {
+      ...ready,
+      ...refused("withheld", {
+        code: "forbidden",
+        reason: hold.reason,
+        message: hold.message,
+        hint: write ? `${hold.hint} ${UNCERTAIN_HINT}` : hold.hint,
+      }),
+      screen: null,
+      uncertain: write,
+    };
   };
 
   let settled: Settled;

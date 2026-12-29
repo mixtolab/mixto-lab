@@ -54,6 +54,7 @@ export const MEMORY_CONNECTION_FIELDS = [
   {
     key: "host",
     kind: "text",
+    format: "server",
     label: { en: "Server", es: "Servidor" },
     help: { en: "Name of the server to connect to.", es: "Nombre del servidor al que conectarse." },
     required: true,

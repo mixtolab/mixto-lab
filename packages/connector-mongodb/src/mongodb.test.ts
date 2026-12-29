@@ -119,6 +119,22 @@ serviceSuite("mongodb", [MONGODB_URL_VARIABLE], "MongoDB de verdad", () => {
       expect(rows).toHaveLength(500);
     });
 
+    it("mirar cuesta los mismos viajes al servidor aunque se pidan lotes chicos", async () => {
+      const name = await collectionOf(Array.from({ length: 2500 }, (_, i) => ({ n: i })));
+      const session = await connector.open(db.reader, testContext());
+      const { signal } = new AbortController();
+      // Al abrir la lectura ya se miraron los documentos, y todavía no se entrega ninguno.
+      const requests = (maxBatchRows: number) =>
+        db.requestsDuring(name, async () => {
+          const request = { options: { collection: name }, limits: { ...LIMITS, maxBatchRows } };
+          await (await session.read?.(request, { signal }))?.close();
+        });
+      const large = await requests(1000);
+      expect(large).toBeGreaterThan(0);
+      expect(await requests(10)).toBe(large);
+      await session.close();
+    });
+
     it("corrige el tipo de una columna, y la entrega aunque hoy nadie la traiga", async () => {
       const name = await collectionOf([
         { cuando: new Date("2026-05-04T23:30:00Z"), codigo: new BSON.Int32(7) },
@@ -319,7 +335,7 @@ serviceSuite("mongodb", [MONGODB_URL_VARIABLE], "MongoDB de verdad", () => {
       slow.cursor.catch(() => {});
       const other = await openRead(new AbortController().signal, {
         options: { collection },
-        limits: { ...LIMITS, maxBatchRows: 10 },
+        limits: { ...LIMITS, maxBatchRows: 100 },
       });
       const cursor = await other.cursor;
       let count = (await cursor.next())?.length ?? 0;

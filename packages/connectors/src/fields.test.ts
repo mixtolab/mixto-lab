@@ -2,6 +2,7 @@ import { isAppError } from "@mixto/core";
 import { describe, expect, it } from "vitest";
 import {
   assertFieldValues,
+  assertTypedValues,
   type ConnectorField,
   fieldListProblems,
   fieldListSchema,
@@ -258,5 +259,105 @@ describe("declarar una lista de campos", () => {
       '"b" cannot depend on a secret field',
       '"c" depends on a value that "pick" can never have',
     ]);
+  });
+});
+
+describe("the addresses a person types", () => {
+  const ADDRESSES: readonly ConnectorField[] = [
+    { key: "host", kind: "text", label, required: true, format: "server" },
+    { key: "replicas", kind: "text", label, required: false, format: "servers" },
+    { key: "own", kind: "boolean", label, required: false },
+    {
+      key: "url",
+      kind: "text",
+      label,
+      required: false,
+      format: "web_address",
+      visibleWhen: { field: "own", equals: true },
+    },
+    { key: "note", kind: "text", label, required: false },
+  ];
+  const PASTED = "db://reader:invented-secret-77@db.example.test";
+  const failure = (work: () => unknown): unknown => {
+    try {
+      work();
+    } catch (error) {
+      if (isAppError(error)) {
+        expect(JSON.stringify([error.message, error.details])).not.toContain("invented");
+        return error.details.problems;
+      }
+      throw error;
+    }
+    throw new Error("expected it to fail");
+  };
+
+  it("each one has to have the form its field declares, and the error does not repeat it", () => {
+    const input = { host: PASTED, replicas: PASTED, own: true, url: PASTED, note: PASTED };
+    expect(failure(() => assertTypedValues(ADDRESSES, input))).toEqual([
+      { field: "host", problem: "not_a_server" },
+      { field: "replicas", problem: "not_a_server_list" },
+      { field: "url", problem: "not_a_web_address" },
+    ]);
+    const good = {
+      host: "db.example.test",
+      replicas: "one.example.test:7000",
+      own: true,
+      url: "https://api.example.test/v2",
+      note: PASTED,
+    };
+    expect(assertTypedValues(ADDRESSES, good)).toEqual(good);
+  });
+
+  it("a field that does not apply is not checked", () => {
+    expect(assertTypedValues(ADDRESSES, { host: "db", url: PASTED })).toEqual({ host: "db" });
+  });
+
+  it("what was stored is still read, and passes while nobody changes it", () => {
+    const stored = { host: PASTED };
+    expect(assertFieldValues(ADDRESSES, stored)).toEqual(stored);
+    expect(assertTypedValues(ADDRESSES, { host: PASTED, note: "x" }, stored)).toEqual({
+      host: PASTED,
+      note: "x",
+    });
+    expect(failure(() => assertTypedValues(ADDRESSES, { host: `${PASTED}/x` }, stored))).toEqual([
+      { field: "host", problem: "not_a_server" },
+    ]);
+  });
+
+  it.each([{}, { replicas: "" }, { replicas: null }, { replicas: undefined }])(
+    "a stored address without its form is asked for again instead of being lost: %j",
+    (typed) => {
+      const stored = { host: "db", replicas: PASTED };
+      expect(failure(() => assertTypedValues(ADDRESSES, { host: "db", ...typed }, stored))).toEqual(
+        [{ field: "replicas", problem: "address_required" }],
+      );
+    },
+  );
+
+  it("a stored address goes away without asking when its field stops applying or it was good", () => {
+    const hidden = { host: "db", own: true, url: PASTED };
+    expect(assertTypedValues(ADDRESSES, { host: "db", own: false }, hidden)).toEqual({
+      host: "db",
+      own: false,
+    });
+    expect(assertTypedValues(ADDRESSES, { host: "db" }, { host: "db", replicas: "one" })).toEqual({
+      host: "db",
+    });
+  });
+
+  it("the declaration has to agree with itself", () => {
+    const base = { kind: "text", label, required: false } as const;
+    expect(
+      fieldListProblems([
+        { ...base, key: "a", format: "server", multiline: true },
+        { ...base, key: "b", format: "server", default: "db:1" },
+        { ...base, key: "c", format: "web_address", example: "api.example.test" },
+      ]),
+    ).toEqual([
+      '"a" is an address and accepts several lines',
+      '"b" has a default without the form it declares',
+      '"c" has an example without the form it declares',
+    ]);
+    expect(fieldListSchema.safeParse([{ ...base, key: "a", format: "email" }]).success).toBe(false);
   });
 });

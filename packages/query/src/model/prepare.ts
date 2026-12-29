@@ -109,6 +109,15 @@ function joinedClasses(model: DataModel, tables: ReadonlyMap<string, PreparedTab
   };
 }
 
+/** Lo que recibe quien pide de un dataset cerrado para él: ninguna fila. */
+const CLOSED: AccessDecision = {
+  rows: { kind: "none" },
+  masked: [],
+  hidden: [],
+  required: [],
+  compared: [],
+};
+
 /** La pieza del documento a la que apunta la ruta de un problema: `/relations/x/on/0`. */
 function pieceOf(path: string): [string, string] {
   const [, kind = "", name = ""] = path.split("/");
@@ -157,7 +166,8 @@ export function prepare(input: ModelEngineInput): Prepared {
     const dataset = datasets.get(definition.datasetId) ?? null;
     const policy = dataset?.policy;
     for (const rule of policy?.rows ?? []) attributes.add(rule.attribute);
-    if (policy !== undefined && (policy.rows.length > 0 || policy.columns.length > 0)) {
+    const closed = dataset?.closed === true;
+    if (closed || (policy !== undefined && (policy.rows.length > 0 || policy.columns.length > 0))) {
       governed = true;
     }
     tables.set(name, {
@@ -165,7 +175,7 @@ export function prepare(input: ModelEngineInput): Prepared {
       definition,
       dataset,
       columns: new Map(dataset?.definition.columns.map((column) => [column.name, column])),
-      decision: policy === undefined ? null : decideAccess(policy, subject),
+      decision: closed ? CLOSED : policy === undefined ? null : decideAccess(policy, subject),
       broken: broken.tables.has(name) || dataset === null,
     });
   }

@@ -4,7 +4,7 @@ Fecha: 27-dic-2026. Estado: vigente. El total con filtro y la forma de los filtr
 
 ## Contexto
 
-El equipo pidió tablas como las de GR8. La tabla del ADR 0191 solo ordenaba y escondía columnas.
+El equipo pidió tablas más completas. La tabla del ADR 0191 solo ordenaba y escondía columnas.
 
 ## Decisión
 

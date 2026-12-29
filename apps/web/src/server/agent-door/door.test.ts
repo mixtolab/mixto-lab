@@ -7,7 +7,7 @@
 import { createHash, createHmac } from "node:crypto";
 import { createConnectorRegistry } from "@mixto/connectors";
 import { type Actor, createLogger, OWNER_ROLE } from "@mixto/core";
-import { agentGrant, type Database, session, user } from "@mixto/db";
+import { agentGrant, type Database, saveAgentSettings, session, user } from "@mixto/db";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import { createWidgetRegistry } from "@mixto/widgets";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -110,6 +110,14 @@ function replyOf(result: { content?: unknown }): {
   return JSON.parse(first?.text ?? "");
 }
 
+/** El interruptor del espacio de prueba. Nace apagado: cada prueba que lo necesita lo enciende. */
+const turnAgents = (enabled: boolean, callsPerDay: number | null = null) =>
+  saveAgentSettings(db, {
+    workspaceId,
+    userId: owner.userId,
+    settings: { enabled, callsPerDay, retentionDays: null },
+  });
+
 beforeEach(async () => {
   t = await createTestDatabase();
   db = t.db;
@@ -118,6 +126,7 @@ beforeEach(async () => {
   const beto = await insertUser(db, "beto@ejemplo.test");
   owner = await addMember(db, workspaceId, ana.id, OWNER_ROLE);
   viewer = await addMember(db, workspaceId, beto.id, "viewer");
+  await turnAgents(true);
   lines = [];
   writtenNotes.length = 0;
   const logger = createLogger({ level: "debug", sink: (line) => lines.push(line) });

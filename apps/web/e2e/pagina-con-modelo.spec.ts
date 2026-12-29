@@ -81,7 +81,10 @@ test("se arma una página con las métricas de un modelo y se publica", async ({
   // En un teléfono la página se lee sin correrse de lado, y cada fila pasa a ser una tarjeta.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(totales).toContainText("450");
-  await expect(detalle.getByText("Bahía", { exact: true })).toBeVisible();
-  await expect(detalle.getByText("330", { exact: true })).toBeVisible();
+  // By its card, not by its text: until the page redraws, the table is still there, and its hidden row
+  // that sets the column widths repeats the figure.
+  const card = detalle.getByRole("listitem").filter({ hasText: "Bahía" });
+  await expect(card).toBeVisible();
+  await expect(card.getByText("330", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
