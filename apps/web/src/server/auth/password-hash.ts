@@ -208,6 +208,8 @@ function parse(stored: string): Parsed | ParsedLegacy | null {
     return null;
   }
   if (work(cost) > MAX_WORK) return null;
+  // scrypt requires N < 2^(128·r/8). Without this line, `ln=17,r=1` throws instead of returning false.
+  if (cost.ln >= 16 * cost.r) return null;
   const salt = Buffer.from(current[4], "base64");
   const key = Buffer.from(current[5], "base64");
   if (salt.length < SALT_BYTES || key.length < KEY_BYTES) return null;

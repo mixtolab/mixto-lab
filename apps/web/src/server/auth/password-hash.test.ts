@@ -253,13 +253,16 @@ describe("lo que no es un hash", { timeout: 30_000 }, () => {
       // 16 veces el tiempo.
       "$scrypt$ln=22,r=32,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
       "$scrypt$ln=17,r=8,p=16$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      // Within the ranges and the work cap, but scrypt rejects them (N >= 2^(16·r)).
+      "$scrypt$ln=17,r=1,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "$scrypt$ln=16,r=1,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
       "$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aGFzaA",
     ]) {
       expect(await hasher.verifyPassword(stored, PASSWORD)).toBe(false);
       expect(hasher.needsRehash(stored)).toBe(true);
     }
     expect(calls.every((c) => c.N === 131_072 && c.r === 8 && c.p === 1)).toBe(true);
-    expect(calls).toHaveLength(8);
+    expect(calls).toHaveLength(10);
   });
 });
 
