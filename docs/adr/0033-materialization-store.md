@@ -1,566 +1,566 @@
-# 0033. Almacén de materialización con rol aislado
+# 0033. Materialization store with an isolated role
 
-Fecha: 2026-11-18. Estado: propuesta del constructor, revisada (ver "Cambios de la revisión").
-Tarea 16 de F1. Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-18. Status: the builder's proposal, reviewed (see "Changes from the review").
+Task 16 of F1. What is marked as a proposal was not asked for.
 
-> **Nota (ADR 0064).** El almacén ya no es por espacio sino por conexión: un esquema
-> `mixto_data_c_<conexión>` y un rol por cada conexión, y el contrato recibe la conexión
-> (`StoreOwner`). `dropWorkspace` se reemplazó por `dropConnection`, y la tabla de nombres de
-> abajo es la del formato anterior, que el almacén convierte solo. Lo demás (la credencial
-> aislada, su clave, el aislamiento comprobado) sigue igual.
+> **Note (ADR 0064).** The store is no longer per space but per connection: a schema
+> `mixto_data_c_<conexión>` and a role for each connection, and the contract receives the connection
+> (`StoreOwner`). `dropWorkspace` was replaced by `dropConnection`, and the table of names
+> below is that of the previous format, which the store converts on its own. The rest (the isolated
+> credential, its key, the checked isolation) remains the same.
 
-Lo pedido: el lugar donde se copian los datos que no viven en una fuente SQL (un archivo, una
-planilla, una API), para consultarlos con SQL. Lo usan la tarea 17 (un archivo de un millón de
-filas que se consulta con SQL) y después la 22 y la 23. Corre con un rol de base aislado. Queda
-terminada cuando una prueba demuestra que el rol no puede leer las tablas de configuración.
-Tiene que andar en modo servidor y en serverless, sin un proveedor fijo.
+What was asked: the place where data that does not live in a SQL source (a file, a
+spreadsheet, an API) is copied, to query it with SQL. It is used by task 17 (a file of a million
+rows that is queried with SQL) and later by 22 and 23. It runs with an isolated database role. It is
+finished when a test proves that the role cannot read the configuration tables.
+It has to work in server mode and in serverless, without a fixed provider.
 
-## Decisión
+## Decision
 
-### Un contrato, una implementación en la base de la app
+### A contract, an implementation in the app's database
 
-`MaterializationStore` (`packages/platform/src/materialization/types.ts`) es un adaptador más,
-como la caché y los archivos (ADR 0012): su contrato, una implementación y una suite de
-conformidad (`describeMaterializationStoreConformance`, en `@mixto/platform/testing`). La
-implementación de hoy vive en la misma base Postgres de la app: no suma un servicio, anda igual
-en los dos modos y no ata a un proveedor. Un motor analítico embebido queda como segunda
-implementación posible, sin tocar a quien usa el almacén.
+`MaterializationStore` (`packages/platform/src/materialization/types.ts`) is one more adapter,
+like the cache and the files (ADR 0012): its contract, an implementation and a conformance
+suite (`describeMaterializationStoreConformance`, in `@mixto/platform/testing`). Today's
+implementation lives in the app's own Postgres database: it adds no service, works the same
+in both modes and ties to no provider. An embedded analytical engine remains as a possible
+second implementation, without touching whoever uses the store.
 
-El contrato tiene dos caminos con credenciales distintas:
+The contract has two paths with different credentials:
 
-- **Escribir** (`replaceTable`, `dropTable`, `dropWorkspace`): la app, con su propia credencial.
-  Los nombres los revisa ella y los valores viajan aparte del texto de la sentencia.
-- **Leer** (`openSession`): una credencial aislada por espacio. Por ahí corre el SQL que escribe
-  una persona, así que la credencial es la garantía.
+- **Writing** (`replaceTable`, `dropTable`, `dropWorkspace`): the app, with its own credential.
+  It checks the names itself and the values travel apart from the statement's text.
+- **Reading** (`openSession`): an isolated credential per space. The SQL a person writes
+  runs through there, so the credential is the guarantee.
 
-### El rol de lectura: uno por espacio, con su propia entrada
+### The read role: one per space, with its own entry
 
-Primero se probó lo más simple, `SET ROLE` a un rol sin permisos sobre la conexión de la app, y
-no sirve: una consulta puede deshacerlo dentro de la misma sentencia.
+First the simplest was tried, `SET ROLE` to a role without permissions over the app's connection, and
+it does not work: a query can undo it inside the same statement.
 `select set_config('role', 'none', true), query_to_xml('select * from <tabla de configuración>', …)`
-devolvió la tabla. Una conexión que entró con otro usuario no tiene a qué volver: ese mismo
-intento, `set role`, `set session authorization` y `pg_read_file` fallaron todos por permiso.
+returned the table. A connection that entered with another user has nothing to go back to: that same
+attempt, `set role`, `set session authorization` and `pg_read_file` all failed for permission.
 
-Por eso cada espacio tiene un rol de base que entra con su propia clave (`LOGIN`), y un esquema
-propio:
+That is why each space has a database role that enters with its own password (`LOGIN`), and a
+schema of its own:
 
-| Qué                       | Nombre                                               |
-| ------------------------- | ---------------------------------------------------- |
-| Las tablas del espacio    | `mixto_data_<identificador del espacio sin guiones>` |
-| Donde se arman las cargas | `mixto_data_load` (el rol no lo ve)                  |
-| Con qué se ordena la app  | `mixto_data_load.mixto_lock` (el rol no la alcanza)  |
-| El rol de lectura         | `mixto_reader_<24 hex de sha256(base, espacio)>`     |
+| What                          | Name                                                      |
+| ----------------------------- | --------------------------------------------------------- |
+| The space's tables            | `mixto_data_<identificador del espacio sin guiones>`      |
+| Where loads are built         | `mixto_data_load` (the role does not see it)              |
+| What the app takes turns with | `mixto_data_load.mixto_lock` (the role does not reach it) |
+| The read role                 | `mixto_reader_<24 hex de sha256(base, espacio)>`          |
 
-El nombre del rol lleva la base porque los roles son de todo el servidor: una copia restaurada
-al lado, o las bases de prueba, no se pisan. El rol es `NOSUPERUSER NOCREATEDB NOCREATEROLE
-NOINHERIT NOREPLICATION NOBYPASSRLS`, con `default_transaction_read_only = on`. Solo tiene
-`USAGE` en su esquema y `SELECT` en sus tablas.
+The role's name carries the database because roles belong to the whole server: a copy restored
+alongside, or the test databases, do not step on each other. The role is `NOSUPERUSER NOCREATEDB NOCREATEROLE
+NOINHERIT NOREPLICATION NOBYPASSRLS`, with `default_transaction_read_only = on`. It only has
+`USAGE` on its schema and `SELECT` on its tables.
 
-Uno por espacio (propuesta: el plan pedía "un rol aislado"). Con uno solo para todos, una
-consulta de un espacio leería las tablas de otro. F6 suma varios espacios por instalación "sin
-que nada se cruce", y esto ya lo cumple.
+One per space (proposal: the plan asked for "an isolated role"). With a single one for all, a
+query of one space would read the tables of another. F6 adds several spaces per installation "without
+anything crossing", and this already meets it.
 
-### La clave del rol
+### The role's password
 
-No se guarda en ningún lado. Se deriva de `AUTH_SECRET`:
-`HMAC-SHA256(sha256("mixto/materialization-role/v1:" + AUTH_SECRET), "password\0" + rol)`. Va a
-la base ya convertida en su verificador SCRAM-SHA-256 (`scram.ts`), así la clave no aparece en
-el texto de `CREATE ROLE` ni en el registro del servidor. No hay variables nuevas.
+It is not saved anywhere. It is derived from `AUTH_SECRET`:
+`HMAC-SHA256(sha256("mixto/materialization-role/v1:" + AUTH_SECRET), "password\0" + rol)`. It goes to
+the database already turned into its SCRAM-SHA-256 verifier (`scram.ts`), so the password does not appear in
+the text of `CREATE ROLE` or in the server's log. There are no new variables.
 
-Si al conectar la base rechaza la clave (`28P01` o `28000`), el almacén prepara el espacio de
-nuevo y lo intenta una vez más. Eso cubre una base restaurada en otro servidor, un rol borrado a
-mano o `AUTH_SECRET` cambiado.
+If on connecting the database rejects the password (`28P01` or `28000`), the store prepares the space
+again and tries once more. That covers a database restored on another server, a role deleted by
+hand or a changed `AUTH_SECRET`.
 
-### Preparar y comprobar, y si algo no calza, no abrir
+### Preparing and checking, and if something does not match, not opening
 
-La app prepara el lugar de un espacio la primera vez que lo usa y de nuevo cada hora (`prepare`
-en `postgres.ts`). Crea o pone al día el rol y su clave, crea los esquemas y da los permisos. Lo
-hace en una transacción, y para que dos instancias no choquen cada una toma primero una fila de
-la tabla `mixto_data_load.mixto_lock` (`select … for update`): una por espacio y otra para todo
-el almacén. Se puede repetir sin cambiar nada.
+The app prepares a space's place the first time it uses it and again every hour (`prepare`
+in `postgres.ts`). It creates or updates the role and its password, creates the schemas and gives the permissions. It
+does it in one transaction, and so that two instances do not clash each one first takes a row of
+the table `mixto_data_load.mixto_lock` (`select … for update`): one per space and another for the whole
+store. It can be repeated without changing anything.
 
-No se usan los candados sueltos de la base (`pg_advisory_lock`) para esto. Esos los puede tomar
-cualquiera que se conecte, también la consulta de una persona, y además se ven en `pg_locks`
-mientras la app los tiene. Una fila de una tabla que el rol de lectura no alcanza no se puede
-tomar desde una consulta. Los otros cuidados:
+The database's advisory locks (`pg_advisory_lock`) are not used for this. Those can be taken by
+anyone who connects, also a person's query, and besides they are seen in `pg_locks`
+while the app holds them. A row of a table the read role does not reach cannot be
+taken from a query. The other precautions:
 
-- cada espera de la app por una fila o una tabla tiene un plazo (`lock_timeout`, 30 segundos);
-- la sesión suelta todo lo que la consulta haya dejado en la conexión, también los candados
-  sueltos que haya tomado (`discard all`), antes de devolverla al pool.
+- each wait of the app for a row or a table has a deadline (`lock_timeout`, 30 seconds);
+- the session releases everything the query may have left on the connection, also the advisory
+  locks it may have taken (`discard all`), before returning it to the pool.
 
-Después comprueba en la base que el rol está aislado (`isolation.ts`), preguntando por sus
-permisos efectivos con `has_*_privilege`. Así cuenta también lo dado a todos (`PUBLIC`), lo
-dado por columna y lo heredado. Es un problema:
+Then it checks in the database that the role is isolated (`isolation.ts`), asking for its
+effective permissions with `has_*_privilege`. That way it also counts what is given to all (`PUBLIC`), what is
+given by column and what is inherited. It is a problem:
 
-- un atributo de más;
-- ser miembro de otro rol (por ejemplo `pg_read_all_data`);
-- ser dueño de algo;
-- poder leer cualquier tabla, vista o secuencia fuera de su esquema, o escribir en las suyas;
-- poder crear en un esquema o en la base;
-- usar el esquema de otro espacio o el de las cargas;
-- poder ejecutar una función `SECURITY DEFINER` fuera del catálogo;
-- tener `lo_compat_privileges` encendido.
+- an extra attribute;
+- being a member of another role (for example `pg_read_all_data`);
+- owning something;
+- being able to read any table, view or sequence outside its schema, or to write in its own;
+- being able to create in a schema or in the database;
+- using the schema of another space or that of the loads;
+- being able to run a `SECURITY DEFINER` function outside the catalog;
+- having `lo_compat_privileges` on.
 
-Si hay algún problema, el almacén no abre sesiones. La razón va al registro de quien opera, y
-la respuesta dice `config_invalid` con `reason: "store_not_isolated"`. Sin permiso para crear
-roles, dice `reason: "store_unavailable"` con `problem: "cannot_create_roles"`. El resto de la
-app sigue andando.
+If there is any problem, the store opens no sessions. The reason goes to the operator's log, and
+the response says `config_invalid` with `reason: "store_not_isolated"`. Without permission to create
+roles, it says `reason: "store_unavailable"` with `problem: "cannot_create_roles"`. The rest of the
+app keeps working.
 
-La credencial de la app necesita `CREATEROLE` o ser superusuario. En modo servidor el usuario de
-la base ya es superusuario, y los Postgres administrados suelen dar `CREATEROLE` al usuario
-principal. Quedó escrito en `docs/installation.md` y en `docs/deployment/serverless.md`.
+The app's credential needs `CREATEROLE` or to be a superuser. In server mode the database's
+user is already a superuser, and managed Postgres usually give `CREATEROLE` to the main
+user. It was written down in `docs/installation.md` and in `docs/deployment/serverless.md`.
 
-**Abierto, para el equipo.** La comprobación solo se corrió contra el Postgres 16 de siempre (la
-imagen oficial, la misma del CI). Un Postgres administrado que trae objetos propios legibles
-por todos, funciones `SECURITY DEFINER` de ayuda o `CREATE` sobre `public` dejaría el almacén
-siempre "no aislado", y la app no lo puede arreglar sola. No se puede comprobar ningún proveedor
-desde aquí. Si pasa, el registro lo dice: `materialization.store_not_isolated` trae la lista de
-problemas, cada uno con su clase (`kind`) y el objeto (`object`). Quien opera puede quitar ese
-permiso, o se decide qué objetos de ese proveedor se aceptan. Hoy ya se dejan de lado los
-objetos que vienen con una extensión instalada.
+**Open, for the team.** The check was only run against the usual Postgres 16 (the
+official image, the same as CI's). A managed Postgres that brings its own objects readable
+by all, helper `SECURITY DEFINER` functions or `CREATE` on `public` would leave the store
+always "not isolated", and the app cannot fix it on its own. No provider can be checked from
+here. If it happens, the log says so: `materialization.store_not_isolated` brings the list of
+problems, each with its class (`kind`) and the object (`object`). The operator can remove that
+permission, or it is decided which of that provider's objects are accepted. Today the
+objects that come with an installed extension are already left aside.
 
-### Cargar: armar aparte y cambiar de una vez
+### Loading: building apart and swapping at once
 
-`replaceTable` hace lo siguiente:
+`replaceTable` does the following:
 
-1. Crea una tabla en `mixto_data_load` y la llena por tandas de 5000 filas u 8 MB: un arreglo
-   de textos por columna, con `unnest` y la conversión de cada tipo en la base.
-2. La analiza.
-3. En una transacción corta la mueve al esquema del espacio, borra la anterior, le pone el
-   nombre y le da `SELECT` al rol.
+1. Creates a table in `mixto_data_load` and fills it in batches of 5000 rows or 8 MB: an array
+   of texts per column, with `unnest` and each type's conversion in the database.
+2. Analyzes it.
+3. In a short transaction moves it to the space's schema, deletes the previous one, gives it the
+   name and gives `SELECT` to the role.
 
-Quien consulta ve la tabla anterior o la nueva, nunca una a medias. Si la carga falla, se
-cancela o se pasa de `maxRows`, la anterior queda y la tabla a medias se borra. Una que quedó
-de un proceso caído se borra a las 24 horas. El cambio espera a lo más 30 segundos a que
-terminen las consultas que leen la tabla anterior.
+Whoever queries sees the previous table or the new one, never one halfway. If the load fails, is
+canceled or goes over `maxRows`, the previous one stays and the half-built table is deleted. One left over
+from a fallen process is deleted after 24 hours. The swap waits at most 30 seconds for the queries
+that read the previous table to finish.
 
-Cada valor se comprueba con `isCommonValue` antes de mandarlo. Si un valor no tiene su forma,
-la falla es de quien entrega las filas: sale como `internal`, sin el valor. Si tiene la forma
-pero no cabe (un entero de más de 64 bits, un texto con el carácter nulo), la falla es de
-`configuration`: se arregla eligiendo otro tipo.
+Each value is checked with `isCommonValue` before sending it. If a value does not have its form,
+the fault is of whoever delivers the rows: it comes out as `internal`, without the value. If it has the form
+but does not fit (an integer of more than 64 bits, a text with the null character), the fault is one of
+`configuration`: it is fixed by choosing another type.
 
-| Tipo común | En el almacén                                    |
-| ---------- | ------------------------------------------------ |
-| `text`     | `text`                                           |
-| `integer`  | `bigint`                                         |
-| `decimal`  | `numeric`                                        |
-| `float`    | `double precision`                               |
-| `boolean`  | `boolean`                                        |
-| `date`     | `date`                                           |
-| `datetime` | `timestamp with time zone` o `without time zone` |
-| `time`     | `time without time zone`                         |
-| `json`     | `jsonb`                                          |
-| `binary`   | `bytea`                                          |
+| Common type | In the store                                      |
+| ----------- | ------------------------------------------------- |
+| `text`      | `text`                                            |
+| `integer`   | `bigint`                                          |
+| `decimal`   | `numeric`                                         |
+| `float`     | `double precision`                                |
+| `boolean`   | `boolean`                                         |
+| `date`      | `date`                                            |
+| `datetime`  | `timestamp with time zone` or `without time zone` |
+| `time`      | `time without time zone`                          |
+| `json`      | `jsonb`                                           |
+| `binary`    | `bytea`                                           |
 
-Una columna de fechas y horas toma la forma de su primer valor no vacío (ADR 0022): instante si
-termina en `Z`, sin zona si no. Mezclar las dos es un error de `configuration`. Si la columna
-viene vacía en las primeras miles de filas y después llegan instantes, se cambia sin perder
-nada, porque hasta ahí estaba toda vacía. Fechas y horas guardan hasta el microsegundo; lo más
-fino se redondea.
+A date and time column takes the form of its first non-empty value (ADR 0022): instant if
+it ends in `Z`, without zone if not. Mixing the two is a `configuration` error. If the column
+comes empty in the first thousands of rows and instants arrive later, it is changed without losing
+anything, because up to there it was all empty. Dates and times are kept down to the microsecond; anything
+finer is rounded.
 
-Nombres: se guardan tal cual y se citan siempre. No se aceptan:
+Names: they are saved as they are and always quoted. Not accepted:
 
-- vacíos o de más de 63 bytes (la base los recortaría sin avisar);
-- con caracteres de control;
-- repetidos en una tabla;
-- tablas que empiezan con `pg_` (el catálogo se busca antes);
-- columnas con el nombre de una columna de sistema (`xmin`, `ctid`, …).
+- empty or of more than 63 bytes (the database would cut them without warning);
+- with control characters;
+- repeated in a table;
+- tables that start with `pg_` (the catalog is searched first);
+- columns with the name of a system column (`xmin`, `ctid`, …).
 
-Hasta 1000 columnas.
+Up to 1000 columns.
 
-### Leer: una sesión con la forma de un conector SQL
+### Reading: a session with the shape of a SQL connector
 
-`openSession(espacio)` entrega algo con `introspect`, `execute` y `close`, como la sesión de un
-conector de la familia SQL. `executeQuery` de `@mixto/query` la usa igual (hay una prueba). Cada
-consulta corre en `begin read only`, que fija con `set local`:
+`openSession(espacio)` delivers something with `introspect`, `execute` and `close`, like the session of a
+connector of the SQL family. `executeQuery` of `@mixto/query` uses it the same (there is a test). Each
+query runs in `begin read only`, which sets with `set local`:
 
-- el plazo de cada sentencia y el de la transacción abierta sin hacer nada;
-- `search_path` en el esquema del espacio, así se escribe `select … from ventas`;
-- `TimeZone` UTC, `DateStyle` ISO y `bytea_output` hex;
-- `extra_float_digits` y `cursor_tuple_fraction`.
+- the deadline of each statement and that of the open transaction doing nothing;
+- `search_path` to the space's schema, so one writes `select … from ventas`;
+- `TimeZone` UTC, `DateStyle` ISO and `bytea_output` hex;
+- `extra_float_digits` and `cursor_tuple_fraction`.
 
-Nada se fija al conectar. Por eso anda a través de un intermediario de conexiones en modo
-transacción (serverless).
+Nothing is set on connecting. That is why it works through a connection intermediary in transaction
+mode (serverless).
 
-La consulta va dentro de un cursor de la base: `declare "mixto_read" no scroll cursor for
-<consulta>`, mandada siempre como sentencia preparada. Con eso:
+The query goes inside a database cursor: `declare "mixto_read" no scroll cursor for
+<consulta>`, always sent as a prepared statement. With that:
 
-- solo puede ser una lectura (`select`, `with`, `values`, `table`). Lo demás ni siquiera
-  corre: `set`, `do`, `commit`, `prepare`, `listen`, `lock`, `explain`, `copy`. El motor ya
-  pedía eso con su filtro; aquí lo exige la base;
-- no puede traer dos sentencias, ni con valores ni sin ellos;
-- la transacción siempre la termina la sesión, nunca la consulta.
+- it can only be a read (`select`, `with`, `values`, `table`). Anything else does not even
+  run: `set`, `do`, `commit`, `prepare`, `listen`, `lock`, `explain`, `copy`. The engine already
+  asked for that with its filter; here the database requires it;
+- it cannot bring two statements, neither with values nor without them;
+- the transaction is always ended by the session, never by the query.
 
-El resultado se pide por tandas (`fetch`) y se convierte con la misma tabla de tipos del
-conector de Postgres (ADR 0026). Antes de cada tanda la sesión fija de nuevo el plazo, con el
-tiempo que queda. Hace falta: la base cuenta el plazo otra vez en cada tanda, con el valor que
-tenga en ese momento, y una consulta lo puede cambiar (`set_config('statement_timeout', '0',
-true)`). Así ninguna tanda corre sin plazo. El catálogo lista solo las tablas del espacio, con
-camino `[tabla]`.
+The result is asked for in batches (`fetch`) and converted with the same type table as the
+Postgres connector (ADR 0026). Before each batch the session sets the deadline again, with the
+time left. It is needed: the database counts the deadline again on each batch, with the value it
+has at that moment, and a query can change it (`set_config('statement_timeout', '0',
+true)`). That way no batch runs without a deadline. The catalog lists only the space's tables, with
+path `[tabla]`.
 
-Declara `catalog`, `streaming` y `read_only_session`, sin `cancel` ni `estimate`. Cancelar
-suelta la conexión, y lo que corría en el servidor termina con su plazo. Cerrar la sesión con
-un llamado todavía en curso descarta la conexión en vez de devolverla al pool.
-(Cambió con el [ADR 0069](0069-cancellation-with-its-row-and-on-the-server.md): al soltar la conexión, el pool pide además a la base que corte lo
-que corría; si el pedido no llega, termina con su plazo. El plazo ocioso se fija de nuevo después
-de cada tanda.)
+It declares `catalog`, `streaming` and `read_only_session`, without `cancel` or `estimate`. Canceling
+releases the connection, and what was running on the server ends at its deadline. Closing the session with
+a call still in progress discards the connection instead of returning it to the pool.
+(It changed with [ADR 0069](0069-cancellation-with-its-row-and-on-the-server.md): on releasing the connection, the pool also asks the database to cut what
+was running; if the request does not arrive, it ends at its deadline. The idle deadline is set again after
+each batch.)
 
-Hay un pool por rol, con `DATABASE_POOL_MAX` conexiones como máximo, que se cierran a los diez
-segundos sin uso. La dirección es la de `DATABASE_URL` con el usuario y la clave del rol.
-(Cambió con el [ADR 0045](0045-shared-connection-cap-for-the-store-and-tests.md): hoy es un solo
-pool para todos los roles, con `DATABASE_POOL_MAX` conexiones como máximo entre todos; una
-conexión sigue sirviendo solo a su rol.)
+There is one pool per role, with `DATABASE_POOL_MAX` connections at most, which are closed after ten
+seconds without use. The address is that of `DATABASE_URL` with the role's user and password.
+(It changed with [ADR 0045](0045-shared-connection-cap-for-the-store-and-tests.md): today it is a single
+pool for all roles, with `DATABASE_POOL_MAX` connections at most among all; a
+connection still serves only its role.)
 
-### La cuenta: tabla `materialization` (migración 0019)
+### The account: table `materialization` (migration 0019)
 
-Una fila por tabla del almacén:
+One row per table of the store:
 
-- `table_name`, que no se repite en el espacio;
-- la conexión de la que sale;
-- `status`: `loading`, `ready` o `failed`;
-- `columns`: el documento `materialization-columns`, con su versión de esquema, su esquema
-  congelado y su ejemplo;
-- `row_count`, `source_fingerprint` y `refreshed_at`;
-- la carga en curso, con `load_id` y `load_started_at`;
-- el último error, como `toSourceErrorData`.
+- `table_name`, which is not repeated in the space;
+- the connection it comes from;
+- `status`: `loading`, `ready` or `failed`;
+- `columns`: the `materialization-columns` document, with its schema version, its frozen
+  schema and its example;
+- `row_count`, `source_fingerprint` and `refreshed_at`;
+- the load in progress, with `load_id` and `load_started_at`;
+- the last error, as `toSourceErrorData`.
 
-Las reglas de la base:
+The database's rules:
 
-- `columns`, `row_count` y `refreshed_at` van juntos;
-- hay error si y solo si el estado es `failed`;
-- una carga en curso tiene número y hora.
+- `columns`, `row_count` and `refreshed_at` go together;
+- there is an error if and only if the state is `failed`;
+- a load in progress has a number and a time.
 
-La conexión no se puede borrar mientras tenga materializaciones: no hay borrado en cascada.
+The connection cannot be deleted while it has materializations: there is no cascading delete.
 
-`materialize` y `removeMaterialization` (`service.ts`) mantienen de acuerdo la fila y el
-almacén. Una carga toma el nombre, carga y deja la fila `ready`, o `failed` con el error y los
-datos anteriores a la vista. Otra conexión no puede tomar un nombre ajeno (`table_taken`), y no
-se empiezan dos cargas a la vez (`loading`). Una carga que lleva más de una hora se da por
-abandonada (el proceso que la hacía se cayó), y otra puede tomar su lugar. Una carga se corta
-sola a los 50 minutos, aunque la fuente no conteste: así una carga que siguió corriendo nunca
-pone su tabla encima de la de otra más nueva, con margen para relojes que no coinciden del todo
-entre instancias. Quitar borra primero la tabla del almacén y después la fila. (Cambió con el
-[ADR 0069](0069-cancellation-with-its-row-and-on-the-server.md): la tabla y la fila se quitan juntas, en una transacción del almacén.) Las dos
-quedan en auditoría (`materialization.refreshed`, `materialization.deleted`), con nombres y
-cantidades, nunca valores.
+`materialize` and `removeMaterialization` (`service.ts`) keep the row and the
+store in agreement. A load takes the name, loads and leaves the row `ready`, or `failed` with the error and the
+previous data in view. Another connection cannot take someone else's name (`table_taken`), and
+two loads are not started at a time (`loading`). A load that has taken more than an hour is given up as
+abandoned (the process doing it went down), and another can take its place. A load cuts
+itself off at 50 minutes, even if the source does not answer: that way a load that kept running never
+puts its table on top of a newer one's, with a margin for clocks that do not quite match
+between instances. Removing deletes first the store's table and then the row. (It changed with
+[ADR 0069](0069-cancellation-with-its-row-and-on-the-server.md): the table and the row are removed together, in one transaction of the store.) Both
+remain in the audit (`materialization.refreshed`, `materialization.deleted`), with names and
+counts, never values.
 
-### Copias y restauración
+### Copies and restoring
 
-Los esquemas `mixto_data_*` entran en el respaldo de la base como cualquier tabla. Los roles
-no, y `backup.sh` y `restore.sh` no copian permisos (`--no-owner --no-privileges`). Al arrancar
-de nuevo, la app prepara cada espacio otra vez: crea el rol si falta, le da los permisos y
-vuelve a comprobar. Hay una prueba que quita los permisos y arranca otra instancia.
+The `mixto_data_*` schemas go into the database's backup like any table. The roles
+do not, and `backup.sh` and `restore.sh` do not copy permissions (`--no-owner --no-privileges`). On starting
+again, the app prepares each space again: it creates the role if missing, gives it the permissions and
+checks again. There is a test that removes the permissions and starts another instance.
 
-## Propuestas (no estaban pedidas)
+## Proposals (they were not asked for)
 
-- Un rol y un esquema por espacio, en vez de un rol para todo el almacén.
-- La clave derivada de `AUTH_SECRET` y mandada como verificador SCRAM.
-- La comprobación del aislamiento en la base, cada vez que se prepara un espacio, con el cierre
-  si falla.
-- Volver a preparar cada hora y al fallar la clave.
-- El servicio con la tabla `materialization`, el documento `materialization-columns` y las
-  acciones de auditoría, que la tarea 17 usa tal cual.
-- Cortar una carga a los 50 minutos para que no pise otra más nueva.
-- Los cuidados con los candados: una tabla propia que el rol no alcanza, plazo y limpiar la
-  conexión al cerrar la sesión.
-- `dropWorkspace`, para cuando se borre un espacio (F6).
+- A role and a schema per space, instead of one role for the whole store.
+- The password derived from `AUTH_SECRET` and sent as a SCRAM verifier.
+- The isolation check in the database, every time a space is prepared, with the closing
+  if it fails.
+- Preparing again every hour and when the password fails.
+- The service with the `materialization` table, the `materialization-columns` document and the
+  audit actions, which task 17 uses as is.
+- Cutting a load at 50 minutes so it does not step on a newer one.
+- The precautions with locks: a table of our own the role does not reach, a deadline and cleaning the
+  connection on closing the session.
+- `dropWorkspace`, for when a space is deleted (F6).
 
-## Lo que cuesta
+## What it costs
 
-- La credencial de la app necesita `CREATEROLE`. Sin él no hay almacén.
-- En serverless, el intermediario de conexiones tiene que aceptar usuarios que no tiene
-  escritos. Si no los acepta, el almacén no está disponible. La salida sería una dirección
-  aparte para el almacén (`MATERIALIZATION_DATABASE_URL`), que no se agregó.
-- Cambiar `AUTH_SECRET` cambia la clave de cada rol. Mientras conviven instancias con el secreto
-  viejo y el nuevo, cada una vuelve a poner la suya al fallar la otra. Se resuelve solo cuando
-  todas tienen el nuevo.
-- Cada espacio con consultas abiertas usa su propio pool de conexiones. Muchos espacios activos
-  a la vez suman conexiones a la base. (Ya no: ADR 0045. Ahora los espacios comparten un tope, y
-  lo que cuesta es que con el tope lleno esperan su turno.)
-- Cancelar no corta en el servidor: la consulta sigue hasta su plazo. (Ya no: [ADR 0069](0069-cancellation-with-its-row-and-on-the-server.md).)
-- Fechas y horas más finas que el microsegundo se redondean.
-- Un rol cambiado a mano, o un permiso dado a todos después de preparar, se nota a lo más una
-  hora más tarde, al volver a comprobar.
-- **Los datos están aislados; los nombres y los tamaños, no.** El rol de lectura puede leer el
-  catálogo del sistema, como cualquier usuario de Postgres. Ahí ve, de todas las tablas de la
-  base (las de configuración y las de otros espacios, con el identificador de cada espacio en
-  el nombre de su esquema):
-  - los nombres de las tablas y de las columnas, y sus reglas;
-  - cuántas filas tiene cada una, más o menos (`pg_class.reltuples`, `pg_stat_all_tables`);
-  - cuánto ocupa (`pg_relation_size`).
+- The app's credential needs `CREATEROLE`. Without it there is no store.
+- In serverless, the connection intermediary has to accept users it does not have
+  written. If it does not accept them, the store is not available. The way out would be a separate
+  address for the store (`MATERIALIZATION_DATABASE_URL`), which was not added.
+- Changing `AUTH_SECRET` changes each role's password. While instances with the old
+  secret and the new one coexist, each one sets its own again when the other's fails. It resolves itself when
+  all have the new one.
+- Each space with open queries uses its own connection pool. Many spaces active
+  at once add connections to the database. (No longer: ADR 0045. Now spaces share a cap, and
+  what it costs is that with the cap full they wait their turn.)
+- Canceling does not cut on the server: the query goes on until its deadline. (No longer: [ADR 0069](0069-cancellation-with-its-row-and-on-the-server.md).)
+- Dates and times finer than the microsecond are rounded.
+- A role changed by hand, or a permission given to all after preparing, is noticed at most an
+  hour later, on checking again.
+- **The data is isolated; the names and sizes are not.** The read role can read the
+  system catalog, like any Postgres user. There it sees, of all the tables of the
+  database (those of configuration and those of other spaces, with each space's identifier in
+  the name of its schema):
+  - the names of the tables and columns, and their rules;
+  - how many rows each one has, more or less (`pg_class.reltuples`, `pg_stat_all_tables`);
+  - how much it takes (`pg_relation_size`).
 
-  No ve ni una fila. Las estadísticas de las columnas (`pg_stats`) solo muestran lo que el rol
-  puede leer. Esconder también eso pediría una base por espacio.
-- Una consulta puede tener leyendo una tabla suya mientras corre, y con eso hacer esperar al
-  cambio de esa tabla hasta el plazo de 30 segundos (no pierde datos, falla esa carga).
-- **Los candados sueltos de la base no se le pueden quitar a nadie.** Una consulta puede tomar
-  uno (`pg_advisory_lock`) y tenerlo mientras corre. El almacén ya no los usa, pero las
-  migraciones sí (`packages/db/src/migrate.ts`, con un número fijo): una consulta puede hacer
-  esperar a una instancia que arranca, a lo más lo que dura la consulta. A través de un
-  intermediario en modo transacción puede ser más: el candado queda en una conexión del
-  intermediario que la sesión no alcanza a limpiar, y lo dura esa conexión. Queda abierto (ver
-  "Cambios de la revisión"). (Cambió con el [ADR 0054](0054-migrations-take-turns.md): las
-  migraciones ya no usan un candado suelto; se ordenan con un candado sobre su diario, que el rol
-  de lectura no alcanza. Lo que se acepta del intermediario está al final, en "El intermediario
-  de conexiones y lo que deja una consulta".)
-- Una consulta de lectura igual puede hacer trabajar a la base: llenar disco con archivos
-  temporales al ordenar, o escribir en el registro de cambios (`pg_logical_emit_message`).
-  Siempre dentro de su plazo. Los topes van con la tarea 24.
+  It does not see a single row. The column statistics (`pg_stats`) only show what the role
+  can read. Hiding that too would ask for a database per space.
+- A query can keep one of its tables being read while it runs, and with that make the
+  swap of that table wait up to the 30-second deadline (no data is lost, that load fails).
+- **The database's advisory locks cannot be taken away from anyone.** A query can take
+  one (`pg_advisory_lock`) and hold it while it runs. The store no longer uses them, but the
+  migrations do (`packages/db/src/migrate.ts`, with a fixed number): a query can make
+  a starting instance wait, at most as long as the query lasts. Through a
+  connection intermediary in transaction mode it can be longer: the lock stays on a connection of the
+  intermediary that the session does not manage to clean, and that connection keeps it. It remains open (see
+  "Changes from the review"). (It changed with [ADR 0054](0054-migrations-take-turns.md): the
+  migrations no longer use an advisory lock; they take turns with a lock on their journal, which the read
+  role does not reach. What is accepted about the intermediary is at the end, in "The connection
+  intermediary and what a query leaves behind".)
+- A read query can still make the database work: fill disk with temporary
+  files on sorting, or write in the change log (`pg_logical_emit_message`).
+  Always within its deadline. The caps go with task 24.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **17 (archivo de un millón de filas):** leer el archivo con su conector y llamar a
+- **17 (file of a million rows):** read the file with its connector and call
   `materialize(db, getMaterializationStore(), { workspaceId, connectionId, table, columns,
-  rows, sourceFingerprint, maxRows, actorId })`. `rows` es un iterable de lotes, de a uno, que
-  no carga el archivo entero. En `query-run.ts`, `connectorOf` rechaza hoy lo que no es de la
-  familia `sql`. Para una conexión materializada, abrir `store.openSession(workspaceId)` y pasar
-  `store.dialect` y `store.capabilities` al motor. Lo demás de los nueve pasos queda igual.
-  Además, la 17 tiene que:
-  - decidir el nombre de la tabla que ve la persona y cómo lo escribe. Un nombre con mayúsculas
-    o espacios va entre comillas dobles.
-  - antes de borrar una conexión, quitar sus materializaciones con `removeMaterialization`. Hoy
-    la llave foránea lo impide, y el borrado responde un error de la base.
-  - poner las pantallas: el estado, la última carga y el error.
-  - saber que la sesión solo acepta una lectura (`select`, `with`, `values`, `table`): es lo
-    que ya pide el filtro del motor.
-  - Medido aquí: un millón de filas de cinco columnas carga en unos 2,4 segundos y ocupa 73 MB
-    en el Postgres local; agrupar sobre ellas tarda 0,13 segundos.
-- **22 y 23:** lo mismo, con su conector. Una tabla por recurso de la fuente, con el nombre que
-  decida cada una.
-- **11 (cola y concurrencia):** los límites por conexión aplican igual. Cortar en el servidor al
-  cancelar (con `pg_cancel_backend` desde el mismo rol) queda para cuando la cola lo necesite.
-  Mientras, lo que queda corriendo termina con su plazo, que la consulta ya no puede quitarse.
-  (Hecho en el [ADR 0069](0069-cancellation-with-its-row-and-on-the-server.md), con el pedido de corte del protocolo y no con `pg_cancel_backend`.)
-- **19 (retención):** el error de `materialization` guarda el mensaje de la fuente, que puede
-  repetir un valor. Va con la misma regla que `query_run`.
-- **24 (límites de la instalación):** un tope de conexiones por rol (`ALTER ROLE … CONNECTION
-  LIMIT`) y de tablas o bytes por espacio, si hace falta.
-- **S15 (cifrado en reposo y vencimiento de materializaciones):** `refreshed_at` y `created_at`
-  están en la fila. Vencer es `removeMaterialization`. El cifrado en reposo es el de la base.
-- **F6 (varios espacios):** los datos de un espacio ya no los lee otro; los nombres de sus
-  tablas sí se ven desde el catálogo (ver "Lo que cuesta"). Si eso no alcanza, la salida es una
-  base por espacio. Al borrar un espacio, llamar a `dropWorkspace`. Hoy la fila de
-  `materialization` se borra en cascada con el espacio, pero el esquema y el rol quedan.
+  rows, sourceFingerprint, maxRows, actorId })`. `rows` is an iterable of batches, one at a time, which
+  does not load the whole file. In `query-run.ts`, `connectorOf` today rejects what is not of the
+  `sql` family. For a materialized connection, open `store.openSession(workspaceId)` and pass
+  `store.dialect` and `store.capabilities` to the engine. The rest of the nine steps stays the same.
+  Besides, 17 has to:
+  - decide the table name the person sees and how they write it. A name with capitals
+    or spaces goes between double quotes.
+  - before deleting a connection, remove its materializations with `removeMaterialization`. Today
+    the foreign key prevents it, and the delete answers a database error.
+  - put up the screens: the state, the last load and the error.
+  - know that the session only accepts a read (`select`, `with`, `values`, `table`): it is what
+    the engine's filter already asks for.
+  - Measured here: a million rows of five columns loads in about 2.4 seconds and takes 73 MB
+    in the local Postgres; grouping over them takes 0.13 seconds.
+- **22 and 23:** the same, with their connector. One table per resource of the source, with the name
+  each one decides.
+- **11 (queue and concurrency):** the per-connection limits apply the same. Cutting on the server on
+  canceling (with `pg_cancel_backend` from the same role) is left for when the queue needs it.
+  Meanwhile, what keeps running ends at its deadline, which the query can no longer take off itself.
+  (Done in [ADR 0069](0069-cancellation-with-its-row-and-on-the-server.md), with the protocol's cancel request and not with `pg_cancel_backend`.)
+- **19 (retention):** the error of `materialization` saves the source's message, which may
+  repeat a value. It goes with the same rule as `query_run`.
+- **24 (installation limits):** a cap of connections per role (`ALTER ROLE … CONNECTION
+  LIMIT`) and of tables or bytes per space, if needed.
+- **S15 (encryption at rest and expiry of materializations):** `refreshed_at` and `created_at`
+  are in the row. Expiring is `removeMaterialization`. The encryption at rest is the database's.
+- **F6 (several spaces):** one space's data is no longer read by another; the names of its
+  tables are seen from the catalog (see "What it costs"). If that is not enough, the way out is one
+  database per space. On deleting a space, call `dropWorkspace`. Today the row of
+  `materialization` is deleted in cascade with the space, but the schema and the role stay.
 
-## Cómo se prueba
+## How it is tested
 
-En `packages/platform/src/materialization/`, contra Postgres de verdad (la base de prueba de
-cada archivo):
+In `packages/platform/src/materialization/`, against real Postgres (each file's test
+database):
 
-- **La condición de terminada** (`postgres.test.ts`, "el rol de lectura de un espacio"):
-  1. Recorre el catálogo de la base y toma toda tabla, vista o secuencia fuera del esquema del
-     espacio y del catálogo del sistema. Son más de 20: `connection_secret`, `user`,
-     `audit_log`, `drizzle.__drizzle_migrations` y la tabla de otro espacio, entre otras.
-  2. Para cada una, comprueba que el rol no tiene ningún permiso y que un `SELECT` real por la
-     sesión del almacén falla por permiso.
-  3. Control: la misma sesión sí lee su tabla.
-- **Intentos de escape**, cada uno falla:
-  - `set_config('role', 'none')` con `query_to_xml`;
-  - `set_config('role', 'postgres')` y `set session authorization`;
-  - `pg_authid`, `pg_read_file` y `lo_import`;
+- **The condition of done** (`postgres.test.ts`, "el rol de lectura de un espacio"):
+  1. It walks the database's catalog and takes every table, view or sequence outside the space's
+     schema and the system catalog. There are more than 20: `connection_secret`, `user`,
+     `audit_log`, `drizzle.__drizzle_migrations` and another space's table, among others.
+  2. For each one, it checks that the role has no permission and that a real `SELECT` through the
+     store's session fails for permission.
+  3. Control: the same session does read its table.
+- **Escape attempts**, each one fails:
+  - `set_config('role', 'none')` with `query_to_xml`;
+  - `set_config('role', 'postgres')` and `set session authorization`;
+  - `pg_authid`, `pg_read_file` and `lo_import`;
   - `table public.connection_secret`;
-  - la tabla de otro espacio con su esquema;
-  - insertar, crear una tabla temporal y apagar el solo lectura;
-  - dos sentencias en una.
+  - another space's table with its schema;
+  - inserting, creating a temporary table and turning off read-only;
+  - two statements in one.
 
-  La revisión dejó la lista en 40 intentos (ver "Cambios de la revisión"). La clave del rol no
-  se ve en el catálogo.
-- **La entrada**: con una clave equivocada, la base rechaza al rol (`28P01`). Es el control
-  negativo de que las pruebas prueban la clave y no una base que deja entrar sin ella. Y un
-  candado que toma una consulta ya no está después de cerrar la sesión.
-- **La clave**: con tres fallas provocadas (una consulta sin permiso, un rol que deja de estar
-  aislado y una preparación que no termina), la clave y su verificador no aparecen en el
-  registro ni en los errores, ni en `materialization`, `audit_log` o `app_setting`. Control: con
-  esa misma clave sí se entra a la base por fuera de la app.
-- **Lo que una consulta no puede dejar atrás** (de la revisión): quitarse el plazo, dejar algo
-  corriendo sin plazo al cancelar, una transacción abierta que nadie termina de leer, una
-  conexión devuelta al pool con un llamado en curso, algo guardado en la conexión para la sesión
-  que sigue, y los candados de la app.
-- **La comprobación**: nueve permisos de más, puestos a mano:
-  - ser miembro de `pg_read_all_data`;
-  - una tabla de configuración, o una columna, dada al rol;
-  - una tabla dada a todos;
-  - el esquema de otro espacio;
-  - crear en `public`;
-  - escribir en sus tablas;
-  - una función `SECURITY DEFINER`;
+  The review left the list at 40 attempts (see "Changes from the review"). The role's password is not
+  seen in the catalog.
+- **The entry**: with a wrong password, the database rejects the role (`28P01`). It is the negative
+  control that the tests test the password and not a database that lets in without it. And a
+  lock a query takes is no longer there after closing the session.
+- **The password**: with three provoked failures (a query without permission, a role that stops being
+  isolated and a preparation that does not finish), the password and its verifier do not appear in the
+  log or in the errors, or in `materialization`, `audit_log` or `app_setting`. Control: with
+  that same password one does get into the database from outside the app.
+- **What a query cannot leave behind** (from the review): taking off its deadline, leaving something
+  running without a deadline on canceling, an open transaction that nobody finishes reading, a
+  connection returned to the pool with a call in progress, something saved on the connection for the session
+  that follows, and the app's locks.
+- **The check**: nine extra permissions, set by hand:
+  - being a member of `pg_read_all_data`;
+  - a configuration table, or a column, given to the role;
+  - a table given to all;
+  - another space's schema;
+  - creating in `public`;
+  - writing in its tables;
+  - a `SECURITY DEFINER` function;
   - `CREATEDB`.
 
-  Cada uno se encuentra, y otra instancia del almacén no abre sesiones.
-- **Preparar**:
-  - con una credencial que solo tiene `CREATEROLE` (no superusuario), anda de punta a punta;
-  - sin ella, avisa `cannot_create_roles`;
-  - después de quitar los permisos como una restauración, otra instancia los repone;
-  - con la clave cambiada por fuera, entra igual;
-  - dos instancias a la vez no chocan;
-  - `dropWorkspace` no deja esquema ni rol.
-- **La suite de conformidad** (12 casos):
-  - los diez tipos ida y vuelta;
-  - el catálogo;
-  - reemplazar;
-  - una carga que falla a medias deja la anterior;
-  - valores que no caben;
-  - la forma de las fechas y horas;
-  - el tope de filas;
-  - cancelar;
-  - otro espacio no se ve;
-  - la sesión no escribe;
-  - borrar;
-  - nombres que no sirven.
-- **Con el motor**: `executeQuery` sobre la sesión, con parámetros y límites, más el plazo y
-  la cancelación.
+  Each one is found, and another instance of the store opens no sessions.
+- **Preparing**:
+  - with a credential that only has `CREATEROLE` (not superuser), it works end to end;
+  - without it, it warns `cannot_create_roles`;
+  - after removing the permissions like a restore, another instance puts them back;
+  - with the password changed from outside, it gets in all the same;
+  - two instances at once do not clash;
+  - `dropWorkspace` leaves no schema or role.
+- **The conformance suite** (12 cases):
+  - the ten types round trip;
+  - the catalog;
+  - replacing;
+  - a load that fails halfway leaves the previous one;
+  - values that do not fit;
+  - the form of dates and times;
+  - the row cap;
+  - canceling;
+  - another space is not seen;
+  - the session does not write;
+  - deleting;
+  - names that do not work.
+- **With the engine**: `executeQuery` over the session, with parameters and limits, plus the deadline and
+  cancellation.
 - **`service.test.ts`**:
-  - la fila, el documento versionado y la auditoría;
-  - `table_taken`, y `loading` mientras otra carga corre;
-  - una carga que se pasa de su plazo se corta aunque la fuente no conteste, y deja los datos
-    anteriores;
-  - una carga abandonada (la fila tomada hace dos horas) se releva, y lo que queda en el almacén
-    es lo de la carga nueva;
-  - una carga fallida guarda el error y deja los datos;
-  - revisar el pedido;
-  - quitar;
-  - otro espacio;
-  - que la conexión no se borre con materializaciones.
-- `scram.test.ts`: la forma del verificador.
-- Las pruebas crean roles de todo el servidor y los borran al terminar, después de borrar su
-  base.
+  - the row, the versioned document and the audit;
+  - `table_taken`, and `loading` while another load runs;
+  - a load that goes over its deadline is cut even if the source does not answer, and leaves the previous
+    data;
+  - an abandoned load (the row taken two hours ago) is taken over, and what remains in the store
+    is that of the new load;
+  - a failed load saves the error and leaves the data;
+  - checking the request;
+  - removing;
+  - another space;
+  - that the connection is not deleted with materializations.
+- `scram.test.ts`: the verifier's form.
+- The tests create server-wide roles and delete them on finishing, after deleting their
+  database.
 
-## Cambios de la revisión (2026-11-18)
+## Changes from the review (2026-11-18)
 
-Otra sesión revisó el almacén desde cero, tratando de salir del aislamiento. Corrió más de 200
-sentencias armadas a propósito por la sesión del almacén: cambiar de rol o de sesión, funciones
-del sistema, archivos del servidor, `COPY`, objetos grandes, extensiones, XML, vistas del
-catálogo, secuencias, el esquema `public`, `search_path`, comentarios, nombres con comillas,
-varias sentencias, y lo que queda en la conexión cuando vuelve al pool. También corrió la suite
-de conformidad y las pruebas de aislamiento a través de un intermediario de conexiones en modo
-transacción, con los roles de lectura pasando por él. Las pruebas y los controles del
-repositorio pasaban antes de empezar.
+Another session reviewed the store from scratch, trying to get out of the isolation. It ran more than 200
+statements built on purpose through the store's session: changing role or session, system
+functions, server files, `COPY`, large objects, extensions, XML, catalog
+views, sequences, the `public` schema, `search_path`, comments, names with quotes,
+several statements, and what stays on the connection when it goes back to the pool. It also ran the
+conformance suite and the isolation tests through a connection intermediary in transaction
+mode, with the read roles going through it. The tests and the repository's checks
+passed before starting.
 
-**Ninguna consulta leyó una fila de una tabla de configuración ni de otro espacio.** El rol con
-su propia entrada aguanta. Lo que se encontró es de otro tipo: maneras de dejar a la app sin
-servicio desde una consulta. Cada una quedó primero como una prueba que fallaba, y después se
-arregló.
+**No query read a row of a configuration table or of another space.** The role with
+its own entry holds. What was found is of another kind: ways of leaving the app without
+service from a query. Each one was first left as a test that failed, and then was
+fixed.
 
-- **Una consulta podía quitarse el plazo y quedar corriendo para siempre en la base de la app
-  (grave).** La base cuenta el plazo de nuevo en cada tanda de filas, con el valor que tenga en
-  ese momento, y una consulta lo puede cambiar:
-  `select set_config('statement_timeout', '0', true), …`. Pasada la primera tanda, lo demás
-  corría sin plazo. En la prueba, una consulta con plazo de 1,5 segundos durmió 30. Si quien la
-  pidió cancelaba, la app soltaba la conexión y el proceso seguía en el servidor, con sus tablas
-  tomadas. Cada consulta así dejaba ocupada una conexión de la base, que es la misma de la app
-  y tiene un número fijo de ellas.
-  Ahora la consulta va dentro de un cursor de la base (`declare … cursor for`), y la sesión
-  fija el plazo de nuevo antes de cada tanda (`fetch`), con el tiempo que queda. También fija
-  cuánto puede quedar la transacción abierta sin hacer nada. La sesión ya no depende de
+- **A query could take off its deadline and stay running forever on the app's database
+  (serious).** The database counts the deadline again on each batch of rows, with the value it has at
+  that moment, and a query can change it:
+  `select set_config('statement_timeout', '0', true), …`. Once past the first batch, the rest
+  ran without a deadline. In the test, a query with a deadline of 1.5 seconds slept 30. If whoever
+  asked for it canceled, the app released the connection and the process went on in the server, with its tables
+  taken. Each query like that left a connection of the database occupied, which is the same as the app's
+  and has a fixed number of them.
+  Now the query goes inside a database cursor (`declare … cursor for`), and the session
+  sets the deadline again before each batch (`fetch`), with the time left. It also sets
+  how long the open transaction can stay doing nothing. The session no longer depends on
   `pg-cursor`.
-- **Lo que no es una lectura ya no corre.** Antes pasaban por la sesión `prepare`, `listen`,
-  `commit`, `do`, `lock table` y `set`. No leían nada ajeno, pero una sentencia preparada quedaba
-  en la conexión para la sesión siguiente del mismo espacio, y `commit` terminaba la transacción
-  que la sesión creía tener abierta. Dentro del cursor, la base los rechaza todos. De paso, ya no
-  hace falta la guarda contra `COPY`.
-- **Una consulta podía trabar al almacén entero tomando sus candados (grave).** Los números de
-  los candados salían del secreto para que nadie los adivinara, pero se ven en `pg_locks`
-  mientras la app los tiene. En la prueba, la sesión de un espacio los leyó de ahí, los tomó, y
-  otra instancia no pudo preparar otro espacio: `store_unavailable`. El candado de todo el
-  almacén alcanzaba a todos los espacios. Ahora la app se ordena tomando filas de
-  `mixto_data_load.mixto_lock`, que el rol de lectura no alcanza.
-- **Cerrar la sesión con un llamado en curso devolvía la conexión al pool con su transacción
-  abierta**, y la sesión siguiente del mismo espacio la tomaba. Ahora esa conexión se descarta.
-- **Al cerrar, la sesión limpia la conexión entera** (`discard all`) y no solo los candados. Si
-  quedara una transacción abierta, eso falla y la conexión se descarta.
-- La prueba de escapes pasó de 13 a 40 intentos, y hay una prueba nueva de que la clave del rol
-  no sale en el registro, en los errores ni en las tablas.
+- **What is not a read no longer runs.** Before, `prepare`, `listen`,
+  `commit`, `do`, `lock table` and `set` went through the session. They read nothing of others, but a prepared statement stayed
+  on the connection for the next session of the same space, and `commit` ended the transaction
+  the session believed it had open. Inside the cursor, the database rejects them all. In passing, the
+  guard against `COPY` is no longer needed.
+- **A query could jam the whole store by taking its locks (serious).** The numbers of
+  the locks came from the secret so that nobody would guess them, but they are seen in `pg_locks`
+  while the app holds them. In the test, a space's session read them from there, took them, and
+  another instance could not prepare another space: `store_unavailable`. The whole store's lock
+  reached all spaces. Now the app takes turns by taking rows of
+  `mixto_data_load.mixto_lock`, which the read role does not reach.
+- **Closing the session with a call in progress returned the connection to the pool with its transaction
+  open**, and the next session of the same space took it. Now that connection is discarded.
+- **On closing, the session cleans the whole connection** (`discard all`) and not only the locks. If
+  an open transaction remained, that fails and the connection is discarded.
+- The escapes test went from 13 to 40 attempts, and there is a new test that the role's password
+  does not come out in the log, in the errors or in the tables.
 
-Dos cosas que la revisión sumó sin que vinieran de un hallazgo (propuesta):
+Two things the review added without their coming from a finding (proposal):
 
-- **La transacción abierta sin hacer nada también tiene plazo**
-  (`idle_in_transaction_session_timeout`, el mismo de la consulta). Si quien lee un resultado se
-  queda a medias y no cierra (una función de serverless que se congela, por ejemplo), la base
-  cierra esa transacción sola y suelta la tabla, que si no haría esperar al cambio de una carga.
-  Tiene su prueba.
-- **El cursor se planifica como una consulta cualquiera** (`cursor_tuple_fraction = 1`). Por
-  defecto la base planifica un cursor para entregar rápido las primeras filas, y aquí se leen
-  todas las que se piden. Sin prueba: es un ajuste de rendimiento.
+- **The open transaction doing nothing also has a deadline**
+  (`idle_in_transaction_session_timeout`, the same as the query's). If whoever reads a result
+  is left halfway and does not close (a serverless function that freezes, for example), the database
+  closes that transaction on its own and releases the table, which otherwise would make a load's swap wait.
+  It has its test.
+- **The cursor is planned like any query** (`cursor_tuple_fraction = 1`). By
+  default the database plans a cursor to deliver the first rows quickly, and here all
+  that are asked for are read. No test: it is a performance setting.
 
-Medido de nuevo con la sesión nueva, en el Postgres local: un millón de filas de cinco columnas
-carga en 2,3 segundos, agrupar sobre ellas tarda 0,1 segundos y leer 100.000 filas, 0,13.
+Measured again with the new session, on the local Postgres: a million rows of five columns
+loads in 2.3 seconds, grouping over them takes 0.1 seconds and reading 100,000 rows, 0.13.
 
-Revisado, sin cambio:
+Reviewed, without change:
 
-- **La clave del rol.** No se guarda, y no aparece en el registro, en los errores ni en la
-  auditoría (hay prueba). La llave de la que sale usa su propio prefijo
-  (`mixto/materialization-role/v1:`), distinto del de las otras dos llaves que salen de
-  `AUTH_SECRET`, así que conocer una clave no dice nada de las demás ni del secreto.
-- **Los dos modos.** Nada se fija al conectar. Por un intermediario en modo transacción pasaron
-  la suite de conformidad, el aislamiento entre dos espacios con 40 sesiones a la vez, el plazo
-  y el motor de consultas. No se sumó como prueba del repositorio: necesita un servicio más.
-- **La tarea 17** se puede construir encima sin cambiar nada: el contrato no cambió. Solo
-  tiene que saber que la sesión acepta una lectura y nada más (`explain` tampoco).
-- La migración 0019, el documento `materialization-columns` con su versión de esquema, los
-  textos en es y en, y las reglas de TypeScript están bien.
+- **The role's password.** It is not saved, and does not appear in the log, in the errors or in the
+  audit (there is a test). The key it comes from uses its own prefix
+  (`mixto/materialization-role/v1:`), different from that of the other two keys that come from
+  `AUTH_SECRET`, so knowing a password says nothing about the others or about the secret.
+- **The two modes.** Nothing is set on connecting. Through an intermediary in transaction mode passed
+  the conformance suite, the isolation between two spaces with 40 sessions at once, the deadline
+  and the query engine. It was not added as a repository test: it needs one more service.
+- **Task 17** can be built on top without changing anything: the contract did not change. It only
+  has to know that the session accepts a read and nothing more (not `explain` either).
+- Migration 0019, the `materialization-columns` document with its schema version, the
+  texts in es and en, and the TypeScript rules are fine.
 
-Abierto, para decidir:
+Open, to decide:
 
-- **El candado de las migraciones.** `packages/db/src/migrate.ts` usa un candado suelto de la
-  base con un número fijo, y una consulta del almacén lo puede tomar. Una instancia que arranca
-  espera lo que dure esa consulta; por un intermediario en modo transacción, lo que dure la
-  conexión del intermediario. No se tocó: es de F0 y cambia cómo migra la app. Propuesta de la
-  revisión: que las migraciones se ordenen con una tabla propia, como ahora el almacén. (Resuelto
-  en otro pendiente con el [ADR 0054](0054-migrations-take-turns.md).)
-- **El conector de Postgres** (tarea 5) lee por tandas igual que leía el almacén, así que lo
-  más probable es que una consulta también pueda quitarse el plazo ahí. No se comprobó con una
-  prueba. Sería menos grave: al cancelar, el conector corta en el servidor, y la base afectada
-  es la fuente, no la de la app. Queda para la tarea 11.
-- **Topes de recursos.** Una lectura puede llenar disco con archivos temporales o escribir en el
-  registro de cambios, dentro de su plazo. Va con la tarea 24, junto con el tope de conexiones
-  por rol.
-- Por el catálogo se ven, además de los nombres, la cantidad aproximada de filas y el tamaño de
-  cada tabla. Quedó escrito en "Lo que cuesta".
+- **The migrations' lock.** `packages/db/src/migrate.ts` uses an advisory lock of the
+  database with a fixed number, and a query of the store can take it. A starting instance
+  waits as long as that query lasts; through an intermediary in transaction mode, as long as the
+  intermediary's connection lasts. It was not touched: it is F0's and changes how the app migrates. Proposal of the
+  review: that the migrations take turns with a table of their own, like the store now. (Solved
+  in another pending item with [ADR 0054](0054-migrations-take-turns.md).)
+- **The Postgres connector** (task 5) reads in batches the same way the store did, so most
+  likely a query can also take off its deadline there. It was not checked with a
+  test. It would be less serious: on canceling, the connector cuts on the server, and the database affected
+  is the source, not the app's. It is left for task 11.
+- **Resource caps.** A read can fill disk with temporary files or write in the
+  change log, within its deadline. It goes with task 24, together with the cap of connections
+  per role.
+- Through the catalog, besides the names, the approximate number of rows and the size of
+  each table are seen. It was written in "What it costs".
 
-## El intermediario de conexiones y lo que deja una consulta (2026-11-19)
+## The connection intermediary and what a query leaves behind (2026-11-19)
 
-Viene de un hallazgo de Codex en otro cambio. Al cerrar, la sesión limpia su conexión con
-`discard all` (`postgres-session.ts`, en `close`). A través de un intermediario de conexiones en
-modo transacción, cada transacción puede ir a otra conexión del servidor, y ese `discard all`
-también. Lo que una consulta deja a nivel de sesión, como un candado suelto (`pg_advisory_lock`) o
-un ajuste puesto con `set_config(…, false)`, queda en la conexión del servidor donde corrió. Dura
-hasta que el intermediario la cierra o la limpia.
+It comes from a finding of Codex in another change. On closing, the session cleans its connection with
+`discard all` (`postgres-session.ts`, in `close`). Through a connection intermediary in
+transaction mode, each transaction can go to another server connection, and that `discard all`
+too. What a query leaves at session level, like an advisory lock (`pg_advisory_lock`) or
+a setting put with `set_config(…, false)`, stays on the server connection where it ran. It lasts
+until the intermediary closes it or cleans it.
 
-**Se acepta.** Las razones:
+**It is accepted.** The reasons:
 
-- **La app no se ordena con candados sueltos que una consulta alcance.** El almacén usa filas de
-  `mixto_data_load.mixto_lock`, y las migraciones, un candado sobre su diario (ADR 0054). Un
-  candado suelto que quede tomado no traba ni al almacén ni a las migraciones. La excepción es
-  el primer arranque, que queda abierto (abajo).
-- **Un ajuste que queda en una conexión lo ven solo las consultas de la misma conexión de
-  archivos** (desde el ADR 0064, el rol es por conexión; antes, del mismo espacio). El rol de
-  lectura entra con su propio usuario, y el intermediario le da esa conexión solo a ese rol (lo que
-  se le exige, abajo). Un candado suelto es otra cosa: es de toda la base, no de la conexión. Por
-  eso importa la razón de arriba.
-- **Cada transacción de la sesión vuelve a fijar lo que importa.** Abre con `begin read only` y
-  fija con `set local` el plazo, el de la transacción ociosa, `search_path`, la zona horaria y los
-  formatos. Un ajuste que quedó no cambia qué puede leer la consulta que sigue ni le quita el
-  plazo.
+- **The app does not take turns with advisory locks that a query can reach.** The store uses rows of
+  `mixto_data_load.mixto_lock`, and the migrations, a lock on their journal (ADR 0054). An
+  advisory lock that stays taken jams neither the store nor the migrations. The exception is
+  the first start, which remains open (below).
+- **A setting that stays on a connection is seen only by the queries of the same files
+  connection** (since ADR 0064, the role is per connection; before, of the same space). The read
+  role enters with its own user, and the intermediary gives that connection only to that role (what is
+  required of it, below). An advisory lock is another thing: it belongs to the whole database, not to the connection. That is
+  why the reason above matters.
+- **Each transaction of the session sets again what matters.** It opens with `begin read only` and
+  sets with `set local` the deadline, that of the idle transaction, `search_path`, the time zone and the
+  formats. A setting that stayed does not change what the next query can read or take off its
+  deadline.
 
-**Lo que se le exige al intermediario.** Abre las conexiones del servidor con el usuario y la
-clave del rol de lectura, nunca con un usuario compartido que después cambia de rol: eso rompería
-el aislamiento (ver "El rol de lectura"). Una conexión del servidor que abrió para un rol la usa
-solo para ese rol. Y no pasa a otro cliente una conexión con una transacción abierta: el modo
-transacción es eso.
+**What is required of the intermediary.** It opens the server connections with the user and
+password of the read role, never with a shared user that then changes role: that would break
+the isolation (see "The read role"). A server connection it opened for a role it uses
+only for that role. And it does not pass to another client a connection with an open transaction: transaction
+mode is that.
 
-**Lo que queda.**
+**What remains.**
 
-- Un candado suelto que dejó una consulta dura lo que la conexión del intermediario, y es de toda
-  la base. Una consulta de cualquier conexión que pida el mismo número espera hasta su propio
-  plazo: solo se hace esperar a sí misma. Lo que la app toma con número fijo es el primer
-  arranque (abajo).
-- Un ajuste que dejó una consulta, como `work_mem`, lo hereda la consulta siguiente de la misma
-  conexión de archivos en esa conexión del servidor, siempre dentro de su plazo.
-- No hay prueba de esto en el repositorio, porque necesita un intermediario como servicio. La
-  revisión de la tarea 16 pasó la suite y el aislamiento a través de uno, a mano.
+- An advisory lock a query left lasts as long as the intermediary's connection, and belongs to the whole
+  database. A query of any connection that asks for the same number waits up to its own
+  deadline: it only makes itself wait. What the app takes with a fixed number is the first
+  start (below).
+- A setting a query left, like `work_mem`, is inherited by the next query of the same
+  files connection on that server connection, always within its deadline.
+- There is no test of this in the repository, because it needs an intermediary as a service. The
+  review of task 16 passed the suite and the isolation through one, by hand.
 
-**Abierto.** El primer arranque (`apps/web/src/server/setup.ts`) toma un candado suelto de número
-fijo (`pg_advisory_xact_lock`) antes de mirar si ya hay usuarios, también con el arranque cerrado.
-Una consulta del almacén puede tomar ese número y hacer esperar a cada envío del formulario de
-primer arranque, y cada espera ocupa una conexión del pool de la app. Va en un issue aparte.
-Lo cerró el [ADR 0067](0067-first-start-takes-turns.md).
+**Open.** The first start (`apps/web/src/server/setup.ts`) takes an advisory lock with a fixed
+number (`pg_advisory_xact_lock`) before looking whether there are already users, also with the start closed.
+A query of the store can take that number and make each submission of the first-start form
+wait, and each wait occupies a connection of the app's pool. It goes in a separate issue.
+[ADR 0067](0067-first-start-takes-turns.md) closed it.

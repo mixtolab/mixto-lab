@@ -300,8 +300,8 @@ export interface DriverInput {
 /**
  * What the source driver returns: the session from which the engine reads the result, not the
  * result. That way what a source with jobs delivers passes through `executeQuery` and through the
- * access decision of whoever asks, in the same place as everything else (ADR 0032, "una sola
- * puerta").
+ * access decision of whoever asks, in the same place as everything else (ADR 0032, "A single
+ * door").
  */
 export interface DrivenSession {
   session: ConnectorSession;
@@ -312,7 +312,7 @@ export type QueryDriver = (input: DriverInput) => Promise<DrivenSession>;
 
 /**
  * With what decision a query ran, for whoever saves its result and delivers it later (ADR 0032,
- * "Para las tareas que siguen", task 11: the result belongs to that access key, and whoever
+ * "For the tasks that follow", task 11: the result belongs to that access key, and whoever
  * collects it goes through the same decision). If the rule changes, nobody receives a saved result
  * the new rule would not give them. It carries no values: the decision goes as a signed
  * fingerprint.
@@ -412,8 +412,8 @@ export interface QueryRunRequest {
   /**
    * `"off"`: this run does not go through the result cache, neither to read nor to save. The queue
    * asks for it for the one that already launched its job in the source in another call: what it
-   * collects cannot be tied to the invalidation generation of now (ADR 0041, "Integración con las
-   * tareas 11 y 17").
+   * collects cannot be tied to the invalidation generation of now (ADR 0041, "Integration with tasks
+   * 11 and 17").
    *
    * `"fill"`: prewarming asks for it (ADR 0043). It only calculates if there is nothing current
    * under this key, and then goes by the usual path (the shared wait included). If there is already
@@ -1874,7 +1874,7 @@ interface Execution {
 }
 
 /**
- * The only place where the engine runs (ADR 0032, "una sola puerta"), whether it goes to the
+ * The only place where the engine runs (ADR 0032, "A single door"), whether it goes to the
  * source, to a saved copy or to the copies of a model.
  */
 function execute(
@@ -2258,7 +2258,7 @@ async function runOnce(
       outcome.result = await refreshInCache(plan, () => fromSource(performance.now()));
     } else if (background) {
       // The queue looks at the cache before going to the source and saves on finishing, with the
-      // same key, but does not join the shared wait (ADR 0041, "Integración con las tareas 11 y
+      // same key, but does not join the shared wait (ADR 0041, "Integration with tasks 11 and
       // 17").
       const hit = await peekCache(plan);
       if (hit === null) {
@@ -2894,7 +2894,7 @@ export async function estimateQuery(
 /**
  * Would whoever asks today receive the same as the result saved with this fingerprint? Whoever
  * delivers a saved result asks it (the queue, and the task 10 cache if it serves them): if the rule
- * changed, it is not delivered (ADR 0032, "Para las tareas que siguen", task 11).
+ * changed, it is not delivered (ADR 0032, "For the tasks that follow", task 11).
  *
  * - Published version: it is decided again and the fingerprint compared, also without a policy
  *   against with a policy, in both directions. And the dataset has to still be there: deleting it

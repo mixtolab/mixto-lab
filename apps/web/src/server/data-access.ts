@@ -563,7 +563,7 @@ interface OpenDatasetsRow extends Record<string, unknown> {
 /**
  * The other published datasets of a dataset's connection that have neither a row policy nor a
  * column class. They keep delivering everything they read to whoever can see them, also if they
- * read the same table as a protected dataset (ADR 0032, "Lo que este contrato no cubre"): whoever
+ * read the same table as a protected dataset (ADR 0032, "What this contract does not cover"): whoever
  * administers access sees them before considering a piece of data protected. Asks for
  * `data_access.manage`.
  *

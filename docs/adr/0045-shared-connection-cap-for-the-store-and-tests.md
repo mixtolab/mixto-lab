@@ -1,290 +1,290 @@
-# 0045. Tope compartido de conexiones del almacén y control de fugas en pruebas
+# 0045. Shared connection cap for the store and leak control in tests
 
-Fecha: 2026-11-19. Estado: propuesta del constructor, revisada (ver "Cambios de la revisión").
-Mantención.
+Date: 2026-11-19. Status: the builder's proposal, reviewed (see "Changes from the review").
+Maintenance.
 
-## Qué pasaba
+## What was happening
 
-Al correr `TURBO_FORCE=true pnpm test` contra el Postgres de prueba (100 conexiones, 3 reservadas
-al superusuario, es decir 97 disponibles para roles sin privilegios), las pruebas fallaban de forma
-intermitente con `"The store ran out of a resource"` (`remaining connection slots are reserved for
-roles with the SUPERUSER attribute`), sobre todo en `query-cache-files.test.ts` y
+On running `TURBO_FORCE=true pnpm test` against the test Postgres (100 connections, 3 reserved
+for the superuser, that is, 97 available to roles without privileges), the tests failed
+intermittently with `"The store ran out of a resource"` (`remaining connection slots are reserved for
+roles with the SUPERUSER attribute`), above all in `query-cache-files.test.ts` and
 `packages/platform/src/materialization/postgres.test.ts`.
 
-Al medir `pg_stat_activity` paquete por paquete y con todo el repo corriendo a la vez se vieron dos
-causas, la primera un defecto real del producto:
+On measuring `pg_stat_activity` package by package and with the whole repo running at once, two
+causes showed, the first a real defect of the product:
 
-1. **Defecto del producto en `PostgresMaterializationStore` (`packages/platform/src/materialization/postgres.ts`).**
-   El almacén mantenía un `Map<string, Pool>` sin tope con un pool propio de hasta `readerPoolMax`
-   conexiones (`DATABASE_POOL_MAX`, 10 por defecto en producción) **por cada espacio**. Cada
-   espacio consultado dejaba sus conexiones en reposo abiertas durante 10 s y su `Pool` retenido
-   en memoria hasta cerrar el almacén o borrar el espacio. En una instalación con decenas de
-   espacios consultados en una ventana corta (o en pruebas que crean un espacio por caso), el
-   almacén multiplicaba `DATABASE_POOL_MAX` por la cantidad de espacios y agotaba el Postgres.
-   En `@mixto/platform` solo, `postgres.test.ts` abría hasta ~40 conexiones `mixto_reader_*` en
-   reposo a la vez (81 roles distintos), llevando el paquete a un pico de 46 conexiones.
-2. **Concurrencia sin tope en `apps/web` y pruebas que dejaban conexiones abiertas hasta el cierre.**
-   En `apps/web`, 30 de los 58 archivos crean su propia base de prueba (`poolMax: 4`, hasta 12 en
-   `query-cache.test.ts`). Sin tope de hilos, Vitest abría tantos hilos como núcleos y `apps/web`
-   solo llegaba a 45 conexiones. En conjunto, los cuatro paquetes con base sumaban 115 en picos
-   individuales y alcanzaban 96 conexiones en simultáneo (+1 del monitor = 97, el límite exacto
-   para roles `mixto_reader_*`). Además, `createTestDatabase().drop()` usaba `DROP DATABASE ... WITH
-   (FORCE)` sin comprobar si alguna conexión seguía abierta, tapando posibles fugas.
+1. **Product defect in `PostgresMaterializationStore` (`packages/platform/src/materialization/postgres.ts`).**
+   The store kept a `Map<string, Pool>` without a cap with its own pool of up to `readerPoolMax`
+   connections (`DATABASE_POOL_MAX`, 10 by default in production) **for each space**. Each
+   space queried left its idle connections open for 10 s and its `Pool` retained
+   in memory until the store was closed or the space deleted. In an installation with dozens of
+   spaces queried in a short window (or in tests that create a space per case), the
+   store multiplied `DATABASE_POOL_MAX` by the number of spaces and exhausted Postgres.
+   In `@mixto/platform` alone, `postgres.test.ts` opened up to ~40 idle `mixto_reader_*`
+   connections at once (81 different roles), taking the package to a peak of 46 connections.
+2. **Uncapped concurrency in `apps/web` and tests that left connections open until close.**
+   In `apps/web`, 30 of the 58 files create their own test database (`poolMax: 4`, up to 12 in
+   `query-cache.test.ts`). Without a thread cap, Vitest opened as many threads as cores and `apps/web`
+   alone reached 45 connections. Together, the four packages with a database added up to 115 in
+   individual peaks and reached 96 simultaneous connections (+1 of the monitor = 97, the exact limit
+   for `mixto_reader_*` roles). Besides, `createTestDatabase().drop()` used `DROP DATABASE ... WITH
+   (FORCE)` without checking whether some connection was still open, covering up possible leaks.
 
-## Decisión
+## Decision
 
-1. **Tope compartido de conexiones de lectura en el producto (`packages/platform/src/materialization/reader-pool.ts`).**
-   Se reemplaza el `Map<string, Pool>` sin cota por `createReaderPool`, un pool compartido entre
-   todos los roles de lectura del almacén con tope global `readerPoolMax` (en producción sigue
-   siendo `DATABASE_POOL_MAX`, sin variables nuevas).
-   - Mantiene el aislamiento del ADR 0033: una conexión de un espacio nunca se reutiliza en otro.
-   - Si llega una consulta de otro espacio y el tope está lleno, cierra primero la conexión en
-     reposo más antigua (LRU) y espera a que cierre antes de abrir la nueva.
-   - Si todas las conexiones están activas, la nueva petición espera su turno con el mismo plazo
-     de conexión (`10 s`) y respetando `AbortSignal`. (La revisión cambió el orden de la fila y
-     el error al vencer el plazo: ver "Cambios de la revisión".)
-   - Las conexiones en reposo siguen cerrándose a los 10 s sin uso.
-2. **Detección automática de conexiones abiertas en `createTestDatabase().drop()` (`packages/db/src/test-database.ts`).**
-   Después de cerrar el pool principal y antes de borrar la base, `drop()` consulta
-   `pg_stat_activity` (con un margen corto de hasta 250 ms para que Postgres termine de recoger
-   sockets ya cerrados). Si queda alguna conexión abierta a esa base de prueba, borra la base igual
-   en `finally` para no dejar basura y hace fallar `drop()` con el detalle de usuario, estado,
-   aplicación y consulta. También se protegió `createTestDatabase` con `try/finally` para no dejar
-   clientes administrativos ni bases huérfanas si falla la creación o las migraciones.
-3. **Tope de hilos en `apps/web/vitest.config.ts` (`maxWorkers: 4`).**
-   Sin tocar `max_connections` (sigue en 100) ni quitar el paralelismo de Turbo entre paquetes,
-   `maxWorkers: 4` acota `apps/web` de forma independiente de la cantidad de núcleos de la máquina
-   (de 45 a 23 conexiones pico).
-4. **Limpieza en `packages/platform/src/materialization/postgres.test.ts`.**
-   Las instancias extra del almacén creadas dentro de cuatro pruebas se cierran al terminar su
-   prueba, y las dos pruebas que dejan un `pg_sleep` corriendo en el servidor tras cancelar o
-   cerrar en curso terminan ese backend al terminar la aserción.
+1. **Shared cap of read connections in the product (`packages/platform/src/materialization/reader-pool.ts`).**
+   The unbounded `Map<string, Pool>` is replaced by `createReaderPool`, a pool shared among
+   all the store's read roles with global cap `readerPoolMax` (in production it is still
+   `DATABASE_POOL_MAX`, without new variables).
+   - It keeps the isolation of ADR 0033: a connection of one space is never reused in another.
+   - If a query of another space arrives and the cap is full, it first closes the oldest idle
+     connection (LRU) and waits for it to close before opening the new one.
+   - If all connections are active, the new request waits its turn with the same connection
+     deadline (`10 s`) and respecting `AbortSignal`. (The review changed the order of the queue and
+     the error on running out of the deadline: see "Changes from the review".)
+   - Idle connections are still closed after 10 s without use.
+2. **Automatic detection of open connections in `createTestDatabase().drop()` (`packages/db/src/test-database.ts`).**
+   After closing the main pool and before deleting the database, `drop()` queries
+   `pg_stat_activity` (with a short margin of up to 250 ms so Postgres finishes collecting
+   already closed sockets). If any connection to that test database is left open, it deletes the database anyway
+   in `finally` so as not to leave trash and makes `drop()` fail with the detail of user, state,
+   application and query. `createTestDatabase` was also protected with `try/finally` so as not to leave
+   administrative clients or orphan databases if creation or migrations fail.
+3. **Thread cap in `apps/web/vitest.config.ts` (`maxWorkers: 4`).**
+   Without touching `max_connections` (still 100) or removing Turbo's parallelism between packages,
+   `maxWorkers: 4` bounds `apps/web` independently of the machine's number of cores
+   (from 45 to 23 peak connections).
+4. **Cleanup in `packages/platform/src/materialization/postgres.test.ts`.**
+   The extra store instances created inside four tests are closed when their
+   test ends, and the two tests that leave a `pg_sleep` running on the server after canceling or
+   closing in progress terminate that backend when the assertion ends.
 
-## Medición (antes y después)
+## Measurement (before and after)
 
-Contra Postgres 16 con `max_connections = 100` (`superuser_reserved_connections = 3`):
+Against Postgres 16 with `max_connections = 100` (`superuser_reserved_connections = 3`):
 
-| Ámbito                                | Pico antes   | Pico después                                        |
-| ------------------------------------- | ------------ | --------------------------------------------------- |
-| `@mixto/db`                           | 13           | 15                                                  |
-| `@mixto/platform`                     | 46           | 18                                                  |
-| `@mixto/connector-postgres`           | 11           | 11                                                  |
-| `@mixto/web`                          | 45           | 23                                                  |
-| `TURBO_FORCE=true pnpm test` completo | 96 (fallaba) | 46–49 (10/10 en verde)                              |
-| …con la limpieza del ADR 0053         | —            | 55–72 (5/5 en verde; `main` en el mismo día: 42–59) |
+| Scope                              | Peak before | Peak after                                       |
+| ---------------------------------- | ----------- | ------------------------------------------------ |
+| `@mixto/db`                        | 13          | 15                                               |
+| `@mixto/platform`                  | 46          | 18                                               |
+| `@mixto/connector-postgres`        | 11          | 11                                               |
+| `@mixto/web`                       | 45          | 23                                               |
+| `TURBO_FORCE=true pnpm test` whole | 96 (failed) | 46–49 (10/10 green)                              |
+| …with the cleanup of ADR 0053      | —           | 55–72 (5/5 green; `main` on the same day: 42–59) |
 
-## Riesgo que queda
+## Remaining risk
 
-Si en producción un solo proceso tiene muchos espacios consultando a la vez más allá de
-`DATABASE_POOL_MAX`, las consultas adicionales esperan su turno en la cola de lectura del almacén
-(como ya ocurre con el pool principal de la app) en lugar de tumbar la base. Conviene revisar si
-conviene separar `MATERIALIZATION_POOL_MAX` de `DATABASE_POOL_MAX` en la tarea 24 (límites de la
-instalación).
+If in production a single process has many spaces querying at once beyond
+`DATABASE_POOL_MAX`, the additional queries wait their turn in the store's read queue
+(as already happens with the app's main pool) instead of bringing down the database. It is worth reviewing whether
+to separate `MATERIALIZATION_POOL_MAX` from `DATABASE_POOL_MAX` in task 24 (installation
+limits).
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión en otra sesión, con Fable 5.2 y esfuerzo alto, el 2026-11-19. El almacén es una pieza N4
-(ADR 0033) y se revisó así. Lo marcado como propuesta no estaba pedido.
+Review in another session, with Fable 5.2 and high effort, on 2026-11-19. The store is an N4 piece
+(ADR 0033) and was reviewed as such. What is marked as a proposal was not asked for.
 
-### Lo que se confirmó
+### What was confirmed
 
-- **El aislamiento se sostiene.** Una conexión solo se reutiliza para el rol con que entró, tanto
-  al tomarla del reposo como al pasarla a quien espera, y una conexión en uso nunca se desaloja.
-  Probado con dos espacios que tienen una tabla del mismo nombre y datos distintos, con tope 1 y
-  2: 40 consultas cruzadas y a la vez, cada una salió con su rol (`current_user`) y vio solo lo
-  suyo; la conexión que pasa a quien espera por el mismo espacio llega limpia (`discard all`); a
-  quien espera por otro espacio no le llega, se cierra y abre la suya; una lectura a medias
-  termina entera mientras el otro espacio espera; y al cancelar una lectura a medias, el que
-  esperaba entra con su rol.
-- **No apareció ningún pedido que necesite dos conexiones a la vez.** El producto abre sesiones
-  del almacén en un solo lugar (`query-run.ts`) y no retiene una conexión de la app mientras
-  espera una de lectura. Las 50 pruebas de archivos y de caché de la app (`files*.test.ts`,
-  `query-cache-files.test.ts`) pasan igual con el pool de la app y el tope de lectura los dos en
-  2 (el valor del ejemplo de serverless) y los dos en 1. Los recorridos de punta a punta corren
-  con los valores por defecto.
-- **En serverless no cambia cómo viven las conexiones:** una función en pausa conserva las que
-  tiene en reposo hasta que despierta, igual que antes. Cambia el total por función, que pasa de
-  `DATABASE_POOL_MAX` por cada espacio consultado más las de la app, a dos veces
+- **The isolation holds.** A connection is only reused for the role it came in with, both
+  on taking it from idle and on passing it to whoever waits, and a connection in use is never evicted.
+  Tested with two spaces that have a table of the same name and different data, with cap 1 and
+  2: 40 crossed and simultaneous queries, each came out with its role (`current_user`) and saw only its
+  own; the connection passed to whoever waits for the same space arrives clean (`discard all`); it
+  does not reach whoever waits for another space, it is closed and they open their own; a half-done read
+  finishes whole while the other space waits; and on canceling a half-done read, the one that
+  was waiting comes in with its role.
+- **No request appeared that needs two connections at once.** The product opens store
+  sessions in a single place (`query-run.ts`) and does not hold an app connection while
+  waiting for a read one. The app's 50 tests of files and cache (`files*.test.ts`,
+  `query-cache-files.test.ts`) pass the same with the app's pool and the read cap both at
+  2 (the value of the serverless example) and both at 1. The end-to-end walks run
+  with the default values.
+- **In serverless how connections live does not change:** a paused function keeps the ones it
+  has idle until it wakes up, the same as before. The total per function changes, which goes from
+  `DATABASE_POOL_MAX` for each space queried plus the app's, to twice
   `DATABASE_POOL_MAX`.
-- **El pico bajó.** Medido aquí con el mismo guion (pico de conexiones de cliente en
-  `pg_stat_activity`, cada 50 ms, en diez corridas de `TURBO_FORCE=true pnpm test`):
+- **The peak went down.** Measured here with the same script (peak of client connections in
+  `pg_stat_activity`, every 50 ms, in ten runs of `TURBO_FORCE=true pnpm test`):
 
-  | Código                               | Pico total | Pico de lectura | Corridas en verde |
-  | ------------------------------------ | ---------- | --------------- | ----------------- |
-  | Antes del arreglo (`768b8f6`)        | 73 a 89    | 19 a 52         | 9 de 10           |
-  | El arreglo como llegó                | 46 a 59    | 6 a 8           | 8 de 10           |
-  | Con la revisión                      | 46 a 61    | 7 a 8           | 10 de 10          |
-  | Con la revisión, sin `maxWorkers: 4` | 60 a 64    | 8 a 10          | 3 de 3            |
-| Con la limpieza del ADR 0053 | 55 a 72 | 8 a 9 | 5 de 5 |
-| `main` sin ella, mismo guion y día | 42 a 59 | 8 a 9 | 5 de 5 |
+  | Code                                     | Total peak | Read peak | Green runs |
+  | ---------------------------------------- | ---------- | --------- | ---------- |
+  | Before the fix (`768b8f6`)               | 73 to 89   | 19 to 52  | 9 of 10    |
+  | The fix as it arrived                    | 46 to 59   | 6 to 8    | 8 of 10    |
+  | With the review                          | 46 to 61   | 7 to 8    | 10 of 10   |
+  | With the review, without `maxWorkers: 4` | 60 to 64   | 8 to 10   | 3 of 3     |
+| With the cleanup of ADR 0053 | 55 to 72 | 8 to 9 | 5 of 5 |
+| `main` without it, same script and day | 42 to 59 | 8 to 9 | 5 of 5 |
 
-La fila "con la revisión" es la del commit final. Con el código de la revisión hubo en total 27
-corridas completas, todas en verde (tres de ellas con otras pruebas corriendo al lado).
-Las dos filas nuevas son del 2026-11-19, otro pendiente: cinco corridas de `TURBO_FORCE=true pnpm
-  test` con y cinco sin el cambio, el mismo guion (muestreo cada 50 ms de las conexiones de
-clientes de `pg_stat_activity`, sin contar al monitor) y en la misma máquina. La limpieza suma
-una conexión por proceso de pruebas que tiene bases (la del dueño, con sus candados de sesión):
-entre 17 y 18 a la vez en el pico (antes, `create` y `drop` abrían cada una la suya por un
-instante).
-El pico sube unas 13 conexiones y queda a 25 del límite de 97 (3 de las 100 son del
-superusuario); el tope de este ADR sigue valiendo. La limpieza abre además una conexión por
-proceso durante unos milisegundos, al empezar.
+The "with the review" row is that of the final commit. With the review's code there were in total 27
+full runs, all green (three of them with other tests running alongside).
+The two new rows are of 2026-11-19, another pending item: five runs of `TURBO_FORCE=true pnpm
+  test` with and five without the change, the same script (sampling every 50 ms of the client
+connections of `pg_stat_activity`, not counting the monitor) and on the same machine. The cleanup adds
+one connection per test process that has databases (the owner's, with its session
+locks): between 17 and 18 at once at the peak (before, `create` and `drop` each opened their own for an
+instant).
+The peak rises some 13 connections and stays 25 from the limit of 97 (3 of the 100 are the
+superuser's); this ADR's cap still holds. The cleanup also opens one connection per
+process for a few milliseconds, at the start.
 
-El rojo de "antes" fue por plazos de pruebas con la máquina cargada, no por conexiones: en diez
-corridas el agotamiento no se repitió, pero el pico quedó a 8 del límite de 97. Por paquete,
-con la revisión y cada uno corriendo solo: `@mixto/db` 15, `@mixto/platform` 23 (suma un archivo
-de pruebas con su base), `@mixto/connector-postgres` 11 y `@mixto/web` 26.
+The red of "before" was due to test deadlines with the machine loaded, not connections: in ten
+runs the exhaustion did not repeat, but the peak stayed 8 from the limit of 97. By package,
+with the review and each running alone: `@mixto/db` 15, `@mixto/platform` 23 (it adds a test
+file with its database), `@mixto/connector-postgres` 11 and `@mixto/web` 26.
 
-### Graves, arreglados
+### Serious ones, fixed
 
-1. **Las diez corridas en verde del PR no se repitieron: salieron 8 de 10, y los dos rojos venían
-   del propio arreglo.**
-   - El detector de fugas de `drop()` contaba cualquier proceso que estuviera en la base, también
-     los del servidor. En una corrida, la limpieza automática (`autovacuum`) entró a la tabla
-     recién cargada de `files-million.test.ts` justo al borrar la base, y el cierre falló sin que
-     nadie hubiera dejado nada abierto. Era una fuente nueva de rojos intermitentes, justo lo que
-     el issue pedía quitar. Ahora solo cuentan las conexiones de clientes
-     (`leakedConnections`, con su prueba).
-   - Las dos pruebas nuevas del detector crean su base dentro de la prueba, con el plazo por
-     defecto de 5 segundos; con todo el repo corriendo y la máquina cargada, una se pasó. Ahora
-     tienen 30 segundos, como los `beforeAll` que crean base.
-2. **Desalojar una conexión podía colgar a quien pedía, sin plazo y sin oír la cancelación, y
-   perder el lugar para siempre.** El pool esperaba a que la conexión desalojada terminara de
-   cerrar (`await client.end()`). Con una red que deja de contestar, ese cierre no termina:
-   probado con un paso intermedio que se congela, la apertura siguiente seguía colgada a los 4
-   segundos con la cancelación ya pedida, y con tope 1 la consulta que vino después falló aunque
-   la red ya había vuelto, porque el único lugar seguía tomado. Ahora cada conexión tiene su socket a mano y cerrar tiene plazo (2 segundos): si no
-   termina, el socket se corta. La espera por ese cierre oye la cancelación, y el lugar vuelve
-   cuando el cierre terminó.
-3. **Al borrar un espacio, su conexión en uso sobrevivía y se volvía a entregar.** `evictRole`
-   solo cerraba las conexiones en reposo. Una sesión abierta durante `dropWorkspace` devolvía
-   después su conexión al pool, con un rol que ya no existe; si el espacio se preparaba de nuevo,
-   sus consultas entraban por esa conexión y fallaban (`relation "datos" does not exist`), y
-   mientras se usara no se cerraba nunca. No cruza datos (el rol borrado no puede leer nada), pero
-   es una conexión que sobrevive al borrado. Antes del arreglo el pool del rol se cerraba entero.
-   Ahora las conexiones en uso del rol quedan marcadas y se cierran al soltarse, y
-   `dropWorkspace` retira de nuevo después de borrar el rol, por si una sesión abrió conexión
-   entre medio.
-### Menores, arreglados
+1. **The PR's ten green runs did not repeat: 8 of 10 came out, and the two reds came
+   from the fix itself.**
+   - The leak detector of `drop()` counted any process that was in the database, also
+     the server's. In one run, the automatic cleanup (`autovacuum`) entered the newly
+     loaded table of `files-million.test.ts` just as the database was being deleted, and the close failed without
+     anyone having left anything open. It was a new source of intermittent reds, just what
+     the issue asked to remove. Now only client connections count
+     (`leakedConnections`, with its test).
+   - The detector's two new tests create their database inside the test, with the default deadline
+     of 5 seconds; with the whole repo running and the machine loaded, one went over. Now
+     they have 30 seconds, like the `beforeAll`s that create a database.
+2. **Evicting a connection could hang whoever was asking, without deadline and without hearing the cancellation, and
+   lose the slot forever.** The pool waited for the evicted connection to finish
+   closing (`await client.end()`). With a network that stops answering, that close does not end:
+   tested with a middle step that freezes, the following opening was still hung at 4
+   seconds with the cancellation already requested, and with cap 1 the query that came after failed even though
+   the network had already come back, because the only slot was still taken. Now each connection has its socket at hand and closing has a deadline (2 seconds): if it does not
+   end, the socket is cut. The wait for that close hears the cancellation, and the slot comes back
+   when the close has ended.
+3. **On deleting a space, its connection in use survived and was handed out again.** `evictRole`
+   only closed idle connections. A session open during `dropWorkspace` returned
+   its connection to the pool afterwards, with a role that no longer exists; if the space was prepared again,
+   its queries came in through that connection and failed (`relation "datos" does not exist`), and
+   while it was used it was never closed. It does not cross data (the deleted role cannot read anything), but it is
+   a connection that survives the deletion. Before the fix the role's pool was closed whole.
+   Now the role's connections in use are marked and closed on being released, and
+   `dropWorkspace` retires again after deleting the role, in case a session opened a connection
+   in between.
+### Minor ones, fixed
 
-- **Un espacio con muchas consultas dejaba a los demás esperando detrás de su propia fila.** Antes
-  del arreglo cada espacio tenía su pool y no dependía de los otros. Con el tope compartido y la
-  fila en orden de llegada, probado con tope 2: un espacio con dos sesiones abiertas dejó a otro
-  esperando 10 segundos para fallar, y si el primero tenía pedidos esperando, pasaban todos
-  antes. No es un cuelgue (tiene plazo y error), pero es algo que el arreglo trajo. Dos cambios
-  (**propuesta**):
-  - Al soltarse una conexión pasa primero quien espera por el espacio con menos conexiones
-    tomadas, y entre iguales el que llegó antes. Un espacio que ocupa todo el tope ya no pone a
-    los demás al final de su fila.
-  - Quien espera y no entra a su plazo falla con un error propio, "The store has no free
-    connections", en vez del texto suelto de la librería. La clase sigue siendo `unavailable`,
-    como antes del arreglo: es la que a la persona le dice "inténtalo más tarde".
-    (`limit_exceeded` se probó y se descartó: su texto dice que la consulta pasó un límite, y la
-    consulta no hizo nada mal.)
+- **A space with many queries left the others waiting behind its own queue.** Before
+  the fix each space had its pool and did not depend on the others. With the shared cap and the
+  queue in order of arrival, tested with cap 2: a space with two open sessions left another
+  waiting 10 seconds only to fail, and if the first had requests waiting, they all went
+  first. It is not a hang (it has a deadline and an error), but it is something the fix brought. Two changes
+  (**proposal**):
+  - On a connection being released, whoever waits for the space with the fewest connections
+    taken goes first, and among equals the one who arrived first. A space that occupies the whole cap no longer puts
+    the others at the end of its queue.
+  - Whoever waits and does not get in by their deadline fails with an error of its own, "The store has no free
+    connections", instead of the library's loose text. The class is still `unavailable`,
+    as before the fix: it is the one that tells the person "try again later".
+    (`limit_exceeded` was tried and discarded: its text says the query passed a limit, and the
+    query did nothing wrong.)
 
-  Lo que **no** se resuelve aquí: no hay un mínimo por espacio. Si un espacio tiene todas las
-  conexiones ocupadas con consultas largas, otro espera hasta que una termine o hasta sus 10
-  segundos. Ver "Queda abierto".
-- `close()` del almacén volvía sin esperar a las sesiones abiertas, que seguían con su conexión;
-  antes (`pool.end()`) esperaba. Con el detector de fugas eso era una carrera contra su margen de
-  250 ms. Ahora termina cuando la última conexión en uso se soltó y cerró.
-- Tres documentos quedaron diciendo lo de antes: `docs/deployment/serverless.md` ("cada rol abre
-  a lo más `DATABASE_POOL_MAX` conexiones"), `docs/installation.md` (el total por instancia ahora
-  es el doble de `DATABASE_POOL_MAX`: las de la app más las de lectura) y el ADR 0033 ("un pool
-  por rol"). Puestos al día. No hay variable nueva, así que los ejemplos de entorno no cambian.
+  What is **not** solved here: there is no minimum per space. If a space has all the
+  connections occupied with long queries, another waits until one ends or until its 10
+  seconds. See "What remains open".
+- The store's `close()` returned without waiting for open sessions, which kept their connection;
+  before (`pool.end()`) it waited. With the leak detector that was a race against its margin of
+  250 ms. Now it ends when the last connection in use was released and closed.
+- Three documents were left saying what was before: `docs/deployment/serverless.md` ("each role opens
+  at most `DATABASE_POOL_MAX` connections"), `docs/installation.md` (the total per instance is now
+  twice `DATABASE_POOL_MAX`: the app's plus the read ones) and ADR 0033 ("one pool
+  per role"). Brought up to date. There is no new variable, so the environment examples do not change.
 
-### Después de la revisión de Codex sobre otro cambio (`dbfb65e`)
+### After Codex's review of another change (`dbfb65e`)
 
-Un hallazgo de Codex sobre el PR, corregido el mismo 2026-11-19 en el commit `dbfb65e`, que cambió
-`reader-pool.ts` y su prueba (se anota aquí porque el ADR decía otra cosa):
+A Codex finding on the PR, fixed on the same 2026-11-19 in commit `dbfb65e`, which changed
+`reader-pool.ts` and its test (it is noted here because the ADR said something else):
 
-- **El lugar de una conexión que cierra queda tomado hasta que termina de cerrar.** Al cerrar una
-  conexión por reposo, porque se cayó en reposo, porque su espacio se retiró o porque se canceló a
-  medio abrir, el pool contaba su lugar como libre de inmediato: el pedido siguiente abría otra
-  mientras la vieja todavía existía, y por un rato había más conexiones que el tope. Ahora el lugar
-  se guarda hasta que el cierre termina, o hasta el plazo de cerrar (2 s), que corta el socket. El
-  desalojo ya lo hacía así. Lo que antes estaba arriba ("el lugar vuelve cuando el cierre
-  terminó") ahora vale para todos los cierres, no solo el desalojo.
-- **La excepción, a propósito:** una conexión soltada con error o por cancelación sigue dejando su
-  lugar de inmediato. Lo que corría puede seguir en el servidor hasta su plazo (ADR 0033, "Cancelar
-  no corta en el servidor"), y esperar ese cierre frenaría a los demás sin acortarlo. Por eso el
-  tope es de este lado: por un rato el servidor puede tener más conexiones de lectura que el tope.
-  (Cambió con el [ADR 0069](0069-cancellation-with-its-row-and-on-the-server.md): al soltar con error, el pool pide a la base que corte lo que corría,
-  y el lugar espera el cierre como en los demás. El servidor se pasa del tope solo mientras
-  llega el corte, en milisegundos.)
-- **Seis pruebas nuevas** en `reader-pool.test.ts`, con una red lenta solo para la conexión vieja:
-  cuatro casos de cierre lento (por reposo, porque se cayó en reposo, porque su espacio se
-  retiró en reposo y porque se retiró en uso), la cancelada a medio abrir y el plazo de cerrar. El comentario del principio de `reader-pool.ts` se
-  reescribió con la excepción.
+- **The slot of a connection that is closing stays taken until it finishes closing.** On closing a
+  connection for being idle, because it dropped while idle, because its space was retired or because it was canceled
+  halfway through opening, the pool counted its slot as free immediately: the following request opened another
+  while the old one still existed, and for a while there were more connections than the cap. Now the slot
+  is kept until the close ends, or until the closing deadline (2 s), which cuts the socket. The
+  eviction already did it that way. What was above ("the slot comes back when the close has
+  ended") now holds for all closes, not only eviction.
+- **The exception, on purpose:** a connection released with error or by cancellation still leaves its
+  slot immediately. What was running may go on on the server until its deadline (ADR 0033, "Canceling
+  does not cut on the server"), and waiting for that close would slow down the others without shortening it. That is why the
+  cap is on this side: for a while the server may have more read connections than the cap.
+  (It changed with [ADR 0069](0069-cancellation-with-its-row-and-on-the-server.md): on releasing with error, the pool asks the database to cut what was running,
+  and the slot waits for the close as with the others. The server goes over the cap only while
+  the cut arrives, in milliseconds.)
+- **Six new tests** in `reader-pool.test.ts`, with a slow network only for the old connection:
+  four cases of slow close (for being idle, because it dropped while idle, because its space was
+  retired while idle and because it was retired in use), the one canceled halfway through opening and the closing deadline. The comment at the start of `reader-pool.ts` was
+  rewritten with the exception.
 
-### Anotado, sin cambio
+### Noted, without change
 
-- **El tope es de este lado, no del servidor.** Cancelar suelta el lugar de inmediato y la
-  consulta sigue en el servidor hasta su plazo (ADR 0033, "Cancelar no corta en el servidor").
-  Medido: con tope 2, seis `pg_sleep` cancelados uno tras otro dejaron seis conexiones de lectura
-  activas en el servidor. No lo trajo este arreglo, pero es el camino que queda para agotar la
-  base desde el producto. Las dos líneas `pg_terminate_backend` que el arreglo sumó a
-  `postgres.test.ts` existen por esto: cortan el `pg_sleep` cancelado para que el detector de
-  fugas no lo vea. No aflojan ninguna aserción (van después), pero tapan este costo en las
-  pruebas. (Resuelto en el [ADR 0069](0069-cancellation-with-its-row-and-on-the-server.md): al rato, el tope vale también en el servidor, y los
-  dos `pg_terminate_backend` ya no están.)
-- **`maxWorkers: 4` no hace falta para pasar; da margen.** Sin él el pico sube de 46–61 a 60–64 y
-  la corrida completa baja de unos 40 a unos 30 segundos en una máquina de 12 núcleos. No tapa
-  nada: sin él no hubo rojos. Se deja.
-- `createTestDatabase` ganó una opción `poolMax` que nadie usa. **Quitada** el 2026-11-19; `createDatabase` en `client.ts` conserva la suya, que sí se usa.
-- Para poder cortar un cierre que no termina, el pool crea él mismo el socket de cada conexión
-  (`node:net`), el mismo que la librería crea por defecto en Node. Si algún día el almacén corre
-  en un entorno sin `node:net`, ese es el punto a cambiar.
-- Con el tope lleno y varios espacios turnándose, cada consulta abre una conexión nueva (con su
-  entrada por clave): es el precio de no pasar del tope.
-- Una corrida de pruebas que se corta a medias deja bases `mixto_test_*` y roles
-  `mixto_reader_*` huérfanos en el Postgres de prueba. Es anterior al arreglo. **Resuelto** el
-  2026-11-19, con la limpieza del [ADR 0053](0053-cleanup-of-orphan-test-databases-and-roles.md).
+- **The cap is on this side, not the server's.** Canceling releases the slot immediately and the
+  query goes on on the server until its deadline (ADR 0033, "Canceling does not cut on the server").
+  Measured: with cap 2, six `pg_sleep`s canceled one after another left six read connections
+  active on the server. This fix did not bring it, but it is the path that remains to exhaust the
+  database from the product. The two `pg_terminate_backend` lines the fix added to
+  `postgres.test.ts` exist for this: they cut the canceled `pg_sleep` so the leak
+  detector does not see it. They do not loosen any assertion (they go after), but they cover up this cost in the
+  tests. (Resolved in [ADR 0069](0069-cancellation-with-its-row-and-on-the-server.md): after a moment, the cap holds on the server too, and the
+  two `pg_terminate_backend`s are gone.)
+- **`maxWorkers: 4` is not needed to pass; it gives margin.** Without it the peak goes from 46–61 to 60–64 and
+  the full run goes down from some 40 to some 30 seconds on a 12-core machine. It does not cover
+  anything up: without it there were no reds. It stays.
+- `createTestDatabase` gained a `poolMax` option nobody uses. **Removed** on 2026-11-19; `createDatabase` in `client.ts` keeps its own, which is used.
+- To be able to cut a close that does not end, the pool itself creates each connection's socket
+  (`node:net`), the same the library creates by default in Node. If one day the store runs
+  in an environment without `node:net`, that is the point to change.
+- With the cap full and several spaces taking turns, each query opens a new connection (with its
+  login by password): it is the price of not going over the cap.
+- A test run cut off halfway leaves orphan `mixto_test_*` databases and `mixto_reader_*`
+  roles in the test Postgres. It predates the fix. **Resolved** on
+  2026-11-19, with the cleanup of [ADR 0053](0053-cleanup-of-orphan-test-databases-and-roles.md).
 
-### Queda abierto
+### What remains open
 
-- **Propuesta, para la tarea 24:** un tope de lectura propio (`MATERIALIZATION_POOL_MAX`, hoy es
-  `DATABASE_POOL_MAX`) y un máximo por espacio dentro de él, para que ningún espacio pueda ocupar
-  todas las conexiones de lectura de una instancia.
-- **Propuesta, para la cola (ADR 0033 lo dejó anotado para la tarea 11):** cortar en el servidor
-  al cancelar (`pg_cancel_backend` desde el mismo rol), o que la base note sola al cliente que se
-  fue (`client_connection_check_interval` dentro de la transacción de lectura). Con eso el tope
-  valdría también del lado del servidor y sobrarían los dos `pg_terminate_backend` de las
-  pruebas. (Hecho en el [ADR 0069](0069-cancellation-with-its-row-and-on-the-server.md), con el pedido de corte del protocolo. Ahí se explica por qué
-  no las otras dos.)
-- ~~**Propuesta:** quitar la opción `poolMax` sin uso de `createTestDatabase`, y que una corrida
-  cortada limpie sus bases y roles.~~ Hecho en el [ADR 0053](0053-cleanup-of-orphan-test-databases-and-roles.md).
+- **Proposal, for task 24:** a read cap of its own (`MATERIALIZATION_POOL_MAX`, today it is
+  `DATABASE_POOL_MAX`) and a maximum per space within it, so that no space can occupy
+  all the read connections of an instance.
+- **Proposal, for the queue (ADR 0033 left it noted for task 11):** cut on the server
+  on canceling (`pg_cancel_backend` from the same role), or have the database notice by itself the client that
+  left (`client_connection_check_interval` inside the read transaction). With that the cap
+  would also hold on the server side and the tests' two `pg_terminate_backend`s would be
+  unnecessary. (Done in [ADR 0069](0069-cancellation-with-its-row-and-on-the-server.md), with the protocol's cancel request. There it is explained why
+  not the other two.)
+- ~~**Proposal:** remove the unused `poolMax` option of `createTestDatabase`, and have a cut-off
+  run clean up its databases and roles.~~ Done in [ADR 0053](0053-cleanup-of-orphan-test-databases-and-roles.md).
 
-### Cómo se prueba lo de la revisión
+### How what comes from the review is tested
 
-`packages/platform/src/materialization/reader-pool.test.ts` (13 pruebas, contra Postgres de
-verdad): los cruces con tope 1 y 2, el traspaso a quien espera, la lectura a medias, la
-cancelación con otro esperando, el borrado de un espacio con una sesión abierta, el reparto de
-la espera, el error al vencer el plazo, la cancelación mientras se espera y mientras la conexión
-se abre, el desalojo con la red congelada, el cierre que espera y el cierre por reposo. Con el pool como llegó fallan cinco: las
-de los graves 2 y 3, las dos del reparto de la espera y la del cierre. `packages/db/src/test-database.test.ts` suma la del
-detector. Comprobado además a mano, sin dejarlo en el repo: un almacén sin cerrar en
-`files.test.ts` hace fallar `drop()` con el detalle de las dos conexiones.
+`packages/platform/src/materialization/reader-pool.test.ts` (13 tests, against a real
+Postgres): the crossings with cap 1 and 2, the handover to whoever waits, the half-done read, the
+cancellation with another waiting, the deletion of a space with an open session, the sharing out of
+the wait, the error on running out of the deadline, the cancellation while waiting and while the connection
+is opening, the eviction with the network frozen, the close that waits and the close for being idle. With the pool as it arrived five fail: those
+of serious ones 2 and 3, the two of the sharing out of the wait and that of the close. `packages/db/src/test-database.test.ts` adds the
+detector's. Also checked by hand, without leaving it in the repo: an unclosed store in
+`files.test.ts` makes `drop()` fail with the detail of the two connections.
 
-## Cómo se reparte el tope de la corrida ([ADR 0086](0086-connection-cap-for-the-whole-test-run.md))
+## How the cap of the run is shared out ([ADR 0086](0086-connection-cap-for-the-whole-test-run.md))
 
-Lo que este ADR acotó (el pool de lectura del almacén, `maxWorkers: 4`, las pruebas que abren lo
-justo) acotaba cada pieza por separado, y nada acotaba la suma: el pico de toda la corrida llegaba
-a 90 de las 97 conexiones. Desde otro cambio el tope de las pruebas es de **toda la corrida** y lo pone
-el Postgres de prueba, no el reparto por paquete:
+What this ADR bounded (the store's read pool, `maxWorkers: 4`, the tests that open just
+enough) bounded each piece separately, and nothing bounded the sum: the peak of the whole run reached
+90 of the 97 connections. Since another change the tests' cap is of **the whole run** and the test
+Postgres sets it, not the per-package share:
 
-- **72 lugares** de las 97 conexiones a clientes. Los otros 25 son el margen para lo que la
-  compuerta no cuenta: los intentos de quien espera (milisegundos), el vigilante de una medición,
-  un `psql` a mano.
-- **Se reparten por archivo de pruebas**, no por paquete: cada archivo toma antes de empezar una
-  reserva entera, todo o nada (su máximo de conexiones más la de su propia reserva), y la suelta
-  al terminar. Por defecto 8 por archivo; los que necesitan más (medido) lo declaran en el
-  `vitest.config.ts` de su paquete. Cualquiera sea el orden, la cantidad de hilos o de paquetes a
-  la vez, la suma de las reservas no pasa de 72.
-- **El conteo** está en el `connect` de `pg.Client`: un archivo que abre más de lo que reservó
-  falla con un error que nombra el archivo, y no pide lugares nuevos a mitad de camino.
-- **Una prueba que encuentra el tope lleno espera su turno, no falla**: espera antes de empezar,
-  fuera de todo plazo de prueba.
-- `maxWorkers: 4` **se queda**, pero ya no para las conexiones sino para el trabajo de CPU a la
-  vez. La tabla "Medición" de este ADR es de antes de la compuerta; la de después está en el
+- **72 slots** of the 97 client connections. The other 25 are the margin for what the
+  gate does not count: the attempts of whoever waits (milliseconds), a measurement's watcher,
+  a `psql` by hand.
+- **They are shared out by test file**, not by package: each file takes a whole reservation
+  before starting, all or nothing (its maximum of connections plus that of its own reservation), and releases it
+  when it ends. By default 8 per file; those that need more (measured) declare it in their
+  package's `vitest.config.ts`. Whatever the order, the number of threads or of packages at
+  once, the sum of the reservations does not exceed 72.
+- **The counting** is in `pg.Client`'s `connect`: a file that opens more than it reserved
+  fails with an error that names the file, and does not ask for new slots halfway.
+- **A test that finds the cap full waits its turn, it does not fail**: it waits before starting,
+  outside every test deadline.
+- `maxWorkers: 4` **stays**, but no longer for the connections but for the CPU work at
+  once. This ADR's "Measurement" table is from before the gate; the one after is in
   ADR 0086.

@@ -1,622 +1,622 @@
-# 0041. Caché de resultados: llave, políticas, espera compartida y resultados grandes
+# 0041. Result cache: key, policies, shared wait and large results
 
-Fecha: 2026-11-18. Estado: propuesta del constructor, revisada en frío el 2026-11-18 (ver
-"Cambios de la revisión", al final), pendiente de que el equipo la apruebe. Tarea 10 de F1. Lo
-marcado como propuesta no estaba pedido.
+Date: 2026-11-18. Status: the builder's proposal, cold-reviewed on 2026-11-18 (see
+"Changes from the review", at the end), pending the team's approval. Task 10 of F1. What is
+marked as a proposal was not asked for.
 
-Lo pedido: la caché del motor de consultas, con su llave, cuatro políticas (sin caché, por
-duración, hasta una hora del día, manual), espera compartida entre instancias, compresión y
-resultados grandes al almacenamiento de archivos. Queda terminada cuando veinte peticiones
-simultáneas producen una sola consulta con dos instancias. Y tiene que cumplir las reglas de
-caché del contrato de acceso a datos (ADR 0032).
+What was asked: the query engine's cache, with its key, four policies (no cache, for a
+duration, until a time of day, manual), shared wait between instances, compression and
+large results to file storage. It is finished when twenty simultaneous requests
+produce a single query with two instances. And it has to meet the cache rules
+of the data access contract (ADR 0032).
 
-## Decisión
+## Decision
 
-### Dónde vive cada pieza
+### Where each piece lives
 
-- **`@mixto/core`:** la política (`cache-policy.ts`): su forma, su validación y cuál rige.
-- **`@mixto/query`:** cuándo vence un resultado (`cache-expiry.ts`), porque "hasta una hora del
-  día" necesita la zona horaria y el calendario que ya usa el analizador.
-- **`@mixto/platform`:** el almacenamiento y la espera (`createResultCache`). No sabe qué es un
-  resultado: guarda un valor JSON bajo una llave que arma quien llama. Usa los adaptadores de
-  caché y de archivos de F0 (ADR 0012): no suma ninguna dependencia, y sirve con cualquier
-  adaptador que pase la suite de conformidad.
-- **`apps/web`:** la llave y qué se guarda (`query-cache.ts`), el paso 5 del motor
-  (`query-run-cache.ts`) y elegir la política (`cache-settings.ts` y sus rutas).
+- **`@mixto/core`:** the policy (`cache-policy.ts`): its shape, its validation and which one governs.
+- **`@mixto/query`:** when a result expires (`cache-expiry.ts`), because "until a time of
+  day" needs the time zone and the calendar the analyzer already uses.
+- **`@mixto/platform`:** the storage and the wait (`createResultCache`). It does not know what a
+  result is: it saves a JSON value under a key the caller builds. It uses F0's cache and file
+  adapters (ADR 0012): it adds no dependency, and works with any
+  adapter that passes the conformance suite.
+- **`apps/web`:** the key and what is saved (`query-cache.ts`), step 5 of the engine
+  (`query-run-cache.ts`) and choosing the policy (`cache-settings.ts` and its routes).
 
-### La llave (reglas del ADR 0032)
+### The key (rules of ADR 0032)
 
-El resumen SHA-256 de: el espacio, la conexión, el dataset, el número de su versión, la huella
-de la consulta, los cuatro límites con que corre, el estado de la conexión y las generaciones de
-invalidación. Cumple las tres reglas del contrato:
+The SHA-256 summary of: the space, the connection, the dataset, the number of its version, the fingerprint
+of the query, the four limits it runs with, the state of the connection and the invalidation
+generations. It meets the contract's three rules:
 
-1. **Lleva la huella entera** (`queryFingerprint`: valores, variables de contexto usadas y la
-   decisión de acceso de quien pide, por alcance y no por persona), más el dataset y su versión.
-   No quita nada ni arma por su cuenta la parte del acceso. Suma lo que sigue:
-   - la **conexión**, porque `updateDataset` mueve un dataset sin cambiar su versión;
-   - el **estado de la conexión** (conector, versión de sus datos, datos que no son secretos y
-     una huella de los secretos sellados, sin abrirlos, que da la bóveda): cambiar a dónde
-     apunta una conexión o su credencial cambia la llave, sin enganchar nada en
-     `updateConnection`; el nombre no cuenta (los secretos, desde la revisión);
-   - los **cuatro límites**: un resultado cortado a menos filas no le sirve a quien pide más;
-   - la **generación** de invalidación (abajo).
-2. **Se guarda solo lo que devuelve `executeQuery`** con esa misma decisión: columnas (con
-   `masked`, que pide el ADR 0038) y filas ya filtradas. Nunca filas crudas.
-3. **La decisión se toma en cada pedido, antes de buscar**: `runQuery` calcula la decisión de
-   acceso y la huella antes del paso 5. Un cambio de política o de valores cambia la llave en el
-   pedido siguiente; no hace falta invalidar para estar correcto.
+1. **It carries the whole fingerprint** (`queryFingerprint`: values, context variables used and the
+   access decision of the requester, by scope and not by person), plus the dataset and its version.
+   It removes nothing and does not build the access part on its own. It adds the following:
+   - the **connection**, because `updateDataset` moves a dataset without changing its version;
+   - the **state of the connection** (connector, version of its data, data that are not secrets and
+     a fingerprint of the sealed secrets, without opening them, which the vault gives): changing where
+     a connection or its credential points changes the key, without hooking anything into
+     `updateConnection`; the name does not count (the secrets, since the review);
+   - the **four limits**: a result cut to fewer rows does not serve whoever asks for more;
+   - the invalidation **generation** (below).
+2. **Only what `executeQuery` returns** with that same decision is saved: columns (with
+   `masked`, which ADR 0038 asks for) and already filtered rows. Never raw rows.
+3. **The decision is taken on each request, before searching**: `runQuery` computes the access
+   decision and the fingerprint before step 5. A change of policy or of values changes the key on the
+   following request; there is no need to invalidate to be correct.
 
-**Qué entra a la caché:** solo la versión publicada de un dataset. Un borrador y una consulta
-suelta (SQL libre) corren como antes, tras `assertFullConnectionAccess` (propuesta): quien edita
-quiere ver lo que escribió, y el SQL libre no pasa por una decisión que se pueda compartir.
+**What goes into the cache:** only the published version of a dataset. A draft and a loose
+query (free SQL) run as before, after `assertFullConnectionAccess` (proposal): whoever edits
+wants to see what they wrote, and free SQL does not go through a decision that can be shared.
 
-### Las cuatro políticas
+### The four policies
 
-Se eligen por dataset, con un valor por defecto por conexión y otro por instalación
-(`QUERY_CACHE_DEFAULT_SECONDS`, por defecto 0). Rige la del dataset; si no tiene, la de su
-conexión; si tampoco, la de la instalación. **Sin ninguna, no hay caché: todo como antes.**
+They are chosen per dataset, with a default value per connection and another per installation
+(`QUERY_CACHE_DEFAULT_SECONDS`, by default 0). The dataset's governs; if it has none, its
+connection's; if neither, the installation's. **Without any, there is no cache: everything as before.**
 
-| Política   | Vale                                                        |
-| ---------- | ----------------------------------------------------------- |
-| `none`     | Nunca: siempre consulta la fuente                           |
-| `duration` | N segundos desde que se guardó (de 1 segundo a un año)      |
-| `daily_at` | Hasta la próxima vez que el reloj del espacio marca `HH:MM` |
-| `manual`   | Hasta que alguien la invalide, con un tope de vida          |
+| Policy     | Valid                                                  |
+| ---------- | ------------------------------------------------------ |
+| `none`     | Never: it always queries the source                    |
+| `duration` | N seconds since it was saved (from 1 second to a year) |
+| `daily_at` | Until the next time the space's clock marks `HH:MM`    |
+| `manual`   | Until someone invalidates it, with a life cap          |
 
-- **La política de hoy decide.** Cada resultado guarda cuándo se guardó, y su vigencia se mide al
-  leerlo con la política que rige en ese momento. Acortarla vence de inmediato lo que ya no
-  valdría; poner "sin caché" deja de servirlo (propuesta).
-- **`daily_at` y los cambios de hora.** Una hora que no existe ese día vence cuando termina el
-  salto del reloj, en la primera hora que existe después (con un salto de 02:00 a 03:00, las
-  02:30 vencen a las 03:00; lo decidió el equipo el 19-nov-2026, y lo hizo el arreglo); una
-  que ocurre dos veces vale en la primera si no pasó, y si no en la segunda. La zona es la del
-  espacio (`workspace.timezone`); nada va fijo.
-- **Tope de vida (`QUERY_CACHE_MAX_AGE_HOURS`, 720 por defecto).** Nada vive más que esto, ni
-  con `manual`: lo que nadie invalida no se acumula para siempre (propuesta).
-- **Dónde se guarda:** columnas llanas `cache_policy`, `cache_seconds` y `cache_daily_at` en
-  `dataset` y en `connection` (migración 0024, antes 0022; ver "Integración con las tareas 11 y 17"), no un documento: son tres datos que la base
-  revisa con una restricción, y no hay forma que cambie. Vacías significan "hereda".
-- **Cambiarla** deja un `dataset.updated` o `connection.updated` en la auditoría, con su antes y
-  su después. Rutas: `GET` y `PUT /api/w/[slug]/datasets/[id]/cache` y `.../connections/[id]/cache`.
-  El editor la muestra en la pestaña Caché, con cuál rige y de dónde sale. Pedir cambiarla es
-  `query.edit` (dataset) o `connection.manage` (conexión).
+- **Today's policy decides.** Each result saves when it was saved, and its validity is measured on
+  reading it with the policy in force at that moment. Shortening it immediately expires what would
+  no longer be valid; setting "no cache" stops serving it (proposal).
+- **`daily_at` and time changes.** A time that does not exist that day expires when the
+  clock's jump ends, at the first time that exists afterwards (with a jump from 02:00 to 03:00, the
+  02:30 ones expire at 03:00; the team decided it on 19-Nov-2026, and the fix did it); one
+  that happens twice counts on the first if it did not pass, and if not on the second. The zone is that of the
+  space (`workspace.timezone`); nothing is fixed.
+- **Life cap (`QUERY_CACHE_MAX_AGE_HOURS`, 720 by default).** Nothing lives longer than this, not even
+  with `manual`: what nobody invalidates does not accumulate forever (proposal).
+- **Where it is saved:** plain columns `cache_policy`, `cache_seconds` and `cache_daily_at` in
+  `dataset` and in `connection` (migration 0024, before 0022; see "Integration with tasks 11 and 17"), not a document: they are three pieces of data the database
+  checks with a constraint, and there is no shape to change. Empty means "inherits".
+- **Changing it** leaves a `dataset.updated` or `connection.updated` in the audit log, with its before and
+  after. Routes: `GET` and `PUT /api/w/[slug]/datasets/[id]/cache` and `.../connections/[id]/cache`.
+  The editor shows it in the Cache tab, with which one governs and where it comes from. Asking to change it is
+  `query.edit` (dataset) or `connection.manage` (connection).
 
-### Invalidar
+### Invalidating
 
-La caché no borra por prefijo, así que invalidar es cambiar una **generación**: un valor al azar
-por alcance (espacio, conexión o dataset) que va dentro de la llave. Lo guardado con la
-generación vieja queda sin llave que lo encuentre y se va por su vencimiento. Una consulta que
-ya había partido cuando se invalidó guarda con la generación vieja: nadie lo ve. La generación
-vive lo que el tope de vida más una hora, así que volver al valor inicial no revive nada.
-`invalidateQueryCache` es la función; **sus rutas, su auditoría y su pantalla son de la tarea 19**.
+The cache does not delete by prefix, so invalidating is changing a **generation**: a random value
+per scope (space, connection or dataset) that goes inside the key. What was saved with the
+old generation is left without a key that finds it and goes away by its expiry. A query that
+had already left when it was invalidated saves with the old generation: nobody sees it. The generation
+lives as long as the life cap plus an hour, so going back to the initial value revives nothing.
+`invalidateQueryCache` is the function; **its routes, its audit and its screen are task 19's**.
 
-### Espera compartida entre instancias
+### Shared wait between instances
 
-Quien no encuentra el resultado reclama la llave con `Cache.setIfAbsent` (nuevo en el contrato
-de la caché, con su caso en la suite de conformidad): atómico en la base, también entre
-instancias (una sola sentencia `insert … on conflict … where vencido`). Quien gana calcula; los
-demás esperan **mirando la caché** cada 40 a 250 ms, sin tomar una conexión ni abrir una
-transacción (con un candado de la base, veinte esperando agotarían el grupo de conexiones).
+Whoever does not find the result claims the key with `Cache.setIfAbsent` (new in the
+cache's contract, with its case in the conformance suite): atomic in the database, also between
+instances (a single `insert … on conflict … where vencido` statement). Whoever wins computes; the
+others wait **looking at the cache** every 40 to 250 ms, without taking a connection or opening a
+transaction (with a database lock, twenty waiting would exhaust the connection pool).
 
-- Quien gana **vuelve a mirar la caché** antes de calcular: otro pudo terminar justo antes.
-- El reclamo **vence solo** (15 s) y quien calcula lo **renueva**, solo si sigue siendo suyo (ADR
-  0075): si su proceso muere, otro lo toma en segundos; uno lento no es robado.
-- Si quien calcula **falla**, no se guarda nada (un error no se comparte) y los demás vuelven a
-  reclamar: uno calcula y el resto sigue esperando, cada uno con su plazo.
-- Cada espera tiene el **plazo de la consulta** (`limits.timeoutMs`, error `timeout` de la
-  fuente) y la **señal** de quien pidió (cancelar, 409): esperar a otro cuenta como esperar a la
-  fuente, y quien se va no corta al que calcula. Si quien esperaba toma el turno, va a la fuente
-  con lo que le queda de ese plazo, no con uno nuevo: ninguna petición pasa de su límite
-  (desde la revisión).
-- Cada petición **autoriza, anota su propia ejecución** (`from_cache` y sin `bytes_read`) y
-  revisa el esquema (ADR 0038) con las columnas guardadas: la caché no esconde un cambio de la
-  fuente.
-- **Nada del almacenamiento falla una consulta.** Si leer, guardar o reclamar falla, se anota y
-  se sigue como si no hubiera caché.
+- Whoever wins **looks at the cache again** before computing: another may have finished just before.
+- The claim **expires on its own** (15 s) and whoever computes **renews** it, only if it is still theirs (ADR
+  0075): if their process dies, another takes it in seconds; a slow one is not robbed.
+- If whoever computes **fails**, nothing is saved (an error is not shared) and the others claim
+  again: one computes and the rest keep waiting, each with their deadline.
+- Each wait has the **deadline of the query** (`limits.timeoutMs`, `timeout` error of the
+  source) and the **signal** of whoever asked (cancel, 409): waiting for another counts as waiting for the
+  source, and whoever leaves does not cut off whoever computes. If whoever was waiting takes the turn, they go to the source
+  with what is left of that deadline, not with a new one: no request goes past its limit
+  (since the review).
+- Each request **authorizes, notes its own run** (`from_cache` and without `bytes_read`) and
+  checks the schema (ADR 0038) with the saved columns: the cache does not hide a change in the
+  source.
+- **Nothing in the storage fails a query.** If reading, saving or claiming fails, it is noted and
+  it goes on as if there were no cache.
 
-### Compresión y resultados grandes
+### Compression and large results
 
-El resultado se guarda como JSON comprimido con gzip (`node:zlib`, sin dependencias). Hasta
-`QUERY_CACHE_INLINE_MAX_KB` (256 por defecto, ya comprimido) va en la entrada de la caché, en
-base64; desde ahí va al almacenamiento de archivos (`qres/<espacio>/<huella>.json.gz`) y en la
-caché queda solo la referencia, con su tamaño y su SHA-256. Se escribe primero el archivo y
-después la entrada: una entrada siempre apunta a algo que existe. Un archivo que falta, cambió
-o no se descomprime es **un fallo de caché, no un dato**: se vuelve a calcular. La limpieza
-horaria borra los archivos cuya entrada ya no existe (`pruneResultFiles`).
+The result is saved as JSON compressed with gzip (`node:zlib`, without dependencies). Up to
+`QUERY_CACHE_INLINE_MAX_KB` (256 by default, already compressed) it goes in the cache entry, in
+base64; from there on it goes to file storage (`qres/<espacio>/<huella>.json.gz`) and in the
+cache only the reference remains, with its size and its SHA-256. The file is written first and
+the entry after: an entry always points to something that exists. A file that is missing, changed
+or does not decompress is **a cache miss, not data**: it is computed again. The hourly
+cleanup deletes the files whose entry no longer exists (`pruneResultFiles`).
 
-## Propuestas (no estaban pedidas)
+## Proposals (they were not asked for)
 
-- Solo la versión publicada entra a la caché.
-- La política de hoy decide la vigencia de lo ya guardado.
-- Tope de vida con `QUERY_CACHE_MAX_AGE_HOURS` (720 horas) y `QUERY_CACHE_INLINE_MAX_KB` (256).
-- Invalidar por generación en la llave, no por borrado.
-- Mejora al contrato de la caché: `setIfAbsent` (y, desde el ADR 0075, `renewIfOwner` y
+- Only the published version goes into the cache.
+- Today's policy decides the validity of what is already saved.
+- Life cap with `QUERY_CACHE_MAX_AGE_HOURS` (720 hours) and `QUERY_CACHE_INLINE_MAX_KB` (256).
+- Invalidating by generation in the key, not by deletion.
+- Improvement to the cache's contract: `setIfAbsent` (and, since ADR 0075, `renewIfOwner` and
   `releaseIfOwner`).
-- Valor por defecto por instalación como un número de segundos (`QUERY_CACHE_DEFAULT_SECONDS`),
-  y no una política completa.
-- La respuesta suma `expiresAt` (cuándo vence lo guardado) y el editor lo muestra.
+- Default value per installation as a number of seconds (`QUERY_CACHE_DEFAULT_SECONDS`),
+  and not a whole policy.
+- The response adds `expiresAt` (when what is saved expires) and the editor shows it.
 
-## Lo que no cubre
+## What it does not cover
 
-- **Invalidar a mano** (rutas, auditoría, pantalla) y el **precalentado**: tarea 19. Hoy una
-  política manual se renueva cambiando la versión, la conexión o con `invalidateQueryCache`.
-- **Servir lo vencido mientras se refresca** (el "servir y refrescar" del plan): no está. Hace
-  falta una política de refresco que la tarea 19 o F4 decidan.
-- **La interfaz de la política por defecto de una conexión:** la ruta está; la pantalla de
-  conexiones no la muestra todavía.
-- **Una consulta con `{{now}}` casi no se beneficia:** `now` va en la huella con precisión de
-  segundo y cambia la llave.
-- **Si quien calcula falla, los demás se turnan** a calcular y fallar. Cada uno tiene su plazo,
-  pero una fuente que tarda en fallar hace esperar a quien venga detrás. No se guarda el error.
-- **Con `CACHE_DRIVER=memory` la espera es de esa instancia**, porque esa caché es del proceso.
-  La configuración ya impide usarla con varias instancias.
-- **Un resultado guardado puede vencer su archivo en una ventana de milisegundos** si la limpieza
-  corre justo entre escribir el archivo y la entrada: se vuelve a calcular.
+- **Invalidating by hand** (routes, audit, screen) and **prewarming**: task 19. Today a
+  manual policy is renewed by changing the version, the connection or with `invalidateQueryCache`.
+- **Serving what expired while it is refreshed** (the plan's "serve and refresh"): it is not there. A
+  refresh policy is needed, which task 19 or F4 will decide.
+- **The interface of a connection's default policy:** the route is there; the connections
+  screen does not show it yet.
+- **A query with `{{now}}` hardly benefits:** `now` goes in the fingerprint with second
+  precision and changes the key.
+- **If whoever computes fails, the others take turns** to compute and fail. Each has their deadline,
+  but a source that takes long to fail makes whoever comes behind wait. The error is not saved.
+- **With `CACHE_DRIVER=memory` the wait is of that instance**, because that cache belongs to the process.
+  The configuration already prevents using it with several instances.
+- **A saved result can lose its file in a window of milliseconds** if the cleanup
+  runs right between writing the file and the entry: it is computed again.
 
-## Para la revisión
+## For the review
 
-La llave lleva revisión reforzada (una llave mal armada muestra los datos de una persona a otra).
-Qué mirar: que `queryFingerprint` entre entera (`query-cache.ts`, `queryCacheDigest`); que la
-decisión de acceso se tome antes de `planCache` (`runQuery`); que no haya otro camino a la caché
-sin pasar por `runQuery`; y que lo que se guarda sea `toStored(result)` y nada más.
+The key gets a reinforced review (a badly built key shows one person's data to another).
+What to look at: that `queryFingerprint` goes in whole (`query-cache.ts`, `queryCacheDigest`); that the
+access decision is taken before `planCache` (`runQuery`); that there is no other path to the cache
+without going through `runQuery`; and that what is saved is `toStored(result)` and nothing else.
 
-## Cómo se prueba
+## How it is tested
 
-- `packages/core/src/cache-policy.test.ts`: forma, validación, columnas y cuál rige.
-- `packages/query/src/cache-expiry.test.ts`: las cuatro políticas, la hora del día en cinco
-  zonas y los cambios de hora (salto adelante y atrás, en América y en Europa). Desde otro cambio,
-  también los bordes del salto adelante, uno de media hora (Lord Howe) y un día entero que no
-  existió (Apia, 2011).
-- `packages/platform`: `setIfAbsent` en la suite de conformidad (también veinte reclamos a la
-  vez, un solo ganador, contra Postgres) y `result-cache.test.ts` (29 tras la revisión):
-  compresión, lo grande a archivos (disco y un servicio S3 si hay `TEST_S3_*`), un archivo
-  dañado, vigencia, tope de vida, veinte peticiones con dos cachés, fallo de quien calcula, un
-  reclamo huérfano, plazo, cancelación, fallos del almacenamiento y limpieza de archivos.
-- `apps/web/src/server/query-cache.test.ts`, con la base de verdad, dos instancias (dos grupos
-  de conexiones, dos cachés) y una fuente de mentira que cuenta consultas:
-  - **La condición:** veinte peticiones simultáneas de dos instancias producen una sola consulta
-    a la fuente y las veinte reciben el mismo resultado; el control con "sin caché" da veinte.
-  - **Las cuatro políticas**, la herencia dataset, conexión, instalación, y acortar la política.
-  - **Reglas del ADR 0032:** alcance distinto no comparte (cuatro personas, cuatro alcances); dos
-    con el mismo alcance sí; el comodín no es la lista completa; un cambio de valor, de región o
-    de clase de columna se ve en el pedido siguiente; lo guardado ya viene filtrado; sin política
-    de acceso las personas comparten y la huella no cambia; el SQL libre sigue pidiendo acceso
-    completo.
-  - La versión nueva, volver a una anterior, mover el dataset, cambiar la conexión, los límites,
-    los parámetros, lo grande a archivos, la caché caída y quien deja de esperar.
-- `apps/web/src/server/cache-settings.test.ts`, `lib/dataset-client.test.ts` y
-  `components/datasets/datasets-ui.test.tsx`: elegir la política, sus permisos y su auditoría.
-- `packages/db/src/schema.test.ts`: la restricción de las tres columnas.
+- `packages/core/src/cache-policy.test.ts`: shape, validation, columns and which one governs.
+- `packages/query/src/cache-expiry.test.ts`: the four policies, the time of day in five
+  zones and the time changes (jump forward and back, in America and in Europe). Since another change,
+  also the edges of the jump forward, one of half an hour (Lord Howe) and a whole day that did not
+  exist (Apia, 2011).
+- `packages/platform`: `setIfAbsent` in the conformance suite (also twenty claims at
+  once, a single winner, against Postgres) and `result-cache.test.ts` (29 after the review):
+  compression, large ones to files (disk and an S3 service if there is `TEST_S3_*`), a damaged
+  file, validity, life cap, twenty requests with two caches, failure of whoever computes, an
+  orphan claim, deadline, cancellation, storage failures and file cleanup.
+- `apps/web/src/server/query-cache.test.ts`, with the real database, two instances (two connection
+  pools, two caches) and a fake source that counts queries:
+  - **The condition:** twenty simultaneous requests from two instances produce a single query
+    to the source and all twenty receive the same result; the control with "no cache" gives twenty.
+  - **The four policies**, the inheritance dataset, connection, installation, and shortening the policy.
+  - **Rules of ADR 0032:** a different scope does not share (four persons, four scopes); two
+    with the same scope do; the wildcard is not the full list; a change of value, of region or
+    of column class is seen on the following request; what is saved already comes filtered; without an access
+    policy persons share and the fingerprint does not change; free SQL still asks for full
+    access.
+  - The new version, going back to a previous one, moving the dataset, changing the connection, the limits,
+    the parameters, large ones to files, the cache down and whoever stops waiting.
+- `apps/web/src/server/cache-settings.test.ts`, `lib/dataset-client.test.ts` and
+  `components/datasets/datasets-ui.test.tsx`: choosing the policy, its permissions and its audit.
+- `packages/db/src/schema.test.ts`: the constraint of the three columns.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión en frío en otra sesión (2026-11-18), con el modelo revisor del plan; la llave, con la
-revisión reforzada que pedía este ADR. **La llave resistió:** no se encontró una forma de que
-dos personas con distinto alcance, o la misma antes y después de un cambio de regla, compartan
-una entrada. Se revisó: la huella entra entera y con la decisión de acceso tomada en el mismo
-pedido; la llave se arma con `JSON.stringify` de campos fijos (sin choques por cómo se escribe);
-un número de parámetro que no es finito no llega a la huella (el analizador lo rechaza); el
-número de versión no se reusa (una versión no se cambia ni se borra sola, lo impide la base, y
-se va solo con su dataset, cuyo identificador no vuelve);
-nada fuera de `runQuery` lee la caché ni los archivos `qres/`. La condición queda demostrada de
-verdad (abajo, las defensas quitadas de a una).
+Cold review in another session (2026-11-18), with the plan's reviewer model; the key, with the
+reinforced review this ADR asked for. **The key held up:** no way was found for
+two persons with a different scope, or the same one before and after a change of rule, to share
+an entry. It was checked: the fingerprint goes in whole and with the access decision taken in the same
+request; the key is built with `JSON.stringify` of fixed fields (no clashes from how it is written);
+a parameter number that is not finite does not reach the fingerprint (the analyzer rejects it); the
+version number is not reused (a version is not changed or deleted on its own, the database prevents it, and
+it goes only with its dataset, whose identifier does not come back);
+nothing outside `runQuery` reads the cache or the `qres/` files. The condition is truly
+demonstrated (below, the defenses removed one by one).
 
-Lo que cambió, cada cosa con su prueba escrita antes, que falló sin el arreglo:
+What changed, each thing with its test written before, which failed without the fix:
 
-1. **La credencial de la conexión entra en la llave.** El estado de la conexión no cambiaba si
-   se cambiaba solo un secreto: con la política manual, lo que respondió la cuenta anterior se
-   seguía entregando hasta el tope de vida (30 días), y la invalidación a mano no existe hasta
-   la tarea 19. Hoy es casi inocuo (en Postgres el usuario, que sí cuenta, es un dato legible),
-   pero en una bodega con cuenta de servicio (la tarea 15, ya en main) o en una API con ficha la
-   credencial decide qué se ve. Ahora entra una huella (SHA-256) de los secretos tal como están
-   sellados, sin abrirlos. La calcula la bóveda (`sealedSecretsStamp` en `connection-vault.ts`),
-   que sigue siendo el único módulo que lee esa tabla (lo exige `connection-boundary.test.ts`,
-   que la primera versión de este arreglo rompía), y se la pasa `runQuery`, que ya la usa para
-   abrir la conexión; se pide solo si la política guarda algo. Como el sellado lleva un
-   número al azar, volver a escribir la misma contraseña, o rotar la llave maestra, también
-   cambia la llave: se recalcula una vez, que es el lado seguro. Cambia una decisión del
-   constructor ("el estado ignora los secretos"). Prueba: cambiar la contraseña con
-   `updateConnection` ya no sirve lo guardado (antes lo servía).
-2. **Esperar a otra petición cuenta en el tiempo de la consulta.** Quien esperaba y después
-   tomaba el turno (porque quien calculaba falló o se fue) volvía a tener su tiempo entero: una
-   petición podía durar dos veces `QUERY_TIMEOUT_SECONDS`, y en modo serverless eso puede pasar
-   del tiempo de la función. Ahora va a la fuente con lo que le queda; `withinTime` acepta lo ya
-   gastado y el error sigue diciendo el límite entero. Prueba con dos instancias: quien calcula
-   se va a los 800 ms y la otra, con 1500 ms de límite, respondía a los 1975 ms; ahora se corta
-   a tiempo.
-3. **Cada llave lee solo su archivo.** La entrada seguía la referencia al archivo que traía
-   adentro. La app solo escribe la de su llave, así que no era un camino abierto, pero una
-   entrada que apuntara al archivo de otro espacio, con su tamaño y su huella, se habría
-   entregado. Ahora tiene que ser el archivo de su llave, o es un fallo de caché.
-4. **Pruebas de defensas que nada cubría** (pasaban, pero quitar la defensa no hacía fallar
-   nada): un archivo cambiado del mismo largo que se descomprime bien (lo detiene solo el
-   SHA-256), el reclamo que pone `serve` vence solo si quien calcula deja de renovarlo (la
-   prueba anterior plantaba el reclamo a mano), quien gana el reclamo mira de nuevo antes de
-   calcular (armado sin depender del reloj) y bajar el tope de vida vence lo ya guardado.
-5. **El salto de reloj dicho como lo hace el código.** Este ADR y el comentario decían que una
-   hora que no existe "vale desde que termina el salto" (las 03:00); el código y su prueba la
-   corrían lo que dura el salto (las 03:30). La revisión corrigió el texto, no el cálculo, y lo
-   dejó para el equipo. El equipo eligió las 03:00 el 19-nov-2026 (decisión 4 de otro cambio), y el arreglo cambió el cálculo y su prueba: ahora vence cuando termina el salto, como decía el texto
-   original.
+1. **The connection's credential goes into the key.** The state of the connection did not change if
+   only a secret was changed: with the manual policy, what the previous account answered
+   was still delivered until the life cap (30 days), and manual invalidation does not exist until
+   task 19. Today it is almost harmless (in Postgres the user, which does count, is readable data),
+   but in a warehouse with a service account (task 15, already in main) or in an API with a token the
+   credential decides what is seen. Now a fingerprint (SHA-256) of the secrets as they are
+   sealed goes in, without opening them. The vault computes it (`sealedSecretsStamp` in `connection-vault.ts`),
+   which is still the only module that reads that table (`connection-boundary.test.ts` requires it,
+   which the first version of this fix broke), and `runQuery` passes it, which already uses it to
+   open the connection; it is asked for only if the policy saves something. Since the sealing carries a
+   random number, writing the same password again, or rotating the master key, also
+   changes the key: it is recomputed once, which is the safe side. It changes a decision of the
+   builder ("the state ignores the secrets"). Test: changing the password with
+   `updateConnection` no longer serves what was saved (before it did).
+2. **Waiting for another request counts in the query's time.** Whoever waited and then
+   took the turn (because whoever computed failed or left) had their whole time again: a
+   request could last twice `QUERY_TIMEOUT_SECONDS`, and in serverless mode that can go over
+   the function's time. Now they go to the source with what they have left; `withinTime` accepts what was already
+   spent and the error still says the whole limit. Test with two instances: whoever computes
+   leaves at 800 ms and the other, with a 1500 ms limit, answered at 1975 ms; now it is cut
+   on time.
+3. **Each key reads only its file.** The entry followed the file reference it carried
+   inside. The app only writes that of its key, so it was not an open path, but an
+   entry that pointed to another space's file, with its size and its fingerprint, would have been
+   delivered. Now it has to be the file of its key, or it is a cache miss.
+4. **Tests of defenses that nothing covered** (they passed, but removing the defense made
+   nothing fail): a changed file of the same length that decompresses fine (only the
+   SHA-256 stops it), the claim `serve` puts expires on its own if whoever computes stops renewing it (the
+   previous test planted the claim by hand), whoever wins the claim looks again before
+   computing (built without depending on the clock) and lowering the life cap expires what was already saved.
+5. **The clock jump said the way the code does it.** This ADR and the comment said that a
+   time that does not exist "is valid from when the jump ends" (03:00); the code and its test ran it
+   by the length of the jump (03:30). The review fixed the text, not the computation, and left
+   it for the team. The team chose 03:00 on 19-Nov-2026 (decision 4 of another change), and the fix changed the computation and its test: now it expires when the jump ends, as the original
+   text said.
 
-**Las defensas quitadas de a una**, sin dejarlas en el repo: 34 cambios al código (31 sueltos y
-3 de a pares), corriendo las pruebas de la caché de `platform`, de `query` y de la app. 28 hacen
-fallar alguna prueba. La condición cae con cada una de las suyas: si el reclamo siempre gana, si
-`setIfAbsent` pisa un reclamo vigente en Postgres o si quien calcula no lo suelta, la prueba de
-las veinte peticiones con dos instancias falla. También caen las partes de la llave (la huella,
-la decisión de acceso, los límites, el estado de la conexión y sus secretos, la versión, las
-generaciones), el vencimiento y la renovación del reclamo, la segunda mirada, el plazo y la
-señal de quien espera, el SHA-256, la política de hoy, el tope de vida, lo nacido vencido,
-dejar fuera los borradores, `from_cache` sin bytes leídos y el descuento del tiempo esperado
-(la de los secretos se repitió después de pasar su lectura a la bóveda: sin la huella, cae la
-prueba del cambio de credencial).
-Las 6 que sobreviven son capas dobles: las dos miradas a la señal (sobreviven sueltas, caen
-juntas), fijar el archivo a su llave y leer `names.file` (lo mismo), el largo del archivo y el
-tamaño descomprimido (los cubren el SHA-256 y el control del gzip) y que quien espera vuelva a
-mirar la caché (lo cubren el reclamo y la segunda mirada). La conexión y el espacio en la llave
-solo los detecta la prueba de la llave por partes: los cubren el estado de la conexión, cuyos
-secretos sellados son únicos, y el dataset, cuyo identificador no se repite entre espacios.
+**The defenses removed one by one**, without leaving them in the repo: 34 changes to the code (31 single and
+3 in pairs), running the cache tests of `platform`, of `query` and of the app. 28 make
+some test fail. The condition falls with each of its own: if the claim always wins, if
+`setIfAbsent` overwrites a valid claim in Postgres or if whoever computes does not release it, the test of
+the twenty requests with two instances fails. The parts of the key also fall (the fingerprint,
+the access decision, the limits, the state of the connection and its secrets, the version, the
+generations), the expiry and renewal of the claim, the second look, the deadline and the
+signal of whoever waits, the SHA-256, today's policy, the life cap, what is born expired,
+leaving drafts out, `from_cache` without bytes read and the discount of the time waited
+(that of the secrets was repeated after moving its reading to the vault: without the fingerprint, the
+test of the credential change falls).
+The 6 that survive are double layers: the two looks at the signal (they survive alone, fall
+together), pinning the file to its key and reading `names.file` (the same), the length of the file and the
+decompressed size (the SHA-256 and the gzip check cover them) and that whoever waits looks at
+the cache again (the claim and the second look cover it). The connection and the space in the key
+are only detected by the test of the key by parts: the state of the connection covers them, whose
+sealed secrets are unique, and the dataset, whose identifier does not repeat between spaces.
 
-Lo que la revisión deja anotado y no cambió:
+What the review leaves noted and did not change:
 
-- **Almacén de archivos caído.** Si guardar un resultado grande falla, quien calcula entrega lo
-  suyo y suelta el reclamo sin dejar entrada; los que esperaban se turnan a calcular uno por uno
-  (más lento que sin caché, y con una fuente lenta algunos se quedan sin tiempo). No se cambió a
-  guardarlo en la caché, que pondría resultados de hasta `QUERY_MAX_RESULT_MB` en `cache_entry`.
-- **El reclamo no mira quién es su dueño** (arreglado, ya no es lo aceptado). Renovar escribía
-  encima y soltar borraba sin comparar: si el reclamo de quien calcula vencía, otro lo tomaba, y
-  al terminar el primero borraba el reclamo del segundo. El [ADR 0075](0075-the-cache-claim-has-an-owner.md)
-  (decisión 5 del equipo en otro cambio) suma al contrato `renewIfOwner` y `releaseIfOwner`,
-  atómicas, y la caché de resultados renueva y suelta solo si el reclamo sigue siendo suyo.
-- **Una entrada que la app no sabe leer** (`fromStored` devuelve `null`, por ejemplo escrita por
-  otra versión) se ignora pero no se reemplaza: hasta que venza, esa llave va a la fuente sin
-  coordinar.
-- **Con `CACHE_DRIVER=memory` la generación de invalidación puede salir del tope de 10 000
-  entradas** antes que un resultado guardado después de invalidar; ese resultado volvería a
-  verse. Solo cambia qué tan nuevo es lo que se entrega, nunca a quién.
-- **La política manual responde `expiresAt: null`** ("no vence por tiempo"), aunque el tope de
-  vida la vence; y una duración más larga que el tope responde la fecha de la duración. Es lo
-  que este ADR propone; la vigencia real la manda el tope.
-- **La conexión de la llave sale de `resolve` y su estado de otra lectura**: si el dataset se
-  mueve justo entre las dos, esa llave mezcla las dos conexiones. Solo esa carrera la produce,
-  y lo calculado sale igual de la conexión de `resolve`.
-- **El estado de la conexión se lee antes de abrirla.** Si alguien cambia la conexión mientras
-  una petición está en curso, lo que trae la conexión nueva queda bajo la llave del estado
-  anterior. Con secretos no vuelve a verse: cada vez que se guarda la conexión se vuelven a
-  sellar (número al azar) y la llave ya no se repite. Sin ningún secreto, volver exactamente a
-  los datos anteriores antes de que venza la entrada la serviría. Ya pasaba antes de la
-  revisión (y más, porque los secretos no contaban); se anota, no se cambió.
+- **File store down.** If saving a large result fails, whoever computes delivers
+  theirs and releases the claim without leaving an entry; those waiting take turns computing one by one
+  (slower than without cache, and with a slow source some run out of time). It was not changed to
+  saving it in the cache, which would put results of up to `QUERY_MAX_RESULT_MB` in `cache_entry`.
+- **The claim does not look at who owns it** (fixed, it is no longer what is accepted). Renewing wrote
+  over it and releasing deleted without comparing: if the claim of whoever computes expired, another took it, and
+  on finishing the first deleted the second's claim. [ADR 0075](0075-the-cache-claim-has-an-owner.md)
+  (decision 5 of the team in another change) adds to the contract `renewIfOwner` and `releaseIfOwner`,
+  atomic, and the result cache renews and releases only if the claim is still its own.
+- **An entry the app does not know how to read** (`fromStored` returns `null`, for example written by
+  another version) is ignored but not replaced: until it expires, that key goes to the source without
+  coordinating.
+- **With `CACHE_DRIVER=memory` the invalidation generation can fall out of the cap of 10,000
+  entries** before a result saved after invalidating; that result would be seen
+  again. It only changes how new what is delivered is, never to whom.
+- **The manual policy answers `expiresAt: null`** ("it does not expire by time"), although the life
+  cap expires it; and a duration longer than the cap answers the date of the duration. It is what
+  this ADR proposes; the real validity is governed by the cap.
+- **The connection of the key comes from `resolve` and its state from another read**: if the dataset
+  moves right between the two, that key mixes the two connections. Only that race produces it,
+  and what is computed comes out the same from `resolve`'s connection.
+- **The state of the connection is read before opening it.** If someone changes the connection while
+  a request is in progress, what the new connection brings is left under the key of the previous
+  state. With secrets it is not seen again: each time the connection is saved they are
+  sealed again (random number) and the key no longer repeats. Without any secret, going back exactly to
+  the previous data before the entry expires would serve it. It already happened before the
+  review (and more, because secrets did not count); it is noted, it was not changed.
 
-### Para la tarea 11 (cola de consultas largas), al juntarse con esta
+### For task 11 (long query queue), on merging with this one
 
-(Resuelto: ver "Integración con las tareas 11 y 17", más abajo.)
+(Resolved: see "Integration with tasks 11 and 17", further below.)
 
-Otro cambio también reescribe el bloque de `runQuery` que toca esta tarea. Lo que tiene que respetar:
+Another change also rewrites the block of `runQuery` this task touches. What it has to respect:
 
-- **Su objetivo `stored` no dice si es la versión publicada.** Tal como está, cae en la rama del
-  SQL libre: pide acceso completo (ADR 0032) y nunca entra a la caché. Tiene que llevar si es la
-  publicada, tomar la decisión de acceso al ejecutar (con el actor vuelto a leer) y usar la
-  misma llave, con `planCache`.
-- **El lugar de la conexión va dentro de `fromSource`**, después de la caché: solo lo toma
-  quien calcula. Si se toma antes, veinte peticiones iguales ocupan veinte lugares, y con un
-  lugar traído por quien llama (`request.slot`) una petición que espera a otra puede tener
-  ocupado el lugar que la otra necesita para calcular.
-- **`QuerySuspended` dentro del cálculo suelta el reclamo** como si hubiera fallado: los que
-  esperaban arrancarían otra consulta igual. Una consulta suspendida no debería pasar por la
-  espera compartida, o debería guardar su resultado con la misma llave al terminar.
-- **El tiempo de una consulta larga es otro**, y `timeoutMs` va en la llave: lo que calcula la
-  cola no se comparte con lo que se pide en línea. Es seguro; si se quiere compartir, se puede
-  sacar `timeoutMs` de la llave (un corte por tiempo es un error, nunca un resultado a medias),
-  pero esa decisión es de la tarea 11.
-- **El resultado que guarda la cola para su trabajo** (fuera de esta caché) es de la llave de
-  acceso de quien lo pidió: lo recoge solo esa persona, o quien pase por la misma decisión. Si
-  además se guarda en esta caché, que sea con `planCache`, nunca con una llave armada aparte.
-- **El descuento del tiempo esperado** (punto 2) usa `fromSource(since)`; el bloque nuevo tiene
-  que conservarlo.
+- **Its `stored` target does not say whether it is the published version.** As it is, it falls in the free
+  SQL branch: it asks for full access (ADR 0032) and never goes into the cache. It has to carry whether it is the
+  published one, take the access decision on running (with the actor read again) and use the
+  same key, with `planCache`.
+- **The connection's slot goes inside `fromSource`**, after the cache: only whoever computes
+  takes it. If it is taken before, twenty equal requests occupy twenty slots, and with a
+  slot brought by the caller (`request.slot`) a request that waits for another may be
+  holding the slot the other needs to compute.
+- **`QuerySuspended` inside the computation releases the claim** as if it had failed: those who
+  were waiting would start another equal query. A suspended query should not go through the
+  shared wait, or should save its result with the same key on finishing.
+- **A long query's time is another**, and `timeoutMs` goes in the key: what the
+  queue computes is not shared with what is asked inline. It is safe; if sharing is wanted,
+  `timeoutMs` can be taken out of the key (a cut for time is an error, never a half result),
+  but that decision is task 11's.
+- **The result the queue saves for its job** (outside this cache) belongs to the access
+  key of whoever asked for it: only that person collects it, or whoever goes through the same decision. If
+  it is also saved in this cache, let it be with `planCache`, never with a key built apart.
+- **The discount of the time waited** (point 2) uses `fromSource(since)`; the new block has
+  to keep it.
 
-### Para el equipo
+### For the team
 
-- El punto 1 cambia una decisión del constructor: la credencial ahora cuenta en la llave.
-- El salto de reloj: ¿vence a las 03:00 (cuando termina el salto) o a las 03:30? Respondida: el equipo
-  eligió las 03:00 el 19-nov-2026 (decisión 4 de otro cambio), y el arreglo lo hizo. La hora
-  que se repite en otoño quedó como estaba.
-- Sigue en pie lo que el constructor dejó para el equipo: `setIfAbsent` en el contrato de la caché,
-  "manual" sin invalidación de cara a la persona hasta la tarea 19 (pasar a "sin caché" y
-  volver sirve la misma entrada), y las propuestas sin pedir.
+- Point 1 changes a decision of the builder: the credential now counts in the key.
+- The clock jump: does it expire at 03:00 (when the jump ends) or at 03:30? Answered: the team
+  chose 03:00 on 19-Nov-2026 (decision 4 of another change), and the fix did it. The hour
+  that repeats in autumn stayed as it was.
+- What the builder left for the team still stands: `setIfAbsent` in the cache's contract,
+  "manual" without person-facing invalidation until task 19 (switching to "no cache" and
+  back serves the same entry), and the unasked proposals.
 
-## Integración con las tareas 11 y 17 (2026-11-18)
+## Integration with tasks 11 and 17 (2026-11-18)
 
-Desde que se armó esta rama entraron a `main` la cola de consultas largas (tarea 11, otro cambio,
-ADR 0034) y los archivos sobre el almacén de materialización (tarea 17, otro cambio, ADR 0040). Las
-tres tocan la ejecución de consultas. Al juntarlas quedó **una sola caché y una sola llave**
-(`planCache` y `queryCacheDigest`), sea cual sea el camino. Las pruebas de las tres tareas
-siguen pasando; abajo, lo que se decidió y lo nuevo.
+Since this branch was built, the long query queue (task 11, another change,
+ADR 0034) and files on the materialization store (task 17, another change, ADR 0040) went into `main`. All
+three touch query execution. On merging them **a single cache and a single key**
+remained (`planCache` and `queryCacheDigest`), whatever the path. The tests of the three tasks
+still pass; below, what was decided and what is new.
 
-### El lugar de la conexión, dentro de `fromSource`
+### The connection's slot, inside `fromSource`
 
-El motor toma el lugar de la conexión (ADR 0034) **dentro de `fromSource`, después de mirar la
-caché**: solo lo toma quien calcula. Un resultado de la caché no ocupa lugar, y veinte
-peticiones iguales ocupan uno, no veinte (sigue siendo lo último antes de abrir la sesión). Lo
-que se espera por un lugar **no cuenta** en el tiempo de la consulta, como pide el ADR 0034; lo
-que se espera a otra petición que calcula lo mismo **sí cuenta** (revisión de esta tarea). Los
-dos descuentos se suman en `fromSource(since)`. Con `request.slot` (un lugar que ya trae quien
-llama, la cola) no se toma otro. Como el lugar se toma después de esperar a quien calcula, el
-plazo de quien espera ahora incluye lo que quien calcula esperó por su lugar.
+The engine takes the connection's slot (ADR 0034) **inside `fromSource`, after looking at the
+cache**: only whoever computes takes it. A result from the cache takes no slot, and twenty
+equal requests take one, not twenty (it is still the last thing before opening the session). What
+is waited for a slot **does not count** in the query's time, as ADR 0034 asks; what
+is waited for another request that computes the same **does count** (this task's review). The
+two discounts add up in `fromSource(since)`. With `request.slot` (a slot the caller already
+brings, the queue) another is not taken. Since the slot is taken after waiting for whoever computes, the
+deadline of whoever waits now includes what whoever computes waited for their slot.
 
-### La cola: lee la caché al correr y guarda al terminar, con la misma llave
+### The queue: it reads the cache on running and saves on finishing, with the same key
 
-Decisión, con lo que dicen los ADR 0034 ("la caché se mira dentro de `runQuery` como siempre, al
-correr") y 0041 ("tomar la decisión de acceso al ejecutar y usar la misma llave, con
-`planCache`"): **la cola usa la caché**, y lo hace por `runQuery`, el único camino que ejecuta.
+Decision, with what ADR 0034 ("the cache is looked at inside `runQuery` as always, on
+running") and 0041 ("take the access decision on running and use the same key, with
+`planCache`") say: **the queue uses the cache**, and does it through `runQuery`, the only path that runs.
 
-- La consulta guardada ahora dice si es la versión publicada (`StoredTarget.dataset.source`,
-  ADR 0034, "Integración con el contrato de acceso"), así que entra con su dataset y su versión.
-  La decisión de acceso se toma al correr, con quien pidió vuelto a leer (`prepareRun`), y entra
-  en la llave por la huella, igual que por el camino directo. Un borrador o una consulta suelta
-  por la cola no entra, como por el directo.
-- **No se une a la espera compartida.** La cola llega a `runQuery` con su lugar ya tomado
-  (`request.slot`): esperar a otra que calcula con un lugar ocupado podría tener ocupado el lugar
-  que la otra necesita. Además, una consulta de una fuente con `async_jobs` cruza llamadas y
-  soltaría el reclamo al suspenderse (`QuerySuspended`). Entonces la cola **mira la caché antes
-  de ir a la fuente** (`peekCache`) y **guarda lo que calculó al terminar** (`storeInCache`, con
-  `put` de `createResultCache`), con la misma llave. Costo: N consultas largas idénticas a la vez
-  pueden calcular las N (cada una dentro del tope de su conexión); la que llega después de que
-  otra terminó la sirve de la caché. Una servida de la caché tuvo un lugar un instante.
-- **La que ya lanzó su trabajo en la fuente en otra llamada queda fuera de la caché**
-  (`request.cache: "off"`, que pone la cola cuando la consulta ya tiene comprobante). Servir de
-  la caché dejaría ese trabajo corriendo (y cobrando) sin dueño, y guardar lo que recoja lo
-  ataría a la generación de invalidación de ahora cuando el trabajo salió antes. Consecuencia:
-  contra una fuente con `async_jobs` en serverless, la consulta mira la caché en la llamada que
-  la lanza y **nunca guarda** (la que recoge es otra llamada). En modo servidor, que espera en el
-  mismo proceso, sí guarda.
-- **El resultado que guarda la cola para su trabajo** sigue siendo suyo (almacén de archivos,
-  `QUERY_JOB_RESULT_HOURS`, solo quien lo pidió, con `access`); la caché es otra cosa. El archivo
-  del trabajo **no lleva `expiresAt`** (hasta cuándo vale la caché no es de ese resultado) y la
-  vista del trabajo lo da como `null`: así el archivo no cambia de forma y no hay que subir
+- The saved query now says whether it is the published version (`StoredTarget.dataset.source`,
+  ADR 0034, "Integration with the access contract"), so it goes in with its dataset and its version.
+  The access decision is taken on running, with the requester read again (`prepareRun`), and goes into
+  the key through the fingerprint, the same as by the direct path. A draft or a loose query
+  through the queue does not go in, as through the direct one.
+- **It does not join the shared wait.** The queue reaches `runQuery` with its slot already taken
+  (`request.slot`): waiting for another that computes while occupying a slot could be holding the slot
+  the other needs. Besides, a query of a source with `async_jobs` crosses calls and
+  would release the claim on being suspended (`QuerySuspended`). So the queue **looks at the cache before
+  going to the source** (`peekCache`) and **saves what it computed on finishing** (`storeInCache`, with
+  `createResultCache`'s `put`), with the same key. Cost: N identical long queries at once
+  may compute all N (each within its connection's cap); the one that arrives after
+  another finished serves it from the cache. One served from the cache held a slot for an instant.
+- **The one that already launched its job in the source in another call stays out of the cache**
+  (`request.cache: "off"`, which the queue sets when the query already has a receipt). Serving from
+  the cache would leave that job running (and charging) without an owner, and saving what it collects would
+  tie it to the invalidation generation of now when the job left earlier. Consequence:
+  against a source with `async_jobs` in serverless, the query looks at the cache in the call that
+  launches it and **never saves** (the one that collects is another call). In server mode, which waits in the
+  same process, it does save.
+- **The result the queue saves for its job** is still its own (file store,
+  `QUERY_JOB_RESULT_HOURS`, only whoever asked for it, with `access`); the cache is something else. The job's
+  file **does not carry `expiresAt`** (until when the cache is valid is not about that result) and the
+  job's view gives it as `null`: that way the file does not change shape and there is no need to raise
   `QUERY_JOB_RESULT_VERSION`.
-- **El tiempo va en la llave** (`timeoutMs`, como en este ADR). Una consulta larga corre con
-  `QUERY_JOB_TIMEOUT_SECONDS` y una directa con `QUERY_TIMEOUT_SECONDS`: **no se comparten entre
-  sí por defecto**, pero dos consultas largas iguales sí, y la cola y el camino directo sí si
-  piden el mismo `limits.timeoutMs` (hay prueba de los tres casos). Sacar `timeoutMs` de la llave
-  (un corte por tiempo es un error, nunca un resultado a medias) haría que se compartan siempre;
-  **no se hizo: lo decide el equipo.**
+- **Time goes in the key** (`timeoutMs`, as in this ADR). A long query runs with
+  `QUERY_JOB_TIMEOUT_SECONDS` and a direct one with `QUERY_TIMEOUT_SECONDS`: **they are not shared
+  with each other by default**, but two equal long queries are, and the queue and the direct path are if
+  they ask for the same `limits.timeoutMs` (there is a test of the three cases). Taking `timeoutMs` out of the key
+  (a cut for time is an error, never a half result) would make them always shared;
+  **it was not done: the team decides it.**
 
-### Archivos: la llave lleva lo que hay cargado en el espacio
+### Files: the key carries what is loaded in the space
 
-> Desde el ADR 0064 la huella (`storeStamp`) cuenta solo las filas de la conexión: una sesión del
-> almacén ya no ve las tablas de otra, y cargar en una no vuelve a calcular lo de las demás.
+> Since ADR 0064 the fingerprint (`storeStamp`) counts only the connection's rows: a store
+> session no longer sees another's tables, and loading into one does not recompute the others'.
 
-Una conexión de archivos consulta el almacén de materialización, y una sesión del almacén ve
-**todas** las tablas del espacio (ADR 0040): todas las conexiones de archivos cuentan como una
-sola para el acceso (ADR 0032, ampliación aprobada). Recargar una tabla no cambia ni la versión
-del dataset, ni la conexión, ni su estado. Por eso la llave suma, solo para las conexiones que
-corren sobre el almacén, una huella de **todas las filas de `materialization` del espacio**
-(`storeStamp`): cuál tabla, de qué conexión, su estado, el número de su última carga (`load_id`,
-nuevo en cada carga), cuándo terminó, sus filas y la huella del archivo. Sale de la base, no de
-un aviso: no depende de que alguien recuerde invalidar ni de que la caché esté arriba. La fila
-cambia al empezar la carga y al terminar; lo calculado en medio queda bajo una llave que ya no se
-arma. Quitar una tabla también cambia la huella. (Desde la revisión de la integración: con una
-carga en curso la caché no se usa, y lo calculado se guarda solo si la huella sigue igual al
-terminar, porque quitar una tabla puede volver a armar una huella anterior. Ver abajo.)
+A files connection queries the materialization store, and a store session sees
+**all** the tables of the space (ADR 0040): all file connections count as a
+single one for access (ADR 0032, approved extension). Reloading a table changes neither the
+dataset's version, nor the connection, nor its state. That is why the key adds, only for connections that
+run on the store, a fingerprint of **all the `materialization` rows of the space**
+(`storeStamp`): which table, of which connection, its state, the number of its last load (`load_id`,
+new on each load), when it ended, its rows and the file's fingerprint. It comes from the database, not from
+a notice: it does not depend on someone remembering to invalidate or on the cache being up. The row
+changes when the load starts and when it ends; what is computed in between is left under a key that is no longer
+built. Removing a table also changes the fingerprint. (Since the integration review: with a
+load in progress the cache is not used, and what is computed is saved only if the fingerprint is still the same on
+finishing, because removing a table can build a previous fingerprint again. See below.)
 
-- Cuesta: **cualquier carga o quitada de una tabla del espacio vuelve a calcular lo guardado de
-  todas sus conexiones de archivos**, aunque no toque la tabla que consulta un dataset. Es lo
-  prudente: una consulta puede leer cualquier tabla del espacio. Las conexiones de una fuente
-  SQL no cambian.
-- Un hueco que queda dicho: si un proceso muere entre el cambio de la tabla y el `ready` de su
-  fila, la fila queda en `loading` hasta que se vence la carga y otra la toma, y la huella no
-  cambia entretanto. Lo guardado antes de empezar esa carga ya no se entrega (la fila cambió al
-  tomarla); lo calculado durante la ventana, con la tabla vieja, puede seguir entregándose hasta
-  que la fila vuelva a cambiar. **(Cerrado en la revisión de la integración, abajo: con una fila
-  en `loading` en el espacio la caché no se usa.)**
-- Se probó de punta a punta: cargar, consultar, consultar (sale de la caché), recargar con otros
-  datos, consultar (salen los nuevos); lo mismo cuando el dataset está en una conexión y la tabla
-  la cargó otra; quitar la tabla; y que el acceso a datos siga mandando (quien ve el norte no
-  recibe lo que guardó quien lo ve todo, tampoco tras recargar).
+- It costs: **any load or removal of a table of the space recomputes what is saved by
+  all its file connections**, even if it does not touch the table a dataset queries. It is the
+  prudent thing: a query can read any table of the space. Connections of a SQL source
+  do not change.
+- A gap that is left said: if a process dies between the change of the table and the `ready` of its
+  row, the row stays in `loading` until the load expires and another takes it, and the fingerprint does not
+  change meanwhile. What was saved before starting that load is no longer delivered (the row changed on
+  taking it); what was computed during the window, with the old table, may still be delivered until
+  the row changes again. **(Closed in the integration review, below: with a row
+  in `loading` in the space the cache is not used.)**
+- It was tested end to end: load, query, query (it comes from the cache), reload with other
+  data, query (the new ones come out); the same when the dataset is in one connection and the table
+  was loaded by another; removing the table; and that data access still governs (whoever sees the north does not
+  receive what was saved by whoever sees everything, not even after reloading).
 
-### Migración
+### Migration
 
-La de esta rama era `0022_cache_policy`; en `main` ya estaban `0021_query_jobs` (posición 16) y
-`0023_file_upload` (17). Queda en la **posición 18** del diario, con fecha mayor que la 0023, con
-el mismo SQL, y su snapshot incluye todas las tablas (`prevId` = el de la 0023). **Se llama
-`0024_cache_policy`, no `0022`:** `drizzle-kit` toma como base el snapshot de número más alto, y
-con un `0022` puesto después de la `0023` volvía a generar la migración (deriva).
-`MIGRATION_COUNT` pasa a 19. Una base con las 18 migraciones de `main` aplica la nueva y no la
-repite.
+This branch's was `0022_cache_policy`; `main` already had `0021_query_jobs` (position 16) and
+`0023_file_upload` (17). It remains in **position 18** of the journal, with a date later than 0023, with
+the same SQL, and its snapshot includes all the tables (`prevId` = 0023's). **It is called
+`0024_cache_policy`, not `0022`:** `drizzle-kit` takes as base the highest-numbered snapshot, and
+with a `0022` placed after `0023` it generated the migration again (drift).
+`MIGRATION_COUNT` goes to 19. A database with `main`'s 18 migrations applies the new one and does not
+repeat it.
 
-### Pruebas nuevas
+### New tests
 
-Se escribieron con el código ya integrado (lo de `main` y lo de esta rama llegaron juntos), no
-antes; por eso cada una se comprobó **quitando su defensa** y viendo que falla:
+They were written with the code already integrated (what is from `main` and from this branch arrived together), not
+before; that is why each one was checked by **removing its defense** and seeing it fail:
 
-- `query-cache-files.test.ts` (6): los casos de arriba. Sin la huella del almacén, 5 fallan.
-- `query-jobs-cache.test.ts` (14), por los dos caminos de la cola (fuente con trabajos y fuente
-  que corre entera): la segunda consulta larga igual sale de la caché con una sola consulta a la
-  fuente; otro alcance no comparte y el mismo sí; la decisión es la de al correr (la regla cambia
-  entre pedir y correr); un borrador no toca la caché; cola y directo no comparten con los topes
-  de siempre y sí con el mismo tiempo; la consulta que ya lanzó su trabajo ni sirve de la caché ni
-  guarda. Sin `cache: "off"` fallan 2; con la cola fuera de la caché, 8.
-- `query-cache.test.ts` (+3): lo de la caché se entrega con la conexión llena; veinte peticiones
-  iguales ocupan un solo lugar (el máximo de filas en `query_slot` es 1, con tope 1 y sin cola);
-  esperar un lugar no cuenta en el tiempo. Con el lugar tomado antes de la caché fallan las dos
-  primeras; sin descontar la espera, la tercera. Se tocó el accesorio de esa prueba (de la tarea
-  10): el tope y la cola de la conexión pasaron a 4 y 64, para que veinte peticiones sin caché
-  quepan (el control "sin la espera compartida serían veinte").
-- `result-cache.test.ts` (+6): `put` guarda, no toma el reclamo, no guarda lo nacido vencido,
-  manda lo grande al almacén de archivos, no lanza si el almacenamiento falla y respeta la
-  vigencia.
-- `query-cache.test.ts`: `store` entra a la prueba de la llave por partes.
+- `query-cache-files.test.ts` (6): the cases above. Without the store's fingerprint, 5 fail.
+- `query-jobs-cache.test.ts` (14), by the queue's two paths (source with jobs and source
+  that runs whole): the second equal long query comes from the cache with a single query to the
+  source; another scope does not share and the same one does; the decision is the one on running (the rule changes
+  between asking and running); a draft does not touch the cache; queue and direct do not share with the usual
+  caps and do with the same time; the query that already launched its job neither serves from the cache nor
+  saves. Without `cache: "off"` 2 fail; with the queue outside the cache, 8.
+- `query-cache.test.ts` (+3): what is from the cache is delivered with the connection full; twenty equal
+  requests take a single slot (the maximum of rows in `query_slot` is 1, with cap 1 and no queue);
+  waiting for a slot does not count in time. With the slot taken before the cache the first two
+  fail; without discounting the wait, the third. That test's fixture was touched (from task
+  10): the connection's cap and queue went to 4 and 64, so twenty requests without cache
+  fit (the control "without the shared wait there would be twenty").
+- `result-cache.test.ts` (+6): `put` saves, does not take the claim, does not save what is born expired,
+  sends large ones to the file store, does not throw if storage fails and respects the
+  validity.
+- `query-cache.test.ts`: `store` enters the test of the key by parts.
 
-### Para el equipo
+### For the team
 
-- ¿Sacar `timeoutMs` de la llave, para que la cola y el camino directo compartan siempre? Hoy no
-  comparten por defecto.
-- Una consulta larga contra una fuente con `async_jobs` en serverless lee la caché pero no guarda:
-  las dos llamadas son distintas y no se puede atar el resultado a la invalidación de ahora. Si
-  importa guardar, hay que guardar la generación en la fila de la consulta larga.
-- El archivo del resultado de una consulta larga no lleva `expiresAt` (no se sube
-  `QUERY_JOB_RESULT_VERSION`). Si se prefiere llevarlo, es una versión 3 con su conversión.
-- Cualquier carga de archivos del espacio vuelve a calcular lo guardado de todas las conexiones de
-  archivos del espacio.
+- Take `timeoutMs` out of the key, so the queue and the direct path always share? Today they do not
+  share by default.
+- A long query against a source with `async_jobs` in serverless reads the cache but does not save:
+  the two calls are different and the result cannot be tied to the invalidation of now. If
+  saving matters, the generation has to be saved in the long query's row.
+- The result file of a long query does not carry `expiresAt`
+  (`QUERY_JOB_RESULT_VERSION` is not raised). If carrying it is preferred, it is a version 3 with its conversion.
+- Any file load in the space recomputes what is saved by all the file
+  connections of the space.
 
-## Revisión de la integración (2026-11-18)
+## Integration review (2026-11-18)
 
-Revisión en frío en otra sesión, acotada a lo que cambió al juntar esta rama con `main` (la fusión
-y el commit de pruebas, migración y documentos). La pregunta: ¿puede la caché, por alguno de los
-tres caminos (directo, cola, archivos), entregar a alguien un resultado que no debe ver, o uno
-viejo que ya no corresponde? PR de la revisión: otro cambio, hacia `claude/f1-t10-cache`.
+Cold review in another session, bounded to what changed on merging this branch with `main` (the merge
+and the commit of tests, migration and documents). The question: can the cache, by any of the
+three paths (direct, queue, files), deliver to someone a result they must not see, or an
+old one that no longer corresponds? Review PR: another change, towards `claude/f1-t10-cache`.
 
-### Lo que resistió
+### What held up
 
-- **La llave en los tres caminos.** Uno solo, `planCache`, con la huella entera. La cola decide al
-  correr (`prepareRun`, con quien pidió vuelto a leer), así que un cambio de regla entre pedir y
-  correr cambia la llave. Lo que guarda la cola es `toStored` de lo que devolvió `executeQuery`
-  con esa decisión: ya filtrado. `put` usa la misma llave que `serve`; pisar es reemplazar una
-  entrada por otra de la misma llave (misma huella, mismo alcance, misma generación). Si dos
-  escriben a la vez un resultado grande, a lo más queda una entrada cuyo SHA-256 no calza con el
-  archivo, y eso se lee como fallo de caché.
-- **Dos espacios no comparten:** el espacio va en la llave, `storeStamp` es del espacio y la sesión
-  del almacén solo ve ese espacio. **Dos conexiones de archivos tampoco:** la conexión y el dataset
-  van en la llave, y la decisión de acceso es la del dataset.
-- **El lugar de la conexión.** Solo `fromSource` llega a la fuente, y siempre con lugar (el suyo, o
-  el que trae la cola). Nadie espera a otro teniendo un lugar: la cola no reclama ni espera;
-  quien espera en el camino directo no tiene lugar todavía; quien calcula espera su lugar con el
-  reclamo puesto, pero nadie que tenga un lugar lo espera a él. No hay ciclo. Hoy la cola es la
-  única que pasa `slot`, y siempre junto con `background`.
-- **`cache: "off"`.** Sin plan no se llama ni a `peekCache` ni a `put`, y no hay otro camino a la
-  caché.
-- **Migración `0024_cache_policy` (posición 18).** `check-migrations` en verde. Una base con las 18
-  migraciones de `main` aplica la nueva (seis columnas), y volver a correrlas no hace nada.
+- **The key on the three paths.** A single one, `planCache`, with the whole fingerprint. The queue decides on
+  running (`prepareRun`, with the requester read again), so a change of rule between asking and
+  running changes the key. What the queue saves is `toStored` of what `executeQuery` returned
+  with that decision: already filtered. `put` uses the same key as `serve`; overwriting is replacing one
+  entry with another of the same key (same fingerprint, same scope, same generation). If two
+  write a large result at once, at most an entry is left whose SHA-256 does not match the
+  file, and that is read as a cache miss.
+- **Two spaces do not share:** the space goes in the key, `storeStamp` is of the space and the store
+  session sees only that space. **Two file connections neither:** the connection and the dataset
+  go in the key, and the access decision is the dataset's.
+- **The connection's slot.** Only `fromSource` reaches the source, and always with a slot (its own, or
+  the one the queue brings). Nobody waits for another while holding a slot: the queue neither claims nor waits;
+  whoever waits on the direct path has no slot yet; whoever computes waits for their slot with the
+  claim set, but nobody who holds a slot waits for them. There is no cycle. Today the queue is the
+  only one that passes `slot`, and always together with `background`.
+- **`cache: "off"`.** Without a plan neither `peekCache` nor `put` is called, and there is no other path to the
+  cache.
+- **Migration `0024_cache_policy` (position 18).** `check-migrations` green. A database with `main`'s 18
+  migrations applies the new one (six columns), and running them again does nothing.
 
-### Arreglado, cada cosa con su prueba escrita antes, que falló sin el arreglo
+### Fixed, each thing with its test written before, which failed without the fix
 
-1. **Archivos: una carga que no llega a marcarse lista dejaba servir lo viejo.** `materialize`
-   pasa la fila a `loading`, cambia la tabla y la marca `ready` en otra transacción. Si esa última
-   falla (no hace falta que el proceso muera: basta un error de la base o de la auditoría), la
-   fila queda en `loading`, la huella no cambia y nadie la retoma: por una hora nadie puede
-   recargar ni quitar esa tabla, y después solo si alguien lo hace a mano. Lo calculado en ese
-   estado con la tabla vieja se seguía entregando después del cambio, hasta que venciera (con la
-   política manual, 30 días). **No es aceptable.** Ahora `storeStamp` no da huella mientras alguna
-   fila del espacio está en `loading`, y `planCache` no usa la caché: ni lee, ni reclama, ni
-   guarda. Prueba: `query-cache-files.test.ts`, la fila a `loading`, consultar, cambiar la tabla
-   sin marcarla lista y consultar (antes salía lo viejo desde la caché).
-2. **La cola fechaba lo que guardaba al terminar.** Una consulta larga (900 s por defecto, hasta
-   86 400) lee al empezar, y quedaba como recién hecha: con una duración se entregaba más vieja de
-   lo que permite la política, y con "hasta una hora del día" una consulta que cruzaba esa hora
-   dejaba lo anterior vigente hasta el día siguiente. Ahora `put` recibe `startedAt` (el reloj de
-   la caché antes de ir a la fuente): vale desde ahí, y no guarda lo que venció mientras se
-   calculaba ni lo que pasó el tope de vida. Pruebas: tres en `result-cache.test.ts` (reloj
-   manual) y una por cada camino de la cola (fuente lenta, política de un segundo: no queda nada
-   guardado).
-3. **Defensas sin prueba.** Los dos chequeos de vigencia de `peekCache` (la política de hoy y el
-   tope de vida) sobrevivían quitados: ahora dos pruebas por la cola con el reloj de la caché en la
-   mano. Y que la cola no se una a la espera compartida solo lo notaba de rebote la prueba de la
-   fecha: ahora se cuentan los reclamos (la cola, ninguno; el camino directo, uno).
-4. **La fusión borró `meta/0018_snapshot.json`**, que es de `main` (igual en los dos lados). Se
-   devolvió; fusionar otro cambio lo habría borrado de `main`.
-5. **Archivos: quitar una tabla podía revivir lo calculado con ella.** La huella del almacén se
-   lee antes que los datos, y la llave se apoyaba en que una huella no vuelve a armarse. Recargar
-   lo cumple (la fila sigue, con otro `load_id`), pero quitar no: la fila desaparece y la huella
-   vuelve a la de antes. Si una carga entera cae entre leer la huella y leer los datos, lo
-   calculado ve la tabla nueva y queda bajo la huella de antes; al quitar esa tabla, esa huella
-   vuelve y lo guardado (las filas de la tabla quitada) se entregaba desde la caché. Ahora el
-   plan de las conexiones de archivos lleva `keep`: al terminar se vuelve a leer la huella y se
-   guarda solo si es la misma. En el camino directo va a `serve` (nuevo `keep` en
-   `createResultCache`: si dice que no, o falla, se entrega sin guardar y se suelta el reclamo);
-   en la cola, `storeInCache` no llama a `put`. Prueba, por los dos caminos: el espacio vacío,
-   una carga de `ventas` justo antes de abrir la sesión del almacén, consultar, quitar `ventas`
-   y consultar (antes salía de la caché; ahora falla como sin caché). Y tres en `platform`.
+1. **Files: a load that does not get marked ready let the old one be served.** `materialize`
+   moves the row to `loading`, changes the table and marks it `ready` in another transaction. If that last one
+   fails (the process need not die: a database or audit error is enough), the
+   row stays in `loading`, the fingerprint does not change and nobody takes it up: for an hour nobody can
+   reload or remove that table, and afterwards only if someone does it by hand. What was computed in that
+   state with the old table kept being delivered after the change, until it expired (with the
+   manual policy, 30 days). **It is not acceptable.** Now `storeStamp` gives no fingerprint while any
+   row of the space is in `loading`, and `planCache` does not use the cache: it neither reads, nor claims, nor
+   saves. Test: `query-cache-files.test.ts`, the row to `loading`, query, change the table
+   without marking it ready and query (before the old one came out from the cache).
+2. **The queue dated what it saved on finishing.** A long query (900 s by default, up to
+   86,400) reads at the start, and was left as just made: with a duration it was delivered older than
+   the policy allows, and with "until a time of day" a query that crossed that time
+   left the previous one valid until the following day. Now `put` receives `startedAt` (the cache's
+   clock before going to the source): it is valid from there, and does not save what expired while it was
+   computed or what passed the life cap. Tests: three in `result-cache.test.ts` (manual
+   clock) and one for each path of the queue (slow source, one-second policy: nothing is left
+   saved).
+3. **Defenses without test.** The two validity checks of `peekCache` (today's policy and the
+   life cap) survived removed: now two tests through the queue with the cache's clock in
+   hand. And that the queue does not join the shared wait was only noticed indirectly by the date
+   test: now the claims are counted (the queue, none; the direct path, one).
+4. **The merge deleted `meta/0018_snapshot.json`**, which is `main`'s (the same on both sides). It was
+   restored; merging another change would have deleted it from `main`.
+5. **Files: removing a table could revive what was computed with it.** The store's fingerprint is
+   read before the data, and the key relied on a fingerprint not being built again. Reloading
+   meets this (the row stays, with another `load_id`), but removing does not: the row disappears and the fingerprint
+   goes back to the previous one. If a whole load falls between reading the fingerprint and reading the data, what
+   is computed sees the new table and is left under the previous fingerprint; on removing that table, that fingerprint
+   comes back and what was saved (the rows of the removed table) was delivered from the cache. Now the
+   plan of file connections carries `keep`: on finishing the fingerprint is read again and it is
+   saved only if it is the same. On the direct path it goes to `serve` (new `keep` in
+   `createResultCache`: if it says no, or fails, it is delivered without saving and the claim is released);
+   in the queue, `storeInCache` does not call `put`. Test, by both paths: the empty space,
+   a load of `ventas` right before opening the store session, query, remove `ventas`
+   and query (before it came from the cache; now it fails as without cache). And three in `platform`.
 
-### Las defensas de la integración, quitadas de a una
+### The integration's defenses, removed one by one
 
-Sin dejarlas en el repo. Todas hacen fallar alguna prueba:
+Without leaving them in the repo. All make some test fail:
 
-| Defensa quitada                                 | Pruebas que fallan |
-| ----------------------------------------------- | ------------------ |
-| La huella del almacén en la llave               | 6                  |
-| Sin caché con una carga en curso (`planCache`)  | 1                  |
-| Sin caché con una carga en curso (`storeStamp`) | 1                  |
-| `cache: "off"` en `runQuery`                    | 2                  |
-| `cache: "off"` que pide la cola                 | 2                  |
-| El lugar tomado después de la caché             | 2                  |
-| Descontar la espera por un lugar                | 1                  |
-| Contar la espera a quien calcula                | 1                  |
-| La cola con `peekCache` y `put`, no con `serve` | 4                  |
-| `peekCache`: la política de hoy                 | 2 (antes, 0)       |
-| `peekCache`: el tope de vida                    | 2 (antes, 0)       |
-| `put`: el tope de vida                          | 1                  |
-| `put`: la fecha de inicio (antes del arreglo)   | 3 + 2              |
-| `keep` en el camino directo                     | 1                  |
-| `keep` en la cola                               | 1                  |
-| `keep` que siempre dice que sí                  | 2                  |
-| `serve` que no pregunta `keep`                  | 2                  |
+| Defense removed                                        | Tests that fail |
+| ------------------------------------------------------ | --------------- |
+| The store's fingerprint in the key                     | 6               |
+| No cache with a load in progress (`planCache`)         | 1               |
+| No cache with a load in progress (`storeStamp`)        | 1               |
+| `cache: "off"` in `runQuery`                           | 2               |
+| `cache: "off"` that the queue asks for                 | 2               |
+| The slot taken after the cache                         | 2               |
+| Discounting the wait for a slot                        | 1               |
+| Counting the wait for whoever computes                 | 1               |
+| The queue with `peekCache` and `put`, not with `serve` | 4               |
+| `peekCache`: today's policy                            | 2 (before, 0)   |
+| `peekCache`: the life cap                              | 2 (before, 0)   |
+| `put`: the life cap                                    | 1               |
+| `put`: the start date (before the fix)                 | 3 + 2           |
+| `keep` on the direct path                              | 1               |
+| `keep` in the queue                                    | 1               |
+| `keep` that always says yes                            | 2               |
+| `serve` that does not ask `keep`                       | 2               |
 
-### Queda anotado, no se cambió
+### Left noted, not changed
 
-- **Quitar una tabla** son dos pasos: borrar la tabla del almacén y después su fila. Si se corta en
-  medio, la fila queda `ready` sin tabla y lo guardado de antes se sigue entregando hasta que se
-  vuelva a quitar. Es aceptable: quien quitó recibe un error, y reintentar cambia la huella.
-  Cerrarlo exige cambiar el orden de la tarea 17.
-- **Cargar y quitar la misma tabla dentro de una sola consulta**: si las dos cosas terminan entre
-  que la consulta lee la huella y la vuelve a leer, y la consulta leyó la tabla mientras
-  existía, la huella sale igual y lo calculado se guarda. Hace falta una carga y una quitada
-  enteras dentro de una consulta; se deja dicho.
-- **`put` puede reemplazar una entrada más nueva por una más vieja** de la misma llave (dos
-  consultas largas iguales). Lo que queda vale desde que empezó su cálculo, así que nunca pasa de
-  su política. Se deja.
-- **El camino directo también fecha al terminar** (`computeAndStore`), acotado por
-  `QUERY_TIMEOUT_SECONDS` (60 s por defecto, hasta 3600). Es de la tarea 10, ya revisada: va a
-  "Para el equipo". **Respondido el 22-nov-2026: se fecha al empezar** (ver "Decisión del equipo sobre el
-  camino directo", al final, y el ADR 0109).
-- **`cacheContextOf` lee la conexión de hoy del dataset; la cola corre la que guardó al pedir.** Si
-  el dataset se mueve mientras una consulta larga espera, la llave mezcla las dos. Es la carrera
-  que ya anotó la revisión de la tarea 10, ahora con la ventana de la cola y no de un instante.
-  No se encontró cómo llega a otro alcance, y con secretos editar la conexión vieja cambia la
-  llave igual (se vuelven a sellar). Se deja.
-- **`slot` y `background` viajan juntos solo por costumbre.** Si alguien pasara `slot` sin
-  `background`, esa petición esperaría a otra con un lugar tomado.
+- **Removing a table** is two steps: deleting the store's table and then its row. If it is cut in
+  between, the row is left `ready` without a table and what was saved before keeps being delivered until it is
+  removed again. It is acceptable: whoever removed receives an error, and retrying changes the fingerprint.
+  Closing it requires changing the order of task 17.
+- **Loading and removing the same table within a single query**: if both things end between
+  the query reading the fingerprint and reading it again, and the query read the table while it
+  existed, the fingerprint comes out the same and what is computed is saved. It takes a whole load and removal
+  within one query; it is left said.
+- **`put` can replace a newer entry with an older one** of the same key (two
+  equal long queries). What remains is valid since its computation started, so it never goes past
+  its policy. It is left.
+- **The direct path also dates on finishing** (`computeAndStore`), bounded by
+  `QUERY_TIMEOUT_SECONDS` (60 s by default, up to 3600). It is task 10's, already reviewed: it goes to
+  "For the team". **Answered on 22-Nov-2026: it dates on starting** (see "The team's decision on the
+  direct path", at the end, and ADR 0109).
+- **`cacheContextOf` reads the dataset's connection of today; the queue runs the one it saved on asking.** If
+  the dataset moves while a long query waits, the key mixes the two. It is the race
+  task 10's review already noted, now with the window of the queue and not of an instant.
+  No way was found for it to reach another scope, and with secrets editing the old connection changes the
+  key all the same (they are sealed again). It is left.
+- **`slot` and `background` travel together only by habit.** If someone passed `slot` without
+  `background`, that request would wait for another while holding a slot.
 
-### Para el equipo
+### For the team
 
-- No hay caché de archivos en un espacio mientras dura una carga, ni mientras una fila quede
-  trabada en `loading` (hasta que alguien recargue o quite esa tabla, pasada la hora).
-- ¿El camino directo también debería fechar al empezar? Hoy una consulta que cruza la hora de
-  "hasta una hora del día" deja lo anterior vigente hasta el día siguiente, si tarda lo bastante.
-  **Respondido por el equipo el 22-nov-2026: sí, fecha al empezar** (ver abajo).
-- `createResultCache` suma dos cosas a su contrato: `startedAt` en `put` (obligatorio) y `keep`
-  en `serve` (opcional).
+- There is no file cache in a space while a load lasts, or while a row stays
+  stuck in `loading` (until someone reloads or removes that table, after the hour).
+- Should the direct path also date on starting? Today a query that crosses the time of
+  "until a time of day" leaves the previous one valid until the following day, if it takes long enough.
+  **Answered by the team on 22-Nov-2026: yes, it dates on starting** (see below).
+- `createResultCache` adds two things to its contract: `startedAt` in `put` (mandatory) and `keep`
+  in `serve` (optional).
 
-## Decisión del equipo sobre el camino directo (2026-11-22)
+## The team's decision on the direct path (2026-11-22)
 
-**Lo que se guarda en la caché lleva la fecha de cuando se empezó a leer la fuente, como ya hacía
-`put`, y no la de cuando se terminó de calcular. Si al volver el resultado ya venció según la
-política, no se guarda: se entrega a quien lo pidió, pero no queda en la caché.** Ningún camino
-guarda un resultado más viejo que su política.
+**What is saved in the cache carries the date of when reading the source started, as `put`
+already did, and not that of when it finished computing. If on coming back the result already expired according to the
+policy, it is not saved: it is delivered to whoever asked for it, but does not remain in the cache.** No path
+saves a result older than its policy.
 
-Lo que pasaba, con política de 60 segundos: A lee la fuente en t0 y se detiene 100 s; su reclamo
-vence; B toma el reclamo, calcula y guarda lo nuevo; A vuelve y guarda encima lo que leyó en t0,
-fechado después que lo de B; a los 156 s de t0 la caché entregaba lo de A. Pasaba igual sin perder
-ningún reclamo (A sola, detenida el mismo rato) y no lo había traído otro cambio: la causa era que
-`computeAndStore` ponía `storedAt` con el reloj de cuando terminaba (revisión propia).
+What happened, with a 60-second policy: A reads the source at t0 and stops for 100 s; their claim
+expires; B takes the claim, computes and saves the new one; A comes back and saves over it what they read at t0,
+dated later than B's; at 156 s from t0 the cache delivered A's. The same happened without losing
+any claim (A alone, stopped for the same time) and another change had not brought it: the cause was that
+`computeAndStore` set `storedAt` with the clock of when it finished (a review of its own).
 
-Cómo quedó, en `result-cache.ts`:
+How it ended up, in `result-cache.ts`:
 
-- `put` y el camino directo (`serve`, también cuando no se pudo reclamar y cada uno calcula lo
-  suyo) pasan por una sola función, `store`, con una sola regla de fechado (`datingOf`): `storedAt`
-  es el momento en que empezó el cálculo; no se guarda lo que ya pasó su política ni el tope de
-  vida de la instalación; el plazo de la entrada en el adaptador es lo que le queda a la política
-  desde ahora, no desde `storedAt` completo. Con dos funciones no podía volver a divergir.
-- Quien calcula toma la hora justo antes de llamar a `compute`: la lectura de la fuente ocurre
-  adentro.
-- `keep` se pregunta solo si lo calculado todavía vale, y la vigencia se mide otra vez después de
-  preguntar, porque la pregunta puede tardar.
-- El `ServedResult` de lo `computed` trae `storedAt` desde el inicio del cálculo y su `expiresAt`
-  puede estar ya en el pasado: se entregó, pero no se guardó. Quien llama (`serveFromCache`) no lo
-  usa en ese caso; solo lee estos campos cuando lo entrega la caché.
-- Los otros dos "no se pisa" de este ADR no cambian: una entrada más vieja puede reemplazar a una
-  más nueva de la misma llave (`put`), pero nunca pasa de su política.
+- `put` and the direct path (`serve`, also when it could not claim and each one computes
+  theirs) go through a single function, `store`, with a single dating rule (`datingOf`): `storedAt`
+  is the moment the computation started; what already passed its policy or the installation's life
+  cap is not saved; the entry's deadline in the adapter is what is left of the policy
+  from now, not from `storedAt` in full. With two functions it could not diverge again.
+- Whoever computes takes the time right before calling `compute`: the reading of the source happens
+  inside.
+- `keep` is asked only if what was computed is still valid, and the validity is measured again after
+  asking, because the question can take a while.
+- The `ServedResult` of what is `computed` brings `storedAt` from the start of the computation and its `expiresAt`
+  may already be in the past: it was delivered, but not saved. The caller (`serveFromCache`) does not
+  use it in that case; it only reads these fields when the cache delivers it.
+- The other two "it is not overwritten" of this ADR do not change: an older entry can replace a
+  newer one of the same key (`put`), but it never goes past its policy.
 
-Pruebas: `testing/result-cache-dating.ts`, una suite que corre contra la caché en memoria, en
-Postgres y en Redis, con el reloj de la prueba (ADR 0042). Reproduce los cuatro pasos, A sola, el
-cruce de la hora, y comprueba que un cálculo que termina dentro de su política se guarda y se
-sirve hasta `inicio + política`, no hasta `fin + política`.
+Tests: `testing/result-cache-dating.ts`, a suite that runs against the cache in memory, in
+Postgres and in Redis, with the test's clock (ADR 0042). It reproduces the four steps, A alone, the
+crossing of the time, and checks that a computation that ends within its policy is saved and
+served until `inicio + política`, not until `fin + política`.

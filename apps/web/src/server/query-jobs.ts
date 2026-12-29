@@ -828,8 +828,8 @@ export async function getQueryJob(
     });
   }
   // The result was built with the access decision of that moment. If the rule changed since then,
-  // the person does not receive what was saved: they have to run again (ADR 0032, "Para las tareas
-  // que siguen", task 11: whoever collects the result goes through the same decision).
+  // the person does not receive what was saved: they have to run again (ADR 0032, "For the tasks
+  // that follow", task 11: whoever collects the result goes through the same decision).
   if (!(await sameAccessToday(deps, current, workspaceId, stored.access))) {
     throw new AppError("conflict", "The access rules changed since this query ran", {
       details: { reason: "access_changed" },

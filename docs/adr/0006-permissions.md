@@ -1,103 +1,103 @@
-# 0006. Permisos: roles como listas y una sola pregunta
+# 0006. Permissions: roles as lists and a single question
 
-Fecha: 2026-11-17. Estado: aprobada por el equipo el 2026-11-17, con las cuatro propuestas (contrato
-de una sola vez).
+Date: 2026-11-17. Status: approved by the team on 2026-11-17, with the four proposals (a
+one-time contract).
 
-## Decisión
+## Decision
 
-Todo acceso se decide con una sola pregunta, `can(actor, permiso, recurso)`, que vive en
-`@mixto/core` (`permissions.ts`). La usan igual las rutas, la interfaz, las tareas programadas y
-el agente. No lee la base: recibe los hechos y responde sí o no.
+Every access is decided with a single question, `can(actor, permiso, recurso)`, which lives in
+`@mixto/core` (`permissions.ts`). Routes, the interface, scheduled tasks and
+the agent use it alike. It does not read the database: it receives the facts and answers yes or no.
 
-- **Permiso.** Una clave del catálogo `PERMISSIONS`, con la forma `objeto.verbo`. Cada permiso
-  declara sobre qué tipo de recurso se pregunta. F0 trae once, uno por fila de la matriz.
-- **Rol.** Una clave más una lista de permisos sueltos. En `member.role` se guarda solo la clave.
-  Los cuatro de fábrica (`owner`, `admin`, `editor`, `viewer`) son listas escritas completas, no
-  una escalera, y no se editan.
-- **Actor.** Una persona dentro de un espacio, con los permisos de su rol. Se arma con
-  `actorFromMember` (o `findActor` en `@mixto/db`, que lo lee de la base en cada petición).
-  Quien no es miembro no tiene actor.
-- **Recurso.** El espacio completo, o un objeto dentro de un espacio (página, consulta,
-  conexión). Lleva el espacio del objeto guardado, nunca el que dice la petición.
+- **Permission.** A key of the `PERMISSIONS` catalog, with the form `objeto.verbo`. Each permission
+  declares about which type of resource it is asked. F0 brings eleven, one per row of the matrix.
+- **Role.** A key plus a list of loose permissions. Only the key is saved in `member.role`.
+  The four factory ones (`owner`, `admin`, `editor`, `viewer`) are lists written in full, not
+  a ladder, and are not edited.
+- **Actor.** A person inside a space, with the permissions of their role. It is built with
+  `actorFromMember` (or `findActor` in `@mixto/db`, which reads it from the database on each request).
+  Whoever is not a member has no actor.
+- **Resource.** The whole space, or an object inside a space (page, query,
+  connection). It carries the space of the saved object, never the one the request says.
 
-## Matriz de F0
+## F0 matrix
 
-| Acción                                        | Permiso               | Propietario | Administrador | Editor | Lector |
-| --------------------------------------------- | --------------------- | ----------- | ------------- | ------ | ------ |
-| Ver páginas publicadas a las que tiene acceso | `page.view`           | Sí          | Sí            | Sí     | Sí     |
-| Usar el agente                                | `agent.use`           | Sí          | Sí            | Sí     | Sí     |
-| Crear y editar páginas                        | `page.edit`           | Sí          | Sí            | Sí     | No     |
-| Crear y editar consultas guardadas            | `query.edit`          | Sí          | Sí            | Sí     | No     |
-| Crear y editar conexiones                     | `connection.manage`   | Sí          | Sí            | No     | No     |
-| Editar tema y navegación                      | `appearance.edit`     | Sí          | Sí            | No     | No     |
-| Configurar el agente                          | `agent.configure`     | Sí          | Sí            | No     | No     |
-| Invitar, cambiar roles y quitar miembros      | `member.manage`       | Sí          | Sí            | No     | No     |
-| Ver auditoría y uso                           | `audit.view`          | Sí          | Sí            | No     | No     |
-| Cambiar ajustes del espacio de trabajo        | `workspace.configure` | Sí          | Sí            | No     | No     |
-| Transferir la propiedad o borrar el espacio   | `workspace.own`       | Sí          | No            | No     | No     |
+| Action                                   | Permission            | Owner | Administrator | Editor | Reader |
+| ---------------------------------------- | --------------------- | ----- | ------------- | ------ | ------ |
+| View published pages they have access to | `page.view`           | Yes   | Yes           | Yes    | Yes    |
+| Use the agent                            | `agent.use`           | Yes   | Yes           | Yes    | Yes    |
+| Create and edit pages                    | `page.edit`           | Yes   | Yes           | Yes    | No     |
+| Create and edit saved queries            | `query.edit`          | Yes   | Yes           | Yes    | No     |
+| Create and edit connections              | `connection.manage`   | Yes   | Yes           | No     | No     |
+| Edit theme and navigation                | `appearance.edit`     | Yes   | Yes           | No     | No     |
+| Configure the agent                      | `agent.configure`     | Yes   | Yes           | No     | No     |
+| Invite, change roles and remove members  | `member.manage`       | Yes   | Yes           | No     | No     |
+| View audit and usage                     | `audit.view`          | Yes   | Yes           | No     | No     |
+| Change workspace settings                | `workspace.configure` | Yes   | Yes           | No     | No     |
+| Transfer ownership or delete the space   | `workspace.own`       | Yes   | No            | No     | No     |
 
-Las 44 celdas tienen su prueba en `permissions.matrix.test.ts`. La matriz de la prueba está
-escrita a mano, aparte de las listas del código: cambiar un rol sin cambiar la matriz falla.
+The 44 cells have their test in `permissions.matrix.test.ts`. The test's matrix is
+written by hand, apart from the code's lists: changing a role without changing the matrix fails.
 
-## Reglas que no cambian
+## Rules that do not change
 
-1. **Cerrado por defecto.** Rol desconocido, permiso desconocido, recurso de otro tipo, recurso
-   sin espacio o actor incompleto: la respuesta es no.
-2. **Nunca entre espacios.** Un actor solo puede algo sobre recursos de su propio espacio.
-3. **Se pregunta con `can`, no por el rol.** Ningún código compara `role` ni lee la lista de
-   permisos del actor. Así el alcance de un permiso puede afinarse después sin tocar a quien
-   pregunta.
-4. **No hay actor del sistema.** Una tarea programada o el agente preguntan con el actor de una
-   persona (su dueño, o quien pregunta).
-5. **Nadie da un permiso que no tiene.** El rol que se entrega no puede traer más que el de
-   quien lo entrega. Por eso solo un propietario nombra a otro propietario.
-6. **Siempre queda un propietario.** Quitar o degradar al último se rechaza.
+1. **Closed by default.** Unknown role, unknown permission, resource of another type, resource
+   without space or incomplete actor: the answer is no.
+2. **Never between spaces.** An actor can only do something on resources of their own space.
+3. **It is asked with `can`, not by the role.** No code compares `role` or reads the actor's
+   permission list. That way a permission's scope can be refined later without touching whoever
+   asks.
+4. **There is no system actor.** A scheduled task or the agent ask with a person's
+   actor (their owner, or whoever asks).
+5. **Nobody gives a permission they do not have.** The role handed over cannot bring more than that of
+   whoever hands it over. That is why only an owner names another owner.
+6. **There is always an owner left.** Removing or demoting the last one is rejected.
 
-Las reglas 5 y 6 están en `decideMemberChange`, que decide invitar, cambiar un rol y quitar a
-alguien. `assignableRoles` entrega los roles que una persona puede dar, para el selector.
+Rules 5 and 6 are in `decideMemberChange`, which decides inviting, changing a role and removing
+someone. `assignableRoles` delivers the roles a person can give, for the selector.
 
-La regla 1 vale también para los datos de un cambio de miembros: si no viene la persona sobre
-la que se actúa, o su rol de hoy, el cambio se niega (`unknown_change`). El catálogo de permisos
-y los roles de fábrica quedan fijos al correr: ningún código les suma ni les cambia nada.
+Rule 1 also holds for the data of a member change: if the person acted on does not come,
+or their role of today, the change is denied (`unknown_change`). The permission catalog
+and the factory roles are fixed at runtime: no code adds or changes anything in them.
 
-## Propuestas (no estaban pedidas, aprobadas)
+## Proposals (they were not asked for, approved)
 
-- **Nadie cambia ni quita a quien tiene más permisos que él.** Un administrador no puede quitar
-  ni degradar a un propietario. Sin esto, con dos propietarios un administrador podría sacar a
-  uno.
-- **La base también cuida al último propietario** (migración `0004`). Rechaza quitar o degradar
-  al último, también si se borra a la persona, y pone en fila dos cambios simultáneos. Borrar el
-  espacio completo sí se permite. Sigue la línea del ADR 0004: lo que importa lo hace cumplir la
-  base además del código. Vale con cualquier nivel de aislamiento: con `REPEATABLE READ` o
-  `SERIALIZABLE`, el segundo de dos cambios simultáneos falla con un error de serialización en
-  vez de pasar, y quien lo pidió puede repetirlo.
-- **Un espacio puede tener varios propietarios.** Transferir la propiedad es nombrar a otro
-  propietario y, si se quiere, bajar de rol después.
-- **Un rol a medida nunca trae más que el administrador**, aunque esté mal guardado: lo que sobre
-  se descarta al leerlo, igual que un permiso que la versión instalada no conoce.
+- **Nobody changes or removes someone who has more permissions than them.** An administrator cannot remove
+  or demote an owner. Without this, with two owners an administrator could take out
+  one.
+- **The database also looks after the last owner** (migration `0004`). It rejects removing or demoting
+  the last one, also if the person is deleted, and lines up two simultaneous changes. Deleting the
+  whole space is indeed allowed. It follows the line of ADR 0004: what matters is enforced by the
+  database besides the code. It holds with any isolation level: with `REPEATABLE READ` or
+  `SERIALIZABLE`, the second of two simultaneous changes fails with a serialization error instead
+  of passing, and whoever asked can repeat it.
+- **A space can have several owners.** Transferring ownership is naming another
+  owner and, if wanted, lowering one's role afterwards.
+- **A custom role never brings more than the administrator**, even if badly saved: what is extra
+  is discarded on reading it, the same as a permission the installed version does not know.
 
-## Cómo crece sin romperse
+## How it grows without breaking
 
-- **Permiso nuevo** (F1 en adelante): se agrega al catálogo y a los roles de fábrica que lo
-  traen, y se suma su fila a la matriz. Las pruebas exigen que la matriz cubra todo el catálogo.
-- **Acceso por página, por persona y grupo** (F3): el dato de quién entra se agrega al recurso
-  página como obligatorio, para que el compilador obligue a cada llamada a entregarlo, y el
-  actor suma sus grupos. La firma de `can` no cambia.
-- **Roles a medida y permisos acotados a carpetas o páginas** (F4): los roles guardados se
-  pasan a `actorFromMember`. Desde que existan roles guardados, una clave de permiso no se
-  renombra ni se reutiliza; hasta entonces se pueden dividir (por ejemplo, separar invitar de
-  quitar).
-- **Enlaces y llaves** (F6b): son otras formas de actor, armadas en el mismo lugar.
-- **Filas y columnas** (F4): no pasan por `can`. Las aplica el motor de consultas.
-- **Acciones de la instalación** (crear espacios, F6): quedan fuera de este contrato, que es por
-  espacio. Se decide al llegar.
+- **A new permission** (F1 onwards): it is added to the catalog and to the factory roles that
+  bring it, and its row is added to the matrix. The tests require that the matrix cover the whole catalog.
+- **Access per page, per person and group** (F3): the datum of who gets in is added to the page
+  resource as mandatory, so that the compiler forces each call to deliver it, and the
+  actor adds their groups. The signature of `can` does not change.
+- **Custom roles and permissions bounded to folders or pages** (F4): the saved roles are
+  passed to `actorFromMember`. Once saved roles exist, a permission key is not
+  renamed or reused; until then they can be split (for example, separating inviting from
+  removing).
+- **Links and keys** (F6b): they are other forms of actor, built in the same place.
+- **Rows and columns** (F4): they do not go through `can`. The query engine applies them.
+- **Installation actions** (creating spaces, F6): they are outside this contract, which is per
+  space. It is decided on getting there.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Tarea 9: usar `findActor`, `decideMemberChange` y `countOwners`. Al transferir la propiedad,
-  primero se nombra al nuevo propietario y después baja el anterior. Una invitación guarda el
-  rol que se comprobó al crearla; si quien invitó pierde el permiso antes de que se acepte,
-  conviene anularla o volver a comprobar al aceptar.
-- Rutas: `assertCan` lanza `forbidden` con el motivo en `details.reason`.
-- Interfaz: el actor es un objeto plano y se puede pasar del servidor al navegador para mostrar
-  u ocultar secciones con `can`. El servidor siempre vuelve a preguntar.
+- Task 9: use `findActor`, `decideMemberChange` and `countOwners`. On transferring ownership,
+  first the new owner is named and then the previous one is lowered. An invitation saves the
+  role checked on creating it; if whoever invited loses the permission before it is accepted,
+  it is advisable to annul it or check again on accepting.
+- Routes: `assertCan` throws `forbidden` with the reason in `details.reason`.
+- Interface: the actor is a plain object and can be passed from the server to the browser to show
+  or hide sections with `can`. The server always asks again.

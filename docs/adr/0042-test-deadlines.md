@@ -1,90 +1,90 @@
-# 0042. Plazos de las pruebas
+# 0042. Test deadlines
 
-Fecha: 2026-11-18. Estado: propuesta del constructor, pendiente de revisión. Mantención. Todo lo de abajo es propuesta: nadie pidió una regla de plazos.
+Date: 2026-11-18. Status: the builder's proposal, pending review. Maintenance. Everything below is a proposal: nobody asked for a rule on deadlines.
 
-## Qué pasó
+## What happened
 
-Varias pruebas fallaban a veces con "Test timed out in 5000ms" en equipos cargados y en la
-revisión automática, y pasaban solas o al repetirlas: la de migraciones simultáneas de
-`@mixto/db`, la del tope de trabajo del analizador de `@mixto/query`, la de bytes guardados de
-`@mixto/platform` y la de primer arranque de `apps/web`. Frenaban PRs sanos.
+Several tests sometimes failed with "Test timed out in 5000ms" on loaded machines and in the
+automatic review, and passed alone or on repeating them: that of simultaneous migrations of
+`@mixto/db`, that of the work cap of the analyzer of `@mixto/query`, that of saved bytes of
+`@mixto/platform` and that of first startup of `apps/web`. They stopped healthy PRs.
 
-Se midió cada una sola y con todo el repo corriendo a la vez (`pnpm test --force`, Mac cargado
-con otras sesiones y varias bases en el mismo Docker). Ninguna era una carrera ni una espera sin
-plazo:
+Each one was measured alone and with the whole repo running at once (`pnpm test --force`, Mac loaded
+with other sessions and several databases in the same Docker). None was a race or a wait without a
+deadline:
 
-- **Migraciones simultáneas** (se reprodujo aquí en cada corrida completa antes del arreglo).
-  Sola, 0,4 s; con todo el repo, de 3,4 a 9 s. Las cuatro instancias terminaban con menos de
-  0,2 s de diferencia y el conteo de migraciones era el correcto: el candado funciona, la
-  primera aplica y las demás no encuentran nada pendiente. El candado vale por base (se
-  comprobó: tomado en una base, otra base lo toma sin esperar), así que cada prueba usa el suyo.
-  Lo lento es crear, migrar y borrar bases de prueba con muchas a la vez. Se probó apagar
-  `synchronous_commit` en las bases de prueba y no dio una mejora que se pueda separar del ruido
-  de la máquina (de 3,9 a 9 s según la corrida, con y sin), así que no se deja.
-- **Primer arranque** (`apps/web`, `audit.test.ts`): crea y migra una segunda base dentro de la
-  prueba. 2,4 s solo; pasó de 5 s con todo el repo corriendo.
-- **Tope de trabajo del analizador**: 0,3 a 0,4 s solo, 0,6 a 0,9 s con carga aquí. No se
-  reprodujo la falla localmente. En la revisión automática (pocos núcleos, todos los paquetes a
-  la vez) la misma prueba tardó 5,2, 7,6 y 8,1 s, y el archivo entero 37 s contra 2,4 s aquí:
-  es el procesador compartido, no esta prueba en particular. Era además un riesgo mayor del que
-  parecía: su tope interno de 10 s dejaba apenas el doble de margen sobre los 8,1 s vistos.
-- **Bytes guardados**: 0,4 a 0,9 s solo, hasta 1,7 s con carga aquí; 5,5 s en la revisión
-  automática. No se reprodujo la falla localmente. Parte del costo era `toEqual` sobre 3
-  millones de bytes (unos 250 ms de procesador, contra 0 ms con `Buffer.equals`).
+- **Simultaneous migrations** (it was reproduced here in every full run before the fix).
+  Alone, 0.4 s; with the whole repo, from 3.4 to 9 s. The four instances ended less than
+  0.2 s apart and the count of migrations was correct: the lock works, the
+  first applies and the others find nothing pending. The lock holds per database (it was
+  checked: taken in one database, another database takes it without waiting), so each test uses its own.
+  The slow part is creating, migrating and deleting test databases with many at once. Turning off
+  `synchronous_commit` in the test databases was tried and gave no improvement that can be told apart from the noise
+  of the machine (from 3.9 to 9 s depending on the run, with and without), so it is not left.
+- **First startup** (`apps/web`, `audit.test.ts`): it creates and migrates a second database inside the
+  test. 2.4 s alone; it went over 5 s with the whole repo running.
+- **Work cap of the analyzer**: 0.3 to 0.4 s alone, 0.6 to 0.9 s with load here. The failure was not
+  reproduced locally. In the automatic review (few cores, all the packages at
+  once) the same test took 5.2, 7.6 and 8.1 s, and the whole file 37 s against 2.4 s here:
+  it is the shared processor, not this test in particular. It was besides a bigger risk than it
+  seemed: its internal cap of 10 s left barely double the margin over the 8.1 s seen.
+- **Saved bytes**: 0.4 to 0.9 s alone, up to 1.7 s with load here; 5.5 s in the automatic
+  review. The failure was not reproduced locally. Part of the cost was `toEqual` over 3
+  million bytes (some 250 ms of processor, against 0 ms with `Buffer.equals`).
 
-## Decisión
+## Decision
 
-1. **El plazo global de 5 s no se toca.** Un plazo corto avisa cuando algo se cuelga; subirlo
-   para todos taparía esas fallas.
-2. **Una prueba que de verdad necesita más tiempo lleva su propio plazo** (`{ timeout: 30_000 }`
-   en la prueba o en su `describe`) y un comentario corto con el porqué: crea y migra su propia
-   base dentro del cuerpo, repite decenas de entradas con clave (hash lento a propósito) o es
-   trabajo de procesador a propósito. Los 30 s son los mismos del `hookTimeout` de los paquetes
-   con base. La del analizador lleva 60 s, y su tope interno de 10 s pasa a 30 s: ese tope busca
-   un trabajo que se dispara, no medir la máquina.
-3. **Una prueba que espera algo sin plazo se arregla en la causa**, con una prueba que lo
-   demuestre, no con más tiempo. Ninguna de las de esta tarea era de ese tipo.
-4. **`@mixto/db` tiene su `vitest.config.ts`** con `hookTimeout` de 30 s, como los demás paquetes
-   con base: crear y borrar una base con carga pasaba de los 10 s de Vitest (le pasó a
+1. **The global deadline of 5 s is not touched.** A short deadline warns when something hangs; raising it
+   for all would cover up those failures.
+2. **A test that really needs more time carries its own deadline** (`{ timeout: 30_000 }`
+   in the test or in its `describe`) and a short comment with the reason: it creates and migrates its own
+   database inside the body, it repeats dozens of logins with password (hash slow on purpose) or it is
+   processor work on purpose. The 30 s are the same as the `hookTimeout` of the packages
+   with a database. The analyzer's carries 60 s, and its internal cap of 10 s goes to 30 s: that cap looks for
+   work that blows up, not measuring the machine.
+3. **A test that waits for something without a deadline is fixed at the cause**, with a test that
+   demonstrates it, not with more time. None of those of this task was of that type.
+4. **`@mixto/db` has its `vitest.config.ts`** with a `hookTimeout` of 30 s, like the other packages
+   with a database: creating and deleting a database under load went over Vitest's 10 s (it happened to
    `migration-0005.test.ts`).
-5. **La comparación de 3 MB** de la suite del almacén de archivos usa `Buffer.equals`.
+5. **The 3 MB comparison** of the file store's suite uses `Buffer.equals`.
 
-## Cómo encontrar las que siguen
+## How to find the ones that follow
 
-Correr un paquete con `vitest run --testTimeout=1500` muestra las pruebas que solas pasan de
-1,5 s en el cuerpo (los hooks tienen su propio plazo). Las que salen y se pueden acercar a los
-5 s con carga reciben el mismo trato: plazo propio y su porqué.
+Running a package with `vitest run --testTimeout=1500` shows the tests that alone go over
+1.5 s in the body (the hooks have their own deadline). Those that come out and can get near the
+5 s under load receive the same treatment: a deadline of their own and its reason.
 
-## Riesgo que queda
+## Remaining risk
 
-El tope interno del analizador (30 s) y los plazos de 30 s son holguras, no garantías: una
-máquina 50 veces más lenta que la de la revisión automática volvería a fallarlas.
+The analyzer's internal cap (30 s) and the 30 s deadlines are slack, not guarantees: a
+machine 50 times slower than that of the automatic review would fail them again.
 
-## Revisión (2026-11-18)
+## Review (2026-11-18)
 
-Otra sesión revisó el cambio desde cero, rompiendo a propósito lo que cada prueba cuida.
+Another session reviewed the change from scratch, breaking on purpose what each test looks after.
 
-- **Los 10 s del analizador no eran el tope del producto.** El tope del producto es
-  `LEX_WORK_LIMIT`: 10 millones de lecturas por caracteres (ADR 0030), y este cambio no lo toca.
-  Los 10 s, ahora 30 s, son una medida de reloj dentro de la prueba. Pero la prueba solo
-  encerraba el tope entre 9,6 y 82 millones: se podía subir hasta 8 veces y solo el reloj lo
-  habría notado, y el reloj quedó tres veces más holgado. Se agregó el borde exacto, sin reloj:
-  2442 caracteres por 4096 lecturas (10 002 432) se rechazan con `too_complex`. Comprobado: con
-  el tope subido un 1 % o 8 veces, la prueba de antes pasa y la nueva falla.
-- **Lo que el reloj sigue cuidando** es el costo de cada lectura. El ADR 0030 dice que el peor
-  caso aceptado tarda menos de un segundo; con 30 s, un retroceso de hasta unas 100 veces en un
-  equipo rápido pasaría. Se deja así: volver a 10 s cambia la falla por plazo por una falla de
-  la medida (en la revisión automática se vieron 8,1 s).
-- **Migraciones simultáneas: no es una carrera.** Sin el candado, la prueba falla al instante
-  (el esquema `drizzle` se crea dos veces), tres de tres veces; con el candado pasa. Una carrera
-  aquí se ve como error, no como espera: lo que pasaba del plazo era lentitud.
-- **`Buffer.equals` sigue viendo diferencias.** Con el almacén en disco cambiado para devolver
-  el último byte alterado, o un byte menos, la prueba falla. Si falla, el mensaje dice solo
-  `false`. El tipo de lo que devuelve lo fija `FileStore` y lo miran las otras dos comparaciones
-  del mismo bloque.
-- **Plazos.** El global de 5 s no se tocó: ninguna configuración trae `testTimeout`. Se comprobó
-  que el plazo de un `describe` llega a sus pruebas. Ninguna prueba tocada espera un reloj real:
-  la de límite de intentos usa un reloj propio.
-- `synchronous_commit` no queda en el código, solo en este texto.
-- El número 0039 ya lo usaba otro trabajo en paralelo: este ADR pasa a 0042 (0040 y 0041
-  también están tomados).
+- **The analyzer's 10 s were not the product's cap.** The product's cap is
+  `LEX_WORK_LIMIT`: 10 million character reads (ADR 0030), and this change does not touch it.
+  The 10 s, now 30 s, are a clock measure inside the test. But the test only
+  enclosed the cap between 9.6 and 82 million: it could be raised up to 8 times and only the clock would have
+  noticed, and the clock became three times looser. The exact edge was added, without clock:
+  2442 characters by 4096 reads (10 002 432) are rejected with `too_complex`. Checked: with
+  the cap raised by 1% or 8 times, the previous test passes and the new one fails.
+- **What the clock still looks after** is the cost of each read. ADR 0030 says the worst
+  accepted case takes less than a second; with 30 s, a regression of up to some 100 times on a
+  fast machine would pass. It is left that way: going back to 10 s swaps the failure by deadline for a failure of
+  the measure (8.1 s were seen in the automatic review).
+- **Simultaneous migrations: it is not a race.** Without the lock, the test fails instantly
+  (the `drizzle` schema is created twice), three out of three times; with the lock it passes. A race
+  here shows as an error, not as a wait: what went over the deadline was slowness.
+- **`Buffer.equals` still sees differences.** With the disk store changed to return
+  the last byte altered, or one byte less, the test fails. If it fails, the message says only
+  `false`. The type of what it returns is fixed by `FileStore` and the other two comparisons
+  of the same block look at it.
+- **Deadlines.** The global one of 5 s was not touched: no configuration brings `testTimeout`. It was checked
+  that the deadline of a `describe` reaches its tests. No test touched waits for a real clock:
+  the attempt limit one uses its own clock.
+- `synchronous_commit` does not remain in the code, only in this text.
+- The number 0039 was already used by other work in parallel: this ADR goes to 0042 (0040 and 0041
+  are also taken).

@@ -4,7 +4,7 @@
  *
  * The state lives in the database, in rows with expiry (`query_slot`), and is taken and released in short
  * transactions under the lock of the connection row (`for no key update`, and never waiting for it more
- * than a short stretch: ADR 0034, "El candado del reparto"). Nothing depends on the memory of a process or
+ * than a short stretch: ADR 0034, "The allocation lock"). Nothing depends on the memory of a process or
  * on a database connection lasting longer than the transaction: it serves with several instances and with
  * a connection intermediary in transaction mode (ADR 0017). A row expires on its own, so a process that
  * crashed does not leave the connection occupied forever.

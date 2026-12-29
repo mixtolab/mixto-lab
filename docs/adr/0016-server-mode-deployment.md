@@ -1,98 +1,98 @@
-# 0016. Despliegue en modo servidor y respaldo diario
+# 0016. Deployment in server mode and daily backup
 
-Fecha: 2026-11-17. Estado: aceptada. Tarea 14 de F0.
+Date: 2026-11-17. Status: accepted. Task 14 of F0.
 
-## Decisión
+## Decision
 
-- **Todo en `deploy/server`, levantado con un comando** (`./install.sh <dirección>`). La primera
-  vez crea `.env` con secretos al azar sacados de `/dev/urandom` (no pide `openssl` ni Node en la
-  máquina); las siguientes, actualiza. Solo pide Docker y Docker Compose. Lo que se le da la
-  primera vez (dirección, puertos, hora del respaldo, llave traída de otra instalación) se
-  revisa antes de escribir `.env`: un valor mal puesto se rechaza nombrando su variable.
-- **Una imagen para todo** (`deploy/server/Dockerfile`): la app armada como servidor autónomo
-  de Next.js, la migración en un solo archivo (`node ops/migrate.mjs`, armado con esbuild desde
-  `packages/db/src/cli/migrate.ts`) y el programador (`node ops/scheduler.mjs`). Corre con el
-  usuario `node`, no como administrador. La imagen base se puede cambiar con `NODE_IMAGE`
-  (un registro propio o una con la autoridad de certificados de la red de la instalación).
-- **Servicios del compose:** `db` (Postgres 16), `migrate` (corre y termina; la app espera a que
-  termine bien), `app` con `INSTANCE_COUNT` instancias (dos por defecto), `proxy` (Caddy),
-  `scheduler` y `backup`. Solo el proxy publica puertos.
-- **Caddy delante:** HTTPS con certificado automático para un nombre público, o con su propia
-  autoridad (`TLS_MODE=internal`) para redes internas y pruebas. Reparte por turnos entre las
-  instancias que encuentra por nombre en la red interna, cada 10 segundos: sumar instancias no
-  exige tocar su configuración. Pone `X-Real-IP` con la dirección de quien pide, pisando lo que
-  traiga la petición, y la app la lee de ahí (`CLIENT_IP_HEADER=x-real-ip`).
-- **El punto de entrada de tareas no sale a internet.** Caddy responde 404 a `/api/internal/*`
-  en el sitio público y ofrece un puerto solo para la red interna, por donde llama el
-  programador.
-- **Programador mínimo propio** (`deploy/scheduler.mjs`, Node sin dependencias): llama cada 20
-  segundos, con hasta cuatro llamadas en curso. Así cada minuto recibe al menos dos llamadas y
-  las dos instancias reciben llamadas; el bloqueo de fila de la tarea 12 deja una corrida por
-  turno. El mismo archivo sirve como programador externo del modo serverless. No sigue
-  redirecciones: el secreto solo viaja a la dirección configurada.
-- **Respaldo diario con `pg_dump`** en un servicio aparte sobre la imagen de Postgres (misma
-  versión que la base), desde la hora `BACKUP_TIME` en la zona `BACKUP_TIMEZONE`. Cada respaldo
-  es una carpeta con la base (formato propio de Postgres), los archivos de la instalación sin
-  los temporales, un resumen (versión de la app y última migración aplicada) y `SHA256SUMS`. Se
-  arma con otro nombre y se renombra al final. Se guardan 14 días; los que llevan etiqueta no se
-  borran solos. Van a una carpeta de la máquina (`deploy/server/backups`) para que copiarlos
-  afuera sea copiar una carpeta.
-- **Un respaldo que falla no queda como bueno.** Cualquier paso que falle detiene el respaldo,
-  borra la carpeta a medias y termina con error. Cada respaldo corre en su propio proceso y
-  nunca dentro de un `if` del intérprete, porque ahí `set -e` deja de detener (ver "Revisión").
-- **El respaldo del día no depende de un minuto exacto.** Se hace en la primera mirada desde
-  `BACKUP_TIME` en adelante: si la máquina o el servicio estaban detenidos a esa hora, al
-  volver. El día se anota recién cuando sale bien; si falla, se reintenta cada diez minutos.
-- **La llave maestra no va en el respaldo.** El `.env` tampoco. El respaldo no va cifrado y trae
-  la base entera (correos, huellas de contraseñas, sesiones): la carpeta de respaldos y cada
-  respaldo quedan con permiso solo para quien administra la máquina (700 y 600).
-- **Actualizar detiene la app.** `./install.sh` sobre una instalación existente (corra o esté
-  detenida) detiene la app y el programador, respalda con la etiqueta `antes-de-actualizar` y
-  recién después construye, migra y arranca. Si ese respaldo falla, no actualiza. Ninguna
-  instancia vieja escribe en una base ya migrada (ADR 0005).
-- **`/api/health`** (estaba en la tabla de rutas de F0 sin tarea): base, comprobación de la llave
-  (ADR 0019) y fecha del último latido exitoso. Responde 503 si la base no responde o la llave no
-  abre lo guardado. Es pública: no dice versión, nombres ni cantidades. La usa la revisión de
-  salud de la imagen.
-- **Limpieza de temporales del disco.** Una escritura cortada por una caída dejaba su temporal
-  en `.tmp` (anotado por la revisión de la tarea 12). El almacén en disco suma `prune(antes)`,
-  opcional en el contrato, y la limpieza de cada hora borra los de más de un día.
+- **Everything in `deploy/server`, brought up with one command** (`./install.sh <dirección>`). The first
+  time it creates `.env` with random secrets taken from `/dev/urandom` (it does not ask for `openssl` or Node on the
+  machine); the following times, it updates. It only asks for Docker and Docker Compose. What it is given the
+  first time (address, ports, backup time, key brought from another installation) is
+  checked before writing `.env`: a badly set value is rejected naming its variable.
+- **One image for everything** (`deploy/server/Dockerfile`): the app built as a standalone Next.js
+  server, the migration in a single file (`node ops/migrate.mjs`, built with esbuild from
+  `packages/db/src/cli/migrate.ts`) and the scheduler (`node ops/scheduler.mjs`). It runs with the
+  `node` user, not as administrator. The base image can be changed with `NODE_IMAGE`
+  (a registry of one's own or one with the certificate authority of the installation's network).
+- **Compose services:** `db` (Postgres 16), `migrate` (runs and ends; the app waits for it to
+  end well), `app` with `INSTANCE_COUNT` instances (two by default), `proxy` (Caddy),
+  `scheduler` and `backup`. Only the proxy publishes ports.
+- **Caddy in front:** HTTPS with an automatic certificate for a public name, or with its own
+  authority (`TLS_MODE=internal`) for internal networks and tests. It distributes in turns among the
+  instances it finds by name on the internal network, every 10 seconds: adding instances does not
+  require touching its configuration. It puts `X-Real-IP` with the address of whoever asks, stepping on what
+  the request brings, and the app reads it from there (`CLIENT_IP_HEADER=x-real-ip`).
+- **The task entry point does not go out to the internet.** Caddy answers 404 to `/api/internal/*`
+  on the public site and offers a port only for the internal network, through which the
+  scheduler calls.
+- **A minimal scheduler of its own** (`deploy/scheduler.mjs`, Node without dependencies): it calls every 20
+  seconds, with up to four calls in progress. That way each minute it receives at least two calls and
+  both instances receive calls; the row lock of task 12 leaves one run per
+  turn. The same file serves as the external scheduler of serverless mode. It does not follow
+  redirects: the secret only travels to the configured address.
+- **Daily backup with `pg_dump`** in a separate service on the Postgres image (same
+  version as the database), from the time `BACKUP_TIME` in the zone `BACKUP_TIMEZONE`. Each backup
+  is a folder with the database (Postgres's own format), the installation's files without
+  the temporary ones, a summary (app version and last applied migration) and `SHA256SUMS`. It is
+  built with another name and renamed at the end. 14 days are kept; those that carry a label are not
+  deleted on their own. They go to a folder of the machine (`deploy/server/backups`) so that copying them
+  elsewhere is copying a folder.
+- **A backup that fails does not remain as good.** Any step that fails stops the backup,
+  deletes the half-done folder and ends with an error. Each backup runs in its own process and
+  never inside an `if` of the shell, because there `set -e` stops stopping (see "Review").
+- **The day's backup does not depend on an exact minute.** It is done on the first look from
+  `BACKUP_TIME` onwards: if the machine or the service were stopped at that time, on
+  coming back. The day is noted only when it goes well; if it fails, it is retried every ten minutes.
+- **The master key does not go in the backup.** Neither does `.env`. The backup is not encrypted and brings
+  the whole database (emails, password hashes, sessions): the backups folder and each
+  backup remain with permission only for whoever administers the machine (700 and 600).
+- **Updating stops the app.** `./install.sh` on an existing installation (running or
+  stopped) stops the app and the scheduler, backs up with the label `antes-de-actualizar` and
+  only then builds, migrates and starts. If that backup fails, it does not update. No
+  old instance writes into an already migrated database (ADR 0005).
+- **`/api/health`** (it was in F0's table of routes without a task): database, key check
+  (ADR 0019) and date of the last successful heartbeat. It answers 503 if the database does not respond or the key does not
+  open what is saved. It is public: it does not say version, names or quantities. The image's
+  health check uses it.
+- **Cleanup of temporary files on disk.** A write cut off by a crash left its temporary file
+  in `.tmp` (noted by the review of task 12). The disk store adds `prune(antes)`,
+  optional in the contract, and the hourly cleanup deletes those more than a day old.
 
-## Propuestas que no estaban pedidas
+## Proposals that were not asked for
 
-Valores por defecto tomados al construir, a decidir por el equipo: dos instancias por defecto; Caddy
-con descubrimiento por nombre; `X-Real-IP`; el 404 a `/api/internal/*` desde afuera; llamar cada
-20 segundos; respaldo a las 03:00 UTC con 14 días; respaldos en una carpeta de la máquina y no en
-el almacén de archivos; detener la app al actualizar; `/api/health` con esos campos y su 503; la
-limpieza de temporales; esbuild como herramienta de construcción de `@mixto/db`.
+Default values taken while building, for the team to decide: two instances by default; Caddy
+with discovery by name; `X-Real-IP`; the 404 to `/api/internal/*` from outside; calling every
+20 seconds; backup at 03:00 UTC with 14 days; backups in a folder of the machine and not in
+the file store; stopping the app on updating; `/api/health` with those fields and its 503; the
+cleanup of temporary files; esbuild as the build tool of `@mixto/db`.
 
-De la revisión: hacer el respaldo del día al volver si a su hora no se pudo, y reintentar cada
-diez minutos si falla; permisos solo para quien administra en los respaldos; rechazar al
-instalar una dirección con puerto y los demás valores mal puestos; que el programador no siga
-redirecciones.
+From the review: doing the day's backup on coming back if it could not be done at its time, and retrying every
+ten minutes if it fails; permissions only for whoever administers on the backups; rejecting on
+installing an address with a port and the other badly set values; that the scheduler not follow
+redirects.
 
-## Revisión
+## Review
 
-La revisión (2026-11-18) encontró que un respaldo cuya copia de la base fallaba quedaba
-publicado como bueno, con la base vacía y huellas que calzaban, y que la actualización seguía
-adelante creyendo tener a qué volver. La causa: el respaldo corría dentro de un `if`, y ahí el
-intérprete deja de detenerse ante una orden que falla aunque esté `set -e`. Regla que queda para
-todo guion de `deploy/`: lo que tiene que detenerse ante una falla no se llama desde un `if`,
-un `||` ni un `&&`; se corre directo o en un proceso aparte.
+The review (2026-11-18) found that a backup whose database copy failed was left
+published as good, with an empty database and fingerprints that matched, and that the update went
+ahead believing it had something to go back to. The cause: the backup ran inside an `if`, and there the
+shell stops stopping at a command that fails even if `set -e` is on. Rule that remains for
+every script of `deploy/`: what has to stop on a failure is not called from an `if`,
+an `||` or an `&&`; it is run directly or in a separate process.
 
-## Cómo se prueba
+## How it is tested
 
-- `deploy/scheduler.test.mjs` (corre en "Pruebas" y en "Regla de agnosticismo"): configuración,
-  llamada con el secreto, fallas, que no sigue redirecciones, que no acumula oyentes y que nunca
-  escribe el secreto.
-- `deploy/backup.test.mjs` (corre en los mismos dos trabajos): corre `backup.sh` de verdad con
-  `pg_dump`, `psql` y el reloj cambiados por unos de prueba. Un respaldo completo con sus
-  huellas y permisos; uno que falla no se publica; el diario sale una vez por día aunque ninguna
-  mirada caiga en el minuto exacto, no sale antes de la hora y se reintenta si falla; se borran
-  los diarios viejos y no los que llevan etiqueta. También la sintaxis de los tres guiones.
-- `apps/web/src/deploy-config.test.ts`: las variables que el compose le da a la app pasan la
-  validación de la configuración, y nombran solo variables que la app conoce.
-- Pruebas de la limpieza de temporales y de `/api/health` contra Postgres real.
-- Recorrido a mano anotado en la bitácora de F0: instalación de un comando sobre una máquina con
-  Docker y sin nada de Mixto Lab, HTTPS, dos instancias, una corrida del latido por minuto con
-  llamadas a las dos a la vez, respaldo a la hora programada y actualización con su respaldo.
+- `deploy/scheduler.test.mjs` (runs in "Tests" and in "Agnosticism rule"): configuration,
+  call with the secret, failures, that it does not follow redirects, that it does not accumulate listeners and that it never
+  writes the secret.
+- `deploy/backup.test.mjs` (runs in the same two jobs): it really runs `backup.sh` with
+  `pg_dump`, `psql` and the clock swapped for test ones. A complete backup with its
+  fingerprints and permissions; one that fails is not published; the daily one comes out once a day even if no
+  look falls on the exact minute, does not come out before the time and is retried if it fails; old
+  dailies are deleted and not those that carry a label. Also the syntax of the three scripts.
+- `apps/web/src/deploy-config.test.ts`: the variables the compose gives the app pass the
+  configuration's validation, and name only variables the app knows.
+- Tests of the temporary cleanup and of `/api/health` against real Postgres.
+- Manual walk noted in the F0 log: one-command installation on a machine with
+  Docker and nothing of Mixto Lab, HTTPS, two instances, one heartbeat run per minute with
+  calls to both at once, backup at the scheduled time and update with its backup.

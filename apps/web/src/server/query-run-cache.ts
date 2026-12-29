@@ -37,8 +37,8 @@ export interface RefreshQueue {
   /**
    * Whether what a source that launches jobs (`async_jobs`) refreshes gets to be saved: only in
    * server mode, where the queue waits in the same process. In serverless the queue looks at the
-   * cache in the call that launches the job and never saves (ADR 0041, "Integración con las tareas
-   * 11 y 17"): there the refresh would be charged in the source without refreshing anything, and
+   * cache in the call that launches the job and never saves (ADR 0041, "Integration with tasks
+   * 11 and 17"): there the refresh would be charged in the source without refreshing anything, and
    * the expired is not delivered.
    */
   asyncSourcesStore: boolean;
@@ -296,8 +296,8 @@ export async function refreshInCache(
 
 /**
  * What another run left before with this same key, if it is still current. It waits for nobody and
- * does not claim the key: it is what the long query queue uses (ADR 0041, "Integración con las
- * tareas 11 y 17"). Current is the same as for `serveFromCache`: today's policy and the life cap of
+ * does not claim the key: it is what the long query queue uses (ADR 0041, "Integration with tasks
+ * 11 and 17"). Current is the same as for `serveFromCache`: today's policy and the life cap of
  * the installation.
  */
 export async function peekCache(plan: CachePlan): Promise<

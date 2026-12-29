@@ -1,49 +1,49 @@
-# 0018. Recorridos de punta a punta en la revisión automática
+# 0018. End-to-end walks in the automatic check
 
-Fecha: 2026-11-17. Estado: aceptada. Tarea 16 de F0. Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-17. Status: accepted. Task 16 of F0. What is marked as a proposal was not asked for.
 
-## Decisión
+## Decision
 
-- **Playwright, con la versión fija** (`@playwright/test` 1.63.0 en `apps/web`). Es lo que el plan
-  fija para los flujos. Los recorridos viven en `apps/web/e2e/*.spec.ts` y Vitest no los toca
-  (`exclude` en `vitest.config.ts`): necesitan la app construida, una base y un navegador, y por
-  eso no forman parte de `pnpm test`.
-- **Cinco recorridos, uno por archivo**, los de la condición de la tarea: primer arranque, entrar
-  y salir, invitar y aceptar, cambiar un rol y quitar a un miembro, y cambiar el tema. Cada uno
-  parte de la instalación vacía y pasa por la pantalla como lo haría una persona: no inventa
-  atajos hacia la base, salvo en un caso (ver abajo).
-- **Contra la app construida, no contra el modo de desarrollo.** `e2e/serve.ts` crea una base
-  nueva (`mixto_flows`), aplica las migraciones y arranca la app con variables inventadas.
-  Playwright la levanta y la apaga sola. Así los recorridos prueban lo que se despliega.
-- **Uno a la vez.** Todos comparten una instalación; cada recorrido la deja vacía antes de
-  empezar (`resetInstallation`). El registro de auditoría no deja vaciarse porque la base lo
-  impide, y ese vaciado es el único lugar del repo que lo salta: en esta base de pruebas, y solo
-  durante el vaciado, se pone `session_replication_role = replica`.
-- **El tema se cambia escribiendo en la base** porque el editor de tema llega en F3. Es lo mismo
-  que hará ese editor: un color nuevo en la base se ve en la petición siguiente, sin
-  recompilar. Cuando exista el editor, el recorrido pasa a usar su pantalla.
-- **Los textos se buscan en español**, el idioma con el que corre el navegador de los recorridos.
-  Cambiar un texto de la interfaz rompe un recorrido a propósito: el recorrido dice lo que ve la
-  persona. Un cambio de texto va con el arreglo del recorrido.
-- **Un trabajo propio en la revisión automática ("Flujos")**, con Postgres 16, que construye la
-  app, instala el navegador y corre los recorridos. Si falla, sube el informe y las capturas.
-  Es bloqueante igual que los otros. Sin reintentos: un recorrido que a veces falla es un
-  defecto, no un trámite.
-- **Los datos son inventados** (`e2e/helpers.ts`): personas con correos de ejemplo, un espacio de
-  prueba y llaves que no abren nada fuera de esa base.
+- **Playwright, with the fixed version** (`@playwright/test` 1.63.0 in `apps/web`). It is what the plan
+  fixes for flows. The walks live in `apps/web/e2e/*.spec.ts` and Vitest does not touch them
+  (`exclude` in `vitest.config.ts`): they need the built app, a database and a browser, and for
+  that reason they are not part of `pnpm test`.
+- **Five walks, one per file**, those of the task's condition: first startup, signing in
+  and out, inviting and accepting, changing a role and removing a member, and changing the theme. Each one
+  starts from the empty installation and goes through the screen as a person would: it does not invent
+  shortcuts to the database, except in one case (see below).
+- **Against the built app, not against development mode.** `e2e/serve.ts` creates a new
+  database (`mixto_flows`), applies the migrations and starts the app with made-up variables.
+  Playwright brings it up and shuts it down on its own. That way the walks test what is deployed.
+- **One at a time.** They all share one installation; each walk leaves it empty before
+  starting (`resetInstallation`). The audit log does not let itself be emptied because the database
+  prevents it, and that emptying is the only place in the repo that skips it: in this test database, and only
+  during the emptying, `session_replication_role = replica` is set.
+- **The theme is changed by writing in the database** because the theme editor arrives in F3. It is the same
+  that editor will do: a new color in the database is seen on the next request, without
+  recompiling. When the editor exists, the walk moves to using its screen.
+- **Texts are searched in Spanish**, the language the walks' browser runs in.
+  Changing an interface text breaks a walk on purpose: the walk says what the person
+  sees. A text change goes with the fix of the walk.
+- **A job of its own in the automatic check ("Flows")**, with Postgres 16, which builds the
+  app, installs the browser and runs the walks. If it fails, it uploads the report and the screenshots.
+  It is blocking the same as the others. Without retries: a walk that sometimes fails is a
+  defect, not a formality.
+- **The data are made up** (`e2e/helpers.ts`): people with example emails, a test space
+  and keys that open nothing outside that database.
 
-## Propuestas (no pedidas en el plan)
+## Proposals (not asked for in the plan)
 
-- **El trabajo de flujos es el séptimo** de la revisión automática, además de los seis que ya
-  había (agnosticismo, lint, tipos, pruebas, build y migraciones).
-- **Medir la vara con el mismo armado** (`pnpm --filter @mixto/web medir`,
-  `e2e/medir-vara.ts`): reutiliza el arranque y el primer arranque de los recorridos para medir
-  tiempos, peso y contraste. Los resultados van en el registro interno.
-- **Dos recorridos extra** dentro de los archivos de arriba: los diez intentos fallidos que
-  bloquean el siguiente (en "entrar y salir") y el cambio de idioma (en "cambiar el tema").
+- **The flows job is the seventh** of the automatic check, besides the six there already
+  were (agnosticism, lint, types, tests, build and migrations).
+- **Measuring the bar with the same setup** (`pnpm --filter @mixto/web medir`,
+  `e2e/medir-vara.ts`): it reuses the startup and the first startup of the walks to measure
+  times, weight and contrast. The results go in the internal log.
+- **Two extra walks** inside the files above: the ten failed attempts that
+  block the next one (in "signing in and out") and the language change (in "changing the theme").
 
-## Lo que sigue
+## What follows
 
-La tarea 20 suma sus dos recorridos (recuperar la contraseña con y sin correo) a estos cinco.
-Cada fase que agregue una pantalla de uso diario suma el suyo; los recorridos no reemplazan las
-pruebas de cada pieza, las completan.
+Task 20 adds its two walks (recovering the password with and without email) to these five.
+Each phase that adds a screen of daily use adds its own; the walks do not replace the
+tests of each piece, they complete them.

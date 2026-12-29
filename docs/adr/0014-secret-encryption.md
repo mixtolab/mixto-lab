@@ -1,97 +1,97 @@
-# 0014. Cifrado de secretos con rotación de llave
+# 0014. Secret encryption with key rotation
 
-Fecha: 2026-11-17. Estado: aceptada. Tarea 11 de F0. Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-17. Status: accepted. Task 11 of F0. What is marked as a proposal was not asked for.
 
-Los números 0012 y 0013 quedan libres para las tareas que se construyen en paralelo.
+Numbers 0012 and 0013 are left free for the tasks being built in parallel.
 
-## Decisión
+## Decision
 
-- **Qué es.** Una caja (`createSecretBox` en `@mixto/core`, archivo `secrets.ts`) que sella un
-  secreto y lo vuelve a abrir. En la base se guarda el texto sellado; quien lea la base o un
-  respaldo no puede leer el secreto. La app usa una sola caja para lo guardado
-  (`getSecretBox` en `apps/web/src/server/secrets.ts`).
-- **Algoritmo.** AES-256-GCM, el que fija el plan, con un número al azar de 96 bits por cada
-  sellado y una marca de autenticidad de 128 bits. Se usa el cifrado que trae el propio
-  entorno (Web Crypto), sin librería externa.
-- **Llave maestra en la configuración.** `MASTER_KEY` es obligatoria y tiene la forma
-  `identificador:llave`, con una llave de 32 bytes al azar en base64 (`openssl rand -base64 32`).
-  La app no arranca sin ella, ni con una llave de otro tamaño, ni con un relleno de ejemplo, ni
-  si es igual a `AUTH_SECRET` o a `TICK_SECRET`. El aviso nombra la variable, nunca la llave.
-- **El identificador viaja en el texto sellado.** Así se sabe con qué llave se selló cada cosa
-  y pueden convivir la llave de hoy y las anteriores.
-- **Formato.** `mxs1.<llave>.<número>.<datos>`, con el número y los datos en base64url. Es
-  texto: cabe en cualquier columna. El formato queda fijo; una prueba abre un texto sellado
-  guardado y falla si alguien lo cambia. Un formato nuevo llevaría otro prefijo y la app
-  tendría que seguir abriendo este.
-- **Un texto alterado se rechaza.** Cambiar un solo bit, recortarlo o alargarlo hace que no
-  abra. Los errores dicen el motivo (`secretErrorReason`): `malformed`, `unknown_key` o
-  `rejected`. Ningún error ni línea del registro lleva el secreto, el texto sellado o la llave.
+- **What it is.** A box (`createSecretBox` in `@mixto/core`, file `secrets.ts`) that seals a
+  secret and opens it again. The sealed text is saved in the database; whoever reads the database or a
+  backup cannot read the secret. The app uses a single box for what is saved
+  (`getSecretBox` in `apps/web/src/server/secrets.ts`).
+- **Algorithm.** AES-256-GCM, the one the plan fixes, with a random 96-bit number for each
+  seal and a 128-bit authenticity tag. The encryption the environment itself
+  brings is used (Web Crypto), without an external library.
+- **Master key in the configuration.** `MASTER_KEY` is mandatory and has the form
+  `identificador:llave`, with a random 32-byte key in base64 (`openssl rand -base64 32`).
+  The app does not start without it, or with a key of another size, or with an example filler, or
+  if it is equal to `AUTH_SECRET` or `TICK_SECRET`. The notice names the variable, never the key.
+- **The identifier travels in the sealed text.** That way it is known with which key each thing was sealed
+  and today's and the previous ones can coexist.
+- **Format.** `mxs1.<llave>.<número>.<datos>`, with the number and the data in base64url. It is
+  text: it fits in any column. The format is fixed; a test opens a saved sealed text
+  and fails if someone changes it. A new format would carry another prefix and the app
+  would have to keep opening this one.
+- **A tampered text is rejected.** Changing a single bit, trimming it or lengthening it makes it not
+  open. Errors say the reason (`secretErrorReason`): `malformed`, `unknown_key` or
+  `rejected`. No error or log line carries the secret, the sealed text or the key.
 
-- **Lo que se abre es exactamente lo que se selló.** Un secreto que empieza con la marca de
-  orden de bytes vuelve con ella. Un texto con medio carácter suelto no se sella, porque no
-  se puede guardar sin cambiarlo; un contexto así tampoco se acepta, porque dos contextos
-  distintos terminarían siendo el mismo (revisión de la tarea).
-- **La llave maestra se compara con los otros secretos sin importar cómo esté escrita** en
-  base64: corriente o para direcciones, con o sin relleno (revisión de la tarea).
+- **What is opened is exactly what was sealed.** A secret that begins with the byte
+  order mark comes back with it. A text with half a loose character is not sealed, because it cannot
+  be saved without changing it; nor is such a context accepted, because two different
+  contexts would end up being the same (review of the task).
+- **The master key is compared with the other secrets no matter how it is written** in
+  base64: standard or for addresses, with or without padding (review of the task).
 
-## Propuestas (no estaban pedidas)
+## Proposals (they were not asked for)
 
-- **Cada sellado va atado a un contexto.** Quien sella dice qué es y de quién (por ejemplo
-  `workspace/<id>/connection/<id>/password`) y tiene que dar lo mismo al abrir. Sin esto,
-  alguien que pueda escribir en la base podría copiar la contraseña sellada de una conexión
-  ajena a una conexión suya, apuntada a un servidor suyo, y la app se la entregaría abierta.
-  Con el contexto, el texto copiado no abre.
-- **De la llave maestra se deriva una llave por uso** (HKDF-SHA256). La llave maestra nunca
-  cifra directo, y lo sellado para un uso no abre en otro. Hoy la llave maestra tiene un uso:
-  lo guardado en la base. Los datos de paso de la entrada con proveedor (ADR 0015) usan la
-  misma caja con otra llave, que sale de `AUTH_SECRET`.
-- **`MASTER_KEY_READ_ONLY`: llaves que solo abren.** Lista separada por comas, con la misma
-  forma. Con ella se rota sin detener la app (ver abajo).
-- **`MASTER_KEY` es obligatoria desde F0**, aunque todavía ninguna tabla guarda secretos. Así
-  ninguna instalación llega a F1 sin llave, y el respaldo y la restauración (tareas 14 y 19)
-  ya cuentan con ella.
+- **Each seal is tied to a context.** Whoever seals says what it is and whose it is (for example
+  `workspace/<id>/connection/<id>/password`) and has to give the same on opening. Without this,
+  someone who can write in the database could copy the sealed password of someone else's
+  connection into a connection of theirs, pointed at a server of theirs, and the app would deliver it open to them.
+  With the context, the copied text does not open.
+- **From the master key a key per use is derived** (HKDF-SHA256). The master key never
+  encrypts directly, and what is sealed for one use does not open in another. Today the master key has one use:
+  what is saved in the database. The step data of sign-in with a provider (ADR 0015) use the
+  same box with another key, which comes from `AUTH_SECRET`.
+- **`MASTER_KEY_READ_ONLY`: keys that only open.** A comma-separated list, with the same
+  form. With it one rotates without stopping the app (see below).
+- **`MASTER_KEY` is mandatory since F0**, although no table stores secrets yet. That way
+  no installation reaches F1 without a key, and backup and restore (tasks 14 and 19)
+  already count on it.
 
-## Cómo se rota
+## How to rotate
 
-1. Generar una llave nueva con un identificador nuevo (por ejemplo `k2`).
-2. Con una sola instancia: poner `MASTER_KEY=k2:...` y `MASTER_KEY_READ_ONLY=k1:...`, y
-   reiniciar. Con varias instancias, primero agregar `k2` a `MASTER_KEY_READ_ONLY` en todas, y
-   recién después pasarla a `MASTER_KEY`: así ninguna instancia se encuentra con algo sellado
-   por una llave que no conoce.
-3. Desde ese momento todo lo nuevo se sella con `k2` y lo anterior sigue abriendo.
-4. Volver a sellar lo guardado: por cada valor, `box.isCurrent(valor)` dice si falta y
-   `box.reseal(valor, contexto)` lo pasa a la llave de hoy. Volver a sellar no arregla un texto
-   alterado ni lo cambia de contexto: si no abre, falla. Desde F1 (ADR 0024) los secretos de
-   las conexiones los vuelve a sellar solo cada llamada al punto de entrada de tareas, de a
-   200, y el registro anota `secrets.resealed`.
-5. Cuando no quede nada con `k1`, sacarla de `MASTER_KEY_READ_ONLY`. Si quedó algo, el error
-   al abrirlo dice qué llave falta.
+1. Generate a new key with a new identifier (for example `k2`).
+2. With a single instance: set `MASTER_KEY=k2:...` and `MASTER_KEY_READ_ONLY=k1:...`, and
+   restart. With several instances, first add `k2` to `MASTER_KEY_READ_ONLY` in all of them, and
+   only then move it to `MASTER_KEY`: that way no instance finds something sealed
+   by a key it does not know.
+3. From that moment everything new is sealed with `k2` and the previous keeps opening.
+4. Seal again what is saved: for each value, `box.isCurrent(valor)` says whether it is pending and
+   `box.reseal(valor, contexto)` moves it to today's key. Sealing again does not fix a
+   tampered text or change its context: if it does not open, it fails. Since F1 (ADR 0024) the
+   connections' secrets are sealed again on their own by each call to the task entry point, 200
+   at a time, and the log notes `secrets.resealed`.
+5. When nothing is left with `k1`, remove it from `MASTER_KEY_READ_ONLY`. If something was left, the error
+   on opening it says which key is missing.
 
-## Lo que cuesta
+## What it costs
 
-- **Perder la llave es perder lo cifrado.** No hay forma de recuperarlo. La llave se guarda
-  aparte del servidor y aparte del respaldo de la base (tarea 19, y S5 en la línea de seguridad).
-- **El largo del secreto se nota.** El texto sellado mide lo que mide el secreto, más un
-  tramo fijo. No se rellena.
-- **Sellar y abrir son operaciones que esperan** (devuelven una promesa), porque así es el
-  cifrado del entorno. A cambio el mismo código corre en cualquier entorno, sin depender de
-  un módulo propio de Node.
-- Con números al azar de 96 bits, una misma llave no debería sellar más de unos cuatro mil
-  millones de valores. Para la configuración de una instalación sobra por mucho.
+- **Losing the key is losing what is encrypted.** There is no way to recover it. The key is kept
+  apart from the server and apart from the database backup (task 19, and S5 in the security line).
+- **The secret's length shows.** The sealed text measures what the secret measures, plus a
+  fixed stretch. It is not padded.
+- **Sealing and opening are operations that wait** (they return a promise), because that is how the
+  environment's encryption is. In exchange the same code runs in any environment, without depending on
+  a module of Node's own.
+- With random 96-bit numbers, one same key should not seal more than some four thousand
+  million values. For an installation's configuration that is more than enough.
 
-## Queda abierto
+## Left open
 
-- **La pasada que vuelve a sellar todo** llega con la primera tabla que guarde secretos (F1,
-  conexiones). La tarea de seguridad que rota sin detener la app y lo deja en la auditoría usa
-  `isCurrent` y `reseal`.
-- **Los despliegues** (tareas 14 y 15) tienen que generar `MASTER_KEY` en la instalación y
-  decir dónde se guarda su copia.
+- **The pass that seals everything again** arrives with the first table that stores secrets (F1,
+  connections). The security task that rotates without stopping the app and records it in the audit uses
+  `isCurrent` and `reseal`.
+- **Deployments** (tasks 14 and 15) have to generate `MASTER_KEY` on installing and
+  say where its copy is kept.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-Desde `@mixto/core`: `createSecretBox({ keyring, purpose })`, `secretKeyringFrom`,
-`readSecretKeyring`, `secretErrorReason`, `isSealedSecret`. La caja ofrece `seal`, `open`,
-`keyIdOf`, `isCurrent`, `reseal` y `currentKeyId`.
+From `@mixto/core`: `createSecretBox({ keyring, purpose })`, `secretKeyringFrom`,
+`readSecretKeyring`, `secretErrorReason`, `isSealedSecret`. The box offers `seal`, `open`,
+`keyIdOf`, `isCurrent`, `reseal` and `currentKeyId`.
 
-En la app: `getSecretBox()` de `apps/web/src/server/secrets.ts`. El contexto de cada secreto se
-arma con datos que no cambian (identificadores, nunca nombres): si cambia, el secreto no abre.
+In the app: `getSecretBox()` of `apps/web/src/server/secrets.ts`. The context of each secret is
+built with data that do not change (identifiers, never names): if it changes, the secret does not open.
