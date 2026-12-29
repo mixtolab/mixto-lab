@@ -289,3 +289,4 @@ cerrado después: manda el código.
 | 0298 | Sharing a page copies its address                         | El equipo, 28-dic   |
 | 0299 | Favorite pages are marks of each person                   | El equipo, 28-dic   |
 | 0300 | The analyst on the screen: a first slice                  | El equipo, 28-dic   |
+| 0301 | The tests run on several machines at once                 | El equipo, 29-dic   |

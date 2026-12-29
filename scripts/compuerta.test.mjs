@@ -3060,3 +3060,87 @@ describe("el corte por aviso, y lo que no deja informe (ADR 0170)", { concurrenc
     assert.match(contar({ salida }), /^motivos de rojo \(201\):\n {2}\* la causa de todo\n/);
   });
 });
+
+describe("the gate in parts judges the same as the whole one (ADR 0301)", () => {
+  const PARTS = 3;
+  // Two test files are enough to cut a package in slices, so the slices are tried too.
+  const env = { COMPUERTA_ARCHIVOS_POR_TRAMO: "2" };
+  const summary = (salida) =>
+    salida
+      .slice(salida.indexOf("== Resumen de la compuerta"))
+      .split("\n")
+      .filter((l) => !/Tiempo:|quedó en|no se guardó/.test(l))
+      .sort();
+
+  async function inParts(repo, cuerpo, { missing = null } = {}) {
+    const folder = join(carpeta, `partes-${contador++}`);
+    const runs = await Promise.all(
+      Array.from({ length: PARTS }, (_, i) => i + 1)
+        .filter((k) => k !== missing)
+        .map((k) =>
+          correr(repo, {
+            cuerpo,
+            env,
+            extra: ["--parte", `${k}/${PARTS}`, "--dejar-en", folder],
+          }),
+        ),
+    );
+    for (const run of runs) {
+      assert.equal(run.codigo, 0, contar(run));
+      assert.doesNotMatch(run.salida, /RESULTADO DE LA COMPUERTA/, "a part does not judge");
+    }
+    return { runs, joined: await correr(repo, { cuerpo, env, extra: ["--juntar", folder] }) };
+  }
+
+  it("a red PR gives the same reasons, and no unit runs twice", async () => {
+    const repo = armarPr((r) => {
+      escribir(
+        r,
+        "packages/uno/src/suma.ts",
+        "export const suma = (a: number, b: number): number => a - b;\n",
+      );
+      escribir(
+        r,
+        "packages/uno/src/resta.test.ts",
+        'import { expect, it } from "vitest";\n\nit("otra", () => {\n  expect(1).toBe(1);\n});\n',
+      );
+      escribir(
+        r,
+        "scripts/hola.test.mjs",
+        'import assert from "node:assert/strict";\nimport { test } from "node:test";\n\ntest("chao", () => {\n  assert.equal(1, 2);\n});\n',
+      );
+    });
+    const [whole, { runs, joined }] = await Promise.all([correr(repo), inParts(repo, null)]);
+    assert.equal(whole.codigo, 1, contar(whole));
+    assert.equal(joined.codigo, 1, contar(joined));
+    assert.deepEqual(summary(joined.salida), summary(whole.salida));
+    const units = runs.flatMap((r) =>
+      r.salida.split("\n").filter((l) => /^ {2}\S.*: \d+ s$/.test(l)),
+    );
+    assert.ok(
+      units.some((l) => /packages\/uno 2\/3: /.test(l)),
+      "no slice was run",
+    );
+    const names = units.map((l) => l.replace(/: \d+ s$/, ""));
+    // Each package appears once in the list and once in P or A; each slice, once per phase.
+    for (const name of new Set(names)) {
+      assert.ok(names.filter((n) => n === name).length <= 3, `${name} ran too many times`);
+    }
+  });
+
+  it("a green PR is green", async () => {
+    const repo = armarPr((r) => escribir(r, "LEEME.md", "hola\n"));
+    const [whole, { joined }] = await Promise.all([correr(repo), inParts(repo, null)]);
+    assert.equal(whole.codigo, 0, contar(whole));
+    assert.equal(joined.codigo, 0, contar(joined));
+    assert.deepEqual(summary(joined.salida), summary(whole.salida));
+  });
+
+  it("without the results of one part it is not green", async () => {
+    const repo = armarPr((r) => escribir(r, "LEEME.md", "hola\n"));
+    const { joined } = await inParts(repo, null, { missing: 2 });
+    assert.equal(joined.codigo, 2, contar(joined));
+    assert.match(joined.salida, /Ninguna parte dejó el resultado de/);
+    assert.doesNotMatch(joined.salida, /RESULTADO DE LA COMPUERTA: VERDE/);
+  });
+});

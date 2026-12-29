@@ -6,6 +6,7 @@
 //   node index.mjs --arbol <carpeta del PR ya juntado con main> --main <revisión de main>
 //                  [--pr <número> | --cuerpo <archivo>] [--declaracion <archivo>]
 //                  [--guardar-en <carpeta>]
+//                  [--parte k/n --dejar-en <carpeta> | --juntar <carpeta>]   (see reparto.mjs)
 //
 // Con un rojo, la salida de los paquetes de vitest y los archivos de node:test que cayeron en P, A, C
 // o con carga se copia a `--guardar-en` o, sin él, junto a `--cuerpo` (ADR 0206). Con todo verde no
@@ -13,7 +14,15 @@
 //
 // Sale con 0 si todo está en verde (con o sin cambios declarados) y con 1 si algo no se puede aceptar.
 // Con 3, si no pudo leer la descripción del PR: no juzgó nada (ADR 0139). Con 2, si no pudo correr.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -64,6 +73,13 @@ import {
 import { correrNode } from "./nodetest.mjs";
 import { pruebasSinJuzgar } from "./paquetes-nuevos.mjs";
 import { listarRecorridos } from "./recorridos.mjs";
+import {
+  createSplit,
+  FILES_TO_SLICE,
+  joinSlices,
+  weightOfList,
+  weightOfPackage,
+} from "./reparto.mjs";
 import { vigilarResiduos } from "./residuos.mjs";
 import { comprobarServicios, VARIABLE_LISTA } from "./servicios.mjs";
 
@@ -293,6 +309,9 @@ async function ejecutar() {
     `main ${main.slice(0, 7)}, punta ${punta.slice(0, 7)}: ${cambios.length} archivos cambiados`,
   );
 
+  // One machine or several (ADR 0301): it only changes where the long runs happen, never a rule.
+  const split = createSplit(opciones, { main, punta });
+
   fase("Reglas de texto");
   const texto = reglasDeTexto({ cwd: arbol, main, punta, cambios });
   rojos.push(...texto.rojos);
@@ -333,8 +352,68 @@ async function ejecutar() {
       rojos.push("No se encontró ningún paquete con pruebas de vitest: no se probó nada.");
     }
 
+    const testFiles = (carpeta) => {
+      const files = listar(carpeta).filter((f) => esArchivoDePrueba(f) && !esRecorrido(f));
+      return (paquete) => files.filter((f) => f.startsWith(`${paquete}/`)).length;
+    };
+    const filesInMain = testFiles(base);
+    const filesInHead = testFiles(cabeza);
+    /** Runs vitest on each package, whole or in slices, and returns one run per package. */
+    const runPackages = async (nombre, trabajos, filesOf, opcionesDeVitest) => {
+      const units = trabajos.map(({ paquete, archivos }) => {
+        const files = filesOf(paquete);
+        // Never more slices than files: vitest takes an empty slice as an error.
+        const slices =
+          archivos.length === 0 && files >= FILES_TO_SLICE ? Math.min(split.slices, files) : 1;
+        const peso =
+          archivos.length === 0
+            ? weightOfPackage(paquete, files) / slices
+            : 5 + archivos.length * 3;
+        return Array.from({ length: slices }, (_, i) => {
+          const tramo = slices === 1 ? null : `${i + 1}/${slices}`;
+          return {
+            clave: tramo === null ? paquete : `${paquete} ${tramo}`,
+            peso,
+            correr: () =>
+              correrVitest({ ...opcionesDeVitest, paquete, archivos, tramo, fase: nombre, env }),
+          };
+        });
+      });
+      const runs = await split.run(nombre, units.flat(), {
+        maximo: PARALELO,
+        empty: () => ({
+          pruebas: [],
+          archivosFallidos: [],
+          apagadas: [],
+          salidas: [],
+          problema: null,
+        }),
+      });
+      return units.map((slices) => joinSlices(runs.splice(0, slices.length)));
+    };
+    /** Runs node:test files, one unit each, and returns everything together. */
+    const runNodeFiles = async (nombre, { arbol: donde, archivos, carpetaSalida }) => {
+      const runs = await split.run(
+        nombre,
+        archivos.map((archivo) => ({
+          clave: archivo,
+          peso: 1 + statSync(join(donde, archivo)).size / 1500,
+          correr: () => correrNode({ arbol: donde, archivos: [archivo], env, carpetaSalida }),
+        })),
+        {
+          maximo: PARALELO,
+          empty: () => ({ pruebas: [], problemas: [], incompletas: [], archivos: [] }),
+        },
+      );
+      return {
+        pruebas: runs.flatMap((r) => r.pruebas),
+        problemas: runs.flatMap((r) => r.problemas),
+        archivos: runs.flatMap((r) => r.archivos),
+      };
+    };
+
     fase("Lint con la configuración de main");
-    {
+    if (!split.isPart) {
       const biome = ajuste("COMPUERTA_BIOME", join(arbol, "node_modules", ".bin", "biome"));
       if (existsSync(biome)) {
         const r = await correr(biome, ["check", "."], {
@@ -373,17 +452,23 @@ async function ejecutar() {
     const envDeLista = { ...env };
     delete envDeLista[VARIABLE_LISTA];
     const paquetesListados = paquetesMain.filter((p) => paquetesPunta.includes(p));
-    const listasMain = await enParalelo(
-      paquetesListados.map(
-        (paquete) => () =>
+    const listasMain = await split.run(
+      "lista",
+      paquetesListados.map((paquete) => ({
+        clave: paquete,
+        peso: weightOfList(filesInMain(paquete)),
+        correr: () =>
           listarVitest({
             arbol: arbolC,
             paquete,
             carpetaSalida: join(tmp, "listas"),
             env: envDeLista,
           }),
-      ),
-      PARALELO,
+      })),
+      {
+        maximo: PARALELO,
+        empty: () => ({ ids: new Set(), problema: null, archivosFallidos: [] }),
+      },
     );
     const idsMain = new Set();
     // Las pruebas de main de cada paquete, de su propia lista (no del prefijo de una ruta).
@@ -412,7 +497,9 @@ async function ejecutar() {
         );
       }
     });
-    const recorridosDeMain = await listarRecorridos(arbolC, envDeLista);
+    const recorridosDeMain = split.isPart
+      ? { ids: null, problema: null }
+      : await listarRecorridos(arbolC, envDeLista);
     if (recorridosDeMain.problema) {
       rojos.push(
         `Los recorridos de main no se pueden listar en main mismo: ${recorridosDeMain.problema}`,
@@ -425,11 +512,11 @@ async function ejecutar() {
     // P: todas las pruebas del PR, con las reglas de la compuerta.
     fase("P: las pruebas del PR con las reglas de la compuerta");
     const salidaP = join(tmp, "salida-p");
-    const corridasP = await enParalelo(
-      paquetesPunta.map(
-        (paquete) => () => correrVitest({ arbol, paquete, carpetaSalida: salidaP, env }),
-      ),
-      PARALELO,
+    const corridasP = await runPackages(
+      "P",
+      paquetesPunta.map((paquete) => ({ paquete, archivos: [] })),
+      filesInHead,
+      { arbol, carpetaSalida: salidaP },
     );
     const pruebasP = [];
     // Las pruebas de main de un paquete que no terminó en P no corrieron: no están desaparecidas.
@@ -547,23 +634,13 @@ async function ejecutar() {
         trabajosA.push({ paquete, archivos: [...porPaquete.get(paquete)] });
     }
     const salidaA = join(tmp, "salida-a");
-    const corridasA = await enParalelo(
-      trabajosA.map(
-        (t) => () =>
-          correrVitest({
-            arbol: arbolA,
-            paquete: t.paquete,
-            archivos: t.archivos,
-            // Que una prueba tenga aserciones lo exige P sobre las pruebas del PR; aquí se mira la
-            // conducta de las de main, y una de main sin aserción (de antes de la compuerta) no es de este PR.
-            exigirAserciones: false,
-            fase: "A",
-            carpetaSalida: salidaA,
-            env,
-          }),
-      ),
-      PARALELO,
-    );
+    const corridasA = await runPackages("A", trabajosA, filesInMain, {
+      arbol: arbolA,
+      // Que una prueba tenga aserciones lo exige P sobre las pruebas del PR; aquí se mira la
+      // conducta de las de main, y una de main sin aserción (de antes de la compuerta) no es de este PR.
+      exigirAserciones: false,
+      carpetaSalida: salidaA,
+    });
     const fallanA = [];
     const saltadasA = [];
     corridasA.forEach((corrida, i) => {
@@ -653,10 +730,9 @@ async function ejecutar() {
       pruebas: pruebasNodeP,
       problemas: problemasNodeP,
       archivos: archivosNodeP,
-    } = await correrNode({
+    } = await runNodeFiles("node-P", {
       arbol,
       archivos: nodePunta,
-      env,
       carpetaSalida: join(tmp, "salida-node-p"),
     });
     anotarCaidasNode("P", archivosNodeP);
@@ -674,10 +750,9 @@ async function ejecutar() {
         pruebas: pruebasNodeA,
         problemas,
         archivos: archivosNodeA,
-      } = await correrNode({
+      } = await runNodeFiles("node-A", {
         arbol: arbolA,
         archivos: [...nodeCambiadas].filter((r) => existsSync(join(arbolA, r))),
-        env,
         carpetaSalida: join(tmp, "salida-node-a"),
       });
       anotarCaidasNode("A", archivosNodeA);
@@ -705,6 +780,12 @@ async function ejecutar() {
       );
     }
     informe.push(`node:test: ${pruebasNodeP.length} pruebas del PR`);
+
+    // A part has already left what it ran; whoever joins the parts judges it.
+    if (split.isPart) {
+      fase("Parte terminada: sus resultados se juzgan al juntarlas");
+      return 0;
+    }
 
     // Recorridos
     fase("Recorridos (lista, sin correrlos)");

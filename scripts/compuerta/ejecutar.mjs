@@ -453,10 +453,13 @@ export async function correrVitest({
   exigirAserciones = true,
   fase = "P",
   conLugar = false,
+  tramo = null,
   limiteMs = LIMITE_POR_PAQUETE_MS,
 }) {
   mkdirSync(carpetaSalida, { recursive: true });
-  const nombre = `${paquete.replaceAll("/", "_")}-${archivos.length}`;
+  // `tramo` (`2/5`): only that slice of the files of the package, split by vitest itself (ADR 0301).
+  const deTramo = tramo === null ? "" : `-${tramo.replace("/", "de")}`;
+  const nombre = `${paquete.replaceAll("/", "_")}-${archivos.length}${deTramo}`;
   const json = join(carpetaSalida, `${nombre}.json`);
   const reporte = join(carpetaSalida, `${nombre}.reporte`);
   // La salida cruda de vitest queda junto a su informe: si el paquete cae, se guarda con él (ADR 0206).
@@ -478,6 +481,7 @@ export async function correrVitest({
       "--allowOnly=false",
       "--retry=0",
       ...(conLugar ? ["--includeTaskLocation"] : []),
+      ...(tramo === null ? [] : [`--shard=${tramo}`]),
       ...archivos,
     ],
     {

@@ -30,6 +30,8 @@ const VARIABLES = Object.values(SERVICIOS).flat();
 function trabajosDeCi() {
   const lineas = readFileSync(join(RAIZ, ".github/workflows/ci.yml"), "utf8").split("\n");
   const trabajos = [];
+  // `env: &name` names a block and `env: *name` uses it again (ADR 0301).
+  const named = new Map();
   let trabajo;
   let enEnv = false;
   for (const linea of lineas.slice(lineas.indexOf("jobs:") + 1)) {
@@ -42,7 +44,12 @@ function trabajosDeCi() {
     }
     if (trabajo === undefined) continue;
     trabajo.texto += `${linea}\n`;
-    if (/^ {4}\S/.test(linea)) enEnv = linea === "    env:";
+    if (/^ {4}\S/.test(linea)) {
+      const block = /^ {4}env:(?: ([&*])([\w-]+))?$/.exec(linea);
+      enEnv = block !== null && block[1] !== "*";
+      if (block?.[1] === "&") named.set(block[2], trabajo.env);
+      if (block?.[1] === "*") trabajo.env = named.get(block[2]);
+    }
     const variable = enEnv ? /^ {6}(\w+): (.+)$/.exec(linea) : null;
     if (variable !== null) trabajo.env[variable[1]] = variable[2].replace(/^"(.*)"$/, "$1");
   }
@@ -57,16 +64,21 @@ describe("los servicios de las pruebas se llaman igual en todas partes", () => {
     assert.deepEqual(SERVICIOS.pg17, [...PG17_TEST_VARIABLES]);
   });
 
-  it("el trabajo de ci.yml que corre la compuerta los exige todos y da sus variables", () => {
-    const conCompuerta = trabajosDeCi().filter((t) => t.texto.includes("lanzador.sh"));
-    assert.equal(conCompuerta.length, 1, "no encontré en ci.yml el trabajo que corre la compuerta");
-    const [{ env }] = conCompuerta;
-    assert.deepEqual([...listaExigida(env)].sort(), NOMBRES);
+  it("los trabajos de ci.yml que corren las pruebas los exigen todos y dan sus variables", () => {
+    const conPruebas = trabajosDeCi().filter((t) => /lanzador\.sh|matrix\.command/.test(t.texto));
     assert.deepEqual(
-      VARIABLES.filter((variable) => (env[variable] ?? "") === ""),
-      [],
-      "a ese trabajo le faltan estas variables",
+      conPruebas.map((t) => t.nombre),
+      ["suite", "gate-part", "gate"],
+      "no encontré en ci.yml los trabajos que corren las pruebas",
     );
+    for (const { nombre, env } of conPruebas) {
+      assert.deepEqual([...listaExigida(env)].sort(), NOMBRES, nombre);
+      assert.deepEqual(
+        VARIABLES.filter((variable) => (env[variable] ?? "") === ""),
+        [],
+        `al trabajo ${nombre} le faltan estas variables`,
+      );
+    }
   });
 
   it("ningún otro trabajo de ci.yml exige un servicio que no existe", () => {
