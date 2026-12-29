@@ -37,6 +37,9 @@ in full view during half a second.
   place and does not travel: a virtual list measures where its rows are.
 - **A chart is drawn once,** with the room for the value at the end of its lines already in it. This
   holds for every chart, also outside the viewer.
+- **A line is never left without its point.** The one that leads stays until the library brings the
+  real one. A new size, another theme or other data take it away sooner, and then the real one comes
+  at once.
 
 ## Consequences
 

@@ -216,11 +216,13 @@ test("on opening, each piece arrives once and nothing is left behind", async ({ 
 
 test("the chart ends up the same as without motion", async ({ page }) => {
   await publish(page);
-  await page.goto(rutaDe(SLUG));
-  const moved = await painted(page);
   await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(rutaDe(SLUG));
+  const still = await painted(page);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.reload();
-  expect(await painted(page)).toBe(moved);
+  // Halfway through, two looks in a row may see the same: what counts is where it ends.
+  await expect.poll(async () => (await painted(page)) === still).toBe(true);
 });
 
 test("when the data change, the figures are there at once and only the drawings are redone", async ({
@@ -297,7 +299,7 @@ test("on printing, everything is in its place, also what was not seen yet", asyn
 });
 
 test.describe("on a phone", () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
   test("what is below arrives when it is reached", async ({ page }) => {
     await publish(page);

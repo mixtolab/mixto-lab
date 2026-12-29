@@ -23,6 +23,7 @@ describe("which lines have one", () => {
       count: () => points.length / 2,
       getLayout: () => points,
       getItemVisual: () => ({ fill: "main" }),
+      eachItemGraphicEl: () => undefined,
     }),
   });
   const tipsOf = (...all: ReturnType<typeof series>[]) =>

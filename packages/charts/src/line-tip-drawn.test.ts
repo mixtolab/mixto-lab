@@ -31,6 +31,8 @@ interface Piece {
   ignore: boolean;
   shape: { x: number; width: number; points?: ArrayLike<number> };
   __clipPaths?: Piece[];
+  /** How the piece goes on the drawing: its size first, its place last. */
+  getComputedTransform(): readonly number[] | null;
 }
 
 function open(drawn: ChartOption) {
@@ -56,23 +58,38 @@ function open(drawn: ChartOption) {
   const points = () => [
     ...Array.from(pieces().find((one) => one.type === "ec-polyline")?.shape.points ?? []),
   ];
+  /** The points of the line that are seen at its end, this layer's and the library's. */
+  const ends = () => {
+    const last = Math.max(...points().filter((_, index) => index % 2 === 0));
+    return pieces().filter((one) => {
+      const [size = 1, , , , x = Number.NaN] = one.getComputedTransform() ?? [];
+      const point = one.type === "circle" || one.type === "path";
+      return point && !one.ignore && size > 0.1 && Math.abs(x - last) < 3;
+    });
+  };
   const at = (ms: number) => {
     vi.setSystemTime(START + ms);
     chart.getZr().animation.update(true);
     chart.getZr().flush();
   };
-  return { chart, handle, tips, edge, points, at };
+  return { chart, handle, tips, edge, points, ends, at };
 }
 
 let draws = 0;
-use((registers) =>
+let asOnAPage = false;
+use((registers) => {
   registers.registerPostUpdate(() => {
     draws += 1;
-  }),
-);
+  });
+  // Without a page the library brings its points in at once. On a page they wait for their turn.
+  registers.registerProcessor((model) => {
+    if (asOnAPage) Object.assign(model, { ssr: false });
+  });
+});
 
 const START = 1_000_000;
 beforeEach(() => {
+  asOnAPage = false;
   vi.useFakeTimers({ now: START });
 });
 afterEach(() => {
@@ -146,6 +163,35 @@ describe("a line drawn at the pace of whoever shows it", () => {
     for (let ms = 820; ms <= 2200; ms += 20) at(ms);
     expect(tips()).toHaveLength(0);
     chart.dispose();
+  });
+
+  // The library brings the real point in later than the line: whatever takes this one away before
+  // that has to bring the real one, or the line is left without any.
+  it.each<[string, (chart: ReturnType<typeof open>) => void]>([
+    [
+      "a new size",
+      ({ chart, handle }) => {
+        // Without a page there is no box to measure.
+        const resize = chart.resize.bind(chart);
+        vi.spyOn(chart, "resize").mockImplementation(() =>
+          resize({ width: 640, height: SVG_SURFACE.height }),
+        );
+        handle.resize();
+      },
+    ],
+    ["another theme", ({ handle }) => handle.setTheme(chartTheme(factoryTheme, "dark"))],
+    ["other data", ({ handle }) => handle.setOption(option(line([1, 2, 3, 4, 5])))],
+  ])("has its point at the end after %s, also before the real one was due", (_, change) => {
+    asOnAPage = true;
+    const opened = open(option(line([3, 8, 5, 9, 7])));
+    for (let ms = 0; ms <= 600; ms += 20) opened.at(ms);
+    expect(opened.ends()).toHaveLength(1);
+    change(opened);
+    opened.at(620);
+    expect(opened.ends()).toHaveLength(1);
+    for (let ms = 640; ms <= 2200; ms += 20) opened.at(ms);
+    expect(opened.ends()).toHaveLength(1);
+    opened.chart.dispose();
   });
 
   it("leaves nothing of its own when the data change halfway", () => {

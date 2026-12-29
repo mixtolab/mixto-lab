@@ -10,6 +10,11 @@ import { cssEasing, type Drawing, dot } from "./lib";
 /** The look of a point, as the library keeps it. */
 export type PointLook = Readonly<Record<string, unknown>>;
 
+/** A point of the library: it waits for its turn at size zero and then grows. */
+export interface MovingPoint {
+  stopAnimation(scope: undefined, atItsEnd: boolean): unknown;
+}
+
 /** What is used of the library's model. */
 export interface LineTipModels {
   eachSeriesByType(
@@ -24,6 +29,7 @@ export interface LineTipModels {
         /** Where each point fell: x and y, one after the other. */
         getLayout(key: "points"): ArrayLike<number> | undefined;
         getItemVisual(index: number, key: "style"): PointLook;
+        eachItemGraphicEl(each: (point: MovingPoint) => void): void;
       };
     }) => void,
   ): void;
@@ -76,6 +82,16 @@ export function lineTips(models: LineTipModels): LineTip[] {
     }
   });
   return tips;
+}
+
+/**
+ * Brings the library's own points at once. It brings each one in later than the line passes by it:
+ * whoever takes away the point of the tip before that would leave the line without any.
+ */
+export function bringPoints(models: LineTipModels): void {
+  models.eachSeriesByType("line", (series) =>
+    series.getData().eachItemGraphicEl((point) => point.stopAnimation(undefined, true)),
+  );
 }
 
 const BOUNCE_MS = 320;

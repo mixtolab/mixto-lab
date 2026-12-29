@@ -7,7 +7,7 @@ import { categoryLabels } from "./category-labels";
 import { type EndLabels, endLabels } from "./end-labels";
 import { chartAfterFonts, type FontFaceLike } from "./fonts";
 import { drawingOf, init, textWidth } from "./lib";
-import { type LineTipModels, leadLines, lineTips } from "./line-tip";
+import { bringPoints, type LineTipModels, leadLines, lineTips } from "./line-tip";
 import { type ChartOption, type DrawMotion, drawableOption } from "./option";
 import { type ChartPick, listenPicks } from "./pick";
 import { sameOption, snapshot } from "./same-option";
@@ -81,7 +81,9 @@ export function openChart(
   let theme = settings.theme;
   /** The lines are still being drawn: a point goes at their tip, without its value beside it. */
   let leading = typeof settings.motion === "object";
-  let clearTips = () => {};
+  let clearTips: (() => void) | null = null;
+  // The library hands its model to its own extensions, but not in its types.
+  const models = () => (chart as unknown as { getModel(): LineTipModels }).getModel();
   const measured = (text: string) => textWidth(text, `${font.size}px ${font.family}`);
   const roomForEnds = () =>
     endLabels(shown, { width: chart.getWidth(), margin: theme.space, widthOf: measured });
@@ -111,16 +113,17 @@ export function openChart(
   draw();
   const settle = () => {
     leading = false;
+    if (!clearTips) return;
     clearTips();
-    clearTips = () => undefined;
+    clearTips = null;
+    bringPoints(models());
   };
   const arrived = () => {
     leading = false;
     fitLabels();
   };
   if (typeof settings.motion === "object") {
-    // The library hands its model to its own extensions, but not in its types.
-    const tips = lineTips((chart as unknown as { getModel(): LineTipModels }).getModel());
+    const tips = lineTips(models());
     if (tips.length > 0) clearTips = leadLines(drawingOf(chart), tips, settings.motion, arrived);
     else arrived();
   }
@@ -146,7 +149,7 @@ export function openChart(
     },
     resize() {
       // Whoever watches the box tells its size on starting, when nothing changed yet.
-      if (leading && element?.clientWidth === chart.getWidth()) {
+      if (clearTips && element?.clientWidth === chart.getWidth()) {
         if (element.clientHeight === chart.getHeight()) return;
       }
       settle();
