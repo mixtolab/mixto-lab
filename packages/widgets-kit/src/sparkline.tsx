@@ -34,7 +34,7 @@ export function Sparkline({
   return (
     <figure className={`relative m-0 ${className}`}>
       {/* The drawing fills the box without giving it height, or the SVG would ask to be square. */}
-      <div className="absolute inset-0.5">
+      <div data-enter="line" className="absolute inset-0.5">
         <svg
           role="img"
           aria-label={summary}

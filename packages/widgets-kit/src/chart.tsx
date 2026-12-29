@@ -31,8 +31,9 @@ import {
   tolerantFormatter,
 } from "@mixto/core/format";
 import type { WidgetFormat } from "@mixto/widgets";
-import { type RefObject, useEffect, useMemo, useRef } from "react";
+import { type RefObject, useContext, useEffect, useMemo, useRef } from "react";
 import { useChartTheme } from "./chart-theme";
+import { ENTRANCE_EASING, EntranceContext } from "./entrance";
 
 /**
  * The environment with which a chart writes its values: that of the workspace and the day its week starts.
@@ -134,24 +135,32 @@ export function ChartCanvas({
   const latest = useRef<CanvasLatest>({ theme, option, onPick });
   latest.current = { theme, option, onPick };
   const listening = onPick !== undefined;
+  const entrance = useContext(EntranceContext);
 
   useEffect(() => {
     const element = box.current;
     if (!element) return;
-    const motion = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const chart = createChart(
-      element,
-      canvasSettings(latest, { values, language, motion }, listening),
-    );
-    handle.current = chart;
-    const sized = new ResizeObserver(() => chart.resize());
-    sized.observe(element);
-    return () => {
-      sized.disconnect();
-      handle.current = null;
-      chart.dispose();
+    const moving = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const sized = new ResizeObserver(() => handle.current?.resize());
+    const draw = (motion: ChartSettings["motion"]) => {
+      handle.current = createChart(
+        element,
+        canvasSettings(latest, { values, language, motion }, listening),
+      );
+      sized.observe(element);
     };
-  }, [language, values, listening]);
+    // In a cell of the viewer it is drawn when it is seen, at the pace of the rest (ADR 0302).
+    const forget = entrance?.whenSeen((duration) =>
+      draw(moving && { duration, easing: ENTRANCE_EASING }),
+    );
+    if (!entrance) draw(moving);
+    return () => {
+      forget?.();
+      sized.disconnect();
+      handle.current?.dispose();
+      handle.current = null;
+    };
+  }, [language, values, listening, entrance]);
 
   useEffect(() => handle.current?.setTheme(theme), [theme]);
   useEffect(() => handle.current?.setOption(option), [option]);

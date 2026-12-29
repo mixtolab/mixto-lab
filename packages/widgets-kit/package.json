@@ -20,6 +20,8 @@
     "./control": "./src/control.ts",
     "./control-text": "./src/control-text.ts",
     "./delta": "./src/delta.tsx",
+    "./entrance": "./src/entrance.ts",
+    "./entrance-stage": "./src/entrance-stage.tsx",
     "./figure": "./src/figure.tsx",
     "./filter-chip": "./src/filter-chip.tsx",
     "./legend": "./src/legend.tsx",

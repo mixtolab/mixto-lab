@@ -1,0 +1,318 @@
+/**
+ * The content of a cell arrives (ADR 0302): the figures count, the line is uncovered, the bars grow
+ * and the rows come one after the other. Once on opening, in part when the data change, never for
+ * whoever asked for less motion, and without leaving anything behind.
+ *
+ * What the page does is noted by the page itself, from before it loads: looking at it from outside,
+ * in the middle of a movement, would depend on how fast the machine is.
+ */
+import es from "../messages/es.json" with { type: "json" };
+import { resetInstallation } from "./db";
+import { expect, type Page, test } from "./fixtures";
+import { prepararSeries } from "./series";
+import { celda, crearPagina, rutaDe } from "./visor";
+
+const SLUG = "arrives";
+const box = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
+const sum = (name: string) => ({ name, agg: "sum", field: name });
+const filters = [{ field: "costo", op: "gte", value: { kind: "variable", name: "least" } }];
+
+const widget = (
+  id: string,
+  type: string,
+  title: string,
+  at: ReturnType<typeof box>,
+  options: object,
+  shape: object,
+  slots: object,
+) => ({
+  id,
+  type,
+  typeVersion: 1,
+  title,
+  // On a phone, what goes on the right goes below.
+  layout: { phone: box(0, at.x > 0 ? at.y + at.h : at.y, 12, at.h), tablet: at, desktop: at },
+  options,
+  data: { dataset: "ventas", params: {}, shape: { ...shape, filters }, slots },
+});
+
+const total = (id: string, title: string, y: number) =>
+  widget(
+    id,
+    "kpi-card",
+    title,
+    box(0, y, 12, 2),
+    {},
+    { measures: [sum("costo")] },
+    {
+      value: ["costo"],
+    },
+  );
+
+const WIDGETS = [
+  widget(
+    "totals",
+    "kpi-row",
+    "Totals",
+    box(0, 0, 12, 1),
+    { indicators: [{ label: "Sales" }, { label: "Cost" }] },
+    { measures: [sum("venta"), sum("costo")] },
+    { values: ["venta", "costo"] },
+  ),
+  widget(
+    "line",
+    "line-chart",
+    "By day",
+    box(0, 1, 6, 3),
+    { names: ["Cost"] },
+    {
+      groupBy: ["dia"],
+      measures: [sum("costo")],
+      sort: [{ field: "dia", direction: "asc" }],
+    },
+    { axis: ["dia"], values: ["costo"] },
+  ),
+  widget(
+    "best",
+    "ranking-list",
+    "By region",
+    box(6, 1, 6, 3),
+    {},
+    {
+      groupBy: ["region"],
+      measures: [sum("costo")],
+      sort: [{ field: "costo", direction: "desc" }],
+    },
+    { label: ["region"], value: ["costo"] },
+  ),
+  total("middle", "Further down", 7),
+  total("far", "At the end", 20),
+];
+
+interface Noted {
+  /** Each movement that was asked for: in which cell, of what and for how long. */
+  readonly moves: { cell: string; what: string; ms: number }[];
+  /** What each figure said on its way, with what the page had written in it at that moment. */
+  readonly said: { cell: string; text: string; written: string }[];
+}
+
+/** The page notes what moves. */
+async function note(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const noted: Noted = { moves: [], said: [] };
+    Reflect.set(window, "__noted", noted);
+    const cellOf = (one: Element) =>
+      one.closest("[data-mx-cell]")?.getAttribute("data-mx-cell") ?? "";
+    const { animate } = Element.prototype;
+    Element.prototype.animate = function (frames, options) {
+      const cell = cellOf(this);
+      if (cell !== "" && typeof options === "object") {
+        const what = this.getAttribute("data-enter") ?? "content";
+        noted.moves.push({ cell, what, ms: Number(options.duration) });
+      }
+      return animate.call(this, frames, options);
+    };
+    new MutationObserver((changes) => {
+      for (const { target } of changes) {
+        const text = (target as HTMLElement).dataset.counting;
+        if (text === undefined) continue;
+        noted.said.push({
+          cell: cellOf(target as Element),
+          text,
+          written: target.textContent ?? "",
+        });
+      }
+    }).observe(document, { subtree: true, attributeFilter: ["data-counting"] });
+  });
+}
+
+const noted = (page: Page) => page.evaluate(() => Reflect.get(window, "__noted") as Noted);
+
+const forget = (page: Page) =>
+  page.evaluate(() => {
+    const all = Reflect.get(window, "__noted") as Noted;
+    all.moves.length = 0;
+    all.said.length = 0;
+  });
+
+/** Nothing moves any more, and nothing is left of having moved. */
+async function atRest(page: Page): Promise<void> {
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const moving = document
+          .getAnimations()
+          .filter(({ effect }) => {
+            const { target } = effect as KeyframeEffect;
+            return target?.closest("[data-mx-cell]") && !target.closest("[role=status]");
+          })
+          .filter(({ playState }) => playState === "running").length;
+        return moving + document.querySelectorAll("[data-counting]").length;
+      }),
+    )
+    .toBe(0);
+  expect(await page.locator("[data-mx-cell] [data-enter][style]").count()).toBe(0);
+}
+
+/** What is painted in the chart, once it stops changing. */
+async function painted(page: Page): Promise<string> {
+  const canvas = celda(page, "By day").locator("canvas").first();
+  let last = "";
+  await expect
+    .poll(async () => {
+      const now = await canvas.evaluate((one) => (one as HTMLCanvasElement).toDataURL());
+      const same = now === last;
+      last = now;
+      return same;
+    })
+    .toBe(true);
+  return last;
+}
+
+const whats = ({ moves }: Noted, cell: string) =>
+  [...new Set(moves.filter((one) => one.cell === cell).map(({ what }) => what))].sort();
+
+async function publish(page: Page): Promise<void> {
+  const dataset = await prepararSeries(page);
+  await crearPagina(page, dataset, SLUG, WIDGETS, true, {
+    least: { type: "number", label: "Least", default: 0 },
+  });
+}
+
+test.use({ viewport: { width: 1280, height: 800 } });
+
+test.beforeEach(async () => {
+  await resetInstallation();
+});
+
+test("on opening, each piece arrives once and nothing is left behind", async ({ page }) => {
+  await publish(page);
+  await note(page);
+  await page.goto(rutaDe(SLUG));
+  await expect(celda(page, "By region").getByRole("listitem")).toHaveCount(3);
+  await atRest(page);
+
+  const first = await noted(page);
+  expect(whats(first, "totals")).toEqual(["column"]);
+  expect(whats(first, "best")).toEqual(["bar", "row"]);
+  expect(first.moves.filter(({ cell, what }) => cell === "best" && what === "row")).toHaveLength(3);
+  expect(whats(first, "line")).toEqual(["content"]);
+
+  // The figures go up, and while they do the page already has the whole value written.
+  const sales = first.said.filter(({ cell }) => cell === "totals");
+  expect(sales.length).toBeGreaterThan(4);
+  const final = await celda(page, "Totals").getByRole("definition").allTextContents();
+  for (const { written } of sales) expect(final.join(" ")).toContain(written);
+  expect(new Set(sales.map(({ text }) => text)).size).toBeGreaterThan(2);
+
+  // Drawing again with the same data repeats nothing.
+  await forget(page);
+  await page.setViewportSize({ width: 1180, height: 800 });
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  expect(await noted(page)).toEqual({ moves: [], said: [] });
+});
+
+test("the chart ends up the same as without motion", async ({ page }) => {
+  await publish(page);
+  await page.goto(rutaDe(SLUG));
+  const moved = await painted(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.reload();
+  expect(await painted(page)).toBe(moved);
+});
+
+test("when the data change, the figures are there at once and only the drawings are redone", async ({
+  page,
+}) => {
+  await publish(page);
+  await note(page);
+  await page.goto(`${rutaDe(SLUG)}?v.least=9000`);
+  await expect(celda(page, "By region").getByRole("listitem")).toHaveCount(3);
+  await atRest(page);
+  const before = await celda(page, "Totals").textContent();
+  await forget(page);
+
+  await page.getByRole("button", { name: es.viewer.variables.reset, exact: true }).click();
+  await expect.poll(() => celda(page, "Totals").textContent()).not.toBe(before);
+  await expect(celda(page, "By region").getByRole("listitem")).toHaveCount(3);
+  await atRest(page);
+  const change = await noted(page);
+  // Only of what had already been seen: what comes into view now arrives as on opening.
+  expect(change.said.filter(({ cell }) => cell === "totals")).toEqual([]);
+  expect(whats(change, "totals")).toEqual([]);
+  expect(whats(change, "line")).toEqual([]);
+  expect(whats(change, "best")).toEqual(["bar", "row"]);
+});
+
+test("a cell further down waits to be seen", async ({ page }) => {
+  await publish(page);
+  await note(page);
+  await page.goto(rutaDe(SLUG));
+  await expect(celda(page, "By region").getByRole("listitem")).toHaveCount(3);
+  await atRest(page);
+  const far = celda(page, "At the end");
+  expect((await noted(page)).said.filter(({ cell }) => cell === "far")).toEqual([]);
+  await far.scrollIntoViewIfNeeded();
+  await expect
+    .poll(async () => (await noted(page)).said.filter(({ cell }) => cell === "far").length)
+    .toBeGreaterThan(2);
+  await atRest(page);
+
+  // Going back up and down does not play it again.
+  await forget(page);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await far.scrollIntoViewIfNeeded();
+  await expect(far.getByText("105")).toBeVisible();
+  expect(await noted(page)).toEqual({ moves: [], said: [] });
+});
+
+test("with reduced motion nothing travels, grows or counts", async ({ page }) => {
+  await publish(page);
+  await note(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(rutaDe(SLUG));
+  await expect(celda(page, "By region").getByRole("listitem")).toHaveCount(3);
+  await atRest(page);
+  const { moves, said } = await noted(page);
+  expect(said).toEqual([]);
+  expect(moves.length).toBeGreaterThan(0);
+  expect(moves.filter(({ ms }) => ms > 150)).toEqual([]);
+});
+
+test("on printing, everything is in its place, also what was not seen yet", async ({ page }) => {
+  await publish(page);
+  await page.goto(rutaDe(SLUG));
+  await expect(celda(page, "By region").getByRole("listitem")).toHaveCount(3);
+  const waiting = await page.evaluate(() => {
+    window.dispatchEvent(new Event("beforeprint"));
+    const moving = document.getAnimations().filter(({ effect, playState }) => {
+      const { target } = effect as KeyframeEffect;
+      return target?.closest("[data-mx-cell]") && playState !== "finished";
+    });
+    return moving.length + document.querySelectorAll("[data-counting]").length;
+  });
+  expect(waiting).toBe(0);
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("what is below arrives when it is reached", async ({ page }) => {
+    await publish(page);
+    await note(page);
+    await page.goto(rutaDe(SLUG));
+    await expect(celda(page, "Totals").getByRole("definition").first()).toBeVisible();
+    await atRest(page);
+    expect((await noted(page)).said.some(({ cell }) => cell === "totals")).toBe(true);
+    expect((await noted(page)).said.some(({ cell }) => cell === "middle")).toBe(false);
+    await celda(page, "Further down").scrollIntoViewIfNeeded();
+    await expect
+      .poll(async () => (await noted(page)).said.some(({ cell }) => cell === "middle"))
+      .toBe(true);
+    await atRest(page);
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(wide).toBe(390);
+  });
+});

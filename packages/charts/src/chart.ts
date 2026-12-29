@@ -4,10 +4,11 @@
 import type { ChartTheme } from "@mixto/core";
 import { roundStackEnds } from "./bar-shape";
 import { categoryLabels } from "./category-labels";
-import { endLabels } from "./end-labels";
+import { type EndLabels, endLabels } from "./end-labels";
 import { chartAfterFonts, type FontFaceLike } from "./fonts";
-import { init, textWidth } from "./lib";
-import { type ChartOption, drawableOption } from "./option";
+import { drawingOf, init, textWidth } from "./lib";
+import { type LineTipModels, leadLines, lineTips } from "./line-tip";
+import { type ChartOption, type DrawMotion, drawableOption } from "./option";
 import { type ChartPick, listenPicks } from "./pick";
 import { sameOption, snapshot } from "./same-option";
 import { chartStyle, declaredTones } from "./style";
@@ -21,8 +22,11 @@ export interface ChartSettings {
   language: ChartLanguage;
   /** How numbers and dates are written: the workspace's format function. */
   values: ChartValues;
-  /** False when the person asks for less motion: the chart is not animated. */
-  motion: boolean;
+  /**
+   * False when the person asks for less motion: the chart is not animated. With a pace, its first
+   * drawing follows it and a point leads each line (ADR 0302).
+   */
+  motion: boolean | DrawMotion;
   /**
    * Each click on a point with a declared row (`row`), or on a category of a chart with an axis
    * tooltip (`pick.ts`, ADR 0205). Without it, the chart does not listen to clicks.
@@ -42,6 +46,14 @@ export interface ChartHandle {
   resize(): void;
   dispose(): void;
 }
+
+/** The same room at the right, still without writing anything in it. */
+const withoutEnds = ({ grid, series }: EndLabels): EndLabels => ({
+  grid,
+  series: series.map(({ endLabel }) =>
+    endLabel === undefined ? {} : { endLabel: { ...endLabel, show: false } },
+  ),
+});
 
 /** The option as it is delivered to the library, with the tip of each stack of bars. */
 function finished(settings: ChartSettings, option: ChartOption, theme: ChartTheme) {
@@ -63,56 +75,86 @@ export function openChart(
   // The option is checked first: one that cannot be drawn does not leave a half chart on the page.
   const option = finished(settings, settings.option, settings.theme);
   const chart = init(element, chartStyle(settings.theme), { ...surface, locale });
-  chart.setOption(option);
   let drawn = settings.option;
   let shown = option;
   let { font } = settings.theme;
   let theme = settings.theme;
+  /** The lines are still being drawn: a point goes at their tip, without its value beside it. */
+  let leading = typeof settings.motion === "object";
+  let clearTips = () => {};
   const measured = (text: string) => textWidth(text, `${font.size}px ${font.family}`);
+  const roomForEnds = () =>
+    endLabels(shown, { width: chart.getWidth(), margin: theme.space, widthOf: measured });
   /**
    * How many names fit on the axis depends on the width and the font: it is adjusted on drawing, on
    * measuring again and on changing theme (which is also when the font arrives).
    */
   const fitLabels = () => {
     // The room for the values at the end of the lines comes first: it narrows the plot.
-    const ends = endLabels(shown, {
-      width: chart.getWidth(),
-      margin: theme.space,
-      widthOf: measured,
-    });
-    if (ends) chart.setOption(ends);
+    const ends = roomForEnds();
+    if (ends) chart.setOption(leading ? withoutEnds(ends) : ends);
     const labels = categoryLabels(shown, {
       positionOf: (index) => chart.convertToPixel({ xAxisIndex: 0 }, index),
       widthOf: measured,
     });
     if (labels) chart.setOption(labels);
   };
-  fitLabels();
+  /**
+   * Draws the whole option. If its lines write a value at their end it is only left with the
+   * library, and the room for that value draws both at once: drawn before, the plot would narrow in
+   * full view.
+   */
+  const draw = () => {
+    chart.setOption(shown, { notMerge: true, lazyUpdate: roomForEnds() !== null });
+    fitLabels();
+  };
+  draw();
+  const settle = () => {
+    leading = false;
+    clearTips();
+    clearTips = () => undefined;
+  };
+  const arrived = () => {
+    leading = false;
+    fitLabels();
+  };
+  if (typeof settings.motion === "object") {
+    // The library hands its model to its own extensions, but not in its types.
+    const tips = lineTips((chart as unknown as { getModel(): LineTipModels }).getModel());
+    if (tips.length > 0) clearTips = leadLines(drawingOf(chart), tips, settings.motion, arrived);
+    else arrived();
+  }
   if (settings.onPick) listenPicks(chart, () => drawn, settings.onPick);
   let current = snapshot(settings.option);
   const handle: ChartHandle = {
     setOption(next) {
       if (sameOption(current, next)) return;
+      settle();
       shown = finished(settings, next, theme);
-      chart.setOption(shown, { notMerge: true });
       current = snapshot(next);
       drawn = next;
-      fitLabels();
+      draw();
     },
     setTheme(next) {
       theme = next;
+      settle();
       chart.setTheme(chartStyle(theme));
       // The grays of a muted line and a target are part of the option, not of the library's theme.
       shown = finished(settings, drawn, theme);
-      chart.setOption(shown, { notMerge: true });
       font = theme.font;
-      fitLabels();
+      draw();
     },
     resize() {
+      // Whoever watches the box tells its size on starting, when nothing changed yet.
+      if (leading && element?.clientWidth === chart.getWidth()) {
+        if (element.clientHeight === chart.getHeight()) return;
+      }
+      settle();
       chart.resize();
       fitLabels();
     },
     dispose() {
+      settle();
       chart.dispose();
     },
   };

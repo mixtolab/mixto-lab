@@ -552,21 +552,39 @@ function checkDeclared(series: Series, path: string): void {
  */
 export const TOOLTIP_TRIGGER = "mousemove|click";
 
+/** How a chart is drawn the first time, when whoever shows it sets the pace (ADR 0302). */
+export interface DrawMotion {
+  /** In milliseconds. */
+  readonly duration: number;
+  /** A CSS `cubic-bezier(…)`. */
+  readonly easing: string;
+}
+
 /**
  * The option the library receives. The tooltip always goes as drawn text (`richText`): the HTML one
  * writes `style` attributes, which the app's content policy blocks.
  */
 export function drawableOption(
   option: ChartOption,
-  motion: boolean,
+  motion: boolean | DrawMotion,
   values: ChartValues,
   tones?: DeclaredTones,
 ): Record<string, unknown> {
   checkChartOption(option);
   const written = bindValues(option, values);
+  // In each series and not only in the whole option: a line brings a pace of its own from the
+  // library, which beats that of the option. Before what the series says, which may set its own.
+  const pace =
+    typeof motion === "object"
+      ? { animationDuration: motion.duration, animationEasing: motion.easing }
+      : {};
   const bound: Record<string, unknown> & { series: Record<string, unknown>[] } = {
+    ...pace,
     ...written,
-    series: (written.series as Record<string, unknown>[]).map((one) => drawDeclared(one, tones)),
+    series: (written.series as Record<string, unknown>[]).map((one) => ({
+      ...pace,
+      ...drawDeclared(one, tones),
+    })),
   };
   const tooltip = bound.tooltip as Record<string, unknown> | undefined;
   return {
