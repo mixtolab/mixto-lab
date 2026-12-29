@@ -1,0 +1,16 @@
+{
+  "name": "@mixto/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "The desktop app: a window with a whole Mixto Lab inside",
+  "type": "module",
+  "scripts": {
+    "runtime": "node scripts/prepare-runtime.mjs",
+    "app": "node scripts/build-app.mjs",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  }
+}
