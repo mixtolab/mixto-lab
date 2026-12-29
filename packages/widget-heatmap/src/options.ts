@@ -1,6 +1,6 @@
 /**
- * Las opciones del mapa de calor, leídas en el navegador sin Zod. Las listas y los límites son los
- * mismos que usa el esquema de `index.ts`; `options.test.ts` comprueba que los dos dan lo mismo.
+ * The heat map options, read in the browser without Zod. The lists and limits are the same ones the
+ * schema of `index.ts` uses; `options.test.ts` checks that both give the same.
  */
 import {
   choice,
@@ -12,19 +12,19 @@ import {
 } from "@mixto/widgets-kit/choices";
 import { intOf } from "@mixto/widgets-kit/parts";
 
-/** Desde dónde empieza la escala de color: el valor más bajo, o cero. */
+/** Where the color scale starts from: the lowest value, or zero. */
 export const SCALE_FROM = ["min", "zero"] as const;
 export type ScaleFrom = (typeof SCALE_FROM)[number];
 
-/** Cuántas columnas y filas se dibujan a lo más: las que siguen no se dibujan, y se dice. */
+/** How many columns and rows are drawn at most: those that follow are not drawn, and it is said. */
 export const MIN_SIDE = 2;
 export const MAX_COLUMNS = 60;
 export const MAX_ROWS = 40;
 
 export interface HeatmapOptions extends ValueForm {
-  /** El valor escrito dentro de cada celda. */
+  /** The value written inside each cell. */
   readonly showValues: boolean;
-  /** La escala de color, con su valor más bajo y más alto. */
+  /** The color scale, with its lowest and highest value. */
   readonly showScale: boolean;
   readonly scaleFrom: ScaleFrom;
   readonly maxColumns: number;
@@ -36,12 +36,15 @@ export const DEFAULT_OPTIONS: HeatmapOptions = {
   showValues: false,
   showScale: true,
   scaleFrom: "min",
-  // Un mes de días por las horas del día cabe entero.
+  // A month of days by the hours of the day fits whole.
   maxColumns: 31,
   maxRows: 24,
 };
 
-/** Las opciones que el visor entrega ya validadas, con su valor de fábrica si algo faltara. */
+/**
+ * The options the viewer delivers already validated, with their factory value if something were
+ * missing.
+ */
 export function readOptions(options: unknown): HeatmapOptions {
   return {
     ...formOf(options),

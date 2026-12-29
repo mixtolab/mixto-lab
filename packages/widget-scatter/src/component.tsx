@@ -15,8 +15,8 @@ import { readScatter } from "./model";
 import { QUADRANTS, type Quadrant, readOptions } from "./options";
 
 /**
- * El clic en un punto (ADR 0195 y 0205): emite solo su fila. Un punto son dos medidas, no una, y
- * ninguna de las dos es «lo elegido»: no manda el campo de x ni el de y.
+ * The click on a point (ADR 0195 and 0205): it emits only its row. A point is two measures, not
+ * one, and neither of the two is «what was chosen»: it sends neither the x field nor the y one.
  */
 export function scatterPicks(
   selection: PointSelection | null,
@@ -25,11 +25,12 @@ export function scatterPicks(
 }
 
 /**
- * La dispersión con cuadrantes (ADR 0193): un punto por fila con sus dos medidas, un color por
- * grupo y dos líneas que parten el dibujo en cuatro. Cada cuadrante puede llevar nombre, y debajo
- * se cuenta cuántos puntos caen en cada uno. Lo que no se dibuja (filas sin sus dos medidas,
- * puntos pasado el tope) se dice debajo. Los estados los dibuja el visor; todo texto sale de las
- * claves de idioma, todo número de la función de formato y todo color del tema (ADR 0173 y 0194).
+ * The scatter with quadrants (ADR 0193): one point per row with its two measures, one color per
+ * group and two lines that split the drawing in four. Each quadrant can carry a name, and below it
+ * is counted how many points fall in each one. What is not drawn (rows without their two measures,
+ * points past the cap) is said below. States are drawn by the viewer; every text comes from the
+ * language keys, every number from the format function and every color from the theme (ADR 0173 and
+ * 0194).
  */
 export default function Scatter({
   data,
@@ -106,8 +107,8 @@ export default function Scatter({
     );
   }, [model, write, groupNames, chosen]);
   const selection = pointSelection(interactions);
-  // El gráfico dice en su nombre accesible que se elige con un clic o un toque, no con el
-  // teclado (ADR 0205): el lector de pantalla lo lee al llegar.
+  // The chart says in its accessible name that it is chosen with a click or a tap, not with the
+  // keyboard (ADR 0205): the screen reader reads it on arriving.
   const chartLabel = (chart: string) => (selection ? shared("pickByPointer", { chart }) : chart);
   const onPick = scatterPicks(selection);
   if (!model || !option) return null;

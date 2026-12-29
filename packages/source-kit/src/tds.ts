@@ -1,10 +1,10 @@
 /**
- * El controlador de SQL Server (`tedious`), con el parche del repositorio
- * (`patches/tedious@20.6.0.patch`: `decimal` y `money` como texto exacto).
+ * The SQL Server driver (`tedious`), with the repository's patch (`patches/tedious@20.6.0.patch`:
+ * `decimal` and `money` as exact text).
  *
- * Vive aquí y no en el conector porque el parche se declara para todo el repositorio: si solo el
- * conector lo pidiera, borrar su carpeta dejaría el parche sin usar y `pnpm install` fallaría
- * (ADR 0095 y 0253).
+ * It lives here and not in the connector because the patch is declared for the whole repository: if
+ * only the connector asked for it, deleting its folder would leave the patch unused and
+ * `pnpm install` would fail (ADR 0095 and 0253).
  */
 export { Connection, Request, TYPES } from "tedious";
 export { connectInSequence } from "tedious/lib/connector.js";

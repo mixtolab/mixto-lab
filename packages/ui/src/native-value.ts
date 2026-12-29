@@ -1,22 +1,22 @@
 /**
- * Lo que comparten el selector y la fecha propios (ADR 0292): el control del navegador sigue en la
- * página, escondido a la vista, y es el que guarda el valor. Así un formulario lo envía con su
- * nombre, `required`, `min` y `max` los revisa el navegador, y `onChange` llega igual que antes.
- * Lo que se ve es un botón que abre un cuadro propio; al elegir, se escribe el valor en el control
- * escondido y se le avisa como lo haría el navegador.
+ * What our own picker and date share (ADR 0292): the browser control stays on the page, visually
+ * hidden, and is the one that keeps the value. That way a form sends it with its name, `required`,
+ * `min` and `max` are checked by the browser, and `onChange` arrives the same as before. What is
+ * seen is a button that opens our own box; on choosing, the value is written into the hidden
+ * control and it is notified as the browser would.
  */
 import { type RefObject, useCallback, useEffect, useState } from "react";
 
 /**
- * Escribe `value` en el control como lo haría quien lo usa, y avisa. El valor se pone con el
- * escritor del prototipo y no con `element.value = …`: React lleva la cuenta del último valor que
- * vio en cada campo, y solo así nota que cambió y llama a `onChange`.
+ * Writes `value` into the control as whoever uses it would, and notifies. The value is set with the
+ * prototype setter and not with `element.value = …`: React keeps track of the last value it saw in
+ * each field, and only this way notices it changed and calls `onChange`.
  */
 export function writeNative(element: HTMLInputElement | HTMLSelectElement, value: string): void {
   const prototype =
     element instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
   Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(element, value);
-  // Un `<select>` avisa con `change`; un campo, con `input` (y después `change`).
+  // A `<select>` notifies with `change`; a field, with `input` (and then `change`).
   if (!(element instanceof HTMLSelectElement)) {
     element.dispatchEvent(new Event("input", { bubbles: true }));
   }
@@ -24,17 +24,18 @@ export function writeNative(element: HTMLInputElement | HTMLSelectElement, value
 }
 
 /**
- * El valor que se muestra: el de `value` si el control es controlado, y si no el que tiene el
- * control escondido. Sigue sus cambios, también cuando el formulario se vacía (`reset`, que React
- * hace solo al terminar una acción de formulario).
+ * The value shown: that of `value` if the control is controlled, and if not the one the hidden
+ * control has. It follows its changes, also when the form is emptied (`reset`, which React does by
+ * itself on finishing a form action).
  */
 export function useNativeValue(
   ref: RefObject<HTMLInputElement | HTMLSelectElement | null>,
   controlled: string | undefined,
   initial: string,
   /**
-   * Lo que, si cambia, puede cambiar el valor del control sin que nadie elija: las opciones de un
-   * `<select>`. Si la elegida ya no está, el navegador pasa a otra y aquí se vuelve a leer.
+   * What, if it changes, can change the control's value without anyone choosing: the options of a
+   * `<select>`. If the chosen one is no longer there, the browser moves to another and here it is
+   * read again.
    */
   watch?: unknown,
 ): readonly [string, (value: string) => void] {
@@ -50,13 +51,14 @@ export function useNativeValue(
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
-    // El valor real puede no ser el que se supuso al dibujar (un `<select>` sin `defaultValue`
-    // elige su primera opción habilitada).
+    // The real value may not be the one assumed on drawing (a `<select>` without `defaultValue`
+    // chooses its first enabled option).
     read();
     element.addEventListener("change", read);
     const form = element.form;
-    // `reset` avisa antes de vaciar: el valor nuevo se lee en la tarea siguiente. No es un plazo:
-    // el navegador vacía el formulario en la misma tarea en que avisa, siempre antes de esa.
+    // `reset` notifies before emptying: the new value is read in the next task. It is not a
+    // deadline: the browser empties the form in the same task in which it notifies, always before
+    // that one.
     let pending: ReturnType<typeof setTimeout> | undefined;
     const onReset = () => {
       pending = setTimeout(read, 0);
@@ -74,7 +76,7 @@ export function useNativeValue(
       const element = ref.current;
       if (!element) return;
       writeNative(element, value);
-      // El controlado lo dice el que lo usa; el otro, el control escondido.
+      // The controlled one is said by whoever uses it; the other, by the hidden control.
       setOwn(element.value);
     },
     [ref],
@@ -83,10 +85,10 @@ export function useNativeValue(
 }
 
 /**
- * El control escondido no se alcanza con Tab, pero el navegador lo enfoca para señalar un campo
- * obligatorio vacío (después de avisar `invalid`), y el código también puede hacerlo. El foco pasa
- * siempre al botón que se ve, que es el que se usa: en el escondido, una flecha cambiaría el valor
- * sin que se vea dónde está el foco.
+ * The hidden control is not reached with Tab, but the browser focuses it to point out an empty
+ * required field (after notifying `invalid`), and code can do it too. Focus always moves to the
+ * visible button, which is the one used: in the hidden one, an arrow would change the value without
+ * seeing where focus is.
  */
 export function useFocusOnButton(
   ref: RefObject<HTMLInputElement | HTMLSelectElement | null>,
@@ -102,8 +104,8 @@ export function useFocusOnButton(
 }
 
 /**
- * El nombre del cuadro que abre un botón: el mismo que el del botón (su `aria-label` o sus
- * etiquetas `<label>`), y no su texto, que es el valor elegido.
+ * The name of the box a button opens: the same as that of the button (its `aria-label` or its
+ * `<label>` tags), and not its text, which is the chosen value.
  */
 export function popupName(
   button: HTMLButtonElement | null,
@@ -119,9 +121,9 @@ export function popupName(
 }
 
 /**
- * La clase del control escondido: no se ve ni se toca, pero sigue en su lugar (va justo antes de
- * su botón, sin ocupar espacio) y se puede enfocar desde el código, que es lo que el navegador
- * necesita para señalar un campo obligatorio vacío.
+ * The class of the hidden control: it is neither seen nor touched, but stays in its place (it goes
+ * right before its button, taking no space) and can be focused from code, which is what the browser
+ * needs to point out an empty required field.
  */
 export const hiddenNativeClass =
   "pointer-events-none absolute size-px appearance-none overflow-hidden opacity-0";

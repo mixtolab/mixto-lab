@@ -1,13 +1,13 @@
 /**
- * Los nombres más parecidos a uno que no existe: la pista que deja que un agente se corrija solo.
- * Compara sin mayúsculas, tildes ni separadores. La lista que se le pasa es la de lo que la persona
- * puede ver: una sugerencia no revela que algo existe.
+ * The names most similar to one that does not exist: the hint that lets an agent correct itself. It
+ * compares without case, accents or separators. The list passed to it is that of what the person
+ * can see: a suggestion does not reveal that something exists.
  */
 const MAX_NAME = 100;
-/** Cuántos candidatos se comparan. Los demás no se sugieren. */
+/** How many candidates are compared. The rest are not suggested. */
 const MAX_CANDIDATES = 2_000;
 const MAX_SUGGESTIONS = 5;
-/** Bajo este largo, estar contenido en otro nombre no dice nada. */
+/** Below this length, being contained in another name says nothing. */
 const MIN_CONTAINED = 3;
 
 const plain = (name: string): string =>
@@ -17,17 +17,18 @@ const plain = (name: string): string =>
     .replace(/[\p{M}\s_.-]/gu, "")
     .toLowerCase();
 
-/** Cuántas letras puede haber de diferencia, por largos que sean los nombres. */
+/** How many letters of difference there can be, however long the names are. */
 const MAX_CHANGES = 8;
 
-/** Lo que costó comparar: casillas llenadas. Con ella se prueba que el trabajo tiene tope. */
+/** What comparing cost: cells filled. With it, it is tested that the work has a cap. */
 export interface NameWork {
   steps: number;
 }
 
 /**
- * Cuántos cambios de una letra (quitar, poner, cambiar) hay de un texto al otro, o nulo si son más
- * que `most`. Llena solo la franja donde puede haber una respuesta y se detiene al pasarse.
+ * How many one-letter changes (remove, put, change) there are from one text to the other, or null
+ * if they are more than `most`. It only fills the band where there can be an answer and stops on
+ * going past.
  */
 function distance(a: string, b: string, most: number, work: NameWork): number | null {
   if (Math.abs(a.length - b.length) > most) return null;
@@ -63,8 +64,8 @@ export function closestNames(
     const other = plain(name);
     if (other === "") continue;
     const longest = Math.max(target.length, other.length);
-    // Uno que contiene al otro también sirve: «ventas» por «ventas_diarias». Lo que los separa es
-    // justo lo que le sobra al más largo.
+    // One that contains the other also serves: "ventas" for "ventas_diarias". What separates them
+    // is exactly what the longer one has left over.
     const contains =
       Math.min(target.length, other.length) >= MIN_CONTAINED &&
       (other.includes(target) || target.includes(other));

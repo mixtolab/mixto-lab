@@ -6,16 +6,16 @@ import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo } from "react";
 import { readOptions } from "./options";
 
-/** Con qué forma se escribe el lugar de un renglón y la cuenta de los que no se muestran: un entero. */
+/** With which shape the place of a line and the count of those not shown are written: an integer. */
 const COUNT: WidgetColumn = { name: "", type: "integer", role: null };
 
 /**
- * La lista de ranking (ADR 0191). Cada fila del resultado es un renglón, en el orden en que
- * llega: el lugar, el nombre (que se parte en renglones, nunca se corta), el valor y, debajo, la
- * barra contra el mayor de los que se muestran y la variación frente a su comparación. Se
- * muestran los primeros `limit`; si llegan más, la lista dice cuántos quedan fuera. La fila del
- * «resto» no compite: va al final, sin lugar ni barra. Los estados los dibuja el visor; todo
- * texto sale de las claves de idioma, todo número de la función de formato y todo color del tema.
+ * The ranking list (ADR 0191). Each row of the result is a line, in the order it arrives: the
+ * place, the name (which breaks into lines, is never cut), the value and, below, the bar against
+ * the largest of those shown and the change against its comparison. The first `limit` are shown; if
+ * more arrive, the list says how many are left out. The «rest» row does not compete: it goes at the
+ * end, without place or bar. States are drawn by the viewer; every text comes from the language
+ * keys, every number from the format function and every color from the theme.
  */
 export default function RankingList({ data, format, options }: WidgetViewProps<ReactNode>) {
   const t = useTranslations("widgets.rankingList");

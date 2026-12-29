@@ -1,19 +1,19 @@
 /**
- * Dónde caen las marcas de un eje de tiempo en la zona horaria del espacio (ADR 0169): a la hora
- * redonda, la medianoche o el comienzo de semana, mes, trimestre o año **de esa zona**. Es solo
- * cuentas: no escribe texto ni conoce la librería (`time-scale.ts` se las entrega). La hora de
- * reloj y el comienzo de cada día los da el lector de zonas de `@mixto/core` (`zone-clock.ts`).
+ * Where the marks of a time axis fall in the workspace's time zone (ADR 0169): at the round hour,
+ * midnight or the start of week, month, quarter or year **of that zone**. It is only calculations:
+ * it writes no text and does not know the library (`time-scale.ts` delivers them to it). The clock
+ * time and the start of each day are given by the zone reader of `@mixto/core` (`zone-clock.ts`).
  *
- * Supone que una zona no cambia de diferencia con UTC dos veces en un mismo día. Si lo hiciera,
- * una marca de ese día podría quedar corrida o faltar. Cada marca seguiría escribiendo la hora que
- * de verdad señala, y no se toca ningún dato.
+ * It assumes that a zone does not change its offset from UTC twice on the same day. If it did, a
+ * mark of that day could be shifted or missing. Each mark would still write the time it really
+ * points at, and no data is touched.
  */
 import { type GRANULARITIES, type ZoneClock, zoneClock } from "@mixto/core";
 
 export interface TickCalendar {
-  /** Zona IANA. */
+  /** IANA zone. */
   readonly timeZone: string;
-  /** Primer día de la semana: 1 lunes ... 7 domingo. */
+  /** First day of the week: 1 Monday ... 7 Sunday. */
   readonly weekStart: number;
 }
 
@@ -22,11 +22,11 @@ export type TickUnit = "millisecond" | "second" | "minute" | (typeof GRANULARITI
 export interface TickStep {
   readonly unit: TickUnit;
   readonly count: number;
-  /** Cuánto dura más o menos: solo sirve para elegir el paso. */
+  /** How long it lasts roughly: it only serves to choose the step. */
   readonly length: number;
 }
 
-/** Tope de marcas: el paso nunca es tan fino que el eje pida más (salvo unas pocas medianoches). */
+/** Cap of marks: the step is never so fine that the axis asks for more (except a few midnights). */
 export const MAX_TIME_TICKS = 1_000;
 
 const SECOND = 1_000;
@@ -34,14 +34,14 @@ const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** Años 0001 a 9999, con un margen para que ninguna zona se salga. */
+/** Years 0001 to 9999, with a margin so that no zone goes out. */
 const EARLIEST = Date.parse("0001-01-03T00:00:00Z");
 const LATEST = Date.parse("9999-12-29T00:00:00Z");
 
 const steps = (unit: TickUnit, length: number, counts: readonly number[]): TickStep[] =>
   counts.map((count) => ({ unit, count, length: count * length }));
 
-/** De fino a grueso. Los pasos de hora, minuto y segundo dividen al que les sigue. */
+/** From fine to coarse. The steps of hour, minute and second divide the one that follows them. */
 const LADDER: readonly TickStep[] = [
   ...steps("millisecond", 1, [1, 2, 5, 10, 20, 50, 100, 200, 500]),
   ...steps("second", SECOND, [1, 2, 5, 10, 15, 20, 30]),
@@ -56,12 +56,12 @@ const LADDER: readonly TickStep[] = [
 
 const COARSEST = LADDER[LADDER.length - 1] as TickStep;
 
-/** Un paso puede ser hasta un décimo más corto que lo pedido: 6 días y medio en 6 son días. */
+/** A step may be up to a tenth shorter than asked: 6 and a half days in 6 are days. */
 const SLACK = 0.9;
 
 /**
- * El paso para un tramo, dado cuánto debería haber entre dos marcas (lo calcula la librería con
- * `splitNumber`, `minInterval` y `maxInterval`).
+ * The step for a stretch, given how much there should be between two marks (the library calculates
+ * it with `splitNumber`, `minInterval` and `maxInterval`).
  */
 export function tickStep(span: number, wanted: number): TickStep {
   const least = Math.max(wanted, span / (MAX_TIME_TICKS * SLACK)) * SLACK;
@@ -70,18 +70,18 @@ export function tickStep(span: number, wanted: number): TickStep {
 
 const modulo = (value: number, divisor: number) => ((value % divisor) + divisor) % divisor;
 
-/** El día de calendario (desde el 1970-01-01) en que está la zona en un instante. */
+/** The calendar day (since 1970-01-01) the zone is on at an instant. */
 const dayOf = (zone: ZoneClock, instant: number) => Math.floor(zone.at(instant).wall / DAY);
 
-/** El primer día de un mes, contando los meses desde enero del año 0. */
+/** The first day of a month, counting the months since January of year 0. */
 function firstOfMonth(months: number): number {
   const date = new Date(0);
-  // `setUTCFullYear` no lee un año menor a 100 como del siglo veinte.
+  // `setUTCFullYear` does not read a year below 100 as of the twentieth century.
   date.setUTCFullYear(Math.floor(months / 12), modulo(months, 12), 1);
   return date.getTime() / DAY;
 }
 
-/** Los tramos de `[from, to]` en que la diferencia con UTC no cambia. */
+/** The stretches of `[from, to]` in which the offset from UTC does not change. */
 function stretches(zone: ZoneClock, from: number, to: number) {
   const offset = (instant: number) => zone.at(instant).offset;
   const found: Array<{ from: number; offset: number }> = [{ from, offset: offset(from) }];
@@ -107,8 +107,8 @@ function stretches(zone: ZoneClock, from: number, to: number) {
 }
 
 /**
- * Dentro de un día. Se recorre el reloj tramo por tramo: la hora que se repite da sus dos marcas
- * y la que no existe, ninguna.
+ * Inside a day. The clock is walked stretch by stretch: the hour that repeats gives its two marks
+ * and the one that does not exist, none.
  */
 function clockTicks(zone: ZoneClock, from: number, to: number, every: number): number[] {
   const parts = stretches(zone, from, to);
@@ -121,13 +121,13 @@ function clockTicks(zone: ZoneClock, from: number, to: number, every: number): n
   return found;
 }
 
-/** De un día en adelante: la fecha de cada marca, como días desde el 1970-01-01. */
+/** From a day on: the date of each mark, as days since 1970-01-01. */
 function calendarDays(step: TickStep, weekStart: number, first: number, last: number): number[] {
   const found: number[] = [];
   if (step.unit === "day" || step.unit === "week") {
     const every = step.unit === "week" ? 7 * step.count : step.count;
-    // El 1970-01-01 fue jueves (4). Se cuenta siempre desde el mismo día: al acercar o correr el
-    // eje, las marcas no cambian de lugar.
+    // 1970-01-01 was a Thursday (4). Counting is always from the same day: on zooming or moving the
+    // axis, the marks do not change place.
     const anchor = step.unit === "week" ? modulo(weekStart - 4, 7) : 0;
     let day = first - modulo(first - anchor, every);
     for (; day <= last; day += every) found.push(day);
@@ -145,13 +145,13 @@ function calendarDays(step: TickStep, weekStart: number, first: number, last: nu
 }
 
 /**
- * Las marcas de `[from, to]`, de menor a mayor y sin repetir. `wanted` es cuánto debería haber
- * entre dos. Fuera de los años que se pueden escribir no hay marcas.
+ * The marks of `[from, to]`, from smallest to largest and without repeating. `wanted` is how much
+ * there should be between two. Outside the years that can be written there are no marks.
  *
- * Los bordes son números reales: el eje empieza y termina donde los datos, y un instante puede
- * traer fracción de milisegundo (un dato con microsegundos, una cuenta con segundos). Una marca es
- * un milisegundo entero, así que las cuentas de reloj se hacen con el primero y el último
- * milisegundo entero del tramo: el lector de zonas solo lee milisegundos enteros.
+ * The edges are real numbers: the axis starts and ends where the data does, and an instant may
+ * bring a fraction of a millisecond (a data item with microseconds, a count with seconds). A mark
+ * is a whole millisecond, so the clock calculations are done with the first and last whole
+ * millisecond of the stretch: the zone reader only reads whole milliseconds.
  */
 export function timeTicks(
   from: number,
@@ -168,20 +168,20 @@ export function timeTicks(
   if (step.length < DAY) {
     values = clockTicks(zone, low, high, step.length);
     if (step.unit === "hour") {
-      // Cada día empieza con su marca, también el que no tiene medianoche.
+      // Each day starts with its mark, also the one that has no midnight.
       for (let day = dayOf(zone, low); day <= dayOf(zone, high); day += 1) {
         values.push(zone.startOfDay(day));
       }
     }
   } else {
-    // Un día de margen a cada lado. Un paso largo parte antes: esos días se descartan sin
-    // preguntar por ellos, que pueden caer antes del año 1.
+    // A day of margin on each side. A long step starts earlier: those days are discarded without
+    // asking for them, since they may fall before year 1.
     const first = dayOf(zone, low) - 1;
     values = calendarDays(step, calendar.weekStart, first, dayOf(zone, high) + 1)
       .filter((day) => day >= first)
       .map((day) => zone.startOfDay(day));
   }
-  // Un día que la zona se saltó entero empieza en el mismo instante que el siguiente.
+  // A day the zone skipped whole starts at the same instant as the next one.
   const unique = new Set(values.filter((value) => value >= low && value <= high));
   return { unit: step.unit, values: [...unique].sort((a, b) => a - b) };
 }

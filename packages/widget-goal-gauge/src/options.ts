@@ -1,6 +1,6 @@
 /**
- * Las opciones del medidor, leídas en el navegador sin Zod. Las listas son las mismas que usa el
- * esquema de `index.ts`; `options.test.ts` comprueba que los dos dan lo mismo.
+ * The gauge options, read in the browser without Zod. The lists are the same ones the schema of
+ * `index.ts` uses; `options.test.ts` checks that both give the same.
  */
 import {
   ACCENTS,
@@ -14,13 +14,13 @@ import {
 } from "@mixto/widgets-kit/choices";
 
 export interface GaugeOptions extends ValueForm {
-  /** La meta escrita a mano, para cuando la ranura `goal` no trae valor. */
+  /** The goal written by hand, for when the `goal` slot brings no value. */
   readonly goal: number | null;
-  /** Mostrar debajo del arco el valor y su meta. */
+  /** Show below the arc the value and its goal. */
   readonly showValue: boolean;
-  /** El color del arco, de la paleta del tema. */
+  /** The arc color, from the theme palette. */
   readonly accent: Accent;
-  /** Pintar el arco con el color de «bien» del tema cuando la meta se cumple. */
+  /** Paint the arc with the theme's «good» color when the goal is met. */
   readonly highlightReached: boolean;
 }
 
@@ -32,7 +32,10 @@ export const DEFAULT_OPTIONS: GaugeOptions = {
   highlightReached: true,
 };
 
-/** Las opciones que el visor entrega ya validadas, con su valor de fábrica si algo faltara. */
+/**
+ * The options the viewer delivers already validated, with their factory value if something were
+ * missing.
+ */
 export function readOptions(options: unknown): GaugeOptions {
   const goal = option(options, "goal");
   return {

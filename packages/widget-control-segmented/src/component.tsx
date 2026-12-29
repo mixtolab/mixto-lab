@@ -17,8 +17,8 @@ type Value = string | number | boolean;
 const keyOf = (value: Value) => `${typeof value}:${value}`;
 
 /**
- * El control segmentado: las opciones en una fila que se parte sola, como los chips de Tinta, una
- * sola elegida. Elegir emite `change` con el valor; la variable la escribe el visor (ADR 0195).
+ * The segmented control: the options in a row that wraps by itself, like Tinta's chips, only one
+ * chosen. Choosing emits `change` with the value; the variable is written by the viewer (ADR 0195).
  */
 export default function ControlSegmented({
   data,

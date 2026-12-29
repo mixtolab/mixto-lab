@@ -1,4 +1,4 @@
-/** El mapa de calor (ADR 0193): una medida en el cruce de dos dimensiones, por su color. */
+/** The heat map (ADR 0193): a measure at the crossing of two dimensions, by its color. */
 import type { LocalizedText, SlotDeclaration, WidgetDefinition } from "@mixto/widgets";
 import { ABBREVIATE, FORMATS, MAX_DECIMALS } from "@mixto/widgets-kit/choices";
 import { SELECT_EVENT, SELECT_EVENT_DECLARATION } from "@mixto/widgets-kit/control";
@@ -52,7 +52,7 @@ export const widget: WidgetDefinition = {
         },
         extra: {},
       },
-      // El clic en una celda (ADR 0195 y 0205): su fila y, como valor, el campo del valor.
+      // The click on a cell (ADR 0195 and 0205): its row and, as value, the value field.
       events: { [SELECT_EVENT]: SELECT_EVENT_DECLARATION },
       areas: null,
       options: z.strictObject({

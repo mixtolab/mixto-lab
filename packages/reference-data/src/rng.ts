@@ -1,14 +1,14 @@
 /**
- * Azar con semilla, solo con aritmética de enteros de 32 bits. Con la misma semilla y la misma
- * clave sale la misma secuencia en cualquier equipo: no usa `Math.random` ni funciones de coma
- * flotante que cada motor puede aproximar distinto (ADR 0152).
+ * Seeded randomness, with 32-bit integer arithmetic only. With the same seed and the same key the
+ * same sequence comes out on any machine: it does not use `Math.random` or floating point functions
+ * that each engine may approximate differently (ADR 0152).
  *
- * Cada parte de los datos (una tienda en un día, un producto) pide su propia secuencia con su clave.
- * Así el orden en que se generan las partes no cambia ningún valor, y no hace falta guardar nada
- * de una parte para generar otra.
+ * Each part of the data (a store on a day, a product) asks for its own sequence with its key. That
+ * way the order in which the parts are generated changes no value, and there is no need to keep
+ * anything of one part to generate another.
  */
 
-/** Resumen de 32 bits de un texto (FNV-1a sobre sus unidades UTF-16). */
+/** 32-bit digest of a text (FNV-1a over its UTF-16 units). */
 function hashText(text: string, start: number): number {
   let hash = start >>> 0;
   for (let index = 0; index < text.length; index += 1) {
@@ -19,22 +19,22 @@ function hashText(text: string, start: number): number {
 }
 
 export interface Rng {
-  /** Un entero de 0 a 2^32 - 1. */
+  /** An integer from 0 to 2^32 - 1. */
   next(): number;
-  /** Un entero entre `min` y `max`, los dos incluidos. */
+  /** An integer between `min` and `max`, both included. */
   int(min: number, max: number): number;
-  /** Verdadero `perMil` veces de cada mil. */
+  /** True `perMil` times out of every thousand. */
   chance(perMil: number): boolean;
   pick<T>(items: readonly T[]): T;
-  /** El índice de un peso, con probabilidad proporcional a su valor. */
+  /** The index of a weight, with probability proportional to its value. */
   weighted(weights: readonly number[]): number;
 }
 
-/** La secuencia de la parte que nombran `parts`, dentro de la semilla `seed`. */
+/** The sequence of the part `parts` name, inside seed `seed`. */
 export function rngFor(seed: string, ...parts: readonly (string | number)[]): Rng {
   let state = hashText(seed, 0x811c9dc5);
-  // El separador no puede salir de un número ni de las claves que usa el generador: así
-  // `("a", "bc")` y `("ab", "c")` no dan la misma secuencia.
+  // The separator cannot come from a number or from the keys the generator uses: that way
+  // `("a", "bc")` and `("ab", "c")` do not give the same sequence.
   for (const part of parts) state = hashText(`\u001f${part}`, state);
 
   const next = (): number => {

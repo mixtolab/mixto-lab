@@ -1,6 +1,6 @@
 /**
- * La tarjeta de indicador (ADR 0173): un valor, su variación frente a otra medida del mismo
- * resultado, su meta y un minigráfico.
+ * The indicator card (ADR 0173): a value, its change against another measure of the same result,
+ * its goal and a sparkline.
  */
 import type {
   DataDeclaration,
@@ -32,7 +32,7 @@ const measure = (label: LocalizedText, min: number): SlotDeclaration => ({
 
 const DATA: DataDeclaration = {
   required: true,
-  // La comparación de período es de la tarea 7: aquí se compara contra otra medida.
+  // Period comparison is task 7: here it is compared against another measure.
   compare: false,
   slots: {
     value: measure(t("Valor", "Value"), 1),
@@ -69,10 +69,10 @@ const OPTIONS = z.strictObject({
   accent: z.enum(ACCENTS).default("chart1"),
 });
 
-/** La versión 1: sin eventos. Su copia congelada no cambia. */
+/** Version 1: without events. Its frozen copy does not change. */
 const v1: WidgetVersion = {
   size: {
-    // Una fila de la grilla mide 100 px en el tema de fábrica: en dos cabe la tarjeta entera.
+    // A grid row measures 100 px in the factory theme: two fit the whole card.
     phone: { min: { w: 6, h: 2 }, recommended: { w: 6, h: 2 } },
     tablet: { min: { w: 4, h: 2 }, recommended: { w: 4, h: 2 } },
     desktop: { min: { w: 3, h: 2 }, recommended: { w: 3, h: 2 } },
@@ -135,9 +135,10 @@ export const widget: WidgetDefinition = {
   },
   versions: {
     1: v1,
-    // La versión 2 (ADR 0195) solo suma el evento `select`: el toque en un indicador.
+    // Version 2 (ADR 0195) only adds the `select` event: the tap on an indicator.
     2: { ...v1, events: { [SELECT_EVENT]: SELECT_EVENT_DECLARATION } },
-    // La versión 3 (ADR 0264) compara con otro período y deja elegir qué se dice de esa comparación.
+    // Version 3 (ADR 0264) compares with another period and lets one choose what is said about that
+    // comparison.
     3: {
       ...v1,
       events: { [SELECT_EVENT]: SELECT_EVENT_DECLARATION },
@@ -150,7 +151,7 @@ export const widget: WidgetDefinition = {
       },
     },
   },
-  // Nada de una versión anterior deja de valer: la conversión deja el widget como estaba.
+  // Nothing of an earlier version stops being valid: the conversion leaves the widget as it was.
   upgrades: { 1: (previous) => previous, 2: (previous) => previous },
   load,
 };

@@ -1,6 +1,6 @@
 /**
- * Las opciones de la línea, leídas en el navegador sin Zod. Las listas son las mismas que usa el
- * esquema de `index.ts`; `options.test.ts` comprueba que los dos dan lo mismo.
+ * The line options, read in the browser without Zod. The lists are the same ones the schema of
+ * `index.ts` uses; `options.test.ts` checks that both give the same.
  */
 import { choice, flag, formOf, option, type ValueForm } from "@mixto/widgets-kit/choices";
 import {
@@ -14,18 +14,18 @@ import {
 
 export { MAX_SERIES };
 
-/** Sin relleno, rellenas cada una hasta el cero, o apiladas: cada una sobre la anterior. */
+/** Without fill, each filled down to zero, or stacked: each one over the previous one. */
 export const AREAS = ["none", "filled", "stacked"] as const;
 export type Area = (typeof AREAS)[number];
 
 export interface LineOptions {
   readonly area: Area;
-  /** El nombre de cada serie, en el orden de `values`. Vacío: el de su columna. */
+  /** The name of each series, in the order of `values`. Empty: that of its column. */
   readonly names: readonly string[];
   readonly showLegend: boolean;
-  /** Decir con qué fechas se compara. */
+  /** Say which dates it compares with. */
   readonly showPeriods: boolean;
-  /** Dibujar, detrás de cada línea, la de con qué se compara. */
+  /** Draw, behind each line, that of what it is compared with. */
   readonly showCompared: boolean;
   readonly form: ValueForm;
   readonly marks: Marks;

@@ -7,9 +7,9 @@ import { type ReactNode, useMemo } from "react";
 import { CLEAR_EVENT, readOptions } from "./options";
 
 /**
- * Las etiquetas de filtros activos: como los filtros de Tinta, el nombre apagado y el valor en
- * peso de énfasis, cada una con su botón para quitarla, y «Restablecer» al final. El valor se
- * escribe con la función de formato, en el idioma del espacio.
+ * The active filter tags: like Tinta's filters, the name muted and the value in emphasis weight,
+ * each with its button to remove it, and «Restablecer» at the end. The value is written with the
+ * format function, in the workspace language.
  */
 export default function ControlActiveFilters({
   format,

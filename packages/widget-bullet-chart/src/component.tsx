@@ -25,12 +25,12 @@ import {
 } from "./scale";
 
 /**
- * El indicador con viñeta, con la base del ADR 0198: la cifra arriba; debajo, cuánto lleva de la
- * meta (como el avance de la base) y una barra del cero al valor sobre los rangos de fondo, con la
- * meta como una raya; al pie, dónde empieza y termina la escala. La meta y los rangos salen de sus ranuras y, si no traen valor, de las
- * opciones. Todo pegado arriba, en orden de lectura. Los estados los dibuja el visor; todo texto
- * sale de las claves de idioma, todo número de la función de formato y todo color del tema (ADR
- * 0173 y 0209).
+ * The bullet indicator, with the base of ADR 0198: the figure on top; below, how much of the goal it has
+ * (like the base progress) and a bar from zero to the value over the background ranges, with the goal as a
+ * stripe; at the foot, where the scale starts and ends. The goal and the ranges come from their slots and, if
+ * they bring no value, from the options. Everything stuck to the top, in reading order. States are drawn by
+ * the viewer; every text comes from the language keys, every number from the format function and every color
+ * from the theme (ADR 0173 and 0209).
  */
 export default function BulletChart({ data, format, options }: WidgetViewProps<ReactNode>) {
   const t = useTranslations("widgets.bulletChart");
@@ -45,18 +45,19 @@ export default function BulletChart({ data, format, options }: WidgetViewProps<R
   const value = firstValue(main, "value");
   const current = toNumber(value);
 
-  // La meta de la ranura manda; la opción es la de reserva, escrita con la forma del valor. La de
-  // la ranura se escribe desde el dato como llegó (ADR 0173, «Qué se supone»).
+  // The slot goal rules; the option is the fallback, written with the shape of the value. The slot
+  // one is written from the data as it arrived (ADR 0173, «Qué se supone»).
   const rawGoal = firstValue(main, "goal");
   const readGoal = toNumber(rawGoal);
-  // En otra moneda o unidad no se dibuja en la misma escala ni se calcula cuánto se lleva.
+  // In another currency or unit it is not drawn on the same scale, and how far it got is not
+  // calculated.
   const otherGoal = readGoal !== null && !write.comparable(columnOf("value"), columnOf("goal"));
   const slotGoal = otherGoal ? null : readGoal;
   const goal = otherGoal ? null : (slotGoal ?? chosen.goal);
   const shownGoal = slotGoal === null ? chosen.goal : rawGoal;
   const writeGoal = slotGoal === null ? writeValue : write.value(columnOf("goal"), chosen);
 
-  // Los rangos de la ranura mandan si traen al menos un número; si no, los de la opción.
+  // The slot ranges rule if they bring at least one number; if not, those of the option.
   const fromSlot = Array.from({ length: MAX_RANGES }, (_, i) => ({
     raw: firstValue(main, "ranges", i),
     column: columnOf("ranges", i),
@@ -66,15 +67,16 @@ export default function BulletChart({ data, format, options }: WidgetViewProps<R
   const bounds = boundsOf(
     fromSlot.length > 0 ? fromSlot.map((bound) => toNumber(bound.raw)) : chosen.ranges,
   );
-  // Cada límite escrito con su columna si salió de la ranura, o con la forma del valor si no.
+  // Each limit written with its column if it came from the slot, or with the shape of the value if
+  // not.
   const writtenBounds = bounds.map((bound) => {
     const found = fromSlot.find((candidate) => toNumber(candidate.raw) === bound);
     return found ? write.value(found.column, chosen)(found.raw) : writeValue(bound);
   });
 
   const scale = scaleOf([current, goal, ...bounds]);
-  // El comienzo y el final de la escala son siempre uno de los valores (o el cero): se escriben
-  // desde ese dato como llegó, no desde la cuenta.
+  // The start and end of the scale are always one of the values (or zero): they are written from
+  // that data as it arrived, not from the calculation.
   const known = [
     { at: current, text: writeValue(value) },
     { at: goal, text: goal === null ? "" : writeGoal(shownGoal) },
@@ -85,7 +87,8 @@ export default function BulletChart({ data, format, options }: WidgetViewProps<R
   const bands = scale ? bandsOf(scale, bounds, chosen.goodWhen) : [];
   const progress = goalProgress(current, goal);
   const shown = progress === null ? null : write.progress(progress);
-  // Cumplir la meta es llegar a ella si lo bueno es subir, y no pasarla si lo bueno es bajar.
+  // Meeting the goal is reaching it if good means rising, and not going past it if good means
+  // falling.
   const reached =
     chosen.highlightReached &&
     shown !== null &&
@@ -103,7 +106,8 @@ export default function BulletChart({ data, format, options }: WidgetViewProps<R
         })
       : writeValue(value),
     goal === null ? null : t("summaryGoal", { goal: writeGoal(shownGoal) }),
-    // La conjunción es del idioma de la pantalla, no del espacio: va en la clave, no en una lista.
+    // The conjunction belongs to the screen language, not to the workspace: it goes in the key, not
+    // in a list.
     writtenBounds.length === 2
       ? t("summaryTwoRanges", { first, second })
       : writtenBounds.length === 3
@@ -119,7 +123,7 @@ export default function BulletChart({ data, format, options }: WidgetViewProps<R
         <BaseFigure text={writeValue(value)} />
       </p>
       {chosen.showGoal && shown !== null ? (
-        // Como el avance de la base (ADR 0198): el nombre a la izquierda, el porcentaje a la derecha.
+        // Like the base progress (ADR 0198): the name on the left, the percentage on the right.
         <p className="numeric m-0 mt-3 flex flex-wrap justify-between gap-x-2 text-body">
           <span className="text-muted-foreground">{t("goal")}</span>
           <span className="text-muted-foreground">
@@ -141,7 +145,7 @@ export default function BulletChart({ data, format, options }: WidgetViewProps<R
         aria-label={summary}
         className="relative m-0 mt-2 h-4 w-full overflow-hidden rounded-pill"
       >
-        {/* El dibujo llena la caja sin darle alto: si no, el SVG pediría su propia proporción. */}
+        {/* The drawing fills the box without setting height, or the SVG would impose its ratio. */}
         <svg
           aria-hidden="true"
           viewBox={`0 0 ${SCALE_WIDTH} ${SCALE_HEIGHT}`}

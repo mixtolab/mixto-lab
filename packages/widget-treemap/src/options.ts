@@ -1,15 +1,15 @@
 /**
- * Las opciones del árbol de rectángulos, leídas en el navegador sin Zod. Las listas y los límites
- * son los mismos que usa el esquema de `index.ts`; `options.test.ts` comprueba que dan lo mismo.
+ * The treemap options, read in the browser without Zod. The lists and limits are the same ones the
+ * schema of `index.ts` uses; `options.test.ts` checks that they give the same.
  */
 import { choice, DEFAULT_FORM, formOf, option, type ValueForm } from "@mixto/widgets-kit/choices";
 import { intOf } from "@mixto/widgets-kit/parts";
 
-/** Qué dice cada rectángulo debajo de su nombre. */
+/** What each rectangle says below its name. */
 export const LABELS = ["value", "share", "name"] as const;
 export type Labels = (typeof LABELS)[number];
 
-/** Cuántos rectángulos se dibujan a lo más; lo que pasa se junta en «Otros». */
+/** How many rectangles are drawn at most; what goes past is gathered into «Otros». */
 export const MIN_ITEMS = 2;
 export const MAX_ITEMS = 200;
 
@@ -20,7 +20,10 @@ export interface TreemapOptions extends ValueForm {
 
 export const DEFAULT_OPTIONS: TreemapOptions = { ...DEFAULT_FORM, labels: "value", maxItems: 30 };
 
-/** Las opciones que el visor entrega ya validadas, con su valor de fábrica si algo faltara. */
+/**
+ * The options the viewer delivers already validated, with their factory value if something were
+ * missing.
+ */
 export function readOptions(options: unknown): TreemapOptions {
   return {
     ...formOf(options),

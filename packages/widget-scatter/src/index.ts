@@ -1,4 +1,4 @@
-/** La dispersión con cuadrantes (ADR 0193): dos medidas por punto, partidas por una línea cada una. */
+/** The scatter with quadrants (ADR 0193): two measures per point, split by one line each. */
 import type { LocalizedText, SlotDeclaration, WidgetDefinition } from "@mixto/widgets";
 import { MAX_DECIMALS } from "@mixto/widgets-kit/choices";
 import { SELECT_EVENT, SELECT_EVENT_DECLARATION } from "@mixto/widgets-kit/control";
@@ -70,7 +70,8 @@ export const widget: WidgetDefinition = {
         },
         extra: {},
       },
-      // El clic en un punto (ADR 0195 y 0205): solo su fila, sin valor (un punto son dos medidas).
+      // The click on a point (ADR 0195 and 0205): only its row, without value (a point is two
+      // measures).
       events: { [SELECT_EVENT]: SELECT_EVENT_DECLARATION },
       areas: null,
       options: z.strictObject({

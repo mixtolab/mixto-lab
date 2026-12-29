@@ -1,15 +1,15 @@
 /**
- * La forma con que la capa de gráficos escribe los valores de una columna (`valueFormat`, ADR
- * 0164 y 0194). La opción de un gráfico no escribe ningún valor: dice la forma, y la capa escribe
- * con la función única. La forma es la de la columna con lo que la persona eligió encima
- * (`ValueForm`), la misma regla que `writers.value` usa para escribir una cifra en HTML.
+ * The shape with which the chart layer writes the values of a column (`valueFormat`, ADR 0164 and
+ * 0194). A chart's option writes no value: it says the shape, and the layer writes with the single
+ * function. The shape is that of the column with what the person chose on top (`ValueForm`), the
+ * same rule `writers.value` uses to write a figure in HTML.
  */
 import { type FormatOverride, resolveFormat, type ValueFormat } from "@mixto/core/format";
 import type { WidgetColumn } from "@mixto/widgets";
 import type { ValueForm } from "./choices";
 import { ABBREVIATE_FROM } from "./numbers";
 
-/** La forma de una columna con un cambio encima; `null` si la columna no tiene forma (texto). */
+/** The shape of a column with a change on top; `null` if the column has no shape (text). */
 export function shapeOf(
   column: WidgetColumn | undefined,
   override: FormatOverride = {},
@@ -18,9 +18,10 @@ export function shapeOf(
 }
 
 /**
- * La forma de los valores de una medida en un gráfico. Con `abbreviate: "auto"` se abrevia cuando
- * el mayor valor, en absoluto, llega a un millón: como la cifra de un indicador. Abreviada y sin
- * decimales elegidos, no lleva los de la columna: son los del número entero, no los del millón.
+ * The shape of the values of a measure in a chart. With `abbreviate: "auto"` it is abbreviated when
+ * the largest value, in absolute, reaches a million: like the figure of an indicator. Abbreviated
+ * and without chosen decimals, it does not carry those of the column: they are those of the whole
+ * number, not of the million.
  */
 export function chartShape(
   column: WidgetColumn | undefined,
@@ -37,7 +38,7 @@ export function chartShape(
   });
 }
 
-/** El mayor valor en absoluto de una lista, o 0 si está vacía. */
+/** The largest value in absolute of a list, or 0 if it is empty. */
 export function largestOf(values: readonly number[]): number {
   return values.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
 }

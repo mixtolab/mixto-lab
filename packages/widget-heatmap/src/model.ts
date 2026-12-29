@@ -1,10 +1,10 @@
 /**
- * Lo que el mapa de calor dibuja, leído del resultado: una celda por fila, en el cruce de su
- * columna y su fila, que salen en el orden en que aparecen. Una fila sin valor numérico deja su
- * celda vacía y se cuenta en `skipped`. Si un cruce llega dos veces vale el primero y los demás se
- * cuentan en `repeated`: una medida que puede ser un promedio no se suma. Pasado el tope de
- * columnas o de filas, las que siguen no se dibujan y se cuentan; una fila que solo cruza columnas
- * ocultas (o al revés) no toma lugar: no queda una fila vacía en el dibujo.
+ * What the heat map draws, read from the result: one cell per row, at the crossing of its column
+ * and its row, which come out in the order they appear. A row without a numeric value leaves its
+ * cell empty and is counted in `skipped`. If a crossing arrives twice the first one holds and the
+ * rest are counted in `repeated`: a measure that may be an average is not added up. Past the cap of
+ * columns or rows, those that follow are not drawn and are counted; a row that only crosses hidden
+ * columns (or the other way round) takes no place: no empty row is left in the drawing.
  */
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { toNumber } from "@mixto/widgets-kit/numbers";
@@ -12,11 +12,13 @@ import { cell, partKey, slotColumn } from "@mixto/widgets-kit/parts";
 import type { ScaleFrom } from "./options";
 
 export interface Cell {
-  /** El lugar de su columna y de su fila en `xs` y en `ys`. */
+  /** The place of its column and of its row in `xs` and in `ys`. */
   readonly x: number;
   readonly y: number;
   readonly value: number;
-  /** La fila de `main.rows` que la dibuja (ADR 0205): la primera que llegó a ese cruce. */
+  /**
+   * The row of `main.rows` that draws it (ADR 0205): the first one that arrived at that crossing.
+   */
   readonly row: number;
 }
 
@@ -24,37 +26,39 @@ export interface HeatmapModel {
   readonly xColumn: WidgetColumn | undefined;
   readonly yColumn: WidgetColumn | undefined;
   readonly valueColumn: WidgetColumn | undefined;
-  /** Los valores de cada dimensión, en el orden en que aparecen. */
+  /** The values of each dimension, in the order they appear. */
   readonly xs: readonly unknown[];
   readonly ys: readonly unknown[];
   readonly cells: readonly Cell[];
-  /** Los extremos de la escala de color; `null` sin celdas. */
+  /** The ends of the color scale; `null` without cells. */
   readonly min: number | null;
   readonly max: number | null;
-  /** Filas sin valor numérico. */
+  /** Rows without a numeric value. */
   readonly skipped: number;
-  /** Filas de un cruce que ya había llegado. */
+  /** Rows of a crossing that had already arrived. */
   readonly repeated: number;
-  /** Columnas y filas que pasaron del tope y no se dibujan. */
+  /** Columns and rows that went past the cap and are not drawn. */
   readonly hiddenColumns: number;
   readonly hiddenRows: number;
 }
 
-/** Un eje: sus valores en orden, el lugar de cada uno y los que no cupieron. */
+/** An axis: its values in order, the place of each one and those that did not fit. */
 class Axis {
   readonly list: unknown[] = [];
   private readonly at = new Map<string, number>();
   private readonly cut = new Set<string>();
   constructor(private readonly room: number) {}
 
-  /** El lugar que tiene o tendría este valor; -1 si es nuevo y ya no cabe. No lo suma. */
+  /**
+   * The place this value has or would have; -1 if it is new and no longer fits. It does not add it.
+   */
   peek(value: unknown): number {
     const found = this.at.get(partKey(value));
     if (found !== undefined) return found;
     return this.list.length < this.room ? this.list.length : -1;
   }
 
-  /** Lo suma, si es nuevo, en el lugar que dio `peek`. */
+  /** Adds it, if new, at the place `peek` gave. */
   take(value: unknown): void {
     const key = partKey(value);
     if (this.at.has(key)) return;
@@ -62,12 +66,12 @@ class Axis {
     this.list.push(value);
   }
 
-  /** Lo anota como uno que no cupo. */
+  /** Notes it as one that did not fit. */
   drop(value: unknown): void {
     this.cut.add(partKey(value));
   }
 
-  /** Cuántos no cupieron y no tomaron lugar después. */
+  /** How many did not fit and did not take a place afterwards. */
   hidden(): number {
     return [...this.cut].filter((key) => !this.at.has(key)).length;
   }
@@ -89,8 +93,8 @@ export function readHeatmap(
   let skipped = 0;
   let repeated = 0;
   for (const [index, row] of main.rows.entries()) {
-    // Una columna o una fila toma lugar solo con una celda que se dibuja en él: si su cruce cae
-    // fuera del tope del otro eje, no ocupa un lugar que quedaría vacío.
+    // A column or a row takes a place only with a cell drawn in it: if its crossing falls outside
+    // the cap of the other axis, it does not take up a place that would be left empty.
     const atX = columns.peek(cell(row, x));
     const atY = lines.peek(cell(row, y));
     if (atX < 0) columns.drop(cell(row, x));
@@ -121,7 +125,7 @@ export function readHeatmap(
     xs: columns.list,
     ys: lines.list,
     cells,
-    // Desde cero solo si cero queda dentro o debajo: con todo negativo, cero es el tope de arriba.
+    // From zero only if zero stays inside or below: with everything negative, zero is the top end.
     min: lowest === null ? null : scaleFrom === "zero" ? Math.min(0, lowest) : lowest,
     max: highest === null ? null : scaleFrom === "zero" ? Math.max(0, highest) : highest,
     skipped,

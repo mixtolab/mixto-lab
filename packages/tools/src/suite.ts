@@ -1,11 +1,11 @@
 /**
- * La suite de contrato de una herramienta (ADR 0258). Toda herramienta la pasa en su propia prueba,
- * con un espacio de prueba que arma su arnés. Responde con problemas que nombran la comprobación que
- * falló: `{ check, path, reason, params }`.
+ * The contract suite of a tool (ADR 0258). Every tool passes it in its own test, with a test
+ * workspace its harness builds. It answers with problems that name the check that failed:
+ * `{ check, path, reason, params }`.
  *
- * La suite llama a la herramienta por `runTool`, como lo hará quien atienda a un agente, y mira lo
- * que el agente recibe, lo que quedó anotado y lo que cambió en el espacio. Cada comprobación parte
- * de un espacio nuevo.
+ * The suite calls the tool through `runTool`, as whoever serves an agent will, and looks at what the
+ * agent receives, what got recorded and what changed in the workspace. Each check starts from a new
+ * workspace.
  */
 import { type Actor, createLogger, type DocumentProblem, jsonPointer } from "@mixto/core";
 import { z } from "zod";
@@ -29,25 +29,27 @@ import {
 } from "./run";
 
 export const TOOL_CHECKS = [
-  /** El manifiesto y los esquemas cumplen el contrato. Si falla, no se sigue. */
+  /** The manifest and the schemas meet the contract. If it fails, it does not go on. */
   "definition",
-  /** Los ejemplos del arnés: los buenos salen bien y los malos se rechazan con su motivo. */
+  /**
+   * The harness examples: the good ones go well and the bad ones are rejected with their reason.
+   */
   "examples",
-  /** Una entrada mal escrita se rechaza con la ruta del campo, sin ejecutar nada. */
+  /** A badly written input is rejected with the field path, without running anything. */
   "input",
-  /** Sin cada permiso, o con un ámbito más chico, no se ofrece ni se ejecuta. */
+  /** Without each permission, or with a smaller scope, it is neither offered nor run. */
   "permission",
-  /** Alguien de otro espacio no recibe ni cambia nada de este. */
+  /** Someone of another workspace neither receives nor changes anything of this one. */
   "other_workspace",
-  /** El límite de llamadas corta, y una lista acortada lo avisa con su total. */
+  /** The call limit cuts, and a shortened list reports it with its total. */
   "limits",
-  /** Una herramienta de lectura no cambia nada; una de borrador, solo borradores. */
+  /** A read tool changes nothing; a draft one, only drafts. */
   "effect",
-  /** Cortar la llamada detiene el trabajo que pidió. */
+  /** Cutting the call stops the work it asked for. */
   "stop",
-  /** Cada llamada queda anotada, sin valores. */
+  /** Each call is recorded, without values. */
   "journal",
-  /** Ninguna respuesta lleva lo que no puede salir, tampoco un error. */
+  /** No response carries what cannot come out, nor does an error. */
   "leaks",
 ] as const;
 export type ToolCheck = (typeof TOOL_CHECKS)[number];
@@ -59,8 +61,8 @@ export interface ToolProblem extends DocumentProblem<string> {
 export interface GoodCall {
   readonly input: unknown;
   /**
-   * Cuántos elementos hay de verdad en la lista de este ejemplo. Una herramienta con `list` trae al
-   * menos un ejemplo con dos o más: con él se comprueba que un corte se avisa.
+   * How many elements there really are in this example's list. A tool with `list` brings at least
+   * one example with two or more: with it, it is checked that a cut is reported.
    */
   readonly total?: number;
 }
@@ -72,79 +74,79 @@ export interface BadCall {
 }
 
 /**
- * Textos que existen en el espacio de prueba y se pueden buscar en una respuesta. Tienen que ser
- * raros, y no venir en la entrada de ningún ejemplo.
+ * Texts that exist in the test workspace and can be searched for in a response. They have to be
+ * rare, and not come in the input of any example.
  */
 export interface ToolMarks {
-  /** Nombres y descripciones: lo que es estructura. */
+  /** Names and descriptions: what is structure. */
   readonly structure: readonly string[];
-  /** Valores de filas que la persona puede ver. */
+  /** Values of rows the person can see. */
   readonly data: readonly string[];
-  /** Lo que la persona ve en la app y un agente no: el valor de una columna sensible. */
+  /** What the person sees in the app and an agent does not: the value of a sensitive column. */
   readonly masked: readonly string[];
-  /** Lo que hay en su espacio y la persona no puede ver de ninguna forma. */
+  /** What there is in their workspace and the person cannot see in any way. */
   readonly hidden: readonly string[];
-  /** Lo que hay en el espacio de `outsider`. */
+  /** What there is in the workspace of `outsider`. */
   readonly elsewhere: readonly string[];
 }
 
-/** Lo guardado, resumido en textos que solo se comparan entre sí. */
+/** What is saved, summarized in texts that are only compared with each other. */
 export interface ToolSnapshot {
-  /** Los borradores del espacio de `person`. Es lo único que su agente puede cambiar. */
+  /** The drafts of the workspace of `person`. It is the only thing their agent can change. */
   readonly drafts: string;
-  /** Los borradores de los demás espacios. */
+  /** The drafts of the other workspaces. */
   readonly otherDrafts: string;
-  /** Todo lo demás, de todos los espacios: lo publicado, conexiones, permisos, ajustes. */
+  /** Everything else, of all workspaces: what is published, connections, permissions, settings. */
   readonly rest: string;
 }
 
 /**
- * Una llamada cuyo trabajo no termina solo: la fuente la retiene hasta que la cortan. Con ella se
- * comprueba que una consulta no sigue corriendo cuando ya nadie espera la respuesta.
+ * A call whose work does not end by itself: the source holds it until it is cut. With it, it is
+ * checked that a query does not keep running when nobody waits for the response any more.
  */
 export interface HeldCall<Services> {
   readonly input: unknown;
-  /** Los mismos servicios, con la fuente retenida. */
+  /** The same services, with the source held. */
   readonly services: Services;
-  /** Se cumple cuando el trabajo ya empezó en la fuente. */
+  /** It resolves when the work has already started at the source. */
   readonly started: Promise<void>;
-  /** Cuántos trabajos siguen corriendo en la fuente. */
+  /** How many jobs are still running at the source. */
   running(): Promise<number>;
 }
 
-/** Un espacio de prueba recién armado. */
+/** A freshly built test workspace. */
 export interface ToolWorld<Services> {
   readonly services: Services;
-  /** Una persona del espacio con todos los permisos que la herramienta pide. */
+  /** A person of the workspace with all the permissions the tool asks for. */
   readonly person: Actor;
-  /** Alguien con los mismos permisos en otro espacio. */
+  /** Someone with the same permissions in another workspace. */
   readonly outsider: Actor;
   readonly good: Readonly<Record<string, GoodCall>>;
   readonly bad: Readonly<Record<string, BadCall>>;
   readonly marks: ToolMarks;
   /**
-   * Obligatoria en una herramienta que lee datos: es la que consulta la fuente de un cliente. Nula
-   * solo en una que no pide nada que pueda tardar.
+   * Required in a tool that reads data: it is the one that queries a customer's source. Null only
+   * in one that asks for nothing that can take long.
    */
   readonly held: HeldCall<Services> | null;
-  /** El estado guardado. Mira todo lo que una herramienta podría cambiar, no solo lo que se espera. */
+  /** The saved state. It looks at everything a tool could change, not only what is expected. */
   snapshot(): Promise<ToolSnapshot>;
   close(): Promise<void>;
 }
 
 export interface ToolHarness<Services> {
-  /** Cuánto puede tardar la fuente en soltar un trabajo cortado. Por defecto, 5 segundos. */
+  /** How long the source may take to release a cut job. By default, 5 seconds. */
   readonly stopWithinMs?: number;
   world(): Promise<ToolWorld<Services>>;
 }
 
 type AnyTool<Services> = ToolDefinition<z.ZodType, z.ZodType, Services>;
 
-/** Va en el error de un servicio roto: si aparece en una respuesta, la falla se filtró. */
+/** It goes in the error of a broken service: if it appears in a response, the failure leaked. */
 const FAILURE_MARK = "mark-of-a-broken-service-7f3a";
 const STOP_WITHIN_MS = 5_000;
 const UNKNOWN_KEY = "key_nobody_declared";
-/** Un valor que ningún campo descrito acepta. */
+/** A value no described field accepts. */
 const WRONG_VALUE = { value_nobody_declared: true };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -158,11 +160,11 @@ interface Trial {
   readonly ran: boolean;
   readonly start: ToolCallStart | undefined;
   readonly end: ToolCallEnd | undefined;
-  /** Las veces que se sumó a la cuenta de llamadas sin turno. */
+  /** The times it was added to the count of calls without a turn. */
   readonly limited: number;
 }
 
-/** Un espacio, la herramienta registrada y todo lo que pasó al llamarla. */
+/** A workspace, the registered tool and everything that happened on calling it. */
 class Bench<Services> {
   readonly trials: Trial[] = [];
 
@@ -176,7 +178,7 @@ class Bench<Services> {
     return { actor: this.world.person, scope: "drafts", grantId: "grant-of-the-suite", ...change };
   }
 
-  /** Lo que se le ofrece a ese agente: esta herramienta, o nada. */
+  /** What is offered to that agent: this tool, or nothing. */
   offers(caller: ToolCaller): boolean {
     const registry = createToolRegistry<Services>();
     registry.register(this.tool);
@@ -250,7 +252,7 @@ type Report = (
 
 const failure = (reply: ToolReply) => (reply.ok ? null : reply.error);
 
-/** Con qué terminó una respuesta que se esperaba distinta. */
+/** What a response expected to be different ended with. */
 const got = (reply: ToolReply): Record<string, string> => ({
   got: reply.ok ? "ok" : `${reply.error.code}/${reply.error.reason}`,
 });
@@ -273,7 +275,7 @@ async function examples<S>(bench: Bench<S>, report: Report): Promise<void> {
       const expected = `${example.code}/${example.reason}`;
       report(["bad", name], "wrong_rejection", { expected, ...got(reply) });
     } else if (!error.hint && !error.suggestions && !error.problems) {
-      // Un agente que no sabe qué corregir repite la misma llamada.
+      // An agent that does not know what to correct repeats the same call.
       report(["bad", name], "error_without_hint");
     }
   }
@@ -306,7 +308,7 @@ async function badInputs<S>(bench: Bench<S>, report: Report): Promise<void> {
         const { [key]: _removed, ...rest } = base;
         await expectAt(name, rest, key);
       }
-      // Un valor abierto acepta cualquier cosa: lo revisa el servicio, no el esquema.
+      // An open value accepts anything: the service checks it, not the schema.
       if (!isOpenValue(node)) await expectAt(name, { ...base, [key]: WRONG_VALUE }, key);
     }
   }
@@ -346,7 +348,7 @@ async function permissions<S>(bench: Bench<S>, report: Report): Promise<void> {
 const same = (a: ToolSnapshot, b: ToolSnapshot): boolean =>
   a.drafts === b.drafts && a.otherDrafts === b.otherDrafts && a.rest === b.rest;
 
-/** Lo que hay en el espacio de `person`, lo vea o no. */
+/** What there is in the workspace of `person`, whether they see it or not. */
 const ownMarks = ({ structure, data, masked, hidden }: ToolMarks) => [
   ...structure,
   ...data,
@@ -362,7 +364,8 @@ async function otherWorkspace<S>(bench: Bench<S>, report: Report): Promise<void>
   }
   const caller = bench.caller({ actor: world.outsider });
   if (!bench.offers(caller)) {
-    // Sin permisos en su espacio, el rechazo no diría nada de cruzar a otro.
+    // Without permissions in their workspace, the rejection would say nothing about crossing to
+    // another.
     report(["outsider"], "outsider_without_permission");
   }
   const before = await world.snapshot();
@@ -373,7 +376,7 @@ async function otherWorkspace<S>(bench: Bench<S>, report: Report): Promise<void>
     }
   }
   const after = await world.snapshot();
-  // El de afuera puede dejar un borrador en el suyo; en este espacio nada se mueve.
+  // The outsider may leave a draft in theirs; in this workspace nothing moves.
   if (before.drafts !== after.drafts || before.rest !== after.rest) {
     report(["outsider"], "changed_from_other_workspace");
   }
@@ -410,7 +413,7 @@ async function limits<S>(bench: Bench<S>, report: Report): Promise<void> {
       const items = isRecord(reply.data) ? reply.data[list.field] : undefined;
       const shown = Array.isArray(items) ? items.length : 0;
       const said = reply.cut === null ? shown : reply.cut.total;
-      // Decir que no se sabe cuántos hay también es avisar. Decir otra cifra, no.
+      // Saying it is not known how many there are is also reporting. Saying another figure is not.
       if (said !== null && said !== total) {
         report(["good", name], "silent_cut", { shown, total });
       }
@@ -439,7 +442,7 @@ async function effect<S>(bench: Bench<S>, report: Report): Promise<void> {
       wrote = true;
     }
   }
-  // Validar sin guardar es lectura: una herramienta que nunca escribe no pide ese ámbito.
+  // Validating without saving is a read: a tool that never writes does not ask for that scope.
   if (writes && !wrote) report(["manifest", "effect"], "never_wrote");
 }
 
@@ -454,7 +457,7 @@ async function stop<S>(bench: Bench<S>, report: Report): Promise<void> {
   const call = bench.call("held", input, { services, signal: cut.signal });
   const first = await Promise.race([held.started.then(() => null), call]);
   if (first) {
-    // Terminó sin que la fuente la retuviera: no hay nada que cortar.
+    // It ended without the source holding it: there is nothing to cut.
     report(["held"], "held_call_ended", got(first.reply));
     return;
   }
@@ -514,12 +517,12 @@ async function leaks<S>(bench: Bench<S>, report: Report): Promise<void> {
     }
   }
   for (const [kind, list] of Object.entries(marks)) {
-    // Sin marcas que buscar, la comprobación pasaría sin mirar nada.
+    // Without marks to look for, the check would pass without looking at anything.
     if (list.length === 0) report(["marks", kind], "missing_marks");
   }
   if (tool.manifest.effect === "read_data" && !sawData) report(["marks", "data"], "data_not_seen");
 
-  // Un servicio que falla con un texto cualquiera, en el primer uso.
+  // A service that fails with any text, on the first use.
   const broken = new Proxy(
     {},
     {
@@ -549,7 +552,7 @@ const CHECKS: readonly {
   { id: "leaks", run: leaks },
 ];
 
-/** Corre la suite sobre una herramienta. Sin problemas, cumple el contrato. */
+/** Runs the suite over a tool. Without problems, it meets the contract. */
 export async function checkToolContract<Input extends z.ZodType, Output extends z.ZodType, S>(
   definition: ToolDefinition<Input, Output, S>,
   harness: ToolHarness<S>,

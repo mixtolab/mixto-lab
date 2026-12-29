@@ -1,26 +1,29 @@
 /**
- * Las listas cerradas que las opciones de los widgets comparten, y cómo se leen en el navegador
- * sin Zod. El esquema de cada widget (`index.ts`) usa estas mismas listas, y su `options.test.ts`
- * comprueba que la lectura de aquí y el esquema dan lo mismo (ADR 0173 y 0184).
+ * The closed lists that widget options share, and how they are read in the browser without Zod.
+ * Each widget's schema (`index.ts`) uses these same lists, and its `options.test.ts` checks that
+ * the reading here and the schema give the same (ADR 0173 and 0184).
  */
 
-/** Qué dirección de la variación es buena: define su color. */
+/** Which direction of the change is good: it defines its color. */
 export const GOOD_WHEN = ["up", "down", "neither"] as const;
 export type GoodWhen = (typeof GOOD_WHEN)[number];
 
-/** La forma del valor. `auto` es la que trae la columna del dataset. */
+/** The shape of the value. `auto` is the one the dataset column brings. */
 export const FORMATS = ["auto", "number", "percent", "currency"] as const;
 export type FormatChoice = (typeof FORMATS)[number];
 
-/** Cuándo se abrevia el valor (`1,2 M`). `auto`: desde un millón. */
+/** When the value is abbreviated (`1,2 M`). `auto`: from a million. */
 export const ABBREVIATE = ["auto", "always", "never"] as const;
 export type Abbreviate = (typeof ABBREVIATE)[number];
 
-/** El color de acento: un lugar de la paleta de gráficos del tema, nunca un color libre. */
+/** The accent color: a place in the theme's chart palette, never a free color. */
 export const ACCENTS = ["chart1", "chart2", "chart3", "chart4", "chart5", "chart6"] as const;
 export type Accent = (typeof ACCENTS)[number];
 
-/** La clase del tema que pinta un trazo con cada acento. Escritas enteras: así las ve Tailwind. */
+/**
+ * The theme class that paints a stroke with each accent. Written whole: that way Tailwind sees
+ * them.
+ */
 export const ACCENT_STROKE: Readonly<Record<Accent, string>> = {
   chart1: "stroke-chart-1",
   chart2: "stroke-chart-2",
@@ -30,25 +33,28 @@ export const ACCENT_STROKE: Readonly<Record<Accent, string>> = {
   chart6: "stroke-chart-6",
 };
 
-/** Los decimales fijos que admite una opción: los mismos que una columna de dataset (ADR 0038). */
+/** The fixed decimals an option admits: the same as a dataset column (ADR 0038). */
 export const MAX_DECIMALS = 10;
 
-/** Cómo se escribe un valor: lo que la persona elige encima del ajuste de la columna. */
+/** How a value is written: what the person chooses on top of the column setting. */
 export interface ValueForm {
   readonly format: FormatChoice;
-  /** `null`: los de la columna. */
+  /** `null`: those of the column. */
   readonly decimals: number | null;
   readonly abbreviate: Abbreviate;
 }
 
 export const DEFAULT_FORM: ValueForm = { format: "auto", decimals: null, abbreviate: "auto" };
 
-/** Una opción del objeto que entrega el visor; `undefined` si no hay objeto o no la trae. */
+/**
+ * An option of the object the viewer delivers; `undefined` if there is no object or it does not
+ * bring it.
+ */
 export function option(options: unknown, key: string): unknown {
   return typeof options === "object" && options !== null ? Reflect.get(options, key) : undefined;
 }
 
-/** Un valor de una lista cerrada, o el de fábrica. */
+/** A value of a closed list, or the factory one. */
 export function choice<T extends string>(list: readonly T[], value: unknown, fallback: T): T {
   return list.find((item) => item === value) ?? fallback;
 }
@@ -57,14 +63,14 @@ export function flag(value: unknown, fallback: boolean): boolean {
   return typeof value === "boolean" ? value : fallback;
 }
 
-/** Los decimales de una opción: un entero de 0 a `MAX_DECIMALS`, o `null`. */
+/** The decimals of an option: an integer from 0 to `MAX_DECIMALS`, or `null`. */
 export function decimalsOf(value: unknown): number | null {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= MAX_DECIMALS
     ? value
     : null;
 }
 
-/** La forma del valor que traen unas opciones (o un indicador de la fila). */
+/** The shape of the value some options (or a row indicator) bring. */
 export function formOf(options: unknown): ValueForm {
   return {
     format: choice(FORMATS, option(options, "format"), DEFAULT_FORM.format),

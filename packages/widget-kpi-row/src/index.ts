@@ -1,6 +1,6 @@
 /**
- * La fila de indicadores (ADR 0173): varios valores lado a lado, cada uno con su variación frente
- * a otra medida del mismo resultado.
+ * The indicator row (ADR 0173): several values side by side, each with its change against another
+ * measure of the same result.
  */
 import type {
   DataDeclaration,
@@ -47,7 +47,7 @@ const OPTIONS = z.strictObject({
   dividers: z.boolean().default(true),
 });
 const OPTIONS_V3 = OPTIONS.extend({
-  // Desde la 3 cada indicador tiene minitendencia, y su color.
+  // Since 3 each indicator has a mini trend, and its color.
   indicators: indicatorsOf(INDICATOR.extend({ accent: z.enum(ACCENTS).default("chart1") })),
   showTrend: z.boolean().default(true),
   ...CHANGE_OPTIONS,
@@ -56,7 +56,7 @@ const OPTIONS_V3 = OPTIONS.extend({
 
 const DATA: DataDeclaration = {
   required: true,
-  // La comparación de período es de la tarea 7: aquí se compara contra otras medidas.
+  // Period comparison is task 7: here it is compared against other measures.
   compare: false,
   slots: {
     values: measures(t("Valores, uno por indicador", "Values, one per indicator"), 1),
@@ -71,12 +71,12 @@ const DATA: DataDeclaration = {
   extra: {},
 };
 
-/** La versión 1: sin eventos. Su copia congelada no cambia. */
+/** Version 1: without events. Its frozen copy does not change. */
 const v1: WidgetVersion = {
   size: {
-    // Una fila de la grilla mide 100 px en el tema de fábrica, y el alto de una celda es un
-    // mínimo (0166): la celda crece hasta su contenido, que depende de cuántos indicadores
-    // trae y de en cuántos renglones se parten. Con una fila de alto no queda hueco debajo.
+    // A grid row measures 100 px in the factory theme, and the height of a cell is a minimum
+    // (0166): the cell grows to its content, which depends on how many indicators it brings and on
+    // how many lines they break into. With one row of height no gap is left below.
     phone: { min: { w: 12, h: 1 }, recommended: { w: 12, h: 1 } },
     tablet: { min: { w: 6, h: 1 }, recommended: { w: 12, h: 1 } },
     desktop: { min: { w: 6, h: 1 }, recommended: { w: 12, h: 1 } },
@@ -121,7 +121,10 @@ const v1: WidgetVersion = {
   },
 };
 
-/** La versión 3: cada indicador puede decir cuánto cambió frente a otro período y cómo viene. */
+/**
+ * Version 3: each indicator can say how much it changed against another period and how it is coming
+ * along.
+ */
 const v3: WidgetVersion = {
   ...v1,
   events: { [SELECT_EVENT]: SELECT_EVENT_DECLARATION },
@@ -216,14 +219,14 @@ export const widget: WidgetDefinition = {
   },
   versions: {
     1: v1,
-    // La versión 2 (ADR 0195) solo suma el evento `select`: el toque en un indicador.
+    // Version 2 (ADR 0195) only adds the `select` event: the tap on an indicator.
     2: { ...v1, events: { [SELECT_EVENT]: SELECT_EVENT_DECLARATION } },
-    // La versión 3 (ADR 0264) admite comparar con otro período y la minitendencia de cada valor.
+    // Version 3 (ADR 0264) admits comparing with another period and the mini trend of each value.
     3: v3,
     4: v4,
   },
-  // Nada de una versión anterior deja de valer: la conversión deja el widget como estaba. A row
-  // made before version 4 keeps all its indicators the same size.
+  // Nothing of an earlier version stops being valid: the conversion leaves the widget as it was. A
+  // row made before version 4 keeps all its indicators the same size.
   upgrades: {
     1: (previous) => previous,
     2: (previous) => previous,

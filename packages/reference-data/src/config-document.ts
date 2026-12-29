@@ -1,7 +1,7 @@
-/** El archivo de configuración de la línea de comandos: un JSON con su versión de esquema. */
+/** The command line configuration file: a JSON with its schema version. */
 import { type Config, SCHEMA_VERSION, SIZES, type Size } from "./config";
 
-/** Las claves del documento. El tipo obliga a que sean las de `Config`, ni más ni menos. */
+/** The keys of the document. The type forces them to be those of `Config`, no more, no less. */
 const KEYS: Record<keyof Config | "schemaVersion", true> = {
   schemaVersion: true,
   seed: true,
@@ -19,9 +19,9 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const isPreset = (name: string): name is keyof typeof SIZES => Object.hasOwn(SIZES, name);
 
 /**
- * Lee el documento. `size` puede ser el nombre de un tamaño o sus cinco números. Una clave que
- * no existe se rechaza: un nombre mal escrito no cae callado en el valor por omisión. Los valores
- * los revisa después `resolveConfig`.
+ * Reads the document. `size` may be the name of a size or its five numbers. A key that does not
+ * exist is rejected: a misspelled name does not fall silently into the default value. The values
+ * are checked afterwards by `resolveConfig`.
  */
 export function parseConfigDocument(text: string): Config {
   const value: unknown = JSON.parse(text);

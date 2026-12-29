@@ -14,9 +14,9 @@ import { type ReactNode, useMemo } from "react";
 import { type ComboOptions, readOptions } from "./options";
 
 /**
- * Qué se dibuja: primero las barras, sobre el eje de la izquierda, y después las líneas, sobre el
- * de la derecha, cada una con su proyección si la tiene. Las marcas van sobre la primera barra y
- * una anotación nombra su serie por el lugar en ese orden.
+ * What is drawn: first the bars, on the left axis, and then the lines, on the right one, each with
+ * its projection if it has one. The marks go on the first bar and an annotation names its series by
+ * the place in that order.
  */
 export function comboPlan(main: WidgetResult, chosen: ComboOptions): SeriesPlan {
   const projections = main.slots.projection?.length ?? 0;
@@ -47,9 +47,9 @@ export function comboPlan(main: WidgetResult, chosen: ComboOptions): SeriesPlan 
 }
 
 /**
- * El combinado de dos ejes (ADR 0192): el gráfico llena la celda y la leyenda va arriba, con los
- * nombres enteros. Los estados los dibuja el visor; los colores, el punteado de la proyección y
- * el estilo de las marcas, la capa con el tema; los números, la función de formato (ADR 0194).
+ * The two-axis combo (ADR 0192): the chart fills the cell and the legend goes on top, with whole
+ * names. States are drawn by the viewer; colors, the dotting of the projection and mark style, by
+ * the layer with the theme; numbers, by the format function (ADR 0194).
  */
 export default function ComboChart({
   data,
@@ -68,10 +68,10 @@ export default function ComboChart({
     () => (main && plan ? seriesOption(main, plan, currency) : null),
     [main, plan, currency],
   );
-  // Con interacciones en `select`, un punto o una categoría se elige con un clic (ADR 0205).
+  // With interactions in `select`, a point or a category is chosen with a click (ADR 0205).
   const selection = pointSelection(interactions);
   const onPick = main && plan ? seriesPick(selection, seriesFields(main, plan)) : undefined;
-  // Hasta la tarea 22 el gráfico no se elige con el teclado, y el nombre lo dice.
+  // Until task 22 the chart is not chosen with the keyboard, and the name says so.
   const chartLabel = (chart: string) => (selection ? shared("pickByPointer", { chart }) : chart);
   if (!plan || !option) return null;
   const names = plan.series.map((part) => part.name);

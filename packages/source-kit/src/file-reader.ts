@@ -1,13 +1,12 @@
 /**
- * Leer un archivo con filas y columnas (de texto, un libro de Excel o un JSON): sus filas de texto,
- * por lotes, y de ahí las filas con tipo. Es la misma lectura para un archivo que sube una persona y para uno que se lee de
- * afuera (un enlace, una carpeta en la nube, un almacén de objetos): el mismo contenido da la misma
- * tabla por los dos caminos.
+ * Reading a file with rows and columns (of text, an Excel workbook or a JSON): its text rows, in batches, and
+ * from there the typed rows. It is the same read for a file a person uploads and for one read from outside (a
+ * link, a cloud folder, an object store): the same content gives the same table by both paths.
  *
- * Un archivo se recorre una vez cuando se sabe el tipo de cada columna (la persona los eligió en
- * la vista previa) y dos veces cuando no: la primera para averiguarlos mirando todos los
- * valores, la segunda para entregar las filas. Nunca se tiene el archivo entero en memoria: lo
- * que se retiene es un lote de filas y lo que cada columna sabe de sí misma.
+ * A file is walked once when the type of each column is known (the person chose them in the preview) and
+ * twice when it is not: the first to find them out by looking at all the values, the second to deliver the
+ * rows. The whole file is never held in memory: what is retained is a batch of rows and what each column
+ * knows of itself.
  */
 import {
   type ColumnInfo,
@@ -41,15 +40,15 @@ import { createJsonColumns } from "./json-table";
 import { MAX_BATCH_CHARS, PARSED_BATCH_ROWS, type TextRow } from "./limits";
 import { openSheet } from "./workbook";
 
-/** Cuánto texto se mira para saber qué separador usa el archivo. */
+/** How much text is looked at to know which separator the file uses. */
 const SAMPLE_BYTES = 64 * 1024;
 
-// El tope de lo que pesa un lote vive en `limits.ts`, con los demás topes.
+// The cap of what a batch weighs lives in `limits.ts`, with the other caps.
 export { MAX_BATCH_CHARS, PARSED_BATCH_ROWS, type TextRow };
 /**
- * Cuánto texto se le da al lector de una vez. Entre un pedazo y el siguiente se mira si ya hay
- * un lote: así lo que espera no depende del tamaño de los trozos en que llegue el archivo (un
- * trozo de 4 MB de filas de un carácter son dos millones de filas).
+ * How much text is given to the reader at once. Between one piece and the next it is looked at
+ * whether there is already a batch: that way what waits does not depend on the size of the chunks
+ * in which the file arrives (a 4 MB chunk of one-character rows is two million rows).
  */
 export const PUSH_CHARS = 64 * 1024;
 
@@ -60,7 +59,7 @@ const DELIMITER_CHARS: Readonly<Record<Exclude<Delimiter, "auto">, string>> = {
   pipe: "|",
 };
 
-/** Espera una promesa, pero termina apenas se cancela. */
+/** Waits for a promise, but ends as soon as it is cancelled. */
 function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) {
     promise.catch(() => undefined);
@@ -86,14 +85,14 @@ function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 /**
- * El mismo contenido, revisado como lo revisa la plataforma al completar una subida (ADR 0079 y
- * 0100): su comienzo tiene que ser texto en alguna de las codificaciones que este lector sabe leer
- * (`ENCODINGS`, las que declara el conector de archivos). Así lo que la subida rechaza como "no es
- * texto" tampoco se carga por otro camino.
+ * The same content, checked as the platform checks it on completing an upload (ADR 0079 and 0100):
+ * its beginning has to be text in one of the encodings this reader knows how to read (`ENCODINGS`,
+ * those the file connector declares). That way what the upload rejects as "not text" is not loaded
+ * by another path either.
  *
- * Cada vez que se pide el contenido se juntan sus primeros bytes, se revisan y recién entonces se
- * entregan: quien lee no recibe nada de un contenido que no pasó. Si no pasa, falla con
- * `configuration`.
+ * Each time the content is asked for, its first bytes are gathered, checked and only then
+ * delivered: whoever reads receives nothing of a content that did not pass. If it does not pass, it
+ * fails with `configuration`.
  */
 export function textChecked(upload: UploadedContent): UploadedContent {
   return {
@@ -136,8 +135,8 @@ export function textChecked(upload: UploadedContent): UploadedContent {
 }
 
 function decoderFor(options: FileOptions) {
-  // `fatal`: un byte que no es de la codificación se avisa, no se cambia por un signo de
-  // pregunta sin que nadie lo sepa.
+  // `fatal`: a byte that is not of the encoding is reported, not changed for a question mark
+  // without anyone knowing.
   return new TextDecoder(options.encoding, { fatal: true });
 }
 
@@ -149,11 +148,12 @@ function notText(options: FileOptions, cause: unknown): SourceError {
 }
 
 /**
- * Las filas de texto de un archivo, en lotes. Se cancela con `signal` y al dejar de leerlas.
+ * The text rows of a file, in batches. It is cancelled with `signal` and on stopping reading them.
  *
- * Un lote sale cuando junta `PARSED_BATCH_ROWS` filas o `MAX_BATCH_CHARS` de texto leído, y eso
- * se mira cada `PUSH_CHARS`, no cada trozo: lo que espera es a lo más ese tope más un pedazo y
- * una fila, llegue el archivo en trozos del tamaño que sea. El primero sale apenas hay una fila.
+ * A batch comes out when it gathers `PARSED_BATCH_ROWS` rows or `MAX_BATCH_CHARS` of read text, and
+ * that is looked at every `PUSH_CHARS`, not every chunk: what waits is at most that cap plus a
+ * piece and a row, whatever the size of the chunks the file arrives in. The first comes out as soon
+ * as there is a row.
  */
 export async function* textRows(
   upload: UploadedContent,
@@ -163,16 +163,16 @@ export async function* textRows(
   const iterator = upload.stream()[Symbol.asyncIterator]();
   const decoder = decoderFor(options);
   let pending: TextRow[] = [];
-  // El texto leído desde el último lote: lo más que pueden pesar las filas que esperan.
+  // The text read since the last batch: the most the waiting rows can weigh.
   let pendingChars = 0;
-  // El primer lote sale apenas hay una fila: quien lee necesita el encabezado para seguir.
+  // The first batch comes out as soon as there is a row: whoever reads needs the header to go on.
   let yielded = false;
   let parser: ReturnType<typeof createCsvParser> | undefined;
   const startParser = (delimiter: string) =>
     createCsvParser(delimiter, (cells, chars) => {
       pending.push({ cells, chars });
     });
-  /** Lee un texto de a pedazos y entrega cada lote que se complete. */
+  /** Reads a text in pieces and delivers each batch that completes. */
   function* feed(reader: ReturnType<typeof createCsvParser>, text: string): Generator<TextRow[]> {
     for (let from = 0; from < text.length; from += PUSH_CHARS) {
       const piece = text.slice(from, from + PUSH_CHARS);
@@ -199,7 +199,7 @@ export async function* textRows(
   };
   let finished = false;
   try {
-    // Hasta tener con qué decidir el separador, los trozos esperan.
+    // Until there is something to decide the separator with, the chunks wait.
     const head: string[] = [];
     let headBytes = 0;
     let ended = false;
@@ -215,8 +215,8 @@ export async function* textRows(
       if (ended || options.delimiter !== "auto" || headBytes >= SAMPLE_BYTES) {
         if (ended) head.push(decode(new Uint8Array(0), true));
         const text = head.join("");
-        // `ended`: la muestra es el archivo entero, así que su última fila (sin salto de línea)
-        // también cuenta. Si no, se cortó en cualquier parte y la última fila está a medias.
+        // `ended`: the sample is the whole file, so its last row (without a line break) also
+        // counts. If not, it was cut anywhere and the last row is half done.
         const delimiter =
           options.delimiter === "auto"
             ? detectDelimiter(text, ended)
@@ -226,13 +226,13 @@ export async function* textRows(
       }
     }
     yield* feed(parser, first);
-    // Lo ya leído no se guarda: esta función vive lo que dura la lectura.
+    // What was already read is not kept: this function lives as long as the reading.
     first = "";
     head.length = 0;
     while (!ended) {
       const step = await untilAborted(iterator.next(), signal);
       if (step.done === true) {
-        // Lo que el decodificador guardaba de un carácter partido, si algo quedó.
+        // What the decoder kept of a split character, if anything was left.
         parser.push(decode(new Uint8Array(0), true));
         ended = true;
       } else {
@@ -243,24 +243,26 @@ export async function* textRows(
     finished = true;
     if (pending.length > 0) yield pending;
   } finally {
-    // Si se dejó de leer antes del final (o se canceló), el archivo se suelta sin esperar.
+    // If reading stopped before the end (or it was cancelled), the file is released without
+    // waiting.
     if (!finished) void Promise.resolve(iterator.return?.()).catch(() => undefined);
   }
 }
 
-/** Lo que pesa cada valor de una fila de JSON, para que un lote lleno de ellos sea uno en su tope. */
+/** What each value of a JSON row weighs, so that a batch full of them is one at its cap. */
 const VALUE_WEIGHT = Math.ceil(MAX_BATCH_CHARS / MAX_ROW_VALUES);
 
 /**
- * Lo que pesa una fila de JSON al armar lotes: su texto, o sus valores si son muchos y cortos. Ya
- * leído, un `{}` ocupa cien veces sus tres caracteres: contando solo el texto, un lote de filas así
- * pasaba de 1 GB.
+ * What a JSON row weighs when building batches: its text, or its values if they are many and short.
+ * Already read, a `{}` takes up a hundred times its three characters: counting only the text, a
+ * batch of such rows went past 1 GB.
  */
 const weightOf = (record: JsonRecord): number => Math.max(record.chars, record.size * VALUE_WEIGHT);
 
 /**
- * Las filas de un JSON, en lotes. Como `textRows`: se cancela con `signal` y al dejar de leerlas, y
- * un lote sale cuando junta `PARSED_BATCH_ROWS` filas o `MAX_BATCH_CHARS` de peso (`weightOf`).
+ * The rows of a JSON, in batches. Like `textRows`: it is cancelled with `signal` and on stopping
+ * reading them, and a batch comes out when it gathers `PARSED_BATCH_ROWS` rows or `MAX_BATCH_CHARS`
+ * of weight (`weightOf`).
  */
 export async function* jsonRecords(
   upload: UploadedContent,
@@ -314,31 +316,32 @@ export async function* jsonRecords(
     finished = true;
     if (pending.length > 0) yield pending;
   } finally {
-    // Si se dejó de leer antes del final (o se canceló), el archivo se suelta sin esperar.
+    // If reading stopped before the end (or it was cancelled), the file is released without
+    // waiting.
     if (!finished) void Promise.resolve(iterator.return?.()).catch(() => undefined);
   }
 }
 
 export interface ReadFileRequest {
   readonly upload: UploadedContent;
-  /** Cómo se lee: texto, libro de Excel, JSON o JSON Lines. Sin decirlo, es de texto. */
+  /** How it is read: text, Excel workbook, JSON or JSON Lines. Without saying it, it is text. */
   readonly kind?: FileKind;
   readonly options: FileOptions;
   readonly typeOverrides: Readonly<Record<string, CommonType>>;
   readonly limits: ExecutionLimits;
   readonly signal: AbortSignal;
-  /** Se llama una vez cuando el resultado se cierra. */
+  /** Called once when the result is closed. */
   readonly onClose: () => void;
 }
 
-/** Las filas de datos de un archivo: el encabezado ya se sacó. */
+/** The data rows of a file: the header was already taken out. */
 async function* dataRows(
   batches: AsyncGenerator<TextRow[]>,
   header: boolean,
   first: TextRow[],
 ): AsyncGenerator<{ row: Cell[]; chars: number; number: number }[]> {
-  // `number` es el de la fila en el archivo, contando el encabezado, como lo ve una planilla. Una
-  // hoja de un libro trae el suyo (`line`): sus filas sin valores no llegan.
+  // `number` is that of the row in the file, counting the header, as a spreadsheet sees it. A sheet
+  // of a workbook brings its own (`line`): its rows without values do not arrive.
   let number = header ? 1 : 0;
   const lift = (rows: TextRow[]) =>
     rows.map(({ cells, chars, line }) => {
@@ -349,11 +352,11 @@ async function* dataRows(
   for await (const rows of batches) yield lift(rows);
 }
 
-/** De dónde salen las filas de texto: cada llamada recorre el archivo desde el comienzo. */
+/** Where the text rows come from: each call walks the file from the beginning. */
 interface RowSource {
   open(): AsyncGenerator<TextRow[]>;
   readonly cellOptions: CellOptions;
-  /** Lo que dice el error de un archivo sin filas. */
+  /** What the error of a file without rows says. */
   readonly empty: string;
 }
 
@@ -364,13 +367,13 @@ const cellOptionsOf = (options: FileOptions): CellOptions => ({
 });
 
 /**
- * Abre el archivo y entrega sus columnas con su tipo y sus filas por lotes. Falla con un error de
- * `configuration` si el archivo está vacío, no se lee como texto (o como libro) o un valor no cabe
- * en su tipo.
+ * Opens the file and delivers its columns with their type and its rows in batches. It fails with a
+ * `configuration` error if the file is empty, is not read as text (or as a workbook) or a value
+ * does not fit in its type.
  *
- * Un libro de Excel da filas de texto (`workbook.ts`) y desde ahí todo es igual: los mismos tipos
- * inferidos, la misma conversión, los mismos lotes. Sus números siempre se escriben con punto,
- * así que la marca decimal elegida no se aplica; el texto que significa vacío, sí.
+ * An Excel workbook gives text rows (`workbook.ts`) and from there everything is the same: the same
+ * inferred types, the same conversion, the same batches. Its numbers are always written with a
+ * point, so the chosen decimal mark is not applied; the text that means empty is.
  */
 export async function readFile(request: ReadFileRequest): Promise<ResultCursor> {
   const { upload, options, signal } = request;
@@ -404,8 +407,8 @@ export async function readFile(request: ReadFileRequest): Promise<ResultCursor> 
 }
 
 /**
- * Un JSON se recorre siempre dos veces, también con los tipos ya elegidos: las columnas salen de
- * todas las filas, así que hay que verlas todas antes de entregar la primera.
+ * A JSON is always walked twice, also with the types already chosen: the columns come from all the
+ * rows, so they all have to be seen before delivering the first.
  */
 async function readJson(request: ReadFileRequest, lines: boolean): Promise<ResultCursor> {
   const { upload, options, typeOverrides, signal } = request;
@@ -438,7 +441,7 @@ async function readJson(request: ReadFileRequest, lines: boolean): Promise<Resul
     }
   }
 
-  // El texto que significa vacío ya se aplicó, y solo a los textos.
+  // The text that means empty was already applied, and only to texts.
   return typedCursor(
     request,
     table.columns,
@@ -451,7 +454,9 @@ async function readJson(request: ReadFileRequest, lines: boolean): Promise<Resul
 async function readRows(request: ReadFileRequest, source: RowSource): Promise<ResultCursor> {
   const { options, typeOverrides } = request;
   const { cellOptions } = source;
-  /** ¿Hay que mirar los valores para saber cómo se lee una columna de este tipo ya elegido? */
+  /**
+   * Do the values have to be looked at to know how a column of this already chosen type is read?
+   */
   const asksFile = (type: CommonType | undefined): boolean =>
     type === "date" || type === "datetime"
       ? cellOptions.dateOrder === "auto"
@@ -472,7 +477,7 @@ async function readRows(request: ReadFileRequest, source: RowSource): Promise<Re
   const names = options.header
     ? columnNames(firstRow, width)
     : Array.from({ length: width }, (_, index) => `column_${index + 1}`);
-  // Lo que viene después del encabezado en el primer lote.
+  // What comes after the header in the first batch.
   const afterHeader = options.header ? firstBatch.slice(1) : firstBatch;
 
   const known = names.map((name) =>
@@ -485,7 +490,7 @@ async function readRows(request: ReadFileRequest, source: RowSource): Promise<Re
     types = known as CommonType[];
     rows = dataRows(opened, options.header, afterHeader);
   } else {
-    // Primera vuelta: mirar todos los valores para saber el tipo de las columnas sin elegir.
+    // First pass: look at all the values to know the type of the columns not chosen.
     const inferrer = createTypeInferrer(width, cellOptions);
     try {
       for (const row of afterHeader) inferrer.observe(row.cells);
@@ -496,7 +501,7 @@ async function readRows(request: ReadFileRequest, source: RowSource): Promise<Re
     const inferred = inferrer.resolve();
     types = inferred.types.map((type, index) => known[index] ?? type);
     readings = inferred.readings;
-    // Segunda vuelta: el archivo otra vez, para entregarlo.
+    // Second pass: the file again, to deliver it.
     opened = source.open();
     const again = await opened.next();
     const rest = again.done === true ? [] : again.value;
@@ -510,7 +515,7 @@ async function readRows(request: ReadFileRequest, source: RowSource): Promise<Re
   return typedCursor(request, columns, rows, cellOptions, readings);
 }
 
-/** Las filas de texto convertidas a los tipos de sus columnas, por lotes. */
+/** The text rows converted to the types of their columns, in batches. */
 function typedCursor(
   request: ReadFileRequest,
   columns: ColumnInfo[],
@@ -531,12 +536,13 @@ function typedCursor(
       scan: for await (const group of rows) {
         signal.throwIfAborted();
         for (const { row, chars, number } of group) {
-          // Con las filas que se pidieron, ya no se lee más: lo que quede del archivo no importa.
+          // With the rows that were asked for, nothing more is read: what is left of the file does
+          // not matter.
           if (delivered >= limits.maxRows) break scan;
-          // El lote se mide por lo que pesan los valores ya convertidos, no solo por el texto del
-          // archivo: un `1e999` son cinco caracteres crudos y mil ya convertido. Y también por el
-          // texto que ocupan sus filas: un valor corto de texto retiene el trozo de donde salió,
-          // así que un lote liviano de filas largas en el archivo tendría el archivo entero.
+          // The batch is measured by what the already converted values weigh, not only by the file
+          // text: a `1e999` is five raw characters and a thousand once converted. And also by the
+          // text its rows take up: a short text value retains the piece it came from, so a light
+          // batch of long rows in the file would hold the whole file.
           const converted = convert(row, number);
           batch.push(converted.values);
           batchChars += converted.chars;

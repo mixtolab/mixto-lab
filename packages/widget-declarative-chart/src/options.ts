@@ -1,7 +1,8 @@
 /**
- * La especificación del gráfico declarativo, leída en el navegador sin Zod (ADR 0210). Lo que llega
- * aquí ya pasó el esquema de `index.ts` al guardarse la página; esta lectura no confía en eso y
- * descarta lo que no reconoce, sin inventar capas. `options.test.ts` compara las dos lecturas.
+ * The declarative chart specification, read in the browser without Zod (ADR 0210). What arrives
+ * here already passed the schema of `index.ts` when the page was saved; this reading does not trust
+ * that and discards what it does not recognize, without inventing layers. `options.test.ts`
+ * compares the two readings.
  */
 import { formOf, option, type ValueForm } from "@mixto/widgets-kit/choices";
 import { MAX_SERIES, MAX_SERIES_NAME, type Marks, readMarks } from "@mixto/widgets-kit/series";
@@ -9,12 +10,12 @@ import { MAX_SERIES, MAX_SERIES_NAME, type Marks, readMarks } from "@mixto/widge
 export const LAYER_KINDS = ["line", "area", "bar"] as const;
 export type LayerKind = (typeof LAYER_KINDS)[number];
 
-/** Lo que se dibuja con una columna de la ranura `values`. */
+/** What is drawn with a column of the `values` slot. */
 export interface Layer {
   readonly kind: LayerKind;
-  /** Vacío: el nombre de la columna. */
+  /** Empty: the column name. */
   readonly name: string;
-  /** Las capas con la misma pila se suman una encima de otra. Una línea nunca se apila. */
+  /** Layers with the same stack add up one on top of another. A line never stacks. */
   readonly stack: string | null;
 }
 
@@ -38,7 +39,7 @@ function readLayer(value: unknown): Layer | null {
   };
 }
 
-/** Las capas. Una capa que no se reconoce corta la lista: no se corre ninguna de lugar. */
+/** The layers. A layer that is not recognized cuts the list: none is shifted out of place. */
 function readLayers(options: unknown): readonly Layer[] {
   const given = option(options, "layers");
   if (!Array.isArray(given)) return [];

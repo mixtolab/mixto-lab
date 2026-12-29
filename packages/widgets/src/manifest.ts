@@ -1,21 +1,21 @@
 /**
- * El contrato de widget (ADR 0157). Un tipo de widget se declara como un conector de F1: con un
- * manifiesto y una declaración por cada versión del tipo. Nada en el visor ni en el constructor
- * conoce un widget por su nombre: todo sale de aquí.
+ * The widget contract (ADR 0157). A widget type is declared like an F1 connector: with a manifest
+ * and a declaration for each version of the type. Nothing in the viewer or in the builder knows a
+ * widget by its name: everything comes from here.
  *
- * Una definición tiene cuatro partes:
- * - `manifest`: la identidad, en datos llanos (tipo, versión actual, nombre, icono, categoría y
- *   qué exporta). Sale por la API tal cual.
- * - `versions`: lo que el documento de página puede nombrar en cada versión del tipo, desde la 1
- *   y sin huecos: tamaño, ranuras, formas adicionales (`extra`), eventos, áreas de un contenedor y
- *   el esquema de opciones (Zod, llano, con valores por defecto).
- * - `upgrades`: la conversión de la versión N a la N+1 de lo que el tipo controla en un widget
- *   (`options`, `data` e `interactions`).
- * - `load`: carga el componente. Solo se llama cuando una página lo dibuja: ni registrar ni
- *   validar lo llaman.
+ * A definition has four parts:
+ * - `manifest`: the identity, in plain data (type, current version, name, icon, category and what
+ *   it exports). It goes out through the API as is.
+ * - `versions`: what the page document may name in each version of the type, from 1 and without
+ *   gaps: size, slots, additional shapes (`extra`), events, areas of a container and the options
+ *   schema (Zod, plain, with default values).
+ * - `upgrades`: the conversion from version N to N+1 of what the type controls in a widget
+ *   (`options`, `data` and `interactions`).
+ * - `load`: loads the component. It is only called when a page draws it: neither registering nor
+ *   validating call it.
  *
- * Un tipo no puede declarar código, expresiones ni fórmulas en sus opciones. Eso no se puede
- * comprobar solo (una heurística no decide qué es código): lo cuida la revisión del widget.
+ * A type cannot declare code, expressions or formulas in its options. That cannot be checked by
+ * itself (a heuristic does not decide what is code): the widget review takes care of it.
  */
 import {
   DATASET_COLUMN_TYPES,
@@ -40,7 +40,7 @@ import {
 } from "@mixto/core";
 import { z } from "zod";
 
-/** Versión de este contrato. Un tipo dice para cuál fue escrito. */
+/** Version of this contract. A type says which one it was written for. */
 export const WIDGET_CONTRACT_VERSION = 1;
 
 export const WIDGET_CATEGORIES = [
@@ -57,22 +57,22 @@ export const WIDGET_CATEGORIES = [
 ] as const;
 export type WidgetCategory = (typeof WIDGET_CATEGORIES)[number];
 
-/** Lo que un widget sabe exportar (tarea 20). */
+/** What a widget knows how to export (task 20). */
 export const WIDGET_EXPORTS = ["csv", "xlsx", "image"] as const;
 export type WidgetExport = (typeof WIDGET_EXPORTS)[number];
 
-/** Tope de eventos, de áreas fijas y de etiquetas de opciones por versión. */
+/** Cap of events, of fixed areas and of option labels per version. */
 export const WIDGET_MAX_EVENTS = 20;
 export const WIDGET_MAX_AREAS = 50;
 export const WIDGET_MAX_OPTION_LABELS = 500;
-/** Tope de valores con etiqueta por cada lista cerrada. */
+/** Cap of values with a label per closed list. */
 export const WIDGET_MAX_VALUE_LABELS = 500;
-/** Tope de versiones de un tipo: el mismo de `typeVersion` en el documento. */
+/** Cap of versions of a type: the same as that of `typeVersion` in the document. */
 export const WIDGET_MAX_VERSION = 1000;
-/** Cuántas opciones de imagen puede declarar una versión (ADR 0212). */
+/** How many image options a version may declare (ADR 0212). */
 export const WIDGET_MAX_IMAGES = 20;
 
-/** Un texto visible, en cada idioma de la app. */
+/** A visible text, in each language of the app. */
 export interface LocalizedText {
   readonly es: string;
   readonly en: string;
@@ -80,9 +80,9 @@ export interface LocalizedText {
 
 export interface WidgetManifest {
   readonly contract: number;
-  /** El `type` que nombra el documento. */
+  /** The `type` the document names. */
   readonly type: string;
-  /** La versión actual del tipo: la más alta de `versions`. */
+  /** The current version of the type: the highest of `versions`. */
   readonly version: number;
   readonly name: LocalizedText;
   readonly description: LocalizedText;
@@ -91,52 +91,57 @@ export interface WidgetManifest {
   readonly exports: readonly WidgetExport[];
 }
 
-/** Una ranura de datos: qué campos espera, cuántos y de qué papel y tipo. */
+/** A data slot: which fields it expects, how many and of which role and type. */
 export interface SlotDeclaration {
   readonly label: LocalizedText;
-  /** 0: la ranura puede faltar. Desde 1, es obligatoria y pide al menos esos campos. */
+  /** 0: the slot may be missing. From 1, it is required and asks for at least those fields. */
   readonly min: number;
   readonly max: number;
-  /** Qué papel puede tener cada campo en la forma: columna de agrupación o medida. */
+  /** Which role each field may have in the shape: grouping column or measure. */
   readonly roles: readonly PageFieldRole[];
-  /** Qué tipos de columna acepta. El documento no los conoce: los revisa el guardado (tarea 5). */
+  /**
+   * Which column types it accepts. The document does not know them: saving checks them (task 5).
+   */
   readonly types: readonly DatasetColumnType[];
 }
 
-/** Una forma adicional del mismo dataset (`data.extra`) que el tipo sabe dibujar. */
+/** An additional shape of the same dataset (`data.extra`) the type knows how to draw. */
 export interface ExtraDeclaration {
   readonly label: LocalizedText;
   readonly required: boolean;
-  /** Si admite `compare`. */
+  /** Whether it admits `compare`. */
   readonly compare: boolean;
   readonly slots: Readonly<Record<string, SlotDeclaration>>;
 }
 
 export interface DataDeclaration {
-  /** Si el widget no se puede dibujar sin datos. */
+  /** Whether the widget cannot be drawn without data. */
   readonly required: boolean;
-  /** Si admite comparación de período (`data.compare`). */
+  /** Whether it admits period comparison (`data.compare`). */
   readonly compare: boolean;
   readonly slots: Readonly<Record<string, SlotDeclaration>>;
   readonly extra: Readonly<Record<string, ExtraDeclaration>>;
 }
 
-/** Un evento que el widget emite: lo nombra `interactions[].on`. */
+/** An event the widget emits: `interactions[].on` names it. */
 export interface EventDeclaration {
   readonly label: LocalizedText;
-  /** Si trae el punto elegido: solo entonces vale `{ kind: "point" }` en `from` y en `pass`. */
+  /**
+   * Whether it brings the chosen point: only then do `{ kind: "point" }` in `from` and in `pass`
+   * hold.
+   */
   readonly point: boolean;
   /**
-   * Los tipos de variable que puede escribir con su propio valor (`set_variable` sin `from`): el
-   * valor de un control. Vacío: el evento no trae valor.
+   * The variable types it can write with its own value (`set_variable` without `from`): the value
+   * of a control. Empty: the event brings no value.
    */
   readonly value: readonly PageVariableType[];
 }
 
-/** Las áreas de un contenedor, donde van sus hijos (`layout.parent.area`). */
+/** The areas of a container, where its children go (`layout.parent.area`). */
 export type AreasDeclaration =
   | { readonly kind: "fixed"; readonly names: Readonly<Record<string, LocalizedText>> }
-  /** Salen de una opción: una lista de objetos, y `key` es el texto que da el nombre. */
+  /** They come from an option: a list of objects, and `key` is the text that gives the name. */
   | { readonly kind: "option"; readonly option: string; readonly key: string };
 
 export interface BoxSize {
@@ -147,38 +152,40 @@ export type SizeDeclaration = Readonly<
   Record<PageBreakpoint, { readonly min: BoxSize; readonly recommended: BoxSize }>
 >;
 
-/** Lo que el documento puede nombrar en una versión del tipo. */
+/** What the document may name in a version of the type. */
 export interface WidgetVersion<S extends z.ZodType = z.ZodType> {
-  /** Tamaño mínimo y recomendado en la grilla. Lo usan el editor y el agente; no rechaza. */
+  /**
+   * Minimum and recommended size in the grid. The editor and the agent use it; it does not reject.
+   */
   readonly size: SizeDeclaration;
-  /** null: el widget no lleva datos. */
+  /** null: the widget carries no data. */
   readonly data: DataDeclaration | null;
   readonly events: Readonly<Record<string, EventDeclaration>>;
-  /** null: no es un contenedor. */
+  /** null: it is not a container. */
   readonly areas: AreasDeclaration | null;
-  /** Objeto estricto y llano de Zod. Cada opción de primer nivel es obligatoria o tiene valor por defecto. */
+  /** A strict and plain Zod object. Each first-level option is required or has a default value. */
   readonly options: S;
-  /** Etiqueta de cada opción, por su camino: `tabs`, `tabs.*.label`. Una por cada una. */
+  /** Label of each option, by its path: `tabs`, `tabs.*.label`. One for each. */
   readonly optionLabels: Readonly<Record<string, LocalizedText>>;
   /**
-   * Etiqueta de cada valor de una lista cerrada (`z.enum`, `z.literal`), por el camino de su opción
-   * y el valor: `{ format: { currency: { es: "Moneda", en: "Currency" } } }`. Una por cada valor.
-   * Las lee el panel de propiedades de F3. Como `optionLabels`, no va en la copia congelada.
+   * Label of each value of a closed list (`z.enum`, `z.literal`), by the path of its option and the
+   * value: `{ format: { currency: { es: "Moneda", en: "Currency" } } }`. One for each value. The F3
+   * properties panel reads them. Like `optionLabels`, it does not go in the frozen copy.
    */
   readonly valueLabels: Readonly<Record<string, Readonly<Record<string, LocalizedText>>>>;
   /**
-   * Las opciones que son imágenes, por su camino como en `optionLabels` (`image`, `columns.*.image`).
-   * Su valor es una referencia a un campo (la dirección viene en esa columna de los datos) o un
-   * texto (la dirección la escribe el autor). Solo estas las trae la app por su servidor, y el
-   * componente las pide con `images.src` (ADR 0212). Sin esto, el tipo no muestra imágenes.
+   * The options that are images, by their path as in `optionLabels` (`image`, `columns.*.image`).
+   * Their value is a reference to a field (the address comes in that data column) or a text (the
+   * author writes the address). Only these are brought by the app through its server, and the
+   * component asks for them with `images.src` (ADR 0212). Without this, the type shows no images.
    */
   readonly images?: readonly string[] | undefined;
   /**
-   * Las opciones que la galería pregunta al agregar un widget, por su camino como en `optionLabels`
-   * (ADR 0264): las de `compare` si se agrega comparando y las de `trend` si se agrega con su forma
-   * en el tiempo. Cada una es un sí o no, o una lista cerrada, con valor por defecto; en una lista de
-   * objetos (`columns.*.goodWhen`) lo elegido vale para todos. No va en la copia congelada: no cambia
-   * lo que el documento puede decir.
+   * The options the gallery asks about on adding a widget, by their path as in `optionLabels` (ADR
+   * 0264): those of `compare` if it is added comparing and those of `trend` if it is added with its
+   * shape over time. Each one is a yes or no, or a closed list, with a default value; in a list of
+   * objects (`columns.*.goodWhen`) what is chosen holds for all. It does not go in the frozen copy:
+   * it does not change what the document may say.
    */
   readonly askOnAdd?: AskOnAdd | undefined;
 }
@@ -188,7 +195,7 @@ export interface AskOnAdd {
   readonly trend?: readonly string[] | undefined;
 }
 
-/** Una opción que se puede preguntar al agregar: un sí o no, o una lista cerrada de textos. */
+/** An option that can be asked about on adding: a yes or no, or a closed list of texts. */
 export type AskedOption =
   | { readonly path: string; readonly kind: "boolean"; readonly fallback: boolean }
   | {
@@ -198,12 +205,13 @@ export type AskedOption =
       readonly fallback: string;
     };
 
-/** Lo más que un tipo pregunta por cada cosa que se agrega. */
+/** The most a type asks about for each thing that is added. */
 export const WIDGET_MAX_ASKED = 20;
 
 /**
- * La opción de `path` en el JSON Schema de las opciones, si se puede preguntar: `key` o
- * `lista.*.key`. `null` si no existe, no tiene valor por defecto o no es un sí o no ni una lista.
+ * The option of `path` in the JSON Schema of the options, if it can be asked about: `key` or
+ * `list.*.key`. `null` if it does not exist, has no default value or is neither a yes or no nor a
+ * list.
  */
 export function askedOption(root: unknown, path: string): AskedOption | null {
   const defs = isRecord(root) && isRecord(root.$defs) ? root.$defs : {};
@@ -235,14 +243,14 @@ export function askedOption(root: unknown, path: string): AskedOption | null {
   return null;
 }
 
-/** Lo que el tipo controla de un widget del documento, y lo único que una conversión cambia. */
+/** What the type controls of a widget of the document, and the only thing a conversion changes. */
 export interface WidgetParts {
   readonly options: Readonly<Record<string, unknown>>;
   readonly data?: PageWidget["data"];
   readonly interactions?: PageWidget["interactions"];
 }
 
-/** Convierte las partes de un widget de la versión N a la N+1. */
+/** Converts the parts of a widget from version N to N+1. */
 export type WidgetUpgrade = (previous: WidgetParts) => WidgetParts;
 
 export interface WidgetDefinition<Component = unknown> {
@@ -252,7 +260,7 @@ export interface WidgetDefinition<Component = unknown> {
   readonly load: () => Promise<Component>;
 }
 
-// ── Esquemas de la declaración (lo que no es el esquema de opciones) ──────────────────
+// ── Schemas of the declaration (what is not the options schema) ──────────────────
 
 const nameSchema = z.string().regex(PAGE_NAME_PATTERN);
 const text = z.string().min(1).max(200);
@@ -285,12 +293,12 @@ const boxSize = z.strictObject({
 });
 const breakpointSize = z.strictObject({ min: boxSize, recommended: boxSize });
 
-/** El camino de una opción en sus etiquetas: `tabs`, `tabs.*.label`. */
+/** The path of an option in its labels: `tabs`, `tabs.*.label`. */
 const optionPathSchema = z
   .string()
   .regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}(\.(\*|[a-zA-Z][a-zA-Z0-9_]{0,63}))*$/);
 
-/** La declaración de una versión, menos `options`, que se revisa aparte. */
+/** The declaration of a version, minus `options`, which is checked apart. */
 const versionSchema = z.strictObject({
   size: z.strictObject({ phone: breakpointSize, tablet: breakpointSize, desktop: breakpointSize }),
   data: z
@@ -339,68 +347,71 @@ const versionSchema = z.strictObject({
     .optional(),
 });
 
-// ── Razones propias del contrato ───────────────────────────────────────────────────────
+// ── Reasons of the contract itself ───────────────────────────────────────────────────────
 
 /**
- * Las razones de una definición que no cumple el contrato. Lo que no calza con la forma de la
- * declaración sale con las razones de estructura de todo documento (`required`, `wrong_type`,
- * `bad_format`, `too_many`…), con la misma ruta y los mismos `params`.
+ * The reasons of a definition that does not meet the contract. What does not fit the shape of the
+ * declaration comes out with the structure reasons of every document (`required`, `wrong_type`,
+ * `bad_format`, `too_many`…), with the same path and the same `params`.
  */
 export const WIDGET_DEFINITION_REASONS = [
-  /** Las versiones no van de 1 a N sin huecos. La ruta es la versión que sobra o la que falta. */
+  /**
+   * The versions do not go from 1 to N without gaps. The path is the version that is extra or
+   * missing.
+   */
   "version_gap",
-  /** `manifest.version` no es la versión más alta de `versions`. `params.expected`. */
+  /** `manifest.version` is not the highest version of `versions`. `params.expected`. */
   "version_mismatch",
-  /** Falta la conversión de la versión N a la N+1 (ruta `/upgrades/N`). */
+  /** The conversion from version N to N+1 is missing (path `/upgrades/N`). */
   "missing_upgrade",
-  /** Una conversión que no lleva a ninguna versión. */
+  /** A conversion that leads to no version. */
   "unknown_upgrade",
-  /** `load` o una conversión no es una función. */
+  /** `load` or a conversion is not a function. */
   "not_a_function",
-  /** El esquema de opciones no es un objeto estricto de Zod. */
+  /** The options schema is not a strict Zod object. */
   "options_not_strict_object",
   /**
-   * El esquema de opciones tiene un nodo, un campo o un valor que no está en la lista cerrada
-   * (`WIDGET_OPTION_NODES`): algo que su copia congelada no puede decir, o que puede tardar sin
-   * tope. `params.detail` dice qué: `node` (con `params.node`, el tipo), `field` (con
-   * `params.field`), `value` (con `params.field`), o un nombre para lo conocido: `transform`,
-   * `refine`, `rewrite`, `coerce`, `catch`, `prefault`, `recursive`, `not_json`, `not_strict`,
-   * `meta`, `pattern`, `format`, `cannot_freeze`, `cannot_copy`. La ruta es la opción donde está.
+   * The options schema has a node, a field or a value that is not in the closed list
+   * (`WIDGET_OPTION_NODES`): something its frozen copy cannot say, or that may take long without a
+   * cap. `params.detail` says what: `node` (with `params.node`, the type), `field` (with
+   * `params.field`), `value` (with `params.field`), or a name for the known: `transform`, `refine`,
+   * `rewrite`, `coerce`, `catch`, `prefault`, `recursive`, `not_json`, `not_strict`, `meta`,
+   * `pattern`, `format`, `cannot_freeze`, `cannot_copy`. The path is the option where it is.
    */
   "options_not_plain",
-  /** Una opción de primer nivel que no es obligatoria ni tiene valor por defecto. */
+  /** A first-level option that is not required and has no default value. */
   "option_without_default",
-  /** El valor por defecto de una opción no pasa su propio esquema. */
+  /** The default value of an option does not pass its own schema. */
   "bad_default",
-  /** Una opción sin etiqueta. La ruta es la etiqueta que falta. */
+  /** An option without a label. The path is the missing label. */
   "missing_label",
-  /** Una etiqueta de una opción que no existe. */
+  /** A label of an option that does not exist. */
   "unknown_label",
-  /** El mínimo pasa al máximo, o el mínimo al recomendado. `params.maximum`. */
+  /** The minimum goes past the maximum, or the minimum past the recommended. `params.maximum`. */
   "min_over_max",
   /**
-   * Las áreas salen de una opción que no es una lista de objetos con ese texto obligatorio, con el
-   * patrón de los nombres.
+   * The areas come from an option that is not a list of objects with that required text, with the
+   * name pattern.
    */
   "bad_area_option",
   /**
-   * Un nodo de las opciones acepta `{ kind: "field", field }` o `{ kind: "variable", name }` sin ser
-   * la referencia de `optionFieldRef()` u `optionVariableRef()`: la página lo leería como
-   * referencia. O un nodo marcado como referencia que no es el de la función. `params.shape`.
+   * An options node accepts `{ kind: "field", field }` or `{ kind: "variable", name }` without being
+   * the reference of `optionFieldRef()` or `optionVariableRef()`: the page would read it as a
+   * reference. Or a node marked as a reference that is not that of the function. `params.shape`.
    */
   "reserved_shape",
   /**
-   * El nombre del tipo no es de su espacio: uno del catálogo no empieza con `x-`, y uno de afuera es
-   * `x-<autor>-<tipo>` (`WIDGET_EXTERNAL_TYPE_PATTERN`). `params.origin`.
+   * The type name is not of its space: one of the catalog does not start with `x-`, and an outside
+   * one is `x-<author>-<type>` (`WIDGET_EXTERNAL_TYPE_PATTERN`). `params.origin`.
    */
   "reserved_type_name",
   /**
-   * Una opción de imagen (`images`) que no existe en las opciones, o que se repite (ADR 0212).
+   * An image option (`images`) that does not exist in the options, or that repeats (ADR 0212).
    */
   "unknown_image",
   /**
-   * Una opción de `askOnAdd` que no se puede preguntar: no existe, se repite, o no es un sí o no ni
-   * una lista cerrada con valor por defecto (ADR 0264).
+   * An option of `askOnAdd` that cannot be asked about: it does not exist, repeats, or is neither a
+   * yes or no nor a closed list with a default value (ADR 0264).
    */
   "unaskable_option",
 ] as const;
@@ -417,9 +428,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-// ── Esquema de opciones ────────────────────────────────────────────────────────────────
+// ── Options schema ────────────────────────────────────────────────────────────────
 
-/** La definición interna de un nodo de Zod (o de una revisión), si lo es. */
+/** The internal definition of a Zod node (or of a check), if it is one. */
 function zodDef(node: unknown): Record<string, unknown> | null {
   if (node === null || typeof node !== "object" || !("_zod" in node)) return null;
   const internals = node._zod;
@@ -427,12 +438,12 @@ function zodDef(node: unknown): Record<string, unknown> | null {
   return isRecord(internals.def) ? internals.def : null;
 }
 
-/** El constructor de un nodo de Zod, sin llamar a nada del nodo. */
+/** The constructor of a Zod node, without calling anything of the node. */
 function constructorOf(node: object): unknown {
   return "_zod" in node && isRecord(node._zod) ? node._zod.constr : undefined;
 }
 
-/** Las claves de `.meta()` que un esquema de opciones puede llevar: ninguna describe el valor. */
+/** The `.meta()` keys an options schema may carry: none describes the value. */
 const PLAIN_META: ReadonlySet<string> = new Set(["title", "description", "widgetReference"]);
 
 function isPlainMeta(meta: unknown): meta is Record<string, string> {
@@ -442,25 +453,25 @@ function isPlainMeta(meta: unknown): meta is Record<string, string> {
   );
 }
 
-// ── Patrones y formatos aprobados ──────────────────────────────────────────────────────
+// ── Approved patterns and formats ──────────────────────────────────────────────────────
 
-/** Una expresión regular por lo que hace: su texto y sus banderas. */
+/** A regular expression by what it does: its text and its flags. */
 const regexKey = (pattern: unknown): string =>
   pattern instanceof RegExp ? `/${pattern.source}/${pattern.flags}` : "";
 
 /**
- * Los formatos de texto de Zod que un esquema de opciones puede usar: los que pide el catálogo de
- * F2, medidos con textos de 20.000 caracteres (ADR 0157, «Cambios después de la revisión»). Es una
- * lista cerrada, como `WIDGET_OPTION_PATTERNS` de core:
+ * The Zod text formats an options schema may use: those the F2 catalog asks for, measured with
+ * texts of 20,000 characters (ADR 0157, «Cambios después de la revisión»). It is a closed list,
+ * like core's `WIDGET_OPTION_PATTERNS`:
  * - `date`: `z.iso.date()`;
- * - `datetime`: `z.iso.datetime()`, con o sin `offset` y `local`, sin `precision`.
- * Ninguna dirección (`url`): la de Zod recorta los espacios y quita tabulaciones y saltos de línea
- * del valor, así que el componente no recibiría lo que guarda el documento. La decide la tarea de
- * imagen y enlace. Sumar uno después no invalida ninguna copia congelada.
+ * - `datetime`: `z.iso.datetime()`, with or without `offset` and `local`, without `precision`. No
+ *   address (`url`): Zod's trims the spaces and removes tabs and line breaks from the value, so the
+ *   component would not receive what the document keeps. The image and link task decides it. Adding
+ *   one later invalidates no frozen copy.
  */
 export const WIDGET_OPTION_FORMATS = ["date", "datetime"] as const;
 
-/** Los patrones que puede llevar cada lugar: los de core, y los que arma la librería que corre. */
+/** The patterns each place may carry: core's, and those built by the library that runs. */
 const NAME_PATTERNS: ReadonlySet<string> = new Set(
   Object.values(WIDGET_OPTION_PATTERNS).map(regexKey),
 );
@@ -472,53 +483,53 @@ const DATETIME_PATTERNS: ReadonlySet<string> = new Set(
 );
 
 /**
- * El `when` que Zod pone en sus revisiones de largo (no revisar lo que no tiene largo). Es una sola
- * función de la librería, la misma en todas: se compara por identidad, no por su texto. Un `when`
- * del autor no es esta, y no pasa.
+ * The `when` Zod puts on its length checks (do not check what has no length). It is a single
+ * function of the library, the same in all: it is compared by identity, not by its text. An
+ * author's `when` is not this one, and does not pass.
  */
 const ZOD_WHEN: unknown = z.minLength(1)._zod.def.when;
 
-// ── La lista cerrada de nodos ──────────────────────────────────────────────────────────
+// ── The closed list of nodes ──────────────────────────────────────────────────────────
 
 type Scalar = string | number | boolean | null;
 
-/** Lo que puede valer un campo de la definición de un nodo. */
+/** What a field of a node's definition may be worth. */
 type FieldRule =
-  /** Uno de estos valores. */
+  /** One of these values. */
   | { readonly is: "one_of"; readonly values: readonly Scalar[] }
-  /** Un número finito, un sí o no, o un texto. */
+  /** A finite number, a yes or no, or a text. */
   | { readonly is: "number" | "boolean" | "text" }
-  /** Las entradas de un `z.enum`: textos o números. */
+  /** The entries of a `z.enum`: texts or numbers. */
   | { readonly is: "entries" }
-  /** Los valores de un `z.literal`: textos, números, sí o no, o null. */
+  /** The values of a `z.literal`: texts, numbers, yes or no, or null. */
   | { readonly is: "values" }
-  /** El valor por defecto: se lee una vez y queda como dato JSON. */
+  /** The default value: it is read once and stays as JSON data. */
   | { readonly is: "default" }
-  /** El texto de un error: una función. Se admite y no se copia; nunca se llama. */
+  /** The text of an error: a function. It is admitted and not copied; it is never called. */
   | { readonly is: "message" }
-  /** El `when` de una revisión de largo: solo el de Zod (`ZOD_WHEN`). No se copia: Zod lo repone. */
+  /** The `when` of a length check: only Zod's (`ZOD_WHEN`). It is not copied: Zod puts it back. */
   | { readonly is: "zod_when" }
-  /** Una expresión regular de esa lista. */
+  /** A regular expression of that list. */
   | { readonly is: "pattern"; readonly approved: ReadonlySet<string> }
-  /** Un nodo hijo. `inner`: el camino de su opción suma `*`. `nullable`: puede ser null. */
+  /** A child node. `inner`: the path of its option adds `*`. `nullable`: it may be null. */
   | { readonly is: "node"; readonly inner: boolean; readonly nullable?: true }
-  /** Una lista de nodos hijos. */
+  /** A list of child nodes. */
   | { readonly is: "nodes"; readonly inner: boolean }
-  /** El `z.never()` de un objeto estricto. */
+  /** The `z.never()` of a strict object. */
   | { readonly is: "never" }
-  /** Las opciones de un objeto, por nombre. */
+  /** The options of an object, by name. */
   | { readonly is: "shape" }
-  /** Las revisiones de un nodo, de esos tipos. */
+  /** The checks of a node, of those types. */
   | { readonly is: "checks"; readonly kinds: readonly string[] };
 
 interface NodeSpec {
-  /** El constructor de la librería que arma el nodo desde su definición. */
+  /** The library constructor that builds the node from its definition. */
   readonly constr: new (
     def: never,
   ) => unknown;
-  /** Cada campo que la definición puede tener, y lo que puede valer. Ninguno más. */
+  /** Each field the definition may have, and what it may be worth. No other. */
   readonly fields: Readonly<Record<string, FieldRule>>;
-  /** Los campos que no pueden faltar (el `never` de un objeto estricto). */
+  /** The fields that cannot be missing (the `never` of a strict object). */
   readonly required?: readonly string[];
 }
 
@@ -554,16 +565,18 @@ const check = (
 });
 
 /**
- * Los nodos que un esquema de opciones puede tener: una lista cerrada, por tipo de nodo, con cada
- * campo de su definición y lo que puede valer (ADR 0157, «Segunda revisión»). Es lo que produce un
- * esquema llano con lo aprobado en Zod 4.6.7, y nada más:
- * - un nodo que no está, o un campo que no está, da `options_not_plain` con su camino. También lo
- *   que una versión nueva de Zod sume: un nodo o un campo nuevo no pasa hasta que se decida aquí;
- * - un nodo con otro constructor que el de la lista no pasa, aunque su definición sea igual;
- * - la misma lista arma el validador desde la copia congelada (`optionSchemaFromRules`).
- * Fuera, por decisión: `intersection` (la página la leería mal, menor 1), `z.xor()`, un mapa
- * parcial o que deja pasar claves, `z.any()` y `z.unknown()` (aceptan cualquier valor, también una
- * referencia).
+ * The nodes an options schema may have: a closed list, by node type, with each field of its
+ * definition and what it may be worth (ADR 0157, «Segunda revisión»). It is what a plain schema
+ * with what is approved in Zod 4.6.7 produces, and nothing more:
+ * - a node that is not there, or a field that is not there, gives `options_not_plain` with its
+ *   path. Also what a new version of Zod adds: a new node or field does not pass until it is
+ *   decided here;
+ * - a node with another constructor than that of the list does not pass, even if its definition is
+ *   the same;
+ * - the same list builds the validator from the frozen copy (`optionSchemaFromRules`). Out, by
+ *   decision: `intersection` (the page would read it wrong, minor 1), `z.xor()`, a map that is
+ *   partial or lets keys through, `z.any()` and `z.unknown()` (they accept any value, also a
+ *   reference).
  */
 const OPTION_NODES: Readonly<Record<string, NodeSpec>> = {
   string: {
@@ -713,7 +726,7 @@ const OPTION_NODES: Readonly<Record<string, NodeSpec>> = {
   }),
 };
 
-/** Cada nodo de la lista con los campos que puede tener. Lo leen las pruebas que la cuidan. */
+/** Each node of the list with the fields it may have. The tests that guard it read it. */
 export const WIDGET_OPTION_NODES: Readonly<Record<string, readonly string[]>> = Object.freeze(
   Object.fromEntries(
     Object.entries(OPTION_NODES).map(([kind, spec]) => [kind, Object.keys(spec.fields).sort()]),
@@ -721,10 +734,9 @@ export const WIDGET_OPTION_NODES: Readonly<Record<string, readonly string[]>> = 
 );
 
 /**
- * El tipo de nodo de una definición, como lo nombra la lista: el `type` de Zod (`string`), con el
- * formato si lo tiene (`string/date`, `number/safeint`), `union/discriminated` y
- * `union/exclusive`, o la revisión
- * (`check/max_length`, `check/regex`).
+ * The node type of a definition, as the list names it: Zod's `type` (`string`), with the format if
+ * it has one (`string/date`, `number/safeint`), `union/discriminated` and `union/exclusive`, or the
+ * check (`check/max_length`, `check/regex`).
  */
 export function optionNodeKind(def: Record<string, unknown>): string {
   const { type, check: name, format } = def;
@@ -734,12 +746,12 @@ export function optionNodeKind(def: Record<string, unknown>): string {
   }
   if (name !== undefined) return `${type}/${String(format)}`;
   if (type === "union" && Object.hasOwn(def, "discriminator")) return "union/discriminated";
-  // `z.xor()`: una unión que exige una sola rama.
+  // `z.xor()`: a union that demands a single branch.
   if (type === "union" && Object.hasOwn(def, "inclusive")) return "union/exclusive";
   return type;
 }
 
-/** El nodo de la lista para ese tipo, si está, y si cabe en ese lugar. */
+/** The node of the list for that type, if it is there, and if it fits in that place. */
 function specFor(kind: string, kinds?: readonly string[]): NodeSpec | undefined {
   if (kinds && !kinds.includes(kind)) return undefined;
   if (kind.startsWith("check/") && !kinds) return undefined;
@@ -747,8 +759,8 @@ function specFor(kind: string, kinds?: readonly string[]): NodeSpec | undefined 
 }
 
 /**
- * El nombre del problema de un nodo que no está en la lista. Solo nombra: lo que decide es la
- * lista. Lo que no está aquí es `node`, con su tipo.
+ * The problem name of a node that is not in the list. It only names: what decides is the list. What
+ * is not here is `node`, with its type.
  */
 const REJECTED_DETAILS: Readonly<Record<string, string>> = {
   transform: "transform",
@@ -759,7 +771,7 @@ const REJECTED_DETAILS: Readonly<Record<string, string>> = {
   "check/custom": "refine",
   "check/overwrite": "rewrite",
   lazy: "recursive",
-  // Un patrón armado con las partes: no está en la lista y puede tardar.
+  // A pattern built with the parts: it is not in the list and may take long.
   template_literal: "pattern",
   promise: "not_json",
   function: "not_json",
@@ -774,10 +786,10 @@ const REJECTED_DETAILS: Readonly<Record<string, string>> = {
   file: "not_json",
 };
 
-/** El nombre del problema de un campo que no está en la lista. Lo demás es `field`, con su nombre. */
+/** The problem name of a field that is not in the list. The rest is `field`, with its name. */
 const REJECTED_FIELDS: Readonly<Record<string, string>> = {
   coerce: "coerce",
-  // Un mapa que deja pasar las claves que no son de su lista.
+  // A map that lets through keys that are not in its list.
   mode: "not_strict",
 };
 
@@ -787,7 +799,7 @@ const isScalar = (value: unknown): value is Scalar =>
   typeof value === "boolean" ||
   (typeof value === "number" && Number.isFinite(value));
 
-/** Si un valor cabe en un campo que es dato (no un nodo ni una función). */
+/** Whether a value fits in a field that is data (neither a node nor a function). */
 function plainFieldValue(rule: FieldRule, value: unknown): boolean {
   switch (rule.is) {
     case "one_of":
@@ -812,11 +824,11 @@ function plainFieldValue(rule: FieldRule, value: unknown): boolean {
   }
 }
 
-/** Un valor JSON copiado: lo que queda de él después de guardarlo y leerlo. */
+/** A copied JSON value: what is left of it after saving and reading it. */
 const jsonCopy = (value: unknown): unknown =>
   value === undefined ? undefined : JSON.parse(JSON.stringify(value));
 
-/** El camino de una opción, como en `optionLabels`: `["tabs", "*", "id"]`. */
+/** The path of an option, as in `optionLabels`: `["tabs", "*", "id"]`. */
 type OptionPath = readonly string[];
 
 interface NotPlain {
@@ -824,28 +836,28 @@ interface NotPlain {
   readonly params: Record<string, string>;
 }
 
-/** Lo leído de un esquema de opciones: sus reglas en datos, o lo que no cabe en la lista. */
+/** What is read of an options schema: its rules as data, or what does not fit in the list. */
 interface OptionReading {
   readonly rules: unknown;
   readonly problems: readonly NotPlain[];
 }
 
-/** Un campo que no cabe en la lista, y por qué. */
+/** A field that does not fit in the list, and why. */
 class Rejected {
   constructor(readonly detail: string) {}
 }
 
-/** Un campo que no se copia (`error`, el `when` de Zod). */
+/** A field that is not copied (`error`, Zod's `when`). */
 const OMIT = Symbol("omit");
 
 /**
- * Lee un esquema de opciones contra la lista cerrada de nodos, y saca sus reglas en datos llanos:
- * la definición de cada nodo, campo por campo, con las expresiones como `{ regex, flags }`, el
- * valor por defecto como JSON y el `.meta()` aprobado. Ninguna función pasa a las reglas: el texto
- * de un error no se copia, y el `when` de Zod tampoco (Zod lo repone al armar el nodo).
+ * Reads an options schema against the closed list of nodes, and takes out its rules as plain data:
+ * the definition of each node, field by field, with the expressions as `{ regex, flags }`, the
+ * default value as JSON and the approved `.meta()`. No function goes into the rules: the text of an
+ * error is not copied, and neither is Zod's `when` (Zod puts it back on building the node).
  *
- * Lee cada campo una vez. Un valor por defecto escrito como función, o un nodo que el autor
- * devuelve con un getter, corre aquí y en ningún otro lugar. Un problema por nodo: el primero.
+ * It reads each field once. A default value written as a function, or a node the author returns
+ * with a getter, runs here and nowhere else. One problem per node: the first.
  */
 function readOptionRules(schema: unknown): OptionReading {
   const found = new Map<string, NotPlain>();
@@ -854,10 +866,10 @@ function readOptionRules(schema: unknown): OptionReading {
   };
   const ancestors = new Set<object>();
 
-  // La frontera con lo del autor: leer un nodo nunca lanza. Un getter o un Proxy que lanza en
-  // cualquier lugar del nodo (`_zod`, su definición, sus claves, su `.meta()`), o la pila que se
-  // acaba al leer un esquema demasiado hondo, es un problema en el camino de ese nodo. No es un tope
-  // de profundidad: los pasos que siguen a la lectura todavía pueden acabar la pila.
+  // The border with what is the author's: reading a node never throws. A getter or a Proxy that
+  // throws anywhere in the node (`_zod`, its definition, its keys, its `.meta()`), or the stack
+  // running out on reading a schema too deep, is a problem on the path of that node. It is not a
+  // depth cap: the steps that follow the reading can still exhaust the stack.
   const readNode = (value: unknown, path: OptionPath, kinds?: readonly string[]): unknown => {
     try {
       return readNodeInside(value, path, kinds);
@@ -873,7 +885,7 @@ function readOptionRules(schema: unknown): OptionReading {
       add(path, "node", { node: typeof value });
       return null;
     }
-    // Un nodo dentro de sí mismo, con `lazy` o con un getter: recursión.
+    // A node inside itself, with `lazy` or with a getter: recursion.
     if (ancestors.has(value)) {
       add(path, "recursive");
       return null;
@@ -881,7 +893,7 @@ function readOptionRules(schema: unknown): OptionReading {
     const kind = optionNodeKind(def);
     const spec = specFor(kind, kinds);
     if (!spec) {
-      // `refine` deja un nodo `custom` que también es una revisión: se nombra por su tipo.
+      // `refine` leaves a `custom` node that is also a check: it is named by its type.
       const named = [kind, typeof def.type === "string" ? def.type : ""]
         .map((k) => (Object.hasOwn(REJECTED_DETAILS, k) ? REJECTED_DETAILS[k] : undefined))
         .find((d) => d !== undefined);
@@ -889,13 +901,14 @@ function readOptionRules(schema: unknown): OptionReading {
       add(path, detail, detail === "node" ? { node: kind } : {});
       return null;
     }
-    // Con otro constructor, la misma definición valida otra cosa (`z.stringFormat("date", …)`).
+    // With another constructor, the same definition validates something else
+    // (`z.stringFormat("date", …)`).
     if (constructorOf(value) !== spec.constr) {
       add(path, def.check === "string_format" ? "format" : "cannot_copy");
       return null;
     }
-    // `.meta()` se copia encima del JSON Schema: con `maxLength` o `default` diría otra cosa que lo
-    // que se valida. Solo valen las claves que no describen el valor.
+    // `.meta()` is copied over the JSON Schema: with `maxLength` or `default` it would say
+    // something other than what is validated. Only the keys that do not describe the value hold.
     const meta = value instanceof z.ZodType ? z.globalRegistry.get(value) : undefined;
     if (meta !== undefined && !isPlainMeta(meta)) {
       add(path, "meta");
@@ -905,8 +918,8 @@ function readOptionRules(schema: unknown): OptionReading {
       add(path, "not_strict");
       return null;
     }
-    // La definición se lee entera. Zod lee también lo que llega por el prototipo, una clave que no
-    // se enumera o un `Symbol`: lo que la lista no puede ver no pasa.
+    // The definition is read whole. Zod also reads what arrives through the prototype, a key that
+    // is not enumerated or a `Symbol`: what the list cannot see does not pass.
     const proto: unknown = Object.getPrototypeOf(def);
     if (proto !== Object.prototype && proto !== null) {
       add(path, "cannot_copy");
@@ -988,8 +1001,8 @@ function readOptionRules(schema: unknown): OptionReading {
             add([...path, name], "cannot_freeze");
             continue;
           }
-          // Con `out[name] =`, una opción llamada `__proto__` cambiaría el prototipo y
-          // desaparecería de las reglas.
+          // With `out[name] =`, an option called `__proto__` would change the prototype and
+          // disappear from the rules.
           Object.defineProperty(out, name, {
             value: readNode(child, [...path, name]),
             enumerable: true,
@@ -1013,10 +1026,10 @@ function readOptionRules(schema: unknown): OptionReading {
   return { rules, problems };
 }
 
-/** El esquema de opciones tiene algo que no es un dato: no se puede congelar. */
+/** The options schema has something that is not data: it cannot be frozen. */
 class NotPlainRules extends Error {}
 
-/** La copia congelada del esquema de opciones: su JSON Schema de entrada, con los valores por defecto. */
+/** The frozen copy of the options schema: its input JSON Schema, with the default values. */
 export function freezeOptions(schema: z.ZodType): unknown {
   return JSON.parse(
     JSON.stringify(z.toJSONSchema(schema, { target: "draft-2020-12", io: "input" })),
@@ -1024,10 +1037,11 @@ export function freezeOptions(schema: z.ZodType): unknown {
 }
 
 /**
- * Las reglas del esquema de opciones, enteras: la definición de Zod de cada nodo, en datos llanos
- * (`readOptionRules`). Es lo que Zod lee al validar, así que nada de lo que se valida queda fuera.
- * El JSON Schema solo no alcanza: no dice las banderas de un patrón ni si una revisión corta las
- * siguientes (`abort`). Lanza si el esquema tiene algo que no está en la lista cerrada.
+ * The rules of the options schema, whole: the Zod definition of each node, as plain data
+ * (`readOptionRules`). It is what Zod reads on validating, so nothing of what is validated is left
+ * out. The JSON Schema alone is not enough: it does not say the flags of a pattern nor whether a
+ * check cuts the following ones (`abort`). Throws if the schema has something that is not in the
+ * closed list.
  */
 export function freezeOptionRules(schema: z.ZodType): unknown {
   const { rules, problems } = readOptionRules(schema);
@@ -1043,7 +1057,9 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-/** Arma un nodo desde sus reglas, con el constructor de la lista. Lanza si no caben en ella. */
+/**
+ * Builds a node from its rules, with the constructor of the list. Throws if they do not fit in it.
+ */
 function buildNode(data: unknown, kinds?: readonly string[]): unknown {
   if (!isRecord(data)) throw new NotPlainRules();
   const spec = specFor(optionNodeKind(data), kinds);
@@ -1054,7 +1070,7 @@ function buildNode(data: unknown, kinds?: readonly string[]): unknown {
     const rule = Object.hasOwn(spec.fields, key) ? spec.fields[key] : undefined;
     if (!rule) throw new NotPlainRules();
     if (rule.is === "default") {
-      // El valor por defecto es un dato, y cada uso recibe su propia copia.
+      // The default value is data, and each use receives its own copy.
       const kept = deepFreeze(jsonCopy(value));
       Object.defineProperty(def, key, { enumerable: true, get: () => structuredClone(kept) });
       continue;
@@ -1099,11 +1115,11 @@ function buildField(rule: FieldRule, value: unknown): unknown {
 }
 
 /**
- * Arma el esquema de opciones desde sus reglas congeladas (`freezeOptionRules`), que son datos:
- * cada nodo con el constructor de la lista cerrada y su definición copiada de las reglas. Es lo que
- * valida las páginas. No queda ninguna función del autor, porque nunca se copia ninguna: las únicas
- * funciones son las que la librería pone al armar cada nodo. Lanza si las reglas no caben en la
- * lista.
+ * Builds the options schema from its frozen rules (`freezeOptionRules`), which are data: each node
+ * with the constructor of the closed list and its definition copied from the rules. It is what
+ * validates pages. No function of the author is left, because none is ever copied: the only
+ * functions are those the library puts on building each node. Throws if the rules do not fit in the
+ * list.
  */
 export function optionSchemaFromRules(rules: unknown): z.ZodType {
   const schema = buildNode(rules);
@@ -1112,17 +1128,17 @@ export function optionSchemaFromRules(rules: unknown): z.ZodType {
 }
 
 /**
- * Una copia propia del esquema de opciones: sus reglas leídas una vez, y el esquema armado desde
- * ellas (`optionSchemaFromRules`). No comparte nada con el original. Lanza si no se puede copiar.
+ * A copy of its own of the options schema: its rules read once, and the schema built from them
+ * (`optionSchemaFromRules`). It shares nothing with the original. Throws if it cannot be copied.
  */
 export function copyOptionSchema(schema: z.ZodType): z.ZodType {
   return optionSchemaFromRules(freezeOptionRules(schema));
 }
 
 /**
- * Recorre un esquema de opciones ya armado desde sus reglas: cada nodo y sus revisiones, con el
- * camino de su opción. Cada nodo se visita una vez, en el primer camino donde aparece. El valor por
- * defecto no se lee: es un dato, no un nodo. `false`: no se entra en ese nodo.
+ * Walks an options schema already built from its rules: each node and its checks, with the path of
+ * its option. Each node is visited once, on the first path where it appears. The default value is
+ * not read: it is data, not a node. `false`: that node is not entered.
  */
 function walkSchema(
   schema: unknown,
@@ -1158,31 +1174,32 @@ function walkSchema(
 }
 
 /**
- * Una opción que nombra un campo de la forma principal del widget: `{ kind: "field", field }`.
- * Con la misma forma de las referencias del documento (ADR 0151), y la revisión de la página
- * comprueba que el campo salga de la forma. Una opción no nombra campos con un texto suelto.
+ * An option that names a field of the widget's main shape: `{ kind: "field", field }`. With the
+ * same shape as the references of the document (ADR 0151), and the page check verifies that the
+ * field comes from the shape. An option does not name fields with a loose text.
  */
 export const optionFieldRef = () =>
   z
     .strictObject({ kind: z.literal("field"), field: z.string().min(1).max(200) })
     .meta({ widgetReference: "field" });
 
-/** Una opción que nombra una variable de la página: `{ kind: "variable", name }`. */
+/** An option that names a page variable: `{ kind: "variable", name }`. */
 export const optionVariableRef = () =>
   z
     .strictObject({ kind: z.literal("variable"), name: z.string().regex(PAGE_NAME_PATTERN) })
     .meta({ widgetReference: "variable" });
 
 /**
- * Las dos formas que la página lee como referencia en `options`, sin mirar el esquema: todo objeto
- * que es exactamente `{ kind: "field", field }` o `{ kind: "variable", name }` (ADR 0157, punto 3).
+ * The two shapes the page reads as a reference in `options`, without looking at the schema: every
+ * object that is exactly `{ kind: "field", field }` or `{ kind: "variable", name }` (ADR 0157,
+ * point 3).
  */
 const REFERENCE_SHAPES = [
   { kind: "field", key: "field", rules: JSON.stringify(freezeOptionRules(optionFieldRef())) },
   { kind: "variable", key: "name", rules: JSON.stringify(freezeOptionRules(optionVariableRef())) },
 ] as const;
 
-/** Si un nodo puede aceptar algún texto. Conservador: ante la duda, sí. */
+/** Whether a node may accept some text. Conservative: in doubt, yes. */
 function acceptsText(node: unknown): boolean {
   const def = zodDef(node);
   if (!def) return true;
@@ -1206,15 +1223,16 @@ function acceptsText(node: unknown): boolean {
   }
 }
 
-/** Si un nodo que no es referencia acepta un valor con una de esas dos formas. */
+/** Whether a node that is not a reference accepts a value with one of those two shapes. */
 function acceptsReference(
   def: Record<string, unknown>,
   shape: (typeof REFERENCE_SHAPES)[number],
 ): boolean {
   if (def.type === "object" && isRecord(def.shape)) {
     const { kind, [shape.key]: value, ...others } = def.shape;
-    // Exacto en `kind` (se prueba el texto), conservador en el otro texto, y las demás claves
-    // tienen que poder faltar. Sin la otra clave no la acepta: el objeto es estricto (menor 2).
+    // Exact on `kind` (the text is tested), conservative on the other text, and the remaining keys
+    // have to be able to be missing. Without the other key it does not accept it: the object is
+    // strict (minor 2).
     return (
       kind instanceof z.ZodType &&
       kind.safeParse(shape.kind).success &&
@@ -1224,7 +1242,7 @@ function acceptsReference(
     );
   }
   if (def.type === "record" && def.keyType instanceof z.ZodType) {
-    // Exacto: `{ kind: "field", field: "field" }` es un valor de este mapa.
+    // Exact: `{ kind: "field", field: "field" }` is a value of this map.
     return (
       def.keyType.safeParse("kind").success &&
       def.keyType.safeParse(shape.key).success &&
@@ -1236,9 +1254,9 @@ function acceptsReference(
 }
 
 /**
- * Las formas reservadas: un nodo que no es `optionFieldRef()` ni `optionVariableRef()` no puede
- * aceptar un valor con su forma, porque la página lo leería como referencia. Y un nodo marcado
- * como referencia tiene que ser el de la función, sin cambios.
+ * The reserved shapes: a node that is not `optionFieldRef()` or `optionVariableRef()` cannot accept
+ * a value with their shape, because the page would read it as a reference. And a node marked as a
+ * reference has to be that of the function, without changes.
  */
 function reservedShapeProblems(schema: z.ZodType, at: PropertyKey[]): DefinitionProblem[] {
   const out: DefinitionProblem[] = [];
@@ -1254,7 +1272,7 @@ function reservedShapeProblems(schema: z.ZodType, at: PropertyKey[]): Definition
       }
       return false;
     }
-    // Un nodo, un problema: la primera forma que acepta.
+    // One node, one problem: the first shape it accepts.
     const shape = REFERENCE_SHAPES.find((s) => acceptsReference(def, s));
     if (shape) {
       out.push(problem([...at, "options", ...path], "reserved_shape", { shape: shape.kind }));
@@ -1265,9 +1283,9 @@ function reservedShapeProblems(schema: z.ZodType, at: PropertyKey[]): Definition
 }
 
 /**
- * La copia congelada de una versión: todo lo que el documento puede nombrar (opciones, ranuras,
- * formas adicionales, eventos y áreas), sin etiquetas ni tamaño, que se pueden corregir sin versión
- * nueva. Cambiar una versión publicada en el lugar invalidaría páginas guardadas: la suite lo atrapa.
+ * The frozen copy of a version: everything the document may name (options, slots, additional shapes,
+ * events and areas), without labels or size, which can be corrected without a new version. Changing a
+ * published version in place would invalidate saved pages: the suite catches it.
  */
 export function freezeVersion(version: WidgetVersion): unknown {
   const slots = (decl: Readonly<Record<string, SlotDeclaration>>) =>
@@ -1278,8 +1296,8 @@ export function freezeVersion(version: WidgetVersion): unknown {
       ]),
     );
   const { data, areas } = version;
-  // Las reglas se leen una vez, y el JSON Schema sale del esquema armado desde ellas: es lo que
-  // valida, y no corre nada del autor.
+  // The rules are read once, and the JSON Schema comes from the schema built from them: it is what
+  // validates, and runs nothing of the author.
   const optionRules = freezeOptionRules(version.options);
   return JSON.parse(
     JSON.stringify({
@@ -1305,8 +1323,8 @@ export function freezeVersion(version: WidgetVersion): unknown {
       areas:
         areas &&
         (areas.kind === "fixed" ? { kind: "fixed", names: Object.keys(areas.names) } : areas),
-      // Qué trae la app por su servidor: cambiarlo cambia el contrato. Sin imágenes no se escribe,
-      // y las copias congeladas de antes quedan iguales (ADR 0212).
+      // What the app brings through its server: changing it changes the contract. Without images it
+      // is not written, and the earlier frozen copies stay the same (ADR 0212).
       ...(version.images !== undefined && version.images.length > 0
         ? { images: [...version.images].sort() }
         : {}),
@@ -1316,7 +1334,7 @@ export function freezeVersion(version: WidgetVersion): unknown {
 
 type JsonSchema = Record<string, unknown>;
 
-/** Las opciones de un JSON Schema: sus caminos (`tabs`, `tabs.*.label`) y los valores de cada lista cerrada. */
+/** The options of a JSON Schema: their paths (`tabs`, `tabs.*.label`) and the values of each closed list. */
 function optionTree(root: unknown): { paths: Set<string>; values: Map<string, Set<string>> } {
   const paths = new Set<string>();
   const values = new Map<string, Set<string>>();
@@ -1341,7 +1359,7 @@ function optionTree(root: unknown): { paths: Set<string>; values: Map<string, Se
   const visit = (node: unknown, prefix: string): void => {
     if (!isRecord(node) || seen.has(node)) return;
     seen.add(node);
-    // Una referencia es una sola opción: lleva la etiqueta de su camino y nada más adentro.
+    // A reference is a single option: it carries the label of its path and nothing more inside.
     if (typeof node.widgetReference === "string") return;
     if (Array.isArray(node.enum)) for (const value of node.enum) addValue(prefix, value);
     if (Object.hasOwn(node, "const")) addValue(prefix, node.const);
@@ -1359,7 +1377,7 @@ function optionTree(root: unknown): { paths: Set<string>; values: Map<string, Se
         visit(value, path);
       }
     }
-    // Las claves de un mapa de lista cerrada llevan etiqueta, en el camino del mapa (menor 4).
+    // The keys of a closed-list map carry a label, on the map's path (minor 4).
     if (isRecord(node.propertyNames)) keyValues(node.propertyNames, prefix);
     const inner = prefix === "" ? "*" : `${prefix}.*`;
     if (isRecord(node.items)) visit(node.items, inner);
@@ -1369,15 +1387,15 @@ function optionTree(root: unknown): { paths: Set<string>; values: Map<string, Se
   return { paths, values };
 }
 
-/** Los caminos de todas las opciones de un JSON Schema: `tabs`, `tabs.*.label`. */
+/** The paths of all the options of a JSON Schema: `tabs`, `tabs.*.label`. */
 export function optionPaths(root: unknown): string[] {
   return [...optionTree(root).paths].sort();
 }
 
 /**
- * Los valores de cada lista cerrada (`z.enum`, `z.literal`) de un JSON Schema, por el camino de su
- * opción: `{ format: ["currency", "number", "percent"] }`. Cada uno lleva su etiqueta en
- * `valueLabels`. Los de una referencia no: la referencia es una sola opción.
+ * The values of each closed list (`z.enum`, `z.literal`) of a JSON Schema, by the path of its
+ * option: `{ format: ["currency", "number", "percent"] }`. Each one carries its label in
+ * `valueLabels`. Those of a reference do not: the reference is a single option.
  */
 export function optionValues(root: unknown): Record<string, string[]> {
   return Object.fromEntries(
@@ -1387,16 +1405,16 @@ export function optionValues(root: unknown): Record<string, string[]> {
   );
 }
 
-/** Lo revisado del esquema de opciones de una versión: sus problemas y, si no tiene, sus reglas. */
+/** What was checked of a version's options schema: its problems and, if it has none, its rules. */
 interface OptionSchemaReview {
   readonly problems: DefinitionProblem[];
   readonly rules: unknown;
 }
 
 /**
- * Revisa el esquema de opciones de una versión. `at` es la ruta de la versión. Lee el esquema del
- * autor una sola vez (`readOptionRules`); todo lo demás se revisa sobre el esquema armado desde
- * esas reglas, que es el que guarda el registro: lo revisado es lo que valida.
+ * Checks the options schema of a version. `at` is the path of the version. It reads the author's
+ * schema only once (`readOptionRules`); everything else is checked on the schema built from those
+ * rules, which is the one the registry keeps: what is checked is what validates.
  */
 function optionSchemaProblems(
   version: Record<string, unknown>,
@@ -1413,7 +1431,8 @@ function optionSchemaProblems(
       top?.type === "object" &&
       zodDef(top.catchall)?.type === "never";
   } catch {
-    // Mirar la raíz ya corre lo del autor (un Proxy, un getter): si lanza, no se puede leer.
+    // Looking at the root already runs what is the author's (a Proxy, a getter): if it throws, it
+    // cannot be read.
     return fail([problem([...at, "options"], "options_not_plain", { detail: "cannot_freeze" })]);
   }
   if (!strict) {
@@ -1428,9 +1447,9 @@ function optionSchemaProblems(
     );
   }
   const rules = jsonCopy(reading.rules);
-  // El esquema que valida sale de las reglas. Leído otra vez, tiene que dar las mismas: si una
-  // versión de Zod arma un nodo distinto desde su definición, falla aquí y no valida distinto en
-  // silencio.
+  // The schema that validates comes from the rules. Read again, it has to give the same ones: if a
+  // version of Zod builds a different node from its definition, it fails here and does not validate
+  // differently in silence.
   let schema: z.ZodType;
   let frozen: unknown;
   try {
@@ -1447,14 +1466,15 @@ function optionSchemaProblems(
   const def = zodDef(schema);
   const shape = def && isRecord(def.shape) ? def.shape : {};
   for (const [key, option] of Object.entries(shape)) {
-    // La pregunta es si la clave puede faltar en lo que recibe el componente, no qué nodo va
-    // afuera: `.optional().nullable()` o una unión con una rama optativa también la dejan faltar.
+    // The question is whether the key can be missing in what the component receives, not which node
+    // goes outside: `.optional().nullable()` or a union with an optional branch also let it be
+    // missing.
     if (option instanceof z.ZodType && option._zod.optout === "optional") {
       out.push(problem([...at, "options", key], "option_without_default"));
     }
   }
-  // Cada valor por defecto, en cualquier nivel, pasa su propio esquema: el componente lo recibe tal
-  // cual, sin validar (Zod no valida un valor por defecto).
+  // Each default value, at any level, passes its own schema: the component receives it as is,
+  // without validating (Zod does not validate a default value).
   walkSchema(schema, (_node, d, path) => {
     if (
       d.type === "default" &&
@@ -1465,7 +1485,7 @@ function optionSchemaProblems(
     }
     return true;
   });
-  // Etiquetas: una por opción y una por cada valor de una lista cerrada, ni una de más.
+  // Labels: one per option and one per each value of a closed list, not one more.
   const tree = optionTree(frozen);
   const paths = [...tree.paths].sort();
   if (paths.length > WIDGET_MAX_OPTION_LABELS) {
@@ -1480,7 +1500,7 @@ function optionSchemaProblems(
   for (const key of Object.keys(labels)) {
     if (!tree.paths.has(key)) out.push(problem([...at, "optionLabels", key], "unknown_label"));
   }
-  // Las imágenes nombran opciones que existen, una vez cada una (ADR 0212).
+  // The images name options that exist, once each (ADR 0212).
   const images: unknown[] = Array.isArray(version.images) ? version.images : [];
   images.forEach((path, i) => {
     if (typeof path !== "string" || !tree.paths.has(path) || images.indexOf(path) !== i) {
@@ -1518,7 +1538,7 @@ function optionSchemaProblems(
       }
     }
   }
-  // Áreas que salen de una opción: una lista de objetos con ese texto obligatorio.
+  // Areas that come from an option: a list of objects with that required text.
   const areas = version.areas;
   if (isRecord(areas) && areas.kind === "option" && typeof areas.option === "string") {
     if (!areaOptionFits(frozen, areas.option, String(areas.key))) {
@@ -1529,9 +1549,9 @@ function optionSchemaProblems(
 }
 
 /**
- * Las áreas salen de una lista de objetos, y la clave es un texto obligatorio con el patrón de los
- * nombres: es lo que `layout.parent.area` puede nombrar. Sin el patrón, una pestaña «Mi pestaña»
- * pasaría y nunca podría tener hijos.
+ * The areas come from a list of objects, and the key is a required text with the name pattern: it
+ * is what `layout.parent.area` can name. Without the pattern, a tab «Mi pestaña» would pass and
+ * could never have children.
  */
 function areaOptionFits(frozen: unknown, option: string, key: string): boolean {
   if (!isRecord(frozen) || !isRecord(frozen.properties)) return false;
@@ -1549,11 +1569,11 @@ function areaOptionFits(frozen: unknown, option: string, key: string): boolean {
   );
 }
 
-// ── Revisión de una definición ─────────────────────────────────────────────────────────
+// ── Check of a definition ─────────────────────────────────────────────────────────
 
 const VERSION_KEY = /^[1-9]\d*$/;
 
-/** Revisa los topes de los mapas de una versión antes del esquema: Zod no los puede decir. */
+/** Checks the caps of a version's maps before the schema: Zod cannot say them. */
 function mapCaps(version: Record<string, unknown>, at: PropertyKey[]): DefinitionProblem[] {
   const out: DefinitionProblem[] = [];
   const cap = (value: unknown, path: PropertyKey[], maximum: number) => {
@@ -1585,7 +1605,7 @@ function mapCaps(version: Record<string, unknown>, at: PropertyKey[]): Definitio
   return out;
 }
 
-/** Lo que una versión válida en forma todavía puede tener mal: mínimos sobre máximos. */
+/** What a version valid in shape may still have wrong: minimums over maximums. */
 function orderProblems(
   version: z.output<typeof versionSchema>,
   at: PropertyKey[],
@@ -1618,23 +1638,26 @@ function orderProblems(
 }
 
 /**
- * Revisa una definición contra el contrato, sin ejecutar la carga del componente ni las
- * conversiones. Lee el esquema de opciones una vez: si el autor escribió un valor por defecto como
- * función, o una opción con un getter, eso corre aquí. Devuelve los problemas con su ruta dentro de
- * la definición. La lista no tiene tope: la definición la escribe quien hace el widget, no llega de
- * afuera.
+ * Checks a definition against the contract, without running the component load or the conversions.
+ * It reads the options schema once: if the author wrote a default value as a function, or an option
+ * with a getter, that runs here. It returns the problems with their path inside the definition. The
+ * list has no cap: the definition is written by whoever makes the widget, it does not arrive from
+ * outside.
  */
 export function checkWidgetDefinition(definition: unknown): DefinitionProblem[] {
   return reviewWidgetDefinition(definition).problems;
 }
 
-/** Una versión revisada: su declaración como salió de la revisión, y las reglas de sus opciones. */
+/** A checked version: its declaration as it came out of the check, and the rules of its options. */
 export interface ReviewedVersion {
   readonly declaration: Omit<WidgetVersion, "options">;
   readonly optionRules: unknown;
 }
 
-/** Lo que deja revisar una definición: sus problemas y, si no tiene, lo revisado en datos propios. */
+/**
+ * What checking a definition leaves: its problems and, if it has none, what was checked as data of
+ * its own.
+ */
 export interface WidgetReview {
   readonly problems: DefinitionProblem[];
   readonly reviewed: {
@@ -1644,10 +1667,10 @@ export interface WidgetReview {
 }
 
 /**
- * Revisa una definición como `checkWidgetDefinition`, y devuelve también lo revisado: el
- * manifiesto y cada versión como salieron de sus esquemas, y las reglas de cada esquema de
- * opciones, leídas una vez. El registro guarda eso y no vuelve a leer la definición: lo que se
- * revisó es lo que valida.
+ * Checks a definition like `checkWidgetDefinition`, and returns also what was checked: the manifest
+ * and each version as they came out of their schemas, and the rules of each options schema, read
+ * once. The registry keeps that and does not read the definition again: what was checked is what
+ * validates.
  */
 export function reviewWidgetDefinition(definition: unknown): WidgetReview {
   const seen: Seen = { manifest: null, versions: new Map() };
@@ -1656,7 +1679,7 @@ export function reviewWidgetDefinition(definition: unknown): WidgetReview {
   return { problems, reviewed: problems.length === 0 && manifest ? { manifest, versions } : null };
 }
 
-/** Lo que la revisión va dejando, como salió de cada esquema. */
+/** What the check leaves as it goes, as it came out of each schema. */
 interface Seen {
   manifest: WidgetManifest | null;
   readonly versions: Map<number, ReviewedVersion>;
@@ -1739,7 +1762,9 @@ function reviewInto(definition: unknown, seen: Seen): DefinitionProblem[] {
   return out;
 }
 
-/** Las áreas de un contenedor para estas opciones (ya validadas), o null si no es contenedor. */
+/**
+ * The areas of a container for these options (already validated), or null if it is not a container.
+ */
 export function areasOf(version: WidgetVersion, options: unknown): string[] | null {
   const areas = version.areas;
   if (!areas) return null;
@@ -1753,15 +1778,15 @@ export function areasOf(version: WidgetVersion, options: unknown): string[] | nu
 }
 
 /**
- * Lo que un tipo declara, en datos llanos: el manifiesto y su versión actual, con el esquema de
- * opciones como JSON Schema (con sus valores por defecto). Lo leen la API, el panel de
- * propiedades de F3 y el agente de F5.
+ * What a type declares, as plain data: the manifest and its current version, with the options
+ * schema as JSON Schema (with its default values). The API, the F3 properties panel and the F5
+ * agent read it.
  */
 export function describeWidget(definition: WidgetDefinition) {
   const version = definition.versions[definition.manifest.version];
   if (!version) throw new Error(`${definition.manifest.type}: no current version`);
   const { options, ...rest } = version;
-  // Del esquema armado desde sus reglas: no corre nada del autor.
+  // From the schema built from its rules: it runs nothing of the author.
   return {
     manifest: definition.manifest,
     ...rest,
@@ -1769,32 +1794,34 @@ export function describeWidget(definition: WidgetDefinition) {
   };
 }
 
-// ── Espacio de nombres ─────────────────────────────────────────────────────────────────
+// ── Name space ─────────────────────────────────────────────────────────────────
 
-/** De dónde viene un tipo: del catálogo, o de afuera (un tercero o la instalación). */
+/**
+ * Where a type comes from: from the catalog, or from outside (a third party or the installation).
+ */
 export const WIDGET_ORIGINS = ["catalog", "external"] as const;
 export type WidgetOrigin = (typeof WIDGET_ORIGINS)[number];
 
 /**
- * El nombre de un tipo de afuera: `x-<autor>-<tipo>`, dentro del patrón del documento. Lo que no
- * empieza con `x-` es del catálogo, también lo que el catálogo sume más adelante: un tipo de afuera
- * nunca choca con uno futuro del catálogo, y una página guardada con uno nunca se lee con el otro.
+ * The name of an outside type: `x-<author>-<type>`, within the document's pattern. What does not
+ * start with `x-` is the catalog's, also what the catalog adds later: an outside type never clashes
+ * with a future one of the catalog, and a page saved with one is never read with the other.
  */
 export const WIDGET_EXTERNAL_TYPE_PATTERN = /^x-[a-z][a-z0-9]{0,15}-[a-z0-9][a-z0-9-]*$/;
 
-/** El espacio de un nombre de tipo, sacado del nombre solo. */
+/** The space of a type name, taken from the name alone. */
 export function widgetTypeOrigin(type: string): WidgetOrigin {
   return type.startsWith("x-") ? "external" : "catalog";
 }
 
-/** Si es uno de los espacios (`WIDGET_ORIGINS`), aunque llegue de un JSON. */
+/** Whether it is one of the spaces (`WIDGET_ORIGINS`), even if it arrives from a JSON. */
 export function isWidgetOrigin(value: unknown): value is WidgetOrigin {
   return WIDGET_ORIGINS.some((origin) => origin === value);
 }
 
 /**
- * Si el nombre del tipo es de su espacio. Lo revisan el registro y la suite. Un espacio que no es
- * de la lista no tiene ningún nombre: nada entra como del catálogo por descarte (menor 3).
+ * Whether the type name is of its space. The registry and the suite check it. A space that is not
+ * in the list has no name at all: nothing gets in as from the catalog by default (minor 3).
  */
 export function typeNameProblems(type: string, origin: WidgetOrigin): DefinitionProblem[] {
   const fits =
@@ -1806,24 +1833,24 @@ export function typeNameProblems(type: string, origin: WidgetOrigin): Definition
     : [problem(["manifest", "type"], "reserved_type_name", { origin: String(origin) })];
 }
 
-// ── Copia propia de una definición ─────────────────────────────────────────────────────
+// ── Own copy of a definition ─────────────────────────────────────────────────────
 
-/** Lo que guarda el registro de un tipo: la definición que entrega y lo que valida, aparte. */
+/** What the registry keeps of a type: the definition it delivers and what validates, apart. */
 export interface WidgetCopy<Component> {
   /**
-   * La definición, toda congelada. Cada lectura de `options` arma un esquema nuevo desde las reglas
-   * congeladas: quien lo cambie no cambia lo que se valida ni lo que lee el siguiente.
+   * The definition, all frozen. Each read of `options` builds a new schema from the frozen rules:
+   * whoever changes it does not change what is validated or what the next one reads.
    */
   readonly definition: WidgetDefinition<Component>;
-  /** El esquema de opciones de cada versión, armado una vez desde sus reglas. No sale del registro. */
+  /** The options schema of each version, built once from its rules. It does not leave the registry. */
   readonly validators: ReadonlyMap<number, z.ZodType>;
 }
 
 /**
- * Una copia propia de una definición ya revisada (`reviewWidgetDefinition`), hecha con lo revisado y
- * no con la definición otra vez: el manifiesto y las declaraciones como salieron de sus esquemas,
- * congelados, y cada esquema de opciones armado desde sus reglas congeladas. La carga y las
- * conversiones son código: se guardan las mismas funciones, en una lista que no cambia.
+ * A copy of its own of an already checked definition (`reviewWidgetDefinition`), made with what was
+ * checked and not with the definition again: the manifest and the declarations as they came out of
+ * their schemas, frozen, and each options schema built from its frozen rules. The load and the
+ * conversions are code: the same functions are kept, in a list that does not change.
  */
 export function copyWidgetDefinition<Component>(
   definition: WidgetDefinition<Component>,

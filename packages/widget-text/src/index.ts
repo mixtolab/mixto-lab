@@ -1,8 +1,8 @@
 /**
- * El texto (tarea 18 de F2, ADR 0208): párrafos, títulos y listas, con negrita, cursiva y valores
- * de los datos. Se guarda como bloques, nunca como HTML ni como Markdown: no hay nada que
- * interpretar, así que no hay nada que pueda correr. Un valor es una referencia a un campo
- * (`optionFieldRef`), no una plantilla (ADR 0151, «Para las tareas que siguen»).
+ * The text (task 18 of F2, ADR 0208): paragraphs, titles and lists, with bold, italic and values
+ * from the data. It is stored as blocks, never as HTML or as Markdown: there is nothing to
+ * interpret, so there is nothing that can run. A value is a reference to a field
+ * (`optionFieldRef`), not a template (ADR 0151, «Para las tareas que siguen»).
  */
 
 import { DATASET_COLUMN_TYPES } from "@mixto/core";
@@ -58,7 +58,7 @@ export const widget: WidgetDefinition = {
         desktop: { min: { w: 3, h: 1 }, recommended: { w: 6, h: 1 } },
       },
       data: {
-        // Un texto sin valores no lleva datos. Con datos, lee la primera fila.
+        // A text without values carries no data. With data, it reads the first row.
         required: false,
         compare: false,
         slots: {

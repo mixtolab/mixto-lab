@@ -6,12 +6,13 @@ import type { ReactNode } from "react";
 import { readOptions, WRITES } from "./options";
 
 /**
- * Las pestañas: cada una dibuja su área, que ya trae los widgets de adentro (ADR 0166). Solo la
- * abierta se monta, así lo que está en las demás no baja su código hasta que se abre.
+ * The tabs: each one draws its area, which already brings the widgets inside (ADR 0166). Only the
+ * open one is mounted, that way what is in the others does not download its code until it is
+ * opened.
  *
- * Si su evento `change` escribe una variable de texto o de elección, la pestaña abierta sale de
- * esa variable y elegir otra la escribe (ADR 0195): viaja en la dirección y un enlace abre en
- * ella. Sin variable, la pestaña abierta es solo de quien mira.
+ * If its `change` event writes a text or choice variable, the open tab comes from that variable and
+ * choosing another writes it (ADR 0195): it travels in the address and a link opens on it. Without
+ * a variable, the open tab belongs only to whoever looks.
  */
 export default function TabsWidget({ options, areas, interactions }: WidgetViewProps<ReactNode>) {
   const t = useTranslations("widgets.tabs");

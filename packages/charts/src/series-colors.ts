@@ -1,18 +1,18 @@
 /**
- * Dos repartos de color que la librería hace por su cuenta y un tema no puede corregir (ADR 0194).
- * Las dos etapas corren después de que la librería reparte los colores y antes de que arme las
- * piezas, como la de las líneas (`line-highlight.ts`).
+ * Two color handouts the library does on its own and a theme cannot correct (ADR 0194). Both stages
+ * run after the library hands out the colors and before it builds the pieces, like that of the
+ * lines (`line-highlight.ts`).
  *
- * - **Sankey.** La librería pinta cada nodo con una mezcla de los colores de la paleta según su
- *   valor: un color que no está en el tema. Aquí cada nodo toma un color de la paleta por su
- *   orden, y la paleta vuelve a empezar cuando se acaba.
- * - **Series.** La librería reparte un color por nombre de serie: dos series que se llaman igual
- *   salían del mismo color, y la leyenda de la capa, que pinta por lugar, decía otra cosa.
- *   Aquí cada serie pide su color por su lugar, antes del reparto (`colorSeriesByPlace`).
- * - **Radar.** Al resaltar una figura la librería aclara su trazo, y la serie no puede decir de
- *   qué color queda porque cada figura tiene el suyo. Aquí cada figura recibe, para el resaltado,
- *   el color que la librería le asignó. Eso vale también para los símbolos, si la opción los
- *   pide: sin esta etapa su relleno también se aclara.
+ * - **Sankey.** The library paints each node with a mix of the palette colors according to its
+ *   value: a color that is not in the theme. Here each node takes a color of the palette by its
+ *   order, and the palette starts again when it runs out.
+ * - **Series.** The library hands out a color per series name: two series with the same name came
+ *   out with the same color, and the layer's legend, which paints by place, said something else.
+ *   Here each series asks for its color by its place, before the handout (`colorSeriesByPlace`).
+ * - **Radar.** On highlighting a figure the library lightens its stroke, and the series cannot say
+ *   which color it is left in because each figure has its own. Here each figure receives, for the
+ *   highlight, the color the library assigned to it. That also holds for the symbols, if the option
+ *   asks for them: without this stage their fill is lightened too.
  */
 
 import { CONTINUES, FOLLOWS } from "./declared";
@@ -55,7 +55,7 @@ export function paintSankeyNodes(models: ColorModels): void {
   });
 }
 
-/** `bindValues` entrega cada figura del radar como un objeto propio: aquí se puede escribir. */
+/** `bindValues` delivers each radar figure as an object of its own: here it can be written. */
 export function keepRadarColors(models: ColorModels): void {
   models.eachSeriesByType("radar", (series) => {
     const data = series.getData();
@@ -74,7 +74,7 @@ export function keepRadarColors(models: ColorModels): void {
   });
 }
 
-/** Lo que se usa de cada serie para el reparto por lugar. */
+/** What is used of each series for the handout by place. */
 interface PaletteSeries {
   seriesIndex: number;
   name: string;
@@ -83,27 +83,28 @@ interface PaletteSeries {
 }
 
 export interface PaletteModels {
-  /** Todas las series, también las que la leyenda apaga (`eachSeries` las salta). */
+  /** All the series, also those the legend turns off (`eachSeries` skips them). */
   eachRawSeries(each: (series: PaletteSeries) => void): void;
 }
 
-/** Con qué clave pide cada serie su color en este dibujo. */
+/** With which key each series asks for its color in this drawing. */
 const placeOf = new WeakMap<PaletteSeries, string>();
 
 /**
- * Cada serie pide su color de la paleta por su lugar, no por su nombre. Una proyección pide el de
- * la serie que continúa: la de antes con su mismo nombre (`CONTINUES`, `declared.ts`); una de
- * comparación, el de la serie que va justo antes (`FOLLOWS`). Corre antes
- * del reparto de la librería, que pide el color de cada serie sin un ámbito (`scope`); el de cada
- * dato lleva el de su serie y sigue por nombre. Una serie que ya trae su color no pide (una base,
- * `spacer`), y por eso no gasta un lugar de la paleta. La serie es la misma entre un redibujo y
- * otro: se envuelve una sola vez, y la clave se calcula en cada dibujo.
+ * Each series asks for its color of the palette by its place, not by its name. A projection asks
+ * for that of the series it continues: the earlier one with its same name (`CONTINUES`,
+ * `declared.ts`); a comparison one, that of the series right before (`FOLLOWS`). It runs before the
+ * library's handout, which asks for the color of each series without a scope (`scope`); that of
+ * each data item carries that of its series and still goes by name. A series that already brings
+ * its color does not ask (a base, `spacer`), and therefore does not spend a place of the palette.
+ * The series is the same between one redraw and another: it is wrapped only once, and the key is
+ * calculated on each drawing.
  *
- * Recorre todas las series, también las apagadas: la librería pide el color de todas
- * (`seriesStyleTask` corre sobre las series sin filtrar). Una serie sin envolver pediría por su
- * nombre, y ese nombre se mezclaría con las claves de lugar (una serie apagada que se llama
- * `serie 0` tomaría el color de la serie 0) o con el de otra serie del mismo nombre. Con todas
- * envueltas, en el reparto de series nadie pide por nombre: la librería solo pide sin ámbito ahí.
+ * It walks all the series, also the turned off ones: the library asks for the color of all of them
+ * (`seriesStyleTask` runs over the unfiltered series). An unwrapped series would ask by its name,
+ * and that name would get mixed with the place keys (a turned off series called `serie 0` would
+ * take the color of series 0) or with that of another series of the same name. With all of them
+ * wrapped, in the series handout nobody asks by name: the library only asks without a scope there.
  */
 export function colorSeriesByPlace(models: PaletteModels): void {
   const earlier: Array<{ name: string; place: string }> = [];

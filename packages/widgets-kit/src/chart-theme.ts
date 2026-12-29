@@ -1,12 +1,12 @@
 "use client";
 
 /**
- * El tema activo para los gráficos (ADR 0142 y 0194). Los tokens llegan del servidor con la
- * pantalla (`chart-tokens.tsx`): al cambiar de espacio o al pedirla de nuevo llegan los nuevos, sin
- * recargar. El modo se mira en el documento, que el menú de la cuenta cambia al instante, y en la
- * preferencia del sistema: un gráfico se dibuja en lienzo y no lee las variables CSS, así que
- * necesita saberlo. La regla del modo es la de los selectores de la hoja del tema (`themeCss`, en
- * la app), y `chart-mode.test.ts` de la app compara las dos.
+ * The active theme for charts (ADR 0142 and 0194). The tokens arrive from the server with the
+ * screen (`chart-tokens.tsx`): on changing workspace or asking for it again the new ones arrive,
+ * without reloading. The mode is looked at in the document, which the account menu changes
+ * instantly, and in the system preference: a chart is drawn on canvas and does not read CSS
+ * variables, so it needs to know it. The mode rule is that of the selectors of the theme sheet
+ * (`themeCss`, in the app), and the app's `chart-mode.test.ts` compares the two.
  */
 import { type ChartTheme, chartTheme, type ThemeMode } from "@mixto/core";
 import { useContext, useMemo, useSyncExternalStore } from "react";
@@ -35,12 +35,12 @@ const currentThemeMode = () =>
     window.matchMedia(DARK_QUERY).matches,
   );
 
-/** En el servidor no se dibuja ningún gráfico: el valor solo sirve para hidratar. */
+/** On the server no chart is drawn: the value only serves to hydrate. */
 const serverThemeMode = (): ThemeMode => "light";
 
 /**
- * El tema de gráficos activo, sobre la superficie donde va el gráfico. Es el mismo objeto mientras
- * sus valores no cambien.
+ * The active chart theme, on the surface where the chart goes. It is the same object while its
+ * values do not change.
  */
 export function useChartTheme(): ChartTheme {
   const tokens = useContext(ChartTokens);

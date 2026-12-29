@@ -1,7 +1,6 @@
 /**
- * Línea y área (ADR 0192): una o más medidas sobre un eje de fechas o de categorías. La proyección,
- * las líneas de referencia, las bandas y las anotaciones son capacidades de este tipo, no tipos
- * aparte.
+ * Line and area (ADR 0192): one or more measures on a date or category axis. The projection,
+ * reference lines, bands and annotations are capabilities of this type, not types apart.
  */
 import type {
   DataDeclaration,
@@ -44,7 +43,7 @@ const OPTIONS_V2 = OPTIONS.extend({
 
 const DATA: DataDeclaration = {
   required: true,
-  // Comparar con otro período llega en la versión 2 (ADR 0264).
+  // Comparing with another period arrives in version 2 (ADR 0264).
   compare: false,
   slots: {
     axis: AXIS_SLOT,
@@ -54,11 +53,11 @@ const DATA: DataDeclaration = {
   extra: {},
 };
 
-/** La versión 1: sin comparación. Su copia congelada no cambia. */
+/** Version 1: without comparison. Its frozen copy does not change. */
 const v1: WidgetVersion = {
   size: SERIES_SIZE,
   data: DATA,
-  // Un clic en un punto o en una categoría (ADR 0205), desde la versión 1.
+  // A click on a point or a category (ADR 0205), since version 1.
   events: { [SELECT_EVENT]: SELECT_EVENT_DECLARATION },
   areas: null,
   options: OPTIONS,
@@ -86,7 +85,9 @@ const v1: WidgetVersion = {
   },
 };
 
-/** La versión 2 (ADR 0264) compara con otro período y rellena bajo las líneas si no se dice otra cosa. */
+/**
+ * Version 2 (ADR 0264) compares with another period and fills under the lines if nothing else is said.
+ */
 const v2: WidgetVersion = {
   ...v1,
   data: { ...DATA, compare: true },
@@ -144,7 +145,7 @@ export const widget: WidgetDefinition = {
     exports: [],
   },
   versions: { 1: v1, 2: v2, 3: v3 },
-  // Una línea de la versión 1 sin relleno elegido lo sigue sin: en la 2 se rellena por defecto.
+  // A line of version 1 without a chosen fill stays without it: in 2 it is filled by default.
   upgrades: {
     1: (previous) => ({
       ...previous,

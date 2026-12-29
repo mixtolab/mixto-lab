@@ -1,7 +1,7 @@
 /**
- * Un widget de prueba para las imágenes de otro origen (ADR 0212). Solo existe con
- * `ENABLE_TEST_WIDGETS=1`. Declara dos imágenes: una columna de los datos (`photo`) y una
- * dirección escrita por el autor (`logo`).
+ * A test widget for images from another origin (ADR 0212). It only exists with
+ * `ENABLE_TEST_WIDGETS=1`. It declares two images: a data column (`photo`) and an address written
+ * by the author (`logo`).
  */
 import { optionFieldRef, type WidgetDefinition } from "@mixto/widgets";
 import { z } from "zod";

@@ -1,6 +1,6 @@
 /**
- * Barras (ADR 0192): agrupadas, apiladas o de lado, sobre un eje de fechas o de categorías. Las
- * líneas de referencia, las bandas y las anotaciones son capacidades de este tipo.
+ * Bars (ADR 0192): grouped, stacked or sideways, on a date or category axis. Reference lines, bands
+ * and annotations are capabilities of this type.
  */
 import type { LocalizedText, WidgetDefinition } from "@mixto/widgets";
 import { SELECT_EVENT, SELECT_EVENT_DECLARATION } from "@mixto/widgets-kit/control";
@@ -40,7 +40,7 @@ export const widget: WidgetDefinition = {
       size: SERIES_SIZE,
       data: {
         required: true,
-        // La comparación de período llega con otro cambio (ADR 0192, «La comparación»).
+        // Period comparison arrives with another change (ADR 0192, «La comparación»).
         compare: false,
         slots: {
           axis: AXIS_SLOT,
@@ -48,7 +48,7 @@ export const widget: WidgetDefinition = {
         },
         extra: {},
       },
-      // Un clic en un punto o en una categoría (ADR 0205), desde la versión 1.
+      // A click on a point or a category (ADR 0205), since version 1.
       events: { [SELECT_EVENT]: SELECT_EVENT_DECLARATION },
       areas: null,
       options: z.strictObject({

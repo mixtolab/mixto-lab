@@ -1,7 +1,7 @@
 /**
- * El control segmentado (tarea 17 de F2, ADR 0195): unas pocas opciones en una fila, una sola
- * elegida. Salen de los datos del control, de los candidatos de una variable de campo, o son «sí» y
- * «no» en una lógica. Escribe la variable que nombra la interacción de su evento `change`.
+ * The segmented control (task 17 of F2, ADR 0195): a few options in a row, only one chosen. They
+ * come from the control's data, from the candidates of a field variable, or are «sí» and «no» in a
+ * boolean one. It writes the variable named by the interaction of its `change` event.
  */
 import type { LocalizedText, WidgetDefinition } from "@mixto/widgets";
 import { z } from "zod";
@@ -33,7 +33,7 @@ export const widget: WidgetDefinition = {
         desktop: { min: { w: 3, h: 1 }, recommended: { w: 4, h: 1 } },
       },
       data: {
-        // Una variable de campo o una lógica traen sus opciones: ahí no hacen falta datos.
+        // A field variable or a boolean one bring their options: no data needed there.
         required: false,
         compare: false,
         slots: {

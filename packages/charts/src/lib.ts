@@ -1,7 +1,7 @@
 /// <reference path="./lang.d.ts" />
 /**
- * Lo que la capa usa de la librería, registrado por módulos: la app solo carga esto. Un módulo
- * nuevo trae colores por defecto propios, así que entra con su caso en `drawn.test.ts`.
+ * What the layer uses of the library, registered by modules: the app only loads this. A new module
+ * brings default colors of its own, so it goes in with its case in `drawn.test.ts`.
  */
 import {
   BarChart,
@@ -66,22 +66,22 @@ use([
   DataZoomInsideComponent,
   GridComponent,
   LegendPlainComponent,
-  // Las marcas sobre una serie: líneas de referencia, bandas y anotaciones (ADR 0194).
+  // The marks over a series: reference lines, bands and annotations (ADR 0194).
   MarkAreaComponent,
   MarkLineComponent,
   MarkPointComponent,
   RadarComponent,
   TooltipComponent,
   VisualMapContinuousComponent,
-  // Solo lienzo: el dibujo vectorial de la librería escribe la letra como atributo `style`.
+  // Canvas only: the library's vector drawing writes the font as a `style` attribute.
   CanvasRenderer,
 ]);
 registerLocale("ES", langES);
-// Justo antes de que la librería reparta los colores de las series.
+// Right before the library hands out the series colors.
 registerVisual(PRIORITY.VISUAL.GLOBAL - 1, (models: unknown) =>
   colorSeriesByPlace(models as PaletteModels),
 );
-// Después de que la librería reparte los colores y antes de que arme las piezas.
+// After the library hands out the colors and before it builds the pieces.
 registerVisual(PRIORITY.VISUAL.COMPONENT, (models: unknown) =>
   keepLineColors(models as LineModels),
 );
@@ -89,20 +89,20 @@ registerVisual(PRIORITY.VISUAL.COMPONENT, (models: unknown) =>
 registerVisual(PRIORITY.VISUAL.COMPONENT, (models: unknown) =>
   paintSankeyNodes(models as ColorModels),
 );
-// El radar reparte un color por figura, y eso pasa más tarde que el reparto por serie.
+// The radar hands out a color per figure, and that happens later than the handout per series.
 registerVisual(PRIORITY.VISUAL.CHART_ITEM + 1, (models: unknown) =>
   keepRadarColors(models as ColorModels),
 );
 
-// La punta de cada barra, según hacia dónde crece.
+// The tip of each bar, according to where it grows.
 registerVisual(PRIORITY.VISUAL.COMPONENT, (models: unknown) =>
   roundBarEnds(models as BarShapeModels),
 );
-// El relleno bajo una línea, en la serie que lo pidió.
+// The fill under a line, on the series that asked for it.
 registerVisual(PRIORITY.VISUAL.COMPONENT, (models: unknown) =>
   softenLineAreas(models as LineAreaModels),
 );
-// De los puntos de una línea solo se ve el último: va después del reparto de color por punto.
+// Of the points of a line only the last is seen: it goes after the handout of color per point.
 registerVisual(PRIORITY.VISUAL.CHART_ITEM + 1, (models: unknown) =>
   showLineEnds(models as LineEndModels),
 );
@@ -110,7 +110,7 @@ registerVisual(PRIORITY.VISUAL.CHART_ITEM + 1, (models: unknown) =>
 registerVisual(PRIORITY.VISUAL.COMPONENT + 1, (models: unknown) =>
   writeTooltipNames(models as SpokenModels),
 );
-// Antes y después del resumen para lector de pantalla, que escribe los valores como llegan.
+// Before and after the screen reader summary, which writes the values as they arrive.
 registerVisual(PRIORITY.VISUAL.ARIA - 1, (models: unknown) =>
   writeSpokenValues(models as SpokenModels),
 );
@@ -118,7 +118,7 @@ registerVisual(PRIORITY.VISUAL.ARIA + 1, (models: unknown) =>
   restoreSpokenValues(models as SpokenModels),
 );
 
-/** Cuánto mide de ancho un texto con esa letra (`"12px Geist"`), medido como lo mide el dibujo. */
+/** How wide a text is with that font (`"12px Geist"`), measured as the drawing measures it. */
 const textWidth = (text: string, font: string): number => format.getTextRect(text, font).width;
 
 export { env, init, textWidth, use };

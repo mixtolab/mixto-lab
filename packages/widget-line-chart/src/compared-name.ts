@@ -1,14 +1,14 @@
 /**
- * Cómo se nombra la línea de la comparación (ADR 0264). Aparte del componente para probarlo con lo
- * que de verdad entrega el servidor.
+ * How the comparison line is named (ADR 0264). Apart from the component to test it with what the
+ * server really delivers.
  */
 import type { WidgetComparison, WidgetResult } from "@mixto/widgets";
 import { columnLabel } from "@mixto/widgets-kit/name";
 
 export interface ComparedName {
-  /** La clave bajo `widgets.shared.comparedName`: nunca una que no sea cierta. */
+  /** The key under `widgets.shared.comparedName`: never one that is not true. */
   readonly kind: WidgetComparison["against"]["kind"] | "other";
-  /** El de la medida contra la que se compara; vacío en lo demás. */
+  /** That of the measure compared against; empty in the rest. */
   readonly name: string;
 }
 
@@ -19,12 +19,12 @@ export function comparedName(
 ): ComparedName {
   const { kind, field } = comparison.against;
   if (kind === "measure") {
-    // Sin rótulo, por su campo: así se nombra también su propia serie.
+    // Without a label, by its field: that is also how its own series is named.
     const column = main.columns.find((c) => c.name === field);
     const name = columnLabel(column, field ?? null);
     return name === null ? { kind: "other", name: "" } : { kind, name };
   }
-  // Un tramo suelto o un calendario propio solo se pueden decir por sus fechas.
+  // A loose stretch or an own calendar can only be told by its dates.
   const dated = kind === "shift" || kind === "calendar";
   if (dated && !(showPeriods && comparison.periods?.comparison)) return { kind: "other", name: "" };
   return { kind, name: "" };

@@ -1,7 +1,7 @@
 /**
- * El selector de granularidad (tarea 17 de F2, ADR 0195): de a cuánto tiempo se agrupa la página
- * (hora, día, semana, mes…). Escribe una variable `granularity`, que la forma de cada widget usa
- * para agrupar sus fechas.
+ * The granularity picker (task 17 of F2, ADR 0195): by how much time the page is grouped (hour,
+ * day, week, month…). It writes a `granularity` variable, which the shape of each widget uses to
+ * group its dates.
  */
 import type { LocalizedText, WidgetDefinition } from "@mixto/widgets";
 import { z } from "zod";

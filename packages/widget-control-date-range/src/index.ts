@@ -1,8 +1,8 @@
 /**
- * El rango de fechas (tarea 17 de F2, ADR 0195): atajos («Últimos 7 días», «Este mes»…) y, si se
- * quiere, dos fechas a elección. Escribe una variable `date_range`. Un atajo se escribe como un
- * rango relativo, que el servidor resuelve en la zona horaria del espacio (ADR 0187): nunca en la
- * del navegador.
+ * The date range (task 17 of F2, ADR 0195): shortcuts («Últimos 7 días», «Este mes»…) and, if
+ * wanted, two dates of choice. It writes a `date_range` variable. A shortcut is written as a
+ * relative range, which the server resolves in the workspace time zone (ADR 0187): never in the
+ * browser's.
  */
 import type { LocalizedText, WidgetDefinition } from "@mixto/widgets";
 import { RANGE_SHORTCUTS } from "@mixto/widgets-kit/control-text";

@@ -1,56 +1,56 @@
 /**
- * Lo que las barras al 100 % dibujan, leído del resultado. Hay dos formas de traer las series:
- * con la ranura `series` (una dimensión: cada valor suyo es una serie, con la primera medida) o
- * sin ella (cada medida de `values` es una serie). Las filas que repiten categoría y serie se
- * suman: una composición es aditiva. Solo compone lo mayor que cero; un valor negativo no entra
- * y se cuenta en `negatives`, para decirlo. Lo que pasa del tope de barras o de series se junta
- * en «Otros».
+ * What the 100 % bars draw, read from the result. There are two ways of bringing the series: with
+ * the `series` slot (a dimension: each of its values is a series, with the first measure) or
+ * without it (each measure of `values` is a series). Rows that repeat category and series are added
+ * up: a composition is additive. Only what is greater than zero composes; a negative value does not
+ * enter and is counted in `negatives`, to say it. What goes past the cap of bars or series is
+ * gathered into «Otros».
  *
- * Un tramo se elige (ADR 0205) solo si lo dibuja una sola fila: `rows` dice cuál. Un tramo que suma
- * varias filas, o uno de «Otros», no tiene fila que declarar.
+ * A segment is chosen (ADR 0205) only if a single row draws it: `rows` says which. A segment that
+ * adds several rows, or one of «Otros», has no row to declare.
  */
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { toNumber } from "@mixto/widgets-kit/numbers";
 import { capParts, cell, partKey, slotColumn, slotSize } from "@mixto/widgets-kit/parts";
 
 export interface Category {
-  /** El valor de la dimensión; en la barra de «Otros» no se usa. */
+  /** The dimension value; in the «Otros» bar it is not used. */
   readonly name: unknown;
   readonly rest: boolean;
 }
 
 export interface Series {
-  /** El valor de la dimensión de series, o el nombre de la medida. */
+  /** The value of the series dimension, or the name of the measure. */
   readonly name: unknown;
-  /** El nombre es el de una columna de medida, no un valor de dimensión. */
+  /** The name is that of a measure column, not a dimension value. */
   readonly fromMeasure: boolean;
   readonly rest: boolean;
   /**
-   * La columna de medida que suma: con la ranura de series, la primera medida; sin ella, la suya.
-   * Con ella se escribe su valor. En «Otros», la de la primera serie que junta.
+   * The measure column it adds: with the series slot, the first measure; without it, its own. Its
+   * value is written with it. In «Otros», that of the first series it gathers.
    */
   readonly column: WidgetColumn | undefined;
   /**
-   * Por categoría, en su orden: el valor sumado. Su parte de la barra la calcula la capa al
-   * dibujar (ADR 0204), contra el total de la categoría.
+   * Per category, in their order: the added value. Its share of the bar is calculated by the layer
+   * on drawing (ADR 0204), against the category total.
    */
   readonly values: readonly number[];
   /**
-   * Por categoría, en su orden: la fila de `main.rows` que dibuja ese tramo, si es una sola, o
-   * `null` (suma varias, no hay ninguna o es de «Otros»).
+   * Per category, in their order: the row of `main.rows` that draws that segment, if it is a single
+   * one, or `null` (it adds several, there is none or it is of «Otros»).
    */
   readonly rows: readonly (number | null)[];
-  /** El lugar de su medida en la ranura `values`: con la ranura de series, la primera. */
+  /** The place of its measure in the `values` slot: with the series slot, the first. */
   readonly measure: number;
 }
 
 export interface PercentBarsModel {
   readonly categoryColumn: WidgetColumn | undefined;
-  /** La columna de la dimensión de series; sin la ranura, `undefined`. */
+  /** The column of the series dimension; without the slot, `undefined`. */
   readonly seriesColumn: WidgetColumn | undefined;
   readonly categories: readonly Category[];
   readonly series: readonly Series[];
-  /** Valores negativos que no entraron a ninguna barra. */
+  /** Negative values that entered no bar. */
   readonly negatives: number;
 }
 
@@ -59,9 +59,9 @@ interface Sums {
   readonly fromMeasure: boolean;
   readonly column: WidgetColumn | undefined;
   readonly measure: number;
-  /** Llave de categoría → suma. */
+  /** Category key → sum. */
   readonly byCategory: Map<string, number>;
-  /** Llave de categoría → las filas que suman algo ahí. */
+  /** Category key → the rows that add something there. */
   readonly rowsByCategory: Map<string, number[]>;
 }
 
@@ -120,7 +120,7 @@ export function readPercentBars(
     }
   }
 
-  // Las barras: las que caben, y lo demás sumado en una.
+  // The bars: those that fit, and the rest added into one.
   const bars = capParts([...categories.entries()], maxCategories);
   const slots: { name: unknown; rest: boolean; keys: string[] }[] = bars.kept.map(
     ([key, name]) => ({
@@ -139,7 +139,7 @@ export function readPercentBars(
         0,
       ),
     );
-  /** La fila de cada tramo de una serie propia: la barra de «Otros» no tiene. */
+  /** The row of each segment of a series of its own: the «Otros» bar has none. */
   const rowsOf = (sums: Sums) =>
     slots.map((slot) => {
       const [key] = slot.keys;

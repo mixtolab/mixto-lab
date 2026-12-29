@@ -1,20 +1,22 @@
 /**
- * Hablar con una fuente por HTTP: pedir por la puerta a la red del contexto, esperar cuando la
- * fuente pide ir más despacio, leer el cuerpo con tope (entero o por trozos) y llevar cada estado a
- * una de las siete clases de error.
+ * Talking to a source over HTTP: asking through the context's network gateway, waiting when the
+ * source asks to go slower, reading the body with a cap (whole or in chunks) and taking each status
+ * to one of the seven error classes.
  *
- * Es lo esencial del cliente que ya tenían el conector de API y el de planilla en línea (ADR 0095,
- * "Cliente HTTP común"), en un solo lugar para los conectores que vengan. Lo usa el de archivo
- * remoto (tarea 22, ADR 0108); los otros dos siguen con el suyo hasta que se pasen a este.
+ * It is the essence of the client the API connector and the online spreadsheet one already had (ADR
+ * 0095, "Cliente HTTP común"), in a single place for the connectors to come. The remote file one
+ * uses it (task 22, ADR 0108); the other two keep theirs until they are moved to this one.
  *
- * Reglas:
- * - Toda petición sale por `network.fetch`, que revisa el destino. Aquí no hay otro camino.
- * - Una redirección no se sigue aquí (`redirect: "manual"`): quien llama decide si la sigue, con
- *   otra petición que vuelve a pasar por la puerta. Una que lleva una credencial en una cabecera no
- *   la sigue nunca, para que la credencial no salga del servidor elegido.
- * - Un mensaje de error es fijo, en inglés, y no trae nada de la respuesta ni de la petición. Lo
- *   que sí va en `sourceMessage` es el estado y qué se pedía, nunca una dirección ni el cuerpo.
- * - Una petición cancelada termina con el motivo de quien canceló.
+ * Rules:
+ * - Every request goes out through `network.fetch`, which checks the destination. There is no other
+ *   path here.
+ * - A redirect is not followed here (`redirect: "manual"`): the caller decides whether to follow
+ *   it, with another request that goes through the gateway again. One that carries a credential in
+ *   a header never follows it, so that the credential does not leave the chosen server.
+ * - An error message is fixed, in English, and brings nothing of the response or the request. What
+ *   does go in `sourceMessage` is the status and what was being asked, never an address or the
+ *   body.
+ * - A cancelled request ends with the reason of whoever cancelled.
  */
 import {
   ByteCollector,
@@ -23,14 +25,14 @@ import {
   type SourceErrorClass,
 } from "@mixto/connectors";
 
-/** Cuántas veces se vuelve a pedir cuando la fuente pide esperar. */
+/** How many times it asks again when the source asks to wait. */
 export const MAX_RETRIES = 3;
-/** Lo más que se espera por una petición. Si la fuente pide más, se devuelve esa respuesta. */
+/** The most it waits for a request. If the source asks for more, that response is returned. */
 export const MAX_RETRY_WAIT_MS = 10_000;
 
 export const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
 
-/** Espera sin pasar de la cancelación: al cancelarse, falla con el motivo. */
+/** Waits without going past the cancellation: on being cancelled, it fails with the reason. */
 function pause(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
@@ -50,9 +52,9 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 /**
- * Espera algo que no se puede cancelar (la puerta a la red no recibe la señal al revisar un
- * destino), pero no más allá de la cancelación: al cancelarse se deja de esperar, con el motivo, y
- * lo que llegue después se descarta.
+ * Waits for something that cannot be cancelled (the network gateway does not receive the signal
+ * when checking a destination), but not beyond the cancellation: on being cancelled it stops
+ * waiting, with the reason, and what arrives afterwards is discarded.
  */
 export async function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   let onAbort = () => {};
@@ -69,7 +71,7 @@ export async function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Pr
   }
 }
 
-/** Cuánto pide esperar la fuente, en milisegundos, o `null` si no lo dice. */
+/** How long the source asks to wait, in milliseconds, or `null` if it does not say. */
 export function retryAfterMs(headers: Headers, now = Date.now()): number | null {
   const value = headers.get("retry-after")?.trim();
   if (value === undefined || value === "") return null;
@@ -78,16 +80,16 @@ export function retryAfterMs(headers: Headers, now = Date.now()): number | null 
   return Number.isNaN(date) ? null : Math.max(0, date - now);
 }
 
-/** Suelta el cuerpo de una respuesta que ya no importa. */
+/** Releases the body of a response that no longer matters. */
 export async function discardBody(response: Response): Promise<void> {
   try {
     await response.body?.cancel();
   } catch {
-    // Ya no importa lo que traía.
+    // What it brought no longer matters.
   }
 }
 
-/** Un 429, o un 503 con `Retry-After`: la fuente pide ir más despacio. */
+/** A 429, or a 503 with `Retry-After`: the source asks to go slower. */
 export function isThrottled(status: number, headers: Headers): boolean {
   return status === 429 || (status === 503 && headers.has("retry-after"));
 }
@@ -96,15 +98,15 @@ export interface RequestInit {
   readonly method: "GET" | "HEAD" | "POST";
   readonly headers: Readonly<Record<string, string>>;
   readonly body?: string;
-  /** Lo que se manda como `user-agent`: el nombre del conector, nunca el de la persona. */
+  /** What is sent as `user-agent`: the name of the connector, never that of the person. */
   readonly userAgent: string;
 }
 
 /**
- * Hace una petición. Si la fuente pide ir más despacio espera lo que dice, hasta tres veces y sin
- * pasar de diez segundos cada una, y vuelve a pedir. Devuelve la respuesta sin mirar su estado y
- * con el cuerpo sin leer: quien llama lo lee o lo descarta con `discardBody`. Una redirección se
- * devuelve como cualquier otra respuesta: no se sigue.
+ * Makes a request. If the source asks to go slower it waits what it says, up to three times and
+ * without going past ten seconds each, and asks again. It returns the response without looking at
+ * its status and with the body unread: the caller reads it or discards it with `discardBody`. A
+ * redirect is returned like any other response: it is not followed.
  */
 export async function request(
   network: ConnectorNetwork,
@@ -126,7 +128,7 @@ export async function request(
     } catch (error) {
       if (signal.aborted) throw signal.reason;
       if (error instanceof SourceError) throw error;
-      // El error de `fetch` puede repetir la dirección o lo que se mandó: no se guarda.
+      // The `fetch` error may repeat the address or what was sent: it is not kept.
       throw new SourceError("unavailable", "The service could not be reached");
     }
     if (!isThrottled(response.status, response.headers) || attempt >= MAX_RETRIES) return response;
@@ -137,7 +139,7 @@ export async function request(
   }
 }
 
-/** El error de una redirección que no se sigue. */
+/** The error of a redirect that is not followed. */
 export function redirectNotFollowed(status: number): SourceError {
   return new SourceError("configuration", "The service answered with a redirection", {
     sourceMessage: `HTTP ${status}: redirections are not followed`,
@@ -145,8 +147,8 @@ export function redirectNotFollowed(status: number): SourceError {
 }
 
 /**
- * El error de un estado que no es de éxito. `what` dice qué se pedía con palabras fijas del
- * conector (nunca la dirección ni lo que escribió la persona).
+ * The error of a status that is not a success. `what` says what was asked with fixed words of the
+ * connector (never the address or what the person wrote).
  */
 export function errorForStatus(status: number, headers: Headers, what: string): SourceError {
   const sourceMessage = `HTTP ${status} on ${what}`;
@@ -167,7 +169,7 @@ export function errorForStatus(status: number, headers: Headers, what: string): 
   return make("configuration", "The service rejected the request");
 }
 
-/** El error de un cuerpo que pasa su tope. */
+/** The error of a body that goes past its cap. */
 export type OverLimit = (maxBytes: number) => SourceError;
 
 export const answerOverLimit: OverLimit = (maxBytes) =>
@@ -175,7 +177,7 @@ export const answerOverLimit: OverLimit = (maxBytes) =>
     sourceMessage: `the answer went over ${maxBytes} bytes`,
   });
 
-/** El tamaño que declara la respuesta, o `null` si no lo dice o no se entiende. */
+/** The size the response declares, or `null` if it does not say or is not understood. */
 export function declaredLength(response: Response): number | null {
   const header = response.headers.get("content-length");
   if (header === null || !/^\s*\d+\s*$/.test(header)) return null;
@@ -184,9 +186,9 @@ export function declaredLength(response: Response): number | null {
 }
 
 /**
- * Una respuesta comprimida se rechaza: la puerta a la red no la descomprime y no pide compresión,
- * así que lo que llegue comprimido se leería como si fuera el contenido. Solo vale `identity` o
- * ninguna.
+ * A compressed response is rejected: the network gateway does not decompress it and asks for no
+ * compression, so what arrives compressed would be read as if it were the content. Only `identity`
+ * or none is good.
  */
 export function assertNotEncoded(response: Response): void {
   const encoding = response.headers.get("content-encoding")?.trim().toLowerCase();
@@ -197,13 +199,13 @@ export function assertNotEncoded(response: Response): void {
 }
 
 /**
- * El cuerpo por trozos, sin pasar de `maxBytes` (sin tope si es `undefined`). Pasarse es un error,
- * nunca un corte: quien lee no recibe un contenido a medias como si fuera entero. Un cuerpo que la
- * red corta a la mitad también es un error. Dejar de leer (o cancelar) suelta la respuesta.
+ * The body in chunks, without going past `maxBytes` (no cap if `undefined`). Going past is an
+ * error, never a cut: whoever reads does not receive a half content as if it were whole. A body the
+ * network cuts halfway is also an error. Stopping reading (or cancelling) releases the response.
  *
- * Las comparaciones preguntan si cabe (`<= maxBytes`) y cortan si la respuesta no es que sí: con un
- * tope que no es un número ninguna comparación da verdadero, y preguntando si se pasó se leería el
- * cuerpo entero.
+ * The comparisons ask whether it fits (`<= maxBytes`) and cut if the answer is not yes: with a cap
+ * that is not a number no comparison gives true, and asking whether it went past would read the
+ * whole body.
  */
 export async function* bodyChunks(
   response: Response,
@@ -236,7 +238,7 @@ export async function* bodyChunks(
       if (maxBytes !== undefined && !(bytes <= maxBytes)) throw overLimit(maxBytes);
       yield step.value;
     }
-    // Un tamaño declarado que no calza con lo que llegó: la respuesta no está entera.
+    // A declared size that does not match what arrived: the response is not whole.
     if (declared !== null && declared !== bytes) {
       throw new SourceError("unavailable", "The service cut the answer short", {
         sourceMessage: "the answer did not have the size it announced",
@@ -255,8 +257,8 @@ export interface Body {
 }
 
 /**
- * Lee el cuerpo entero como texto UTF-8, sin pasar de `maxBytes`. Un cuerpo más grande no se corta
- * a medias: es un error, porque un texto cortado no se puede leer.
+ * Reads the whole body as UTF-8 text, without going past `maxBytes`. A larger body is not cut in
+ * half: it is an error, because a cut text cannot be read.
  */
 export async function readBody(
   response: Response,
@@ -276,7 +278,7 @@ export async function readBody(
   }
 }
 
-/** El cuerpo como JSON, o `undefined` si no lo es. Nunca lanza con el contenido. */
+/** The body as JSON, or `undefined` if it is not. It never throws with the content. */
 export function parseJson(text: string): unknown {
   try {
     return JSON.parse(text) as unknown;

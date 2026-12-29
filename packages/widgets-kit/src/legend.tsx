@@ -1,13 +1,15 @@
 /**
- * La leyenda de un gráfico, en HTML (ADR 0194): cada nombre con la muestra de su color. Va fuera
- * del lienzo para que se parta en renglones en una celda angosta, se lea entera (`PART_NAME`) y la
- * encuentre un lector de pantalla. Los colores son los de la paleta de gráficos del tema, en el
- * mismo orden en que la capa los reparte y volviendo a empezar cuando se acaban.
+ * The legend of a chart, in HTML (ADR 0194): each name with the swatch of its color. It goes
+ * outside the canvas so that it breaks into lines in a narrow cell, is read whole (`PART_NAME`) and
+ * a screen reader finds it. The colors are those of the theme's chart palette, in the same order
+ * the layer hands them out and starting over when they run out.
  */
 import { PART_NAME } from "./name";
 import type { SeriesTone } from "./series";
 
-/** El relleno de cada color de la paleta categórica, en su orden (`legend.test.tsx` lo compara). */
+/**
+ * The fill of each color of the categorical palette, in its order (`legend.test.tsx` compares it).
+ */
 export const PALETTE_FILLS = [
   "bg-chart-1",
   "bg-chart-2",
@@ -17,15 +19,15 @@ export const PALETTE_FILLS = [
   "bg-chart-6",
 ] as const;
 
-/** El relleno del color que la capa le da a la serie o al dato número `index`. */
+/** The fill of the color the layer gives the series or data number `index`. */
 export function paletteFill(index: number): string {
   return PALETTE_FILLS[index % PALETTE_FILLS.length] ?? PALETTE_FILLS[0];
 }
 
 /**
- * `details` acompaña a cada nombre con lo que el widget quiera decir de esa parte (su valor, su
- * parte del total), en el mismo orden; `null` o nada, solo el nombre. Con `list` va una parte por
- * renglón, con su detalle alineado a la derecha, como en una tabla corta.
+ * `details` goes with each name with what the widget wants to say of that part (its value, its
+ * share of the total), in the same order; `null` or nothing, only the name. With `list` one part
+ * goes per line, with its detail aligned to the right, as in a short table.
  */
 export function ChartLegend({
   names,
@@ -39,7 +41,8 @@ export function ChartLegend({
   /** For lines: each swatch is a short stroke, drawn as its series is (ADR 0296). */
   lines?: readonly (SeriesTone | undefined)[];
 }) {
-  // Dos series pueden llamarse igual: la clave de cada una es su nombre y cuántas veces ya salió.
+  // Two series can be called the same: each one's key is its name and how many times it already
+  // came up.
   const seen = new Map<string, number>();
   const items = names.map((name, index) => {
     const times = seen.get(name) ?? 0;

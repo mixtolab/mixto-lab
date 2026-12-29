@@ -1,13 +1,13 @@
 /**
- * La opción del gráfico del mapa de calor, armada con lo que leyó el modelo. Solo dice datos y
- * disposición: los colores de la escala, la letra y cómo se escribe cada valor los pone la capa
- * (ADR 0194). Cada celda declara su fila (`row`, ADR 0205).
+ * The heat map chart option, built with what the model read. It only says data and layout: the
+ * scale colors, the font and how each value is written are set by the layer (ADR 0194). Each cell
+ * declares its row (`row`, ADR 0205).
  */
 import type { ChartOption } from "@mixto/charts";
 import type { ValueFormat } from "@mixto/core/format";
 import type { HeatmapModel } from "./model";
 
-/** Lo que el mapa de calor escribe con su propio texto, ya escrito por el componente. */
+/** What the heat map writes with its own text, already written by the component. */
 export interface HeatmapTexts {
   readonly xs: readonly string[];
   readonly ys: readonly string[];
@@ -15,19 +15,19 @@ export interface HeatmapTexts {
 }
 
 /**
- * Lo que el tema dice del espacio (`ChartTheme.space` y `font.size`, en píxeles). La escala va
- * arriba, a una unidad del borde, tan gruesa como la letra y con sus dos puntas escritas a una
- * unidad de la barra (la capa las escribe, ADR 0194); la grilla empieza una unidad más abajo.
- * Abajo van los rótulos de las columnas: arriba no hay ninguno, así que la escala no los pisa
- * por largos que sean ni por angosto que sea el lienzo, sin tener que adivinar cuánto miden.
- * Los demás márgenes de la grilla los pone la capa con la misma unidad (ADR 0194).
+ * What the theme says about space (`ChartTheme.space` and `font.size`, in pixels). The scale goes
+ * on top, one unit from the edge, as thick as the font and with its two ends written one unit from
+ * the bar (the layer writes them, ADR 0194); the grid starts one unit below. The column labels go
+ * at the bottom: there is none on top, so the scale does not step on them however long they are or
+ * however narrow the canvas is, without having to guess how much they measure. The other grid
+ * margins are set by the layer with the same unit (ADR 0194).
  */
 export interface HeatmapRoom {
   readonly space: number;
   readonly letter: number;
 }
 
-/** El lugar que la escala ocupa sobre la grilla cuando se muestra: borde, escala y aire. */
+/** The room the scale takes over the grid when it is shown: edge, scale and air. */
 export function scaleRoom(room: HeatmapRoom): number {
   return 2 * room.space + room.letter;
 }
@@ -53,7 +53,7 @@ export function heatmapOption(
       orient: "horizontal",
       left: "center",
       top: room.space,
-      // Sin el relleno de fábrica de la librería: la caja de la escala es la barra y sus puntas.
+      // Without the library's factory padding: the scale box is the bar and its ends.
       padding: 0,
       itemWidth: room.letter,
       textGap: room.space,

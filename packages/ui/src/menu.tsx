@@ -17,7 +17,7 @@ export type MenuEntry =
   | { kind: "separator"; id: string }
   | { kind: "label"; id: string; label: string };
 
-/** Un menú de acciones. Se recorre con las flechas, se cierra con Escape y devuelve el foco. */
+/** A menu of actions. It is walked with the arrows, closes with Escape and returns focus. */
 export function Menu({ trigger, items }: { trigger: ReactElement; items: readonly MenuEntry[] }) {
   return (
     <Radix.Root>

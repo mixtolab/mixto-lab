@@ -1,8 +1,8 @@
 /**
- * Libros de Excel: un `.xlsx` por tabla, con una hoja que lleva el nombre de la tabla. Se escribe
- * por trozos, así la memoria no crece con las filas. Las fechas son celdas de fecha de la
- * planilla; los instantes van como texto, porque la planilla no guarda la zona. Una hoja admite
- * 1.048.576 filas: una tabla que no cabe detiene la corrida con su nombre.
+ * Excel workbooks: one `.xlsx` per table, with a sheet that carries the table name. It is written
+ * in pieces, so memory does not grow with the rows. Dates are spreadsheet date cells; instants go
+ * as text, because the spreadsheet does not keep the zone. A sheet admits 1,048,576 rows: a table
+ * that does not fit stops the run with its name.
  */
 import { closeSync, openSync, writeSync } from "node:fs";
 import { join } from "node:path";
@@ -13,17 +13,17 @@ import { generate, type Manifest } from "./generate";
 import { type ColumnType, type Row, TABLES, type TableName, type Value } from "./schema";
 import { dayNumber, parseDate } from "./time";
 
-/** Las filas de datos que caben en una hoja, sin contar la de los nombres. */
+/** The data rows that fit in a sheet, not counting that of the names. */
 export const MAX_SHEET_ROWS = 1_048_575;
 
-/** El día 0 de la planilla. Desde marzo de 1900 la cuenta es exacta. */
+/** The spreadsheet's day 0. From March 1900 the count is exact. */
 const SHEET_EPOCH = dayNumber(1899, 12, 30);
 const FIRST_EXACT_DAY = dayNumber(1900, 3, 1);
-/** El índice del formato de fecha en `styles.xml`. */
+/** The index of the date format in `styles.xml`. */
 const DATE_STYLE = 1;
 /**
- * La hoja de estilos entera que pide una planilla: una letra, los dos rellenos reservados, un
- * borde y dos formatos de celda, el normal y el de fecha.
+ * The whole style sheet a spreadsheet asks for: one font, the two reserved fills, one border and
+ * two cell formats, the normal and the date one.
  */
 const STYLES = [
   '<numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/></numFmts>',
@@ -36,7 +36,7 @@ const STYLES = [
   '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>',
   '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>',
 ].join("");
-/** La fecha de cada parte del zip, fija: con la misma configuración salen los mismos bytes. */
+/** The date of each part of the zip, fixed: with the same configuration the same bytes come out. */
 const PART_DATE = new Date(2000, 0, 1);
 
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
@@ -45,7 +45,7 @@ const RELS = "http://schemas.openxmlformats.org/officeDocument/2006/relationship
 const PACKAGE_RELS = "http://schemas.openxmlformats.org/package/2006/relationships";
 const TYPES = "application/vnd.openxmlformats-officedocument.spreadsheetml";
 
-/** Los caracteres que el XML no admite, y el retorno de carro, como los escribe la planilla. */
+/** The characters XML does not admit, and the carriage return, as the spreadsheet writes them. */
 function xmlText(text: string): string {
   return text
     .replace(/_x([0-9A-Fa-f]{4})_/g, "_x005F_x$1_")
@@ -54,7 +54,7 @@ function xmlText(text: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(
-      // biome-ignore lint/suspicious/noControlCharactersInRegex: justo lo que se escapa
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: exactly what is escaped
       /[\u0000-\u0008\u000B-\u001F]/g,
       (char) => `_x${char.charCodeAt(0).toString(16).padStart(4, "0").toUpperCase()}_`,
     );
@@ -105,7 +105,7 @@ function staticParts(sheet: string): [string, string][] {
   ];
 }
 
-/** Un libro a medio escribir. */
+/** A half-written workbook. */
 class Workbook {
   private readonly file: number;
   private readonly zip: Zip;

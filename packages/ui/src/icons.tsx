@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Los íconos de las piezas. **De cliente a propósito** (ADR 0147): un `<svg>` dibujado por un
- * componente de servidor puede llegar en partes, y la política de contenido lo bloquea.
+ * The icons of the pieces. **Client on purpose** (ADR 0147): an `<svg>` drawn by a server component
+ * may arrive in parts, and the content policy blocks it.
  */
 import {
   AlertTriangle,
@@ -78,7 +78,7 @@ export function Icon({ name, className = "size-4" }: { name: IconName; className
   return <Shape aria-hidden data-icon={name} className={`shrink-0 ${className}`} />;
 }
 
-/** El giro de una espera. Con movimiento reducido no gira. */
+/** The spinner of a wait. With reduced motion it does not spin. */
 export function Spinner({ className = "size-4" }: { className?: string }) {
   return <Icon name="spinner" className={`motion-safe:animate-spin ${className}`} />;
 }

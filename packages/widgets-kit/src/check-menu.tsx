@@ -1,10 +1,10 @@
 "use client";
 
 /**
- * Un menú de casillas (ADR 0191): la tabla lo usa para elegir qué columnas se ven. Es el menú de
- * `@mixto/ui` con casillas en vez de acciones: se abre con su botón, se recorre con las flechas,
- * se cierra con Escape o con un clic afuera y devuelve el foco al botón. Marcar una casilla no lo
- * cierra, para poder cambiar varias de una vez.
+ * A menu of checkboxes (ADR 0191): the table uses it to choose which columns are seen. It is the
+ * menu of `@mixto/ui` with checkboxes instead of actions: it opens with its button, is walked with
+ * the arrows, closes with Escape or a click outside and returns focus to the button. Checking a box
+ * does not close it, so that several can be changed at once.
  */
 
 import { buttonClass, menuContentClass, menuItemClass } from "@mixto/ui";
@@ -18,7 +18,7 @@ export type CheckMenuItem = {
   readonly disabled?: boolean;
 };
 
-/** La marca de una casilla marcada: un dibujo, del color del texto sobre el primario del tema. */
+/** The mark of a checked box: a drawing, in the text color on the theme's primary. */
 function Mark() {
   return (
     <svg
@@ -37,11 +37,13 @@ export function CheckMenu({
   onCheckedChange,
   trigger,
 }: {
-  /** El nombre del botón que lo abre, ya traducido. */
+  /** The name of the button that opens it, already translated. */
   label: string;
   items: readonly CheckMenuItem[];
   onCheckedChange: (id: string, checked: boolean) => void;
-  /** El botón con otro aspecto (una ficha de filtro). Sin él, el botón secundario con `label`. */
+  /**
+   * The button with another look (a filter chip). Without it, the secondary button with `label`.
+   */
   trigger?: { readonly className: string; readonly content: ReactNode } | undefined;
 }) {
   return (
@@ -62,7 +64,7 @@ export function CheckMenu({
               checked={item.checked}
               disabled={item.disabled ?? false}
               onCheckedChange={(checked) => onCheckedChange(item.id, checked)}
-              // Marcar no cierra el menú: se pueden cambiar varias seguidas.
+              // Checking does not close the menu: several can be changed in a row.
               onSelect={(event) => event.preventDefault()}
               className={`group ${menuItemClass}`}
             >
