@@ -141,3 +141,4 @@ and in Chromium with the probe of the review:
 - **Left open, minor:** a category called `min` or `max` still shifts the band or the
   annotation. There the key is the library's and not `Object.prototype`'s: it is a word it
   reserves for a coordinate. It is closed in the layer, by giving it the place of the category and not its text.
+  Closed in the patch instead: [ADR 0326](0326-a-redrawn-tree-a-flat-box-and-a-category-called-max.md).
