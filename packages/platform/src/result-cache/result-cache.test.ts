@@ -11,7 +11,7 @@ import { gzipSync } from "node:zlib";
 import { closeDatabase, createDatabase } from "@mixto/db";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import { sql } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createMemoryCache } from "../cache/memory";
 import { createPostgresCache } from "../cache/postgres";
 import type { Cache, JsonValue } from "../cache/types";
@@ -122,6 +122,25 @@ async function until(condition: () => boolean | Promise<boolean>, what: string):
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   throw new Error(`Nunca ocurrió: ${what}`);
+}
+
+/**
+ * Puts the heartbeat that renews the claim in the hands of the test: it beats once per call and never
+ * on its own. With the real one (every `leaseMs / 3`), a slow machine fits more beats than the test
+ * counts on between two of its steps, and each one leaves another renewal in flight. Only
+ * `setInterval` is replaced: Postgres and the waits of the test keep their real time. It is for a
+ * test with a single computation at a time.
+ */
+function manualHeartbeat(): () => Promise<void> {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  return async () => {
+    // The heartbeat starts when the cache answers the claim, a bit after the claim is seen.
+    await until(() => vi.getTimerCount() === 1, "el latido está andando");
+    vi.advanceTimersToNextTimer();
+  };
 }
 
 /** Gives up with a text instead of hanging: that way an endless wait shows as a test failure. */
@@ -816,6 +835,7 @@ describe("una sola cuenta", () => {
   });
 
   it("si otro tomó el reclamo, quien calcula lo anota una vez y lo retoma cuando queda libre", async () => {
+    const beat = manualHeartbeat();
     const clock = createManualClock();
     const timed = createPostgresCache(test.db, { now: clock.now });
     const key = keyOf("otro-lo-tomó-y-lo-soltó");
@@ -830,6 +850,7 @@ describe("una sola cuenta", () => {
       };
     });
     let calls = 0;
+    let answered = 0;
     const a = build({
       leaseMs: 300,
       onError: noteWithoutStalls(events),
@@ -838,7 +859,9 @@ describe("una sola cuenta", () => {
         async renewIfOwner(k, owner, options) {
           calls += 1;
           if (!opened) await renewalsHeld;
-          return timed.renewIfOwner(k, owner, options);
+          const mine = await timed.renewIfOwner(k, owner, options);
+          answered += 1;
+          return mine;
         },
       },
     });
@@ -852,7 +875,10 @@ describe("una sola cuenta", () => {
           }),
       ),
     );
-    await until(() => calls >= 2, "A tiene dos renovaciones en curso");
+    for (const count of [1, 2]) {
+      await beat();
+      await until(() => calls === count, `A tiene ${count} renovaciones en curso`);
+    }
     const ownerA = await timed.get(flight);
 
     // A's claim expires and another takes it, without expiry: it is theirs until they release it.
@@ -862,16 +888,22 @@ describe("una sola cuenta", () => {
     // A comes back: it does not touch it, and notes it only once even if it keeps looking on each
     // beat.
     openRenewals();
-    await until(() => events.includes("result_cache.lease_lost"), "A supo que perdió el reclamo");
-    const seen = calls;
-    await until(() => calls >= seen + 6, "A siguió mirando varios latidos");
+    // Each beat asks twice whether the claim is its own: before and after trying to take it back.
+    await until(() => answered === 4, "A supo que perdió el reclamo");
+    for (const total of [6, 8, 10]) {
+      await beat();
+      await until(() => answered === total, "A siguió mirando en otro latido");
+    }
     expect(events).toEqual(["result_cache.lease_lost"]);
     expect(await timed.get(flight)).toBe("otro");
 
     // The other releases (it finished, or failed without saving anything). A takes it back with its
     // owner and goes on.
     expect(await timed.releaseIfOwner(flight, "otro")).toBe(true);
-    await until(async () => (await timed.get(flight)) === ownerA, "A retomó el reclamo libre");
+    await beat();
+    // The event, not the cache: the claim is seen there before A gets its answer and notes it.
+    await until(() => events.includes("result_cache.lease_retaken"), "A retomó el reclamo libre");
+    expect(await timed.get(flight)).toBe(ownerA);
     expect(events).toEqual(["result_cache.lease_lost", "result_cache.lease_retaken"]);
 
     finishA("de A");
@@ -880,6 +912,7 @@ describe("una sola cuenta", () => {
   });
 
   it("una renovación que no termina no frena a las siguientes: el reclamo no vence", async () => {
+    const beat = manualHeartbeat();
     const clock = createManualClock();
     const timed = createPostgresCache(test.db, { now: clock.now });
     const key = keyOf("renovación-colgada");
@@ -919,7 +952,8 @@ describe("una sola cuenta", () => {
           }),
       ),
     );
-    await until(() => calls >= 1, "la primera renovación quedó en curso");
+    await beat();
+    await until(() => calls === 1, "la primera renovación quedó en curso");
     const owner = await timed.get(flight);
     expect(typeof owner).toBe("string");
     // More than the claim deadline passes (twice 200 against 300), little by little: the renewals
@@ -927,6 +961,7 @@ describe("una sola cuenta", () => {
     for (const round of [1, 2]) {
       const before = await expiry();
       clock.advance(200);
+      await beat();
       await until(async () => (await expiry()) !== before, `llegó la renovación ${round}`);
     }
     expect(await timed.get(flight)).toBe(owner);
@@ -1034,6 +1069,7 @@ describe("una sola cuenta", () => {
   });
 
   it("si la retoma ya iba en camino cuando la petición cerró y gana, la suelta ella misma, solo si es suya (punto 10)", async () => {
+    const beat = manualHeartbeat();
     const clock = createManualClock();
     const timed = createPostgresCache(test.db, { now: clock.now });
     const key = keyOf("retoma-en-camino");
@@ -1082,7 +1118,8 @@ describe("una sola cuenta", () => {
     // The claim expires; the next beat tries to take it back and its `setIfAbsent` is left in
     // flight.
     clock.advance(1000);
-    await until(() => claims >= 2, "la retoma quedó en vuelo");
+    await beat();
+    await until(() => claims === 2, "la retoma quedó en vuelo");
     finish("listo");
     expect(await settlesBefore(served, 3000)).toMatchObject({ value: "listo" });
     // The request already closed and released (there was nothing to release: it expired).
@@ -1099,6 +1136,7 @@ describe("una sola cuenta", () => {
   });
 
   it("si la retoma llegó a la caché y después falla, ya cerrada la petición, también suelta lo que tomó (punto 10)", async () => {
+    const beat = manualHeartbeat();
     const clock = createManualClock();
     const timed = createPostgresCache(test.db, { now: clock.now });
     const key = keyOf("retoma-que-falla-al-volver");
@@ -1145,7 +1183,8 @@ describe("una sola cuenta", () => {
     });
     await until(() => claims >= 1, "la petición tomó el reclamo");
     clock.advance(1000);
-    await until(() => claims >= 2, "la retoma quedó en vuelo");
+    await beat();
+    await until(() => claims === 2, "la retoma quedó en vuelo");
     finish("listo");
     expect(await settlesBefore(served, 3000)).toMatchObject({ value: "listo" });
     expect(released).toEqual([false]);
@@ -1161,10 +1200,88 @@ describe("una sola cuenta", () => {
     expect(events).not.toContain("result_cache.renew_failed");
   });
 
+  it("two take-backs in flight when the request closes: the late one releases nothing, not even the claim of another (point 10)", async () => {
+    // What a slow machine does by itself: two beats find the claim expired and both try to take it
+    // back. Each one releases on its own, because neither knows about the other, so there is one
+    // release more than claims taken. That one must not touch whoever holds the claim by then.
+    const beat = manualHeartbeat();
+    const clock = createManualClock();
+    const timed = createPostgresCache(test.db, { now: clock.now });
+    const key = keyOf("two-take-backs");
+    const flight = resultNames(key).flight;
+    const released: boolean[] = [];
+    const landed: boolean[] = [];
+    const failAnswer: Array<() => void> = [];
+    let claims = 0;
+    let openClaims: () => void = () => {};
+    const claimsHeld = new Promise<void>((resolve) => {
+      openClaims = resolve;
+    });
+    const results = build({
+      leaseMs: 300,
+      cache: {
+        ...timed,
+        async setIfAbsent(k, value, options) {
+          if (k !== flight) return timed.setIfAbsent(k, value, options);
+          claims += 1;
+          if (claims === 1) return timed.setIfAbsent(k, value, options);
+          await claimsHeld;
+          landed.push(await timed.setIfAbsent(k, value, options));
+          return new Promise<boolean>((_, reject) => {
+            failAnswer.push(() => reject(new Error("the cache cut the answer")));
+          });
+        },
+        async releaseIfOwner(k, owner) {
+          const done = await timed.releaseIfOwner(k, owner);
+          released.push(done);
+          return done;
+        },
+      },
+    });
+    let finish: (value: JsonValue) => void = () => {};
+    const served = results.serve({
+      ...request(
+        key,
+        () =>
+          new Promise<JsonValue>((resolve) => {
+            finish = resolve;
+          }),
+      ),
+      keep: async () => false,
+    });
+    await until(() => claims === 1, "the request took the claim");
+    clock.advance(1000);
+    for (const count of [2, 3]) {
+      await beat();
+      await until(() => claims === count, `${count - 1} take-backs in flight`);
+    }
+    finish("listo");
+    expect(await settlesBefore(served, 3000)).toMatchObject({ value: "listo" });
+    expect(released).toEqual([false]);
+
+    // Both reach the cache: one takes the claim and the other finds it taken.
+    openClaims();
+    await until(() => landed.length === 2, "both take-backs reached the cache");
+    expect([...landed].sort()).toEqual([false, true]);
+
+    // The first answer fails and the claim is released. Another request takes it.
+    failAnswer[0]?.();
+    await until(() => released.length === 2, "the first one released");
+    expect(released).toEqual([false, true]);
+    expect(await timed.setIfAbsent(flight, "another")).toBe(true);
+
+    // The second answer fails too: it asks to release, and the claim of the other stays.
+    failAnswer[1]?.();
+    await until(() => released.length === 3, "the second one asked to release");
+    expect(released).toEqual([false, true, false]);
+    expect(await timed.get(flight)).toBe("another");
+  });
+
   it("si la retoma llegó a la caché y su respuesta nunca vuelve, el reclamo vence solo y otro calcula (punto 10)", async () => {
     // What the fix assumes rare: the operation ran in the cache and nobody finds out. The claim is
     // left in the name of whoever already closed, with nobody to renew it: it expires in `leaseMs`,
     // it does not stay forever, and whoever arrives later computes.
+    const beat = manualHeartbeat();
     const clock = createManualClock();
     const timed = createPostgresCache(test.db, { now: clock.now });
     const key = keyOf("retoma-sin-respuesta");
@@ -1203,7 +1320,8 @@ describe("una sola cuenta", () => {
     });
     await until(() => claims >= 1, "la petición tomó el reclamo");
     clock.advance(1000);
-    await until(() => claims >= 2, "la retoma quedó en vuelo");
+    await beat();
+    await until(() => claims === 2, "la retoma quedó en vuelo");
     finish("listo");
     expect(await settlesBefore(served, 3000)).toMatchObject({ value: "listo" });
     // The request already returned. Now the take-back reaches the cache, and its response does not
