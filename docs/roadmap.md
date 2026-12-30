@@ -8,10 +8,9 @@ There are no dates: this is the order, and it can change. Each thing to fix or t
 
 ## Now
 
-| What                                                                                                           | Where                                                  |
-| -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| A summary table is checked against its detail before a figure comes out of it                                  | [#33](https://github.com/mixtolab/mixto-lab/issues/33) |
-| A comparison with another period no longer fails when the rows do not fit, and says why when it cannot be done | [#16](https://github.com/mixtolab/mixto-lab/issues/16) |
+| What                                                                          | Where                                                  |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------ |
+| A summary table is checked against its detail before a figure comes out of it | [#33](https://github.com/mixtolab/mixto-lab/issues/33) |
 
 ## Next, in this order
 
