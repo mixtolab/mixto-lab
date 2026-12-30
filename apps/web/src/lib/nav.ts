@@ -109,7 +109,7 @@ export function isActive(item: NavItem, pathname: string): boolean {
 
 /** Settings sections. */
 export interface SettingsTab {
-  id: "general" | "members" | "appearance" | "agents" | "audit";
+  id: "general" | "members" | "appearance" | "agents" | "analyst" | "audit";
   permission: WorkspacePermission;
 }
 
@@ -118,6 +118,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
   { id: "members", permission: "member.manage" },
   { id: "appearance", permission: "appearance.edit" },
   { id: "agents", permission: "agent.configure" },
+  { id: "analyst", permission: "agent.configure" },
   { id: "audit", permission: "audit.view" },
 ];
 

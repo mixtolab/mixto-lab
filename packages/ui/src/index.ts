@@ -28,6 +28,7 @@ export {
   tabItemClass,
   textAreaClass,
 } from "./classes";
+export { cn } from "./cn";
 export { DataState, type InlineDataState, isInlineDataState } from "./data-state";
 export { DateInput, type DateInputLabels, type DateInputProps } from "./date-input";
 export { Dialog, DialogClose, Sheet } from "./dialog";

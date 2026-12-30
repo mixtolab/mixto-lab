@@ -140,45 +140,43 @@ export async function updateGeneralAction(
   return { errors: {}, saved: true };
 }
 
-/**
- * Turns the agents' door on or off and sets its daily cap (ADR 0281). An empty cap leaves the
- * factory value.
- */
-export async function updateAgentSettingsAction(
+/** Saves one thing of the agents' settings and leaves the rest as it is (ADR 0318). */
+async function changeAgentSettings(
   slug: string,
-  _prev: FormState,
-  form: FormData,
+  change: Parameters<typeof parseAgentSettings>[0],
 ): Promise<FormState> {
   const ctx = await getWorkspaceContext(slug);
-  // An empty field leaves the factory value; what is not an integer is not saved.
-  const whole = (key: string): number | null => {
-    const raw = text(form, key).trim();
-    return raw === "" ? null : /^\d{1,9}$/.test(raw) ? Number(raw) : Number.NaN;
-  };
-  const errors: FieldErrors = {};
-  let settings: ReturnType<typeof parseAgentSettings> | undefined;
   try {
-    settings = parseAgentSettings({
-      enabled: form.get("enabled") === "on",
-      callsPerDay: whole("callsPerDay"),
-      retentionDays: whole("retentionDays"),
-    });
+    await updateAgentSettings(getDb(), ctx.actor, ctx.workspace.id, parseAgentSettings(change));
   } catch (error) {
     const field = isAppError(error) ? error.details.field : undefined;
     // Only a value that is not valid is shown next to its field; the rest goes through `errorKey`.
-    if (field !== "retentionDays" && field !== "callsPerDay") {
-      return { errors: { form: await errorKey(error, "agent_settings.update", ctx) } };
+    if (field === "retentionDays" || field === "callsPerDay") {
+      return { errors: { [field]: "invalid" } };
     }
-    errors[field] = "invalid";
-  }
-  if (!settings) return { errors };
-  try {
-    await updateAgentSettings(getDb(), ctx.actor, ctx.workspace.id, settings);
-  } catch (error) {
     return { errors: { form: await errorKey(error, "agent_settings.update", ctx) } };
   }
   revalidatePath(workspaceHref(ctx.workspace.slug, "/settings/agents"));
   return { errors: {}, saved: true };
+}
+
+/** Turns the agents' door on or off (ADR 0281). */
+export async function setAgentsEnabledAction(slug: string, enabled: boolean): Promise<FormState> {
+  return changeAgentSettings(slug, { enabled });
+}
+
+/** Sets one of the two numbers. Empty leaves the factory value; what is not an integer is not saved. */
+export async function setAgentLimitAction(
+  slug: string,
+  field: "callsPerDay" | "retentionDays",
+  value: string,
+): Promise<FormState> {
+  const raw = String(value).trim();
+  const number = raw === "" ? null : /^\d{1,9}$/.test(raw) ? Number(raw) : Number.NaN;
+  return changeAgentSettings(
+    slug,
+    field === "retentionDays" ? { retentionDays: number } : { callsPerDay: number },
+  );
 }
 
 /**
@@ -440,7 +438,7 @@ export async function saveAnalystAction(
     if (typeof field === "string") return { errors: { [field]: "invalid" } };
     return { errors: { form: await errorKey(error, "analyst_settings.update", ctx) } };
   }
-  revalidatePath(workspaceHref(ctx.workspace.slug, "/settings/agents"));
+  revalidatePath(workspaceHref(ctx.workspace.slug, "/settings/analyst"));
   return { errors: {}, saved: true };
 }
 
@@ -448,5 +446,5 @@ export async function saveAnalystAction(
 export async function removeAnalystAction(slug: string): Promise<void> {
   const ctx = await getWorkspaceContext(slug);
   await removeAnalystSettings({ db: getDb() }, ctx.actor, ctx.workspace.id);
-  revalidatePath(workspaceHref(ctx.workspace.slug, "/settings/agents"));
+  revalidatePath(workspaceHref(ctx.workspace.slug, "/settings/analyst"));
 }

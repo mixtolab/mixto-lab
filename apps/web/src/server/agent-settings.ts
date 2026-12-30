@@ -34,52 +34,61 @@ import {
 export { getAgentSettings };
 
 /**
- * Checks what arrives from outside: a cap that is not an integer between 1 and the maximum is not
- * saved.
+ * Checks what arrives from outside, with only what changes: a cap that is not an integer between 1
+ * and the maximum is not saved. Null leaves the factory value.
  */
 export function parseAgentSettings(input: {
-  enabled: unknown;
-  callsPerDay: unknown;
-  retentionDays: unknown;
-}): AgentSettings {
-  if (typeof input.enabled !== "boolean") {
-    throw new AppError("validation_failed", "enabled must be true or false", {
-      details: { field: "enabled" },
-    });
+  enabled?: unknown;
+  callsPerDay?: unknown;
+  retentionDays?: unknown;
+}): Partial<AgentSettings> {
+  const change: { -readonly [Field in keyof AgentSettings]?: AgentSettings[Field] } = {};
+  if (input.enabled !== undefined) {
+    if (typeof input.enabled !== "boolean") {
+      throw new AppError("validation_failed", "enabled must be true or false", {
+        details: { field: "enabled" },
+      });
+    }
+    change.enabled = input.enabled;
   }
-  const bounded = (field: "callsPerDay" | "retentionDays", max: number): number | null => {
+  for (const [field, max] of [
+    ["callsPerDay", AGENT_CALLS_PER_DAY_MAX],
+    ["retentionDays", AGENT_CALL_RETENTION_DAYS_MAX],
+  ] as const) {
     const value = input[field];
-    if (value === null) return null;
-    if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > max) {
+    if (value === undefined) continue;
+    if (
+      value !== null &&
+      (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > max)
+    ) {
       throw new AppError("validation_failed", `${field} is out of range`, { details: { field } });
     }
-    return value;
-  };
-  return {
-    enabled: input.enabled,
-    callsPerDay: bounded("callsPerDay", AGENT_CALLS_PER_DAY_MAX),
-    retentionDays: bounded("retentionDays", AGENT_CALL_RETENTION_DAYS_MAX),
-  };
+    change[field] = value;
+  }
+  return change;
 }
 
-/** Saves the switch and the cap. If nothing changed, it leaves no audit row. */
+/**
+ * Saves what changes of the switch and the caps. If nothing changed, it leaves no audit row.
+ */
 export async function updateAgentSettings(
   db: Database,
   actor: Actor,
   workspaceId: string,
-  settings: AgentSettings,
+  change: Partial<AgentSettings>,
 ): Promise<{ before: AgentSettings; after: AgentSettings }> {
   assertCan(actor, "agent.configure", { type: "workspace", workspaceId });
   return db.transaction(async (tx) => {
     const before = await saveAgentSettings(tx, {
       workspaceId,
       userId: actor.userId,
-      settings,
+      settings: change,
     });
+    const after = { ...before, ...change };
     if (
-      before.enabled !== settings.enabled ||
-      before.callsPerDay !== settings.callsPerDay ||
-      before.retentionDays !== settings.retentionDays
+      before.enabled !== after.enabled ||
+      before.callsPerDay !== after.callsPerDay ||
+      before.retentionDays !== after.retentionDays
     ) {
       await recordAudit(tx, {
         workspaceId,
@@ -88,10 +97,10 @@ export async function updateAgentSettings(
         entityType: "agent_settings",
         entityId: workspaceId,
         before,
-        after: settings,
+        after,
       });
     }
-    return { before, after: settings };
+    return { before, after };
   });
 }
 

@@ -10,9 +10,9 @@
  * animation frames (HTML, "update the rendering"), so it is not a wait by time (ADR 0161).
  */
 import * as Radix from "@radix-ui/react-tooltip";
-import { type ReactElement, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactElement, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
-export function Tooltip({ content, children }: { content: string; children: ReactElement }) {
+export function Tooltip({ content, children }: { content: ReactNode; children: ReactElement }) {
   const [open, setOpen] = useState(false);
   const frame = useRef<number | null>(null);
   const cancel = useCallback(() => {

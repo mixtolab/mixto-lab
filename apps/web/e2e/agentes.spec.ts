@@ -1,7 +1,7 @@
 /**
- * Condition of task 12 of F2b (ADR 0281), against the built app and over the network: the door is
- * born switched off; it is turned on from Settings → Agents; each call appears in the activity; the
- * daily cap stops and is seen; and switching it off cuts the next call of an already connected
+ * Condition of task 12 of F2b (ADR 0281), on the screen of ADR 0318, against the built app and over
+ * the network: the door is born switched off; it is turned on from Settings → Agents; each call
+ * appears in what the agent did; the daily cap stops and is seen; and switching it off cuts the next call of an already connected
  * agent. The tools are the two test ones (`herramientas-de-prueba.ts`) and the data is made up.
  */
 
@@ -12,7 +12,8 @@ import { expect, test } from "./fixtures";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
 import { crearLlaveDeAgente } from "./llave-de-agente";
 
-test.use({ baseURL: FLOWS_WITH_TEST_CONNECTORS.url });
+// Wide enough for the detail to have its side.
+test.use({ baseURL: FLOWS_WITH_TEST_CONNECTORS.url, viewport: { width: 1440, height: 900 } });
 
 const DOOR = `${FLOWS_WITH_TEST_CONNECTORS.url}/api/mcp`;
 const SCREEN = `/w/${ESPACIO.direccion}/settings/agents`;
@@ -50,21 +51,30 @@ test("la puerta nace apagada, se enciende desde la pantalla, deja su actividad y
   expect(await refused.json()).toMatchObject({ error: { details: { reason: "agents_off" } } });
 
   await page.goto(SCREEN);
-  await expect(page.getByRole("heading", { name: "Agentes", level: 2 })).toBeVisible();
-  await expect(page.getByTestId("agents-state")).toContainText("Los agentes no pueden entrar");
-  await expect(page.getByText("No hay llamadas con esos filtros.")).toBeVisible();
+  const headline = page.getByTestId("agents-headline");
+  await expect(headline).toHaveText("Nadie puede entrar: los agentes están apagados");
+  const agent = page.getByRole("region", { name: "Asistente del recorrido", exact: true });
+  await expect(agent).toContainText("1 intento con los agentes apagados");
 
-  // It is turned on with a cap of three calls.
-  await page.getByRole("switch", { name: "Dejar entrar a los agentes" }).check();
-  await page.getByLabel("Llamadas por día de cada autorización").fill("3");
-  await page
-    .getByRole("region", { name: "Interruptor y límites" })
-    .getByRole("button", { name: "Guardar" })
-    .click();
-  await expect(page.getByText("Guardado")).toBeVisible();
+  // It is turned on, and the cap is changed in its sentence to three calls.
+  await page.getByRole("switch", { name: "Dejar entrar agentes" }).check();
+  await expect(headline).toHaveText("Un agente puede entrar. En 30 días, ningún borrador");
+  await page.getByRole("button", { name: "Llamadas al día de cada agente: 5000. Cambiar" }).click();
+  const cap = page.getByRole("textbox", { name: "Llamadas al día de cada agente" });
+  // What is not a number is said there, and nothing is saved.
+  await cap.fill("muchas");
+  await cap.press("Enter");
+  await expect(page.getByRole("alert").filter({ hasText: "Del 1 al 1.000.000" })).toBeVisible();
+  await cap.fill("3");
+  await cap.press("Enter");
+  await expect(
+    page.getByRole("button", { name: "Llamadas al día de cada agente: 3. Cambiar" }),
+  ).toBeFocused();
   await page.reload();
-  await expect(page.getByTestId("agents-state")).toContainText("Los agentes pueden entrar");
-  await expect(page.getByLabel("Llamadas por día de cada autorización")).toHaveValue("3");
+  await expect(headline).toContainText("Un agente puede entrar");
+  await expect(
+    page.getByRole("button", { name: "Llamadas al día de cada agente: 3. Cambiar" }),
+  ).toBeVisible();
 
   // Three calls pass; the fourth does not.
   const client = await connect(key);
@@ -83,30 +93,33 @@ test("la puerta nace apagada, se enciende desde la pantalla, deja su actividad y
     });
 
     await page.reload();
-    const activity = page.getByTestId("agents-activity").getByRole("listitem");
-    await expect(activity).toHaveCount(3);
-    await expect(activity.first()).toContainText("describe_space");
-    await expect(activity.first()).toContainText("Salió bien");
-    await expect(activity.first()).toContainText("Asistente del recorrido");
-    await expect(page.getByText("Tope del día: 1 llamada")).toBeVisible();
+    const calls = agent.getByTestId("agent-calls").getByRole("listitem");
+    await expect(calls).toHaveCount(3);
+    await expect(calls.first()).toContainText("Ver el espacio");
+    await expect(agent).toContainText("1 llamada frenada: tope del día");
+    await expect(agent).toContainText("3 llamadas guardadas");
+
+    // The part of the track shows only those calls, and pressed again, all of them.
+    const structure = "Asistente del recorrido, Ver qué hay: 3 llamadas.";
+    await page.getByRole("link", { name: `${structure} Ver solo eso` }).click();
+    await expect(agent).toContainText("Ver qué hay: 3 llamadas guardadas");
+    await expect(page).toHaveURL(/level=structure/);
+    await page.getByRole("link", { name: `${structure} Ver todo` }).click();
+    await expect(page).not.toHaveURL(/level=/);
 
     // Switching it off cuts the next call of the same, already connected, agent.
-    await page.getByRole("switch", { name: "Dejar entrar a los agentes" }).uncheck();
-    await page
-      .getByRole("region", { name: "Interruptor y límites" })
-      .getByRole("button", { name: "Guardar" })
-      .click();
-    await expect(page.getByText("Guardado")).toBeVisible();
+    await page.getByRole("switch", { name: "Dejar entrar agentes" }).uncheck();
+    await expect(headline).toContainText("Nadie puede entrar");
     await expect(client.callTool({ name: "describe_space", arguments: {} })).rejects.toThrow();
   } finally {
     await client.close().catch(() => undefined);
   }
 
-  // The two changes were left in the audit.
+  // The three changes were left in the audit: on, the cap and off.
   await page.goto(`/w/${ESPACIO.direccion}/settings/audit`);
   await expect(
     page.getByRole("paragraph").filter({ hasText: /^Interruptor o tope de los agentes cambiado$/ }),
-  ).toHaveCount(2);
+  ).toHaveCount(3);
 });
 
 test.describe("en teléfono", () => {
@@ -116,17 +129,21 @@ test.describe("en teléfono", () => {
     page,
   }) => {
     await completarPrimerArranque(page);
+    await crearLlaveDeAgente(FLOWS_WITH_TEST_CONNECTORS, { encender: false });
     await page.goto(SCREEN);
-    await expect(page.getByTestId("agents-state")).toContainText("Los agentes no pueden entrar");
-    await page.getByRole("switch", { name: "Dejar entrar a los agentes" }).check();
-    await page
-      .getByRole("region", { name: "Interruptor y límites" })
-      .getByRole("button", { name: "Guardar" })
-      .click();
-    await expect(page.getByText("Guardado")).toBeVisible();
+    await expect(page.getByTestId("agents-headline")).toContainText("Nadie puede entrar");
+    await page.getByRole("switch", { name: "Dejar entrar agentes" }).check();
+    await expect(page.getByTestId("agents-headline")).toContainText("Un agente puede entrar");
+    // There is no side here: what the agent did opens under its row, and closes.
+    const agent = page.getByRole("region", { name: "Asistente del recorrido", exact: true });
+    await expect(agent).toHaveCount(0);
+    await page.getByRole("link", { name: "Asistente del recorrido", exact: true }).click();
+    await expect(agent).toContainText("Esta clave nunca se usó.");
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,
     );
     expect(overflow).toBeLessThanOrEqual(0);
+    await agent.getByRole("link", { name: "Cerrar" }).click();
+    await expect(agent).toHaveCount(0);
   });
 });
