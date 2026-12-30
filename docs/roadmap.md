@@ -19,10 +19,13 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
 1. **Pages that always load.** The large datasets of a page already wait their turn instead of leaving a figure out, and with a saved
    copy their rows no longer enter the app. What is missing is using less memory for each one without a copy
    ([#15](https://github.com/mixtolab/mixto-lab/issues/15)).
-2. **A visual editor of pages.** Today a page is built from a gallery and by editing its document. What is missing is moving, resizing
+2. **Connect your own agent.** The key of an agent is already created from the screen. What is missing is that the agent can ask
+   what a person is looking at on a page ([#28](https://github.com/mixtolab/mixto-lab/issues/28)), and that the errors of its tools
+   say what to change ([#30](https://github.com/mixtolab/mixto-lab/issues/30)).
+3. **A visual editor of pages.** Today a page is built from a gallery and by editing its document. What is missing is moving, resizing
    and configuring each piece by hand, undoing, and starting a page from the data
    ([#58](https://github.com/mixtolab/mixto-lab/issues/58)).
-3. **Refreshing on its own.** Saved datasets are refreshed by hand ([#59](https://github.com/mixtolab/mixto-lab/issues/59)). Schedules come first, and alerts and sending pages by email rest on them.
+4. **Refreshing on its own.** Saved datasets are refreshed by hand ([#59](https://github.com/mixtolab/mixto-lab/issues/59)). Schedules come first, and alerts and sending pages by email rest on them.
 
 ## By area
 
