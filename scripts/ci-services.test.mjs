@@ -68,7 +68,11 @@ describe("the services of the tests in CI", () => {
 
   it("waiting for what nobody started, or asking for something else, is an error", () => {
     const { run } = machine();
-    assert.notEqual(run("wait").status, 0);
-    assert.notEqual(run("other").status, 0);
+    const waited = run("wait");
+    assert.equal(waited.status, 1);
+    assert.match(waited.stderr, /Nobody started the services/);
+    const other = run("other");
+    assert.equal(other.status, 2);
+    assert.match(other.stderr, /^Usage: /);
   });
 });
