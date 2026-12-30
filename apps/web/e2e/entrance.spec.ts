@@ -157,10 +157,6 @@ const forget = (page: Page) =>
     all.said.length = 0;
   });
 
-/** The figures have started: before that, a cell that waits to be seen also looks at rest. */
-const started = (page: Page) =>
-  expect.poll(async () => (await noted(page)).said.length).toBeGreaterThan(0);
-
 /** Nothing moves any more, and nothing is left of having moved. */
 async function atRest(page: Page): Promise<void> {
   await expect
@@ -178,6 +174,31 @@ async function atRest(page: Page): Promise<void> {
     )
     .toBe(0);
   expect(await page.locator("[data-mx-cell] [data-enter][style]").count()).toBe(0);
+}
+
+/**
+ * These cells have arrived: they had something to move, and nothing of theirs is moving or waiting to be
+ * seen. Before it starts an entrance does not move either, so on a slow machine `atRest` alone would
+ * take one that has not begun for finished.
+ */
+async function arrived(page: Page, ...cells: string[]): Promise<void> {
+  await expect
+    .poll(() =>
+      page.evaluate((names) => {
+        const { moves } = Reflect.get(window, "__noted") as Noted;
+        const left = document.getAnimations().filter(({ playState }) => playState !== "finished");
+        return names.filter((name) => {
+          const cell = `[data-mx-cell="${name}"]`;
+          const waiting = left.some(({ effect }) =>
+            (effect as KeyframeEffect).target?.closest(cell),
+          );
+          const counting = document.querySelector(`${cell} [data-counting]`) !== null;
+          return waiting || counting || !moves.some((one) => one.cell === name);
+        });
+      }, cells),
+    )
+    .toEqual([]);
+  await atRest(page);
 }
 
 /** What is painted in the chart, once it stops changing. */
@@ -216,8 +237,7 @@ test("on opening, each piece arrives once and nothing is left behind", async ({ 
   await note(page);
   await page.goto(rutaDe(SLUG));
   await expect(celda(page, "By region").getByRole("listitem")).toHaveCount(3);
-  await started(page);
-  await atRest(page);
+  await arrived(page, "totals", "best", "line");
 
   const first = await noted(page);
   expect(whats(first, "totals")).toEqual(["column"]);
@@ -267,15 +287,14 @@ test("when the data change, the figures are there at once and only the drawings 
   await note(page);
   await page.goto(`${rutaDe(SLUG)}?v.least=9000`);
   await expect(celda(page, "By region").getByRole("listitem")).toHaveCount(3);
-  await started(page);
-  await atRest(page);
+  await arrived(page, "totals", "best");
   const before = await celda(page, "Totals").textContent();
   await forget(page);
 
   await page.getByRole("button", { name: es.viewer.variables.reset, exact: true }).click();
   await expect.poll(() => celda(page, "Totals").textContent()).not.toBe(before);
   await expect(celda(page, "By region").getByRole("listitem")).toHaveCount(3);
-  await atRest(page);
+  await arrived(page, "best");
   const change = await noted(page);
   // Only of what had already been seen: what comes into view now arrives as on opening.
   expect(change.said.filter(({ cell }) => cell === "totals")).toEqual([]);
@@ -289,7 +308,7 @@ test("a cell further down waits to be seen", async ({ page }) => {
   await note(page);
   await page.goto(rutaDe(SLUG));
   await expect(celda(page, "By region").getByRole("listitem")).toHaveCount(3);
-  await atRest(page);
+  await arrived(page, "totals", "best");
   const far = celda(page, "At the end");
   expect((await noted(page)).said.filter(({ cell }) => cell === "far")).toEqual([]);
   await far.scrollIntoViewIfNeeded();
@@ -312,7 +331,7 @@ test("with reduced motion nothing travels, grows or counts", async ({ page }) =>
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(rutaDe(SLUG));
   await expect(celda(page, "By region").getByRole("listitem")).toHaveCount(3);
-  await atRest(page);
+  await arrived(page, "best");
   const { moves, said } = await noted(page);
   expect(said).toEqual([]);
   expect(moves.length).toBeGreaterThan(0);
@@ -342,7 +361,7 @@ test.describe("on a phone", () => {
     await note(page);
     await page.goto(rutaDe(SLUG));
     await expect(celda(page, "Totals").getByRole("definition").first()).toBeVisible();
-    await atRest(page);
+    await arrived(page, "totals");
     expect((await noted(page)).said.some(({ cell }) => cell === "totals")).toBe(true);
     expect((await noted(page)).said.some(({ cell }) => cell === "middle")).toBe(false);
     await celda(page, "Further down").scrollIntoViewIfNeeded();
